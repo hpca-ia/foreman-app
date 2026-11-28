@@ -23,6 +23,10 @@
 //
 //   npm run migrar            · muestra qué falta, sin tocar nada
 //   npm run migrar -- --dale  · las corre
+//   npm run migrar -- --dale --hasta 199
+//                             · corre solo las que faltan hasta la 199: las
+//                               de después pueden ser de otro trabajo que
+//                               todavía no está listo
 //   npm run migrar -- --marcar-hasta 066
 //                             · anota como corridas las viejas, sin ejecutarlas
 //
@@ -84,6 +88,14 @@ if (!url) {
 const dale = process.argv.includes("--dale");
 const marcarHasta = (process.argv.find(a => a.startsWith("--marcar-hasta")) || "").split("=")[1]
   || (process.argv[process.argv.indexOf("--marcar-hasta") + 1] || "").match(/^\d+$/)?.[0];
+const hastaArg = process.argv.find(a => a === "--hasta" || a.startsWith("--hasta="));
+const hasta = hastaArg
+  ? ((hastaArg.split("=")[1] || process.argv[process.argv.indexOf(hastaArg) + 1] || "").match(/^\d+$/)?.[0] || "")
+  : null;
+if (hasta === "") {
+  console.log("Falta el número: npm run migrar -- --dale --hasta 199");
+  process.exit(1);
+}
 
 const cliente = new pg.Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
 try {
@@ -120,18 +132,26 @@ if (marcarHasta) {
   process.exit(0);
 }
 
-const faltan = archivos().filter(a => !corridas.has(version(a)));
+const todasLasQueFaltan = archivos().filter(a => !corridas.has(version(a)));
+// Con --hasta, las de después quedan para otro día: se dicen, no se corren.
+const despues = hasta ? todasLasQueFaltan.filter(a => Number(version(a)) > Number(hasta)) : [];
+const faltan = todasLasQueFaltan.filter(a => !despues.includes(a));
 if (!faltan.length) {
-  console.log("No falta ninguna migración.");
+  console.log(hasta ? `No falta ninguna migración hasta la ${hasta}.` : "No falta ninguna migración.");
+  if (despues.length) console.log(`Quedan para después: ${despues.join(", ")}`);
   await cliente.end();
   process.exit(0);
 }
 
-console.log(`Faltan ${faltan.length}:`);
+console.log(`Faltan ${faltan.length}${hasta ? ` hasta la ${hasta}` : ""}:`);
 faltan.forEach(a => console.log("  ·", a));
+if (despues.length) {
+  console.log(`Quedan para después, sin correr (${despues.length}):`);
+  despues.forEach(a => console.log("  ·", a));
+}
 
 if (!dale) {
-  console.log("\nNo corrí nada. Para hacerlo:  npm run migrar -- --dale");
+  console.log(`\nNo corrí nada. Para hacerlo:  npm run migrar -- --dale${hasta ? ` --hasta ${hasta}` : ""}`);
   await cliente.end();
   process.exit(0);
 }
