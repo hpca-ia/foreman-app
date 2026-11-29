@@ -18,6 +18,7 @@ import { abiertosDe } from "../compras/datosDePendientes";
 import { resumenDeTR } from "./estadoDeLasTR.js";
 import ResumenDeTR from "./ResumenDeTR";
 import ModalFactura from "./ModalFactura";
+import AsignarElRol from "./AsignarElRol";
 import { puedeAnularse } from "../../lib/queCambio";
 import { anularFactura, pedirMotivo } from "./anular";
 
@@ -353,6 +354,10 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
             Documentos sin asignar · {a.sinAsignar.length}
           </Titulo>
           <Explica>Están en el control y lo que les falta no descuenta de ningún rubro. Se asignan acá mismo, con «Abrir y corregir».</Explica>
+          {/* LOS PAGOS DEL ROL, TODOS DE UNA VEZ, cada cargo a su rubro (Hernán,
+              28/11/2026). Los que queden se asignan abajo, de a uno. */}
+          <AsignarElRol facturas={facturas} asignaciones={asignaciones} sinAsignar={a.sinAsignar} rubros={rubros} actividades={actividades}
+            currentUser={currentUser} onHecho={() => onCambio?.()} />
           {a.sinAsignar.map(x => (
             <div key={x.factura.id} style={fila(colors.warningSoft)}>
               <div style={{ flex: 1, minWidth: 0 }}>
