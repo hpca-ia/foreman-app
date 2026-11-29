@@ -204,3 +204,12 @@ test("la nota de la versión va debajo del rubro, no sale en el PDF del cliente,
   // Sin ventanas del navegador.
   assert.doesNotMatch(codigoDe("../src/modules/presupuestos/ActualizarDesdeExcel.jsx"), /window\.confirm|window\.alert|\balert\(/);
 });
+
+test("si el Excel no cuadra, el porqué y la casilla están abajo, junto al botón: en el iPad no hay títulos al pasar el mouse", () => {
+  const c = codigoDe("../src/modules/presupuestos/ActualizarDesdeExcel.jsx");
+  const pie = c.slice(c.indexOf("pie = ("), c.indexOf('className="aceptar-la-version"'));
+  assert.match(pie, /className="vi-que-no-cuadra-abajo"/);
+  assert.match(pie, /El Excel no cuadra/);
+  // Un botón apagado no se explica con su título.
+  assert.doesNotMatch(c, /title=\{bloqueadoPorCuadre/);
+});
