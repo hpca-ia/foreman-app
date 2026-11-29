@@ -122,6 +122,17 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
     if (r.ordenes?.length) onCambioPedidos?.();
   }
 
+  // CADA FILA SE CORRIGE ACÁ (Hernán, 28/11/2026, con las listas de abajo a la
+  // vista: «estas quiero editar desde Alertas»). El mismo documento que se
+  // abre en Facturas, encima de Alertas: se asigna, se guarda y la fila se va.
+  const abrir = f => (
+    <button className="alerta-abrir" onClick={() => setAbierta(f.id)} title="Abrir este documento acá mismo para corregirlo o asignarlo"
+      style={{ border: `1px solid ${colors.brand}`, background: colors.surface, color: colors.brand, borderRadius: 12,
+        padding: "4px 11px", cursor: "pointer", fontFamily: colors.font, fontSize: 11, fontWeight: 600, whiteSpace: "nowrap", flexShrink: 0 }}>
+      Abrir y corregir
+    </button>
+  );
+
   async function enganchar(pedido, factura) {
     if (!window.confirm(`¿Enganchar el pedido «${pedido.descripcion}» a la factura de ${factura.razon_social || "proveedor"} por $${fmt(factura.total)}?\n\nEl pedido deja de contar como comprometido y pasa a «comprada».`)) return;
     setTrabajando("p" + pedido.id); setError("");
@@ -189,6 +200,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
                     )}
                   </div>
                   <div style={plata}>${fmt(f.total)}</div>
+                  {abrir(f)}
                   {/* LA COPIA QUE ENTRÓ POR CAJA CHICA SE BORRA EN CAJA CHICA.
                       Ahí es un gasto de la caja: borrarla solo del control
                       dejaba la caja contando un gasto que ya no está en
@@ -263,8 +275,8 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
           </Titulo>
           <Explica>
             El renglón en negativo de una orden es obra que ya no se hace: ahí no va gasto. Va al rubro que sigue en el
-            presupuesto original o a los rubros nuevos de la orden. Se corrige eligiéndole el rubro donde se usó
-            {a.enQuitados.some(x => x.factura.origen === "caja_chica") ? " — los de caja chica, en Caja chica" : ""}.
+            presupuesto original o a los rubros nuevos de la orden. Se corrige eligiéndole el rubro donde se usó, con
+            «Abrir y corregir».
           </Explica>
           {a.enQuitados.map(x => (
             <div key={x.asignacion.id} className="gasto-en-rubro-quitado" style={fila(colors.dangerSoft)}>
@@ -280,6 +292,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
                 </div>
               </div>
               <div style={plata}>${fmt(x.asignacion.monto)}</div>
+              {abrir(x.factura)}
             </div>
           ))}
         </>
@@ -291,7 +304,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
           <Titulo icono={Layers} color={colors.danger} monto={suma(a.sobreasignadas, x => x.deMas)}>
             Facturas asignadas por más de lo que valen · {a.sobreasignadas.length}
           </Titulo>
-          <Explica>Sus asignaciones suman más que su total: lo de más aparece gastado en los rubros y no existe. Se corrige desde Facturas.</Explica>
+          <Explica>Sus asignaciones suman más que su total: lo de más aparece gastado en los rubros y no existe. Se corrige acá mismo, con «Abrir y corregir».</Explica>
           {a.sobreasignadas.map(x => (
             <div key={x.factura.id} style={fila(colors.dangerSoft)}>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -306,6 +319,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
                 </div>
               </div>
               <div style={{ ...plata, color: colors.danger }}>+${fmt(x.deMas)}</div>
+              {abrir(x.factura)}
             </div>
           ))}
         </>
@@ -325,6 +339,8 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
                 <div style={detalle}>Pedido #{x.pedido.id} · pagado el {String(x.pedido.pagado_at).slice(0, 10)}{x.pedido.proveedor ? ` · ${x.pedido.proveedor}` : ""}</div>
               </div>
               <div style={plata}>${fmt(x.monto)}</div>
+              {/* No hay documento que abrir: la factura se carga desde la orden. */}
+              <span style={{ fontSize: 10.5, color: colors.inkSoft, whiteSpace: "nowrap", flexShrink: 0 }}>en Compras: ODC{x.pedido.id}</span>
             </div>
           ))}
         </>
@@ -336,7 +352,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
           <Titulo icono={Inbox} color={colors.warning} monto={suma(a.sinAsignar, x => x.falta)}>
             Documentos sin asignar · {a.sinAsignar.length}
           </Titulo>
-          <Explica>Están en el control y lo que les falta no descuenta de ningún rubro. Se asignan desde Facturas.</Explica>
+          <Explica>Están en el control y lo que les falta no descuenta de ningún rubro. Se asignan acá mismo, con «Abrir y corregir».</Explica>
           {a.sinAsignar.map(x => (
             <div key={x.factura.id} style={fila(colors.warningSoft)}>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -351,6 +367,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
                 </div>
               </div>
               <div style={plata}>${fmt(x.falta)}</div>
+              {abrir(x.factura)}
             </div>
           ))}
         </>
