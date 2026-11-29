@@ -253,7 +253,12 @@ const ACCIONES = {
     const [rubros, planillas, facturas] = await Promise.all([
       filas(await rest(`obra_rubros?obra_id=eq.${obra.id}&select=total_base`)),
       filas(await rest(`planillas?obra_id=eq.${obra.id}&select=id,numero,nombre,estado&order=numero`)),
-      filas(await rest(`obra_facturas?obra_id=eq.${obra.id}&select=id,total`)),
+      // Sin las anuladas (migración 204). Sin la 204 la columna no existe y
+      // la consulta falla: se repite como antes.
+      (async () => {
+        const con = await rest(`obra_facturas?obra_id=eq.${obra.id}&anulada_at=is.null&select=id,total`);
+        return filas(con.ok ? con : await rest(`obra_facturas?obra_id=eq.${obra.id}&select=id,total`));
+      })(),
     ]);
     let asignaciones = [];
     if (facturas.length) {

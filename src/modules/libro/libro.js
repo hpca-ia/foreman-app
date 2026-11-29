@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { soloVivas } from "../../lib/facturasVivas";
 import { rutaDelPdfDelDia } from "./pdfGuardado.js";
 import { notaDeReapertura } from "./reapertura.js";
 import { hoyEnObra, HORA_DE_CIERRE, HORA_LIMITE_ESCRITURA, sePuedeEscribirEl } from "./jornada.js";
@@ -249,7 +250,7 @@ export async function avanceDeLaObra(leadId) {
 
   const [{ data: rubros }, { data: facturas }] = await Promise.all([
     supabase.from("obra_rubros").select("id,capitulo,total_base").eq("obra_id", obra.id),
-    supabase.from("obra_facturas").select("id").eq("obra_id", obra.id),
+    soloVivas(f => f(supabase.from("obra_facturas").select("id").eq("obra_id", obra.id))),
   ]);
   if (!rubros?.length) return { obra: obra.nombre, capitulos: [], base: 0, invertido: 0 };
 

@@ -3,6 +3,7 @@ import SiSeRompe from "../../components/SiSeRompe";
 import { resumenDeObras } from "./resumenDeObras.js";
 import { Plus, Upload, AlertTriangle, Trash2, Users } from "lucide-react";
 import { supabase } from "../../lib/supabase";
+import { soloVivas } from "../../lib/facturasVivas";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { fmt } from "./calculos";
@@ -69,7 +70,8 @@ export default function ModuloControlObra({ currentUser, puede, nivelObra = () =
           // que es el número que ya estaba arriba.
           .select("id,obra_id,total_base,origen,iva_pct,anulado_por_oc,orden_cambio_id,oculto,descripcion,capitulo")
           .in("obra_id", ids),
-        supabase.from("obra_facturas").select("id,obra_id,total").in("obra_id", ids),
+        // Sin las anuladas: no suman (migración 204).
+        soloVivas(f => f(supabase.from("obra_facturas").select("id,obra_id,total").in("obra_id", ids))),
       ]);
       const facturaIds = (facturas || []).map(f => f.id);
       let asignaciones = [];

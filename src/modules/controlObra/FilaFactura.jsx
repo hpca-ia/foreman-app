@@ -143,7 +143,7 @@ export default function FilaFactura({ f, asignado = 0, extra, onEditar, onElimin
         </button>
       )}
       {onEliminar && (
-        <button onClick={onEliminar} title="Eliminar"
+        <button onClick={onEliminar} title="Anular: no se borra, queda a la vista con su TR y deja de sumar"
           style={{ background: colors.dangerSoft, border: "none", borderRadius: colors.radiusSm, padding: "5px 7px", color: colors.danger, cursor: "pointer", display: "flex" }}>
           <Trash2 size={12} />
         </button>

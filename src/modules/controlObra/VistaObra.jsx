@@ -3,6 +3,7 @@ import { creditoDisponible } from "./cuentasProveedor";
 import { ArrowLeft } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { conTraza } from "../../lib/origenes";
+import { vivas } from "../../lib/queCambio";
 import { colors } from "../../theme/colors";
 import { sincronizarCapitulos } from "./sincronizarCapitulos";
 import { agruparOrdenesAprobadas } from "./agruparOrdenes.js";
@@ -180,6 +181,7 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
   }, [obra?.id]);
   const [planillas, setPlanillas] = useState([]);
   const [facturas, setFacturas] = useState([]);
+  const [anuladas, setAnuladas] = useState([]);
   const [asignaciones, setAsignaciones] = useState([]);
   const [pagos, setPagos] = useState([]);
   const [planillaSel, setPlanillaSel] = useState(null);
@@ -250,9 +252,15 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
     (p || []).forEach(pl => { numeroDePlanilla[pl.id] = pl.numero; });
     // Cada factura con su traza: la TR, la orden de compra o la caja chica de
     // donde vino, y su planilla. Si falla, quedan como estaban.
-    const facturasConNumero = await conTraza(
+    const todasLasFacturas = await conTraza(
       (f || []).map(x => ({ ...x, _planillaNumero: x.planilla_id ? numeroDePlanilla[x.planilla_id] ?? null : null })),
       obra, p || []).catch(() => (f || []).map(x => ({ ...x, _planillaNumero: x.planilla_id ? numeroDePlanilla[x.planilla_id] ?? null : null })));
+    // LAS ANULADAS NO SUMAN (migración 204). Se apartan acá, en el único lugar
+    // donde el control carga sus documentos: todo lo que se calcula después
+    // —invertido, planillas, proveedores, alertas— parte de las que cuentan.
+    // Las anuladas se guardan aparte para mostrarlas tachadas en Facturas.
+    const facturasConNumero = vivas(todasLasFacturas);
+    setAnuladas(todasLasFacturas.filter(x => x.anulada_at));
 
     let asig = [];
     if (facturasConNumero.length) {
@@ -615,11 +623,12 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
             <LibroFacturas obra={obra} rubros={rubrosControl} actividades={actividades} planillas={planillas}
               facturas={facturas} asignaciones={asignaciones} pagos={pagos} currentUser={currentUser} onCambio={cargar}
               sueltasAlEntrar={!!entrarEn?.sueltas} claseAlEntrar={verTexto ? null : verClase} textoAlEntrar={verTexto}
+              anuladas={anuladas}
               porRubro={porRubro} />
           )}
           {tab === "comprado" && (
             <Suspense fallback={<Cargando />}>
-              <PanelComprado obra={obra} facturas={facturas} onCambio={cargar} />
+              <PanelComprado obra={obra} facturas={facturas} anuladas={anuladas} onCambio={cargar} />
             </Suspense>
           )}
           {tab === "proveedores" && vePlata && (
@@ -676,7 +685,8 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
               <PanelAlertas obra={obra} planillas={planillas} facturas={facturas} asignaciones={asignaciones} pagos={pagos} rubros={rubrosControl}
                 solicitudes={solicitudes} adjuntos={adjuntos} currentUser={currentUser}
                 onCambio={cargar} onCambioPedidos={() => setReleerPedidos(v => v + 1)}
-                onVerTR={codigo => { setVerTexto(codigo); setTab("facturas"); }} />
+                onVerTR={codigo => { setVerTexto(codigo); setTab("facturas"); }}
+                anuladas={anuladas} actividades={actividades} porRubro={porRubro} />
             </SiSeRompe>
           )}
           {tab === "exportar" && (

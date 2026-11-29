@@ -37,6 +37,8 @@ import { recibeGasto } from "./controlObra/calculos";
 import { rubrosParaGastarDe } from "./controlObra/quitasDeOrdenes.js";
 import Traza from "../components/Traza";
 import BotonExpediente from "../components/BotonExpediente";
+import { queCambio, enUnaLinea, CAMPOS_DE_GASTO } from "../lib/queCambio";
+import { anotarCambio } from "../lib/cambiosDeTR";
 import { trazasDeGastos, trUnidas } from "../lib/origenes";
 import { codigosEnLaBusqueda, esLaBuscada } from "../lib/trazabilidad";
 
@@ -824,6 +826,13 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
       // total de ese cierre: si no se vuelve a sumar, queda diciendo el viejo.
       if (!errEdit && gastoEditando.cierre_id) await recalcularCierre(gastoEditando.cierre_id);
       if (errEdit) { setNovaError("No se pudo guardar la corrección: "+errEdit.message); setUploading(false); return false; }
+      // LA HUELLA DEL CAMBIO, en la historia de la TR (migración 204): qué se
+      // corrigió, de qué a qué, y quién.
+      const cambiosDelGasto = queCambio(gastoEditando, campos, CAMPOS_DE_GASTO);
+      if (cambiosDelGasto.length) {
+        await anotarCambio({ tr: gastoEditando.tr, facturaId: gastoEditando.obra_factura_id, tabla: "cajas_gastos", filaId: gastoEditando.id,
+          que: "Se corrigió el gasto de caja chica", nota: enUnaLinea(cambiosDelGasto), quien: currentUser });
+      }
 
       // Su copia en el control de obra tiene que decir lo mismo: si no, la
       // planilla sigue con el monto viejo y nadie entiende por qué no cuadra.

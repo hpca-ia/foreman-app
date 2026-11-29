@@ -78,7 +78,11 @@ export function armarExpediente(h = {}) {
     puerta === "rol" ? "ROL" : "", puerta === "control" ? "Directo en el control" : "",
   ].filter(Boolean).join(" · ");
   const planillas = [...new Set(facturas.map(f => f.planilla_id).filter(Boolean))].map(id => plDe[id]).filter(Boolean);
-  const total = facturas.length ? facturas.reduce((t, f) => t + n(f.total), 0)
+  // Un documento anulado no suma (migración 204). Si todos lo están, el monto
+  // que se muestra es el que tenían, y la carátula dice que está anulada.
+  const cuentan = facturas.filter(f => !f.anulada_at);
+  const todasAnuladas = facturas.length > 0 && !cuentan.length;
+  const total = facturas.length ? (cuentan.length ? cuentan : facturas).reduce((t, f) => t + n(f.total), 0)
     : gastos.length ? gastos.reduce((t, g) => t + n(g.monto), 0)
       : ordenes.reduce((t, o) => t + (n(o.monto) || n(o.monto_estimado)), 0);
   const pagado = (h.pagos || []).reduce((t, p) => t + n(p.monto), 0);
@@ -126,6 +130,10 @@ export function armarExpediente(h = {}) {
     if (p.resuelto_at) paso(p.resuelto_at, "Pendiente resuelto", p.resuelto_nombre, p.resuelto_nota);
   });
   (h.anexos || []).forEach(a => paso(a.created_at, "Anexo: para quién o para qué", a.subido_por_nombre, [a.nota, a.nombre].filter(Boolean).join(" · ")));
+  // LOS CAMBIOS (migración 204): lo que se corrigió, se anuló o se quitó, con
+  // de qué a qué. Sin esto el expediente mostraba el dato nuevo como si
+  // siempre hubiera sido así.
+  (h.cambios || []).forEach(c => paso(c.created_at, c.que, c.usuario_nombre, c.nota));
   pasos.sort((a, b) => a.t - b.t);
 
   const bloques = [{
@@ -179,7 +187,7 @@ export function armarExpediente(h = {}) {
     bloques.push({
       titulo: "En el control de obra",
       columnas: ["Documento", "N°", "RUC", "Proveedor", "Fecha", "Planilla", "SRI", "Base 0%", "Base 15%", "IVA", "Total"],
-      filas: facturas.map(f => [CLASE[f.clase || "factura"] || f.clase, limpio(f.numero_factura) || "sin número", limpio(f.ruc) || "—",
+      filas: facturas.map(f => [`${CLASE[f.clase || "factura"] || f.clase}${f.anulada_at ? " · ANULADA" : ""}`, limpio(f.numero_factura) || "sin número", limpio(f.ruc) || "—",
         limpio(f.razon_social) || "—", dia(f.fecha),
         f.planilla_id && plDe[f.planilla_id] ? `${codigoPL(plDe[f.planilla_id].numero)}${plDe[f.planilla_id].estado === "cerrada" ? " (cerrada)" : ""}` : "sin planilla",
         SRI[f.sri_estado] || "sin revisar", plata(f.subtotal_0), plata(f.subtotal_15), plata(f.iva), plata(f.total)]),
@@ -250,7 +258,7 @@ export function armarExpediente(h = {}) {
     titulo: `Expediente ${codigo || `TR${h.tr}`}`,
     subtitulo: [h.proyecto?.nombre, proveedor, que].filter(Boolean).join(" · "),
     resumen: [
-      { label: "Monto", valor: plata(total) },
+      { label: todasAnuladas ? "Monto · ANULADA, no suma" : "Monto", valor: plata(total) },
       { label: "Entró", valor: entro || PUERTAS[puerta] },
       { label: "Planilla", valor: planillas.length ? planillas.map(p => codigoPL(p.numero)).join(" · ")
         : facturas.length ? "Sin planilla" : borrada.length ? "Su factura se borró del control" : "Todavía no" },

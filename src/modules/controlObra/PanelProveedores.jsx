@@ -349,7 +349,7 @@ export default function PanelProveedores({ obra, facturas = [], currentUser, pue
                                   const archivo = e.target.files?.[0]; e.target.value = "";
                                   if (!archivo) return;
                                   setSubiendo(p.id); setAviso("");
-                                  const r = await ponerComprobante(p, archivo);
+                                  const r = await ponerComprobante(p, archivo, currentUser);
                                   setSubiendo(null);
                                   if (r.error) { setAviso(r.error); return; }
                                   await cargar();
@@ -358,7 +358,7 @@ export default function PanelProveedores({ obra, facturas = [], currentUser, pue
                           ) : null}
                           <span style={{ fontWeight: 600 }}>${fmt(p.monto)}</span>
                           {puedeRegistrar && (
-                            <button onClick={async () => { if (window.confirm("¿Quitar este pago?")) { await borrarPago(p.id); await cargar(); } }}
+                            <button onClick={async () => { if (window.confirm("¿Quitar este pago?")) { await borrarPago(p.id, currentUser); await cargar(); } }}
                               style={{ background: "none", border: "none", color: colors.border, cursor: "pointer", display: "flex", padding: 0 }}>
                               <Trash2 size={11} />
                             </button>

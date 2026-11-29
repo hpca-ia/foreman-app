@@ -26,6 +26,8 @@ import { leerHastaQueCuadre } from "../lectura/insistir.js";
 import HiloDeLaCompra from "../compras/HiloDeLaCompra";
 import Traza from "../../components/Traza";
 import BotonExpediente from "../../components/BotonExpediente";
+import { queCambio, enUnaLinea, asignacionEnTexto, CAMPOS_DEL_MONTO } from "../../lib/queCambio";
+import { anotarCambio } from "../../lib/cambiosDeTR";
 import AnexosDelGasto from "../../components/AnexosDelGasto";
 import { diferenciasConElGasto, loDelGasto } from "./papelDeCaja.js";
 import { comoQuedo, DICHO } from "../lectura/aritmetica.js";
@@ -599,6 +601,14 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
     // factura, que es lo único que se podía cargar antes.
     const sinClase = ({ clase, clave_acceso, sri_estado, sri_hallazgos, sri_revisado_at, ...resto }) => resto;
     let facturaId = factura?.id;
+    // QUÉ CAMBIA, para dejarlo en la historia de la TR (migración 204), y para
+    // no tocar el número de una planilla que ya se presentó.
+    const cambios = editando ? queCambio(factura, payload) : [];
+    if (editando && planilla?.estado === "cerrada" && cambios.some(c => CAMPOS_DEL_MONTO.includes(c.campo))) {
+      setError(`Este documento está en ${planilla.nombre || `la planilla N° ${planilla.numero}`}, que está cerrada: no se le puede cambiar el monto (${enUnaLinea(cambios.filter(c => CAMPOS_DEL_MONTO.includes(c.campo)))}). `
+        + "Lo demás —el papel, el número, el proveedor, a qué rubros va— sí se puede corregir. Para cambiar el monto hay que reabrir la planilla.");
+      setGuardando(false); return;
+    }
     if (editando) {
       // CON `select()`: un UPDATE que no tocó ninguna fila —porque el permiso
       // no deja, porque la factura ya no está— vuelve SIN error y con cero
@@ -652,6 +662,22 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       // idéntico a que no haya guardado.
       setError("Elegiste rubros pero ninguno quedó con monto. Revisá los importes: una asignación en cero no se guarda.");
       setGuardando(false); return;
+    }
+
+    // LA HUELLA DEL CAMBIO (Hernán, 28/11/2026: «¿se puede editar la TR?»). Se
+    // puede, y queda escrito qué se cambió, de qué a qué, y quién.
+    if (editando) {
+      const aQue = f_ => (f_.obra_rubro_id ? (() => { const r = rubros.find(x => Number(x.id) === Number(f_.obra_rubro_id)); return r ? `${r.numero || ""} ${r.descripcion || ""}`.trim() : "un rubro"; })()
+        : f_.obra_actividad_id ? `agrupación ${actividades.find(x => Number(x.id) === Number(f_.obra_actividad_id))?.nombre || ""}`.trim()
+          : f_.capitulo ? `capítulo ${f_.capitulo}` : "");
+      const antesA = asignacionEnTexto(asignacionesFactura, aQue), despuesA = asignacionEnTexto(filas, aQue);
+      if (cambios.length) {
+        await anotarCambio({ tr: factura.tr, facturaId, tabla: "obra_facturas", filaId: facturaId, que: "Se corrigió el documento", nota: enUnaLinea(cambios),
+          antes: Object.fromEntries(cambios.map(c => [c.campo, factura[c.campo] ?? null])), despues: Object.fromEntries(cambios.map(c => [c.campo, payload[c.campo] ?? null])), quien: currentUser });
+      }
+      if (antesA !== despuesA) {
+        await anotarCambio({ tr: factura.tr, facturaId, tabla: "obra_asignaciones", filaId: facturaId, que: "Se cambió la asignación a rubros", nota: `de ${antesA} a ${despuesA}`, quien: currentUser });
+      }
     }
 
     // Y EL PAGO, si se pagó algo al cargarla. Va después de la factura

@@ -65,7 +65,7 @@ const CON_NUMERO = ["factura", "nota_venta"];
  * @returns { trs, cuenta } — `trs` ordenadas: primero las que tienen algo
  *   grave, después las demás con error, por número de TR.
  */
-export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], gastos = [], cajas = [], alertas = {}, pendientes = {} } = {}) {
+export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], gastos = [], cajas = [], alertas = {}, pendientes = {}, anuladas = [] } = {}) {
   const grupos = new Map();
   const de = (tr, suelta) => {
     const k = Number(tr) > 0 ? `tr${Number(tr)}` : suelta;
@@ -151,6 +151,24 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       montoEsEstimado: !f && !x,
       facturaId: f?.id ?? null, solicitudId: s?.id ?? null, gastoId: x?.id ?? null,
     };
+  });
+
+  // LOS DOCUMENTOS ANULADOS (migración 204) no llegan en `facturas`: no suman.
+  // Pero la TR no desaparece: si no le queda ningún otro papel vivo, figura
+  // como anulada, con su motivo. Si le queda la orden de compra, la que figura
+  // es la orden, que vuelve a esperar su factura.
+  const yaEstan = new Set(trs.map(t => t.clave));
+  (anuladas || []).forEach(f => {
+    const k = Number(f.tr) > 0 ? `tr${Number(f.tr)}` : `f${f.id}`;
+    if (yaEstan.has(k)) return;
+    yaEstan.add(k);
+    const tr = Number(f.tr) > 0 ? Number(f.tr) : null;
+    trs.push({
+      clave: k, tr, codigo: codigoTR(tr, leadId), traza: f._traza || armarTraza({ tr, leadId }),
+      estado: "anulada", anulada: true, errores: [], grave: false,
+      que: `${[f.razon_social, f.detalle].filter(Boolean).join(" · ")} — anulada${f.anulada_motivo ? `: ${f.anulada_motivo}` : ""}`,
+      monto: n(f.total), montoEsEstimado: false, facturaId: f.id, solicitudId: null, gastoId: null,
+    });
   });
 
   trs.sort((a, b) => (Number(b.grave) - Number(a.grave)) || (a.tr ?? 1e12) - (b.tr ?? 1e12));

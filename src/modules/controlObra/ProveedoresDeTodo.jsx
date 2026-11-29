@@ -43,12 +43,14 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
         supabase.from("planillas").select("id,numero,nombre,estado").in("obra_id", ids),
       ]);
       if (!vivo) return;
-      setFacturas(fs || []); setPagos(ps || []); setCargando(false);
+      // Sin las anuladas: no son compras a nadie (migración 204).
+      const cuentan = (fs || []).filter(x => !x.anulada_at);
+      setFacturas(cuentan); setPagos(ps || []); setCargando(false);
       // Cada documento con su traza (TR, orden de compra o caja, planilla).
       // Después de mostrar: si falla, la lista queda como estaba.
       const leadPorObra = {};
       obrasRef.current.forEach(o => { leadPorObra[o.id] = o.lead_id; });
-      conTraza(fs || [], null, pls || [], leadPorObra).then(con => { if (vivo) setFacturas(con); }, () => {});
+      conTraza(cuentan, null, pls || [], leadPorObra).then(con => { if (vivo) setFacturas(con); }, () => {});
     })();
     return () => { vivo = false; };
   }, [ids]);

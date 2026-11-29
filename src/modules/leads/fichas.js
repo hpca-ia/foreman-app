@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { soloVivas } from "../../lib/facturasVivas";
 import { resumenDeObras, COLUMNAS_DE_RUBRO } from "../controlObra/resumenDeObras.js";
 import { ABIERTAS } from "../compras/compras";
 import { fichaDelProyecto, ordenarEnMarcha } from "./enMarcha.js";
@@ -48,7 +49,8 @@ export async function cargarEnMarcha(leads = [], { conMontos = false } = {}) {
   if (conMontos && conObras) {
     const [rubros, facturas] = await Promise.all([
       filas(supabase.from("obra_rubros").select(COLUMNAS_DE_RUBRO).in("obra_id", obraIds)),
-      filas(supabase.from("obra_facturas").select("id,obra_id,total").in("obra_id", obraIds)),
+      // Sin las anuladas: no suman (migración 204).
+      filas(soloVivas(f => f(supabase.from("obra_facturas").select("id,obra_id,total").in("obra_id", obraIds)))),
     ]);
     const asignaciones = facturas.length
       ? await filas(supabase.from("obra_asignaciones").select("factura_id,monto").in("factura_id", facturas.map(f => f.id)))

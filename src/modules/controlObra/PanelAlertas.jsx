@@ -17,6 +17,9 @@ import { engancharYPonerAlDia } from "../compras/compras";
 import { abiertosDe } from "../compras/datosDePendientes";
 import { resumenDeTR } from "./estadoDeLasTR.js";
 import ResumenDeTR from "./ResumenDeTR";
+import ModalFactura from "./ModalFactura";
+import { puedeAnularse } from "../../lib/queCambio";
+import { anularFactura, pedirMotivo } from "./anular";
 
 const ORIGEN = { manual: "a mano", nova: "NOVA", caja_chica: "caja chica", compras: "Compras" };
 
@@ -42,9 +45,13 @@ function Explica({ children }) {
 
 const suma = (xs, f) => xs.reduce((t, x) => t + (Number(f(x)) || 0), 0);
 
-export default function PanelAlertas({ obra, planillas = [], facturas = [], asignaciones = [], pagos = [], solicitudes = [], adjuntos = [], rubros = [], currentUser, onCambio, onCambioPedidos, onVerTR = null }) {
+export default function PanelAlertas({ obra, planillas = [], facturas = [], asignaciones = [], pagos = [], solicitudes = [], adjuntos = [], rubros = [], currentUser, onCambio, onCambioPedidos, onVerTR = null, anuladas = [], actividades = [], porRubro = {} }) {
   const [trabajando, setTrabajando] = useState(null);
   const [error, setError] = useState("");
+  // EL DOCUMENTO SE ABRE ACÁ MISMO (Hernán, 28/11/2026: «en Alertas, poder
+  // editar desde ahí... asignar las no asignadas desde ahí y no buscarlas en
+  // control, que es el camino largo»).
+  const [abierta, setAbierta] = useState(null);
 
   // PARA EL RESUMEN DE LAS TR hacen falta dos cosas que la obra no trae: los
   // gastos de sus cajas chicas (uno devuelto o que no llegó al control es una
@@ -84,22 +91,35 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
   const deMasRepetidas = suma(exactos, g => suma(g.facturas.slice(1), f => f.total));
   // Las mismas revisiones de abajo, juntadas por transacción.
   const resumen = resumenDeTR({ leadId: obra?.lead_id, facturas, solicitudes, gastos: deCaja.gastos, cajas: deCaja.cajas,
-    alertas: a, pendientes: pendientesDeOrdenes });
+    alertas: a, pendientes: pendientesDeOrdenes, anuladas });
+  const laAbierta = abierta ? facturas.find(f => Number(f.id) === Number(abierta)) || null : null;
+  const resumenYDocumento = (
+    <>
+      <ResumenDeTR resumen={resumen} onVerTR={onVerTR} onAbrir={setAbierta} />
+      {laAbierta && (
+        <ModalFactura actividades={actividades} control={porRubro} obra={obra} rubros={rubros}
+          planilla={planillas.find(p => p.id === laAbierta.planilla_id) || null}
+          factura={laAbierta} asignacionesFactura={asignaciones.filter(x => x.factura_id === laAbierta.id)}
+          currentUser={currentUser} onCerrar={() => setAbierta(null)}
+          onGuardado={() => { setAbierta(null); onCambio?.(); }} />
+      )}
+    </>
+  );
 
+  // ANULAR, NO BORRAR (Hernán, 28/11/2026). La repetida queda a la vista con
+  // su TR, tachada en Facturas, y deja de sumar. La orden de compra que la
+  // tenía enganchada se suelta sola.
   async function eliminar(f) {
-    if (!window.confirm(`¿Eliminar la factura ${f.numero_factura || ""} de ${f.razon_social || "proveedor"} por $${fmt(f.total)}?\n\nSe quita del control de la obra, con lo que tenía asignado y pagado.`)) return;
+    const se = puedeAnularse(f, { planilla: planillas.find(p => p.id === f.planilla_id) || null, pagos });
+    if (!se.ok) { setError(se.motivo); return; }
+    const motivo = pedirMotivo(f);
+    if (motivo == null) return;
     setTrabajando("f" + f.id); setError("");
-    // Primero lo que cuelga de ella: al revés quedarían asignaciones y pagos
-    // apuntando a una factura que ya no existe. Y si un pedido de Compras la
-    // tenía enganchada, se suelta: vuelve a pedir su documento.
-    await supabase.from("obra_asignaciones").delete().eq("factura_id", f.id);
-    await supabase.from("obra_factura_rubros").delete().eq("factura_id", f.id);
-    await supabase.from("obra_pagos").delete().eq("factura_id", f.id);
-    await supabase.from("compras_solicitudes").update({ factura_id: null }).eq("factura_id", f.id);
-    const { error: e } = await supabase.from("obra_facturas").delete().eq("id", f.id);
+    const r = await anularFactura(f, motivo, currentUser);
     setTrabajando(null);
-    if (e) { setError("No se pudo eliminar: " + e.message); return; }
+    if (r.error) { setError(r.error); return; }
     onCambio?.();
+    if (r.ordenes?.length) onCambioPedidos?.();
   }
 
   async function enganchar(pedido, factura) {
@@ -115,7 +135,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
   if (a.cuantas === 0) {
     return (
       <div>
-      <ResumenDeTR resumen={resumen} onVerTR={onVerTR} />
+      {resumenYDocumento}
       <div style={{ background: colors.successSoft, border: `1px solid ${colors.successBorder}`, borderRadius: colors.radiusMd, padding: "30px 20px", textAlign: "center" }}>
         <ShieldCheck size={26} color={colors.success} style={{ marginBottom: 8 }} />
         <div style={{ fontSize: 13, color: colors.success, fontWeight: 600 }}>Nada que revisar</div>
@@ -129,7 +149,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
 
   return (
     <div>
-      <ResumenDeTR resumen={resumen} onVerTR={onVerTR} />
+      {resumenYDocumento}
       <div style={{ fontSize: 12, color: colors.inkSoft, marginBottom: 4 }}>
         Lo que hace que el control cuente plata de más o de menos. Se revisa solo cada vez que cambia algo de la obra.
       </div>
@@ -180,7 +200,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
                     </span>
                   )}
                   {i > 0 && !(f.origen === "caja_chica" && f.caja_gasto_id) && (
-                    <button onClick={() => eliminar(f)} disabled={trabajando === "f" + f.id} title="Eliminar esta copia"
+                    <button onClick={() => eliminar(f)} disabled={trabajando === "f" + f.id} title="Anular esta copia: deja de sumar y queda a la vista, tachada, en Facturas"
                       style={{ background: colors.dangerSoft, border: `1px solid ${colors.dangerBorder}`, borderRadius: colors.radiusSm, padding: "5px 7px", color: colors.danger, cursor: "pointer", display: "flex" }}>
                       <Trash2 size={12} />
                     </button>

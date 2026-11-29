@@ -43,7 +43,7 @@ const ESTADO = {
 };
 const pelado = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-export default function ResumenDeTR({ resumen, onVerTR = null }) {
+export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null }) {
   const [abierto, setAbierto] = useState(true);
   const [solo, setSolo] = useState(null);       // clave de un error
   const [todas, setTodas] = useState(false);
@@ -162,7 +162,16 @@ export default function ResumenDeTR({ resumen, onVerTR = null }) {
                   title={t.montoEsEstimado ? "Es el monto de la orden de compra: todavía no hay una factura" : ""}>
                   ${fmt(Math.abs(t.monto))}{t.montoEsEstimado ? " e" : ""}
                 </div>
-                {t.facturaId && t.tr && onVerTR ? (
+                {/* SE CORRIGE ACÁ MISMO (Hernán, 28/11/2026: «asignar las no
+                    asignadas desde ahí y no buscarlas en control, que es el
+                    camino largo»): el documento se abre encima de Alertas. */}
+                {t.facturaId && !t.anulada && onAbrir ? (
+                  <button className="tr-abrir" onClick={() => onAbrir(t.facturaId)}
+                    style={{ border: `1px solid ${colors.brand}`, background: colors.surface, color: colors.brand, borderRadius: 12,
+                      padding: "3px 10px", marginTop: 4, cursor: "pointer", fontFamily: colors.font, fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" }}>
+                    {t.errores.length ? "Abrir y corregir" : "Abrir"}
+                  </button>
+                ) : t.facturaId && t.tr && onVerTR ? (
                   <button onClick={() => onVerTR(`TR${t.tr}`)}
                     style={{ background: "none", border: "none", padding: 0, marginTop: 3, cursor: "pointer", fontFamily: colors.font,
                       fontSize: 11, color: colors.brand, textDecoration: "underline" }}>

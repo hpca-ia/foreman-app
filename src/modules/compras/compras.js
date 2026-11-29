@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { soloVivas } from "../../lib/facturasVivas";
 import { sincronizarCapitulos } from "../controlObra/sincronizarCapitulos";
 import { agruparOrdenesAprobadas } from "../controlObra/agruparOrdenes.js";
 import { solicitudesDeLaObra, repartirSolicitudes } from "../controlObra/calculos";
@@ -255,7 +256,8 @@ export async function datosDelControlPara(leadId) {
   ]);
   const numero = {};
   (planillas || []).forEach(pl => { numero[pl.id] = pl.numero; });
-  const conNumero = (facturas || []).map(f => ({ ...f, _planillaNumero: f.planilla_id ? numero[f.planilla_id] ?? null : null }));
+  // Sin las anuladas: no suman ni descuentan de ningún rubro (migración 204).
+  const conNumero = (facturas || []).filter(f => !f.anulada_at).map(f => ({ ...f, _planillaNumero: f.planilla_id ? numero[f.planilla_id] ?? null : null }));
   let asignaciones = [];
   if (conNumero.length) {
     const { data } = await supabase.from("obra_asignaciones").select("*").in("factura_id", conNumero.map(f => f.id));
@@ -894,7 +896,8 @@ export async function documentosDelControlPara(solicitud) {
   const obra = obras?.[0];
   if (!obra) return { obra: null, candidatas: [] };
   const [{ data: facturas }, { data: tomadas }, { data: adjuntos }, { data: pagos }] = await Promise.all([
-    supabase.from("obra_facturas").select("id,obra_id,fecha,clase,numero_factura,razon_social,total").eq("obra_id", obra.id).order("fecha", { ascending: false }),
+    // Una anulada no se le ofrece a nadie para enganchar (migración 204).
+    soloVivas(f => f(supabase.from("obra_facturas").select("id,obra_id,fecha,clase,numero_factura,razon_social,total").eq("obra_id", obra.id).order("fecha", { ascending: false }))),
     supabase.from("compras_solicitudes").select("id,factura_id").not("factura_id", "is", null),
     supabase.from("compras_adjuntos").select("id,tipo,proveedor,monto").eq("solicitud_id", solicitud.id),
     supabase.from("obra_pagos").select("factura_id,monto").eq("obra_id", obra.id),

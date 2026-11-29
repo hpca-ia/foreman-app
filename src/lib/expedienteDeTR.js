@@ -3,6 +3,7 @@ import { enlacesArchivos } from "./archivos";
 import { construirPDF } from "./exportar";
 import { mostrarPdf } from "./abrirPdf";
 import { armarExpediente } from "./armarExpediente";
+import { cambiosDeTR } from "./cambiosDeTR";
 
 // EL EXPEDIENTE DE UNA TR, EN PDF (Hernán, 28/11/2026): la historia completa de
 // un gasto —la orden de compra y quién la aprobó, la factura, los pagos, la
@@ -60,7 +61,7 @@ export async function historiaDeTR(tr) {
     proyecto = { id: leadId, nombre: lead?.nombre || obras[0]?.nombre || cajas[0]?.proyecto_nombre || "" };
   }
   return { tr: numero, proyecto, ordenes, historial, adjuntos, pendientes, facturas, asignaciones, rubros, actividades,
-    pagos, planillas, obras, gastos, cajas, cierres, anexos };
+    pagos, planillas, obras, gastos, cajas, cierres, anexos, cambios: await cambiosDeTR(numero) };
 }
 
 /**

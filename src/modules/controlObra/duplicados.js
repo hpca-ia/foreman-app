@@ -12,6 +12,7 @@
 
 import { supabase } from "../../lib/supabase";
 import { conTrazaDeLaObra } from "../../lib/origenes";
+import { soloVivas } from "../../lib/facturasVivas";
 
 const DIAS_CERCANOS = 5;
 const norm = s => (s || "").toString().trim().toUpperCase().replace(/[\s.-]/g, "");
@@ -35,9 +36,10 @@ export async function hashArchivo(file) {
 export async function buscarDuplicados({ obraId, ruc, numeroFactura, razonSocial, monto, fecha, archivoHash, excluirId = null, excluirGastoId = null }) {
   if (!obraId) return { exactos: [], posibles: [] };
 
-  const { data } = await supabase.from("obra_facturas")
+  // Una anulada no es un duplicado de nada: ya no cuenta (migración 204).
+  const { data } = await soloVivas(f => f(supabase.from("obra_facturas")
     .select("id,fecha,ruc,numero_factura,razon_social,total,origen,planilla_id,subido_por_nombre,created_at,archivo_hash,caja_gasto_id")
-    .eq("obra_id", obraId);
+    .eq("obra_id", obraId)));
 
   // Al corregir algo que ya estaba, ese mismo documento no es su duplicado:
   // la factura que se edita, o la del gasto de caja chica que se corrige.

@@ -1,4 +1,7 @@
 import { supabase } from "../../lib/supabase";
+import { anotarCambio } from "../../lib/cambiosDeTR";
+
+const plata = v => `$${(Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Cuánto se pagó y cuánto falta, por documento y por proveedor.
 //
@@ -88,7 +91,7 @@ async function subirComprobante(obraId, archivo) {
  * Ponerle el comprobante a un pago que ya está registrado, o cambiárselo.
  * El archivo anterior, si había, se quita del depósito.
  */
-export async function ponerComprobante(pago, archivo) {
+export async function ponerComprobante(pago, archivo, quien = null) {
   if (!archivo) return { error: "Elegí el archivo del comprobante." };
   const subido = await subirComprobante(pago.obra_id, archivo);
   if (subido.error) return subido;
@@ -99,6 +102,9 @@ export async function ponerComprobante(pago, archivo) {
     return { error: falta(error) ? SIN_MIGRACION_203 : error.message };
   }
   if (pago.archivo_url && pago.archivo_url !== subido.ruta) await supabase.storage.from("task-files").remove([pago.archivo_url]);
+  await anotarCambio({ facturaId: pago.factura_id, tabla: "obra_pagos", filaId: pago.id,
+    que: pago.archivo_url ? "Se cambió el comprobante de un pago" : "Se subió el comprobante de un pago",
+    nota: `${plata(pago.monto)}${pago.fecha ? ` del ${pago.fecha}` : ""} · ${subido.nombre}`, quien });
   return { ok: true, archivo_url: subido.ruta, archivo_nombre: subido.nombre };
 }
 
@@ -140,12 +146,27 @@ export async function registrarPago(factura, datos, quien) {
     if (comprobante) await supabase.storage.from("task-files").remove([comprobante.ruta]);
     return { error: falta(error) ? "Falta correr la migración 060." : error.message };
   }
+  // En la historia de la TR (migración 204).
+  await anotarCambio({ tr: factura.tr ?? null, facturaId: factura.id, tabla: "obra_pagos", filaId: data?.id ?? null, que: "Se registró un pago",
+    nota: [plata(monto), fila.forma, fila.referencia ? `ref. ${fila.referencia}` : "", comprobante ? "con comprobante" : ""].filter(Boolean).join(" · "), quien });
   return aviso ? { pago: data, aviso: `El pago se guardó, pero sin el comprobante. ${aviso}` } : { pago: data };
 }
 
-export async function borrarPago(id) {
+/**
+ * Quitar un pago. No se borra en silencio: queda en la historia de la TR
+ * cuánto era, de cuándo y quién lo quitó (migración 204).
+ */
+export async function borrarPago(id, quien = null) {
+  const { data: antes } = await supabase.from("obra_pagos").select("*").eq("id", id).maybeSingle();
   const { error } = await supabase.from("obra_pagos").delete().eq("id", id);
-  return error ? error.message : null;
+  if (error) return error.message;
+  if (antes) {
+    await anotarCambio({ facturaId: antes.factura_id, tabla: "obra_pagos", filaId: id, que: "Se quitó un pago",
+      nota: [plata(antes.monto), antes.fecha ? `del ${antes.fecha}` : "", antes.forma, antes.referencia ? `ref. ${antes.referencia}` : ""].filter(Boolean).join(" · "),
+      antes: { monto: antes.monto, fecha: antes.fecha, forma: antes.forma, referencia: antes.referencia }, quien });
+    if (antes.archivo_url) await supabase.storage.from("task-files").remove([antes.archivo_url]);
+  }
+  return null;
 }
 
 /** Cambiar qué es un documento, o enlazar la proforma con su factura. */

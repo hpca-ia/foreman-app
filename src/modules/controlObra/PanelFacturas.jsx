@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Plus, AlertTriangle, Images } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
+import { puedeAnularse } from "../../lib/queCambio";
+import { anularFactura, pedirMotivo } from "./anular";
 import Button from "../../components/ui/Button";
 import { fmt, resumenPlanilla } from "./calculos";
 import ModalFactura from "./ModalFactura";
@@ -19,10 +21,17 @@ export default function PanelFacturas({ obra, rubros, actividades = [], planilla
 
   const resumen = resumenPlanilla({ facturas: delPeriodo, asignaciones: asignaciones.filter(a => delPeriodo.some(f => f.id === a.factura_id)), pagos });
 
-  async function eliminar(f) {
-    if (!window.confirm(`¿Eliminar la factura ${f.numero_factura || ""} de ${f.razon_social || "proveedor"}?`)) return;
-    await supabase.from("obra_asignaciones").delete().eq("factura_id", f.id);
-    await supabase.from("obra_facturas").delete().eq("id", f.id);
+  // ANULAR, NO BORRAR (Hernán, 28/11/2026: «no veo por qué se debería borrar
+  // una carga»). Queda a la vista con su TR y deja de sumar; se puede volver a
+  // contar. En una planilla cerrada, o si nació en caja chica o en el rol, no
+  // se puede desde acá, y se dice por qué.
+  async function anular(f) {
+    const se = puedeAnularse(f, { planilla: planillas.find(p => p.id === f.planilla_id) || null, pagos });
+    if (!se.ok) { window.alert(se.motivo); return; }
+    const motivo = pedirMotivo(f);
+    if (motivo == null) return;
+    const r = await anularFactura(f, motivo, currentUser);
+    if (r.error) { window.alert(r.error); return; }
     onCambio();
   }
 
@@ -139,7 +148,7 @@ export default function PanelFacturas({ obra, rubros, actividades = [], planilla
         ) : delPeriodo.map(f => (
           <FilaFactura key={f.id} f={f} asignado={asignadasPorFactura[f.id] || 0}
             onYaEsGasto={yaEsGasto}
-            onEditar={() => setModal({ factura: f })} onEliminar={() => eliminar(f)} />
+            onEditar={() => setModal({ factura: f })} onEliminar={() => anular(f)} />
         ))}
       </div>
 

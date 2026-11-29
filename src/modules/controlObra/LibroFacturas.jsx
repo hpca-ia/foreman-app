@@ -2,6 +2,9 @@ import { useEffect, useState, useMemo } from "react";
 import { Search, FileSpreadsheet, X } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
+import { puedeAnularse } from "../../lib/queCambio";
+import { anularFactura, reactivarFactura, pedirMotivo } from "./anular";
+import Traza from "../../components/Traza";
 import Button from "../../components/ui/Button";
 import { exportarExcel } from "../../lib/exportar";
 import { fmt, resumenPlanilla, TIPOS_GASTO } from "./calculos";
@@ -25,7 +28,8 @@ import { trUnidas } from "../../lib/origenes";
 const pelado = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 const tipoLabel = id => TIPOS_GASTO.find(t => t.id === id)?.label || id || "—";
 
-export default function LibroFacturas({ obra, rubros, actividades = [], planillas, facturas, asignaciones, pagos = [], currentUser, onCambio, porRubro = {}, sueltasAlEntrar = false, claseAlEntrar = null, textoAlEntrar = "" }) {
+export default function LibroFacturas({ obra, rubros, actividades = [], planillas, facturas, asignaciones, pagos = [], currentUser, onCambio, porRubro = {}, sueltasAlEntrar = false, claseAlEntrar = null, textoAlEntrar = "", anuladas = [] }) {
+  const [verAnuladas, setVerAnuladas] = useState(false);
   const [alcance, setAlcance] = useState("todo");        // todo | sin | id de planilla
   const [proveedor, setProveedor] = useState("");
   const [tipo, setTipo] = useState("");
@@ -123,10 +127,31 @@ export default function LibroFacturas({ obra, rubros, actividades = [], planilla
 
   function limpiar() { setProveedor(""); setTipo(""); setRubro(""); setTexto(""); setSoloSueltas(false); setSoloCaja(false); setSoloBodega(false); setSoloClase(null); }
 
-  async function eliminar(f) {
-    if (!window.confirm(`¿Eliminar la factura ${f.numero_factura || ""} de ${f.razon_social || "proveedor"}?`)) return;
-    await supabase.from("obra_asignaciones").delete().eq("factura_id", f.id);
-    await supabase.from("obra_facturas").delete().eq("id", f.id);
+  // ANULAR, NO BORRAR (Hernán, 28/11/2026: «no veo por qué se debería borrar
+  // una carga»). Queda a la vista con su TR y deja de sumar; se puede volver a
+  // contar. En una planilla cerrada, o si nació en caja chica o en el rol, no
+  // se puede desde acá, y se dice por qué.
+  async function anular(f) {
+    const se = puedeAnularse(f, { planilla: planillas.find(p => p.id === f.planilla_id) || null, pagos });
+    if (!se.ok) { window.alert(se.motivo); return; }
+    const motivo = pedirMotivo(f);
+    if (motivo == null) return;
+    const r = await anularFactura(f, motivo, currentUser);
+    if (r.error) { window.alert(r.error); return; }
+    onCambio();
+  }
+
+  // Y VOLVER A CONTARLA. En una planilla cerrada tampoco: le cambiaría el número.
+  async function volverAContar(f) {
+    const pl = planillas.find(p => p.id === f.planilla_id);
+    if (pl?.estado === "cerrada") {
+      window.alert(`Está en ${pl.nombre || `la planilla N° ${pl.numero}`}, que está cerrada. Para volver a contarla hay que reabrir la planilla.`);
+      return;
+    }
+    if (!window.confirm(`¿Volver a contar el documento de ${f.razon_social || "proveedor"} por $${fmt(f.total)}?\n\n`
+      + "Vuelve a sumar en la obra y en su planilla. Si estaba enganchado a una orden de compra, hay que engancharlo de nuevo.")) return;
+    const r = await reactivarFactura(f, currentUser);
+    if (r.error) { window.alert(r.error); return; }
     onCambio();
   }
 
@@ -313,9 +338,40 @@ export default function LibroFacturas({ obra, rubros, actividades = [], planilla
             onYaEsGasto={yaEsGasto}
             // La planilla ya la dice la traza (PL2); sin traza, se dice acá.
             extra={[alcance === "todo" && !f._traza?.planilla && nombrePlanilla(f.planilla_id), ...(destinosDe[f.id] || [])].filter(Boolean).join(" · ")}
-            onEditar={() => setModal({ factura: f })} onEliminar={() => eliminar(f)} />
+            onEditar={() => setModal({ factura: f })} onEliminar={() => anular(f)} />
         ))}
       </div>
+
+      {/* LAS ANULADAS, A LA VISTA (Hernán, 28/11/2026: «no veo por qué se
+          debería borrar una carga»). No suman en ningún total; dicen quién las
+          anuló, cuándo y por qué, y se pueden volver a contar. */}
+      {anuladas.length > 0 && (
+        <div className="facturas-anuladas" style={{ marginTop: 14 }}>
+          <button onClick={() => setVerAnuladas(v => !v)}
+            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 12, fontWeight: 600, color: colors.inkSoft }}>
+            {verAnuladas ? "▾" : "▸"} Anuladas · {anuladas.length} <span style={{ fontWeight: 400, color: colors.muted }}>— no suman en ningún total</span>
+          </button>
+          {verAnuladas && anuladas.map(f => (
+            <div key={f.id} className="factura-anulada" style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 12px", marginTop: 6,
+              background: colors.neutralSoft, borderRadius: colors.radiusSm }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12.5, color: colors.muted, textDecoration: "line-through" }}>
+                  {f.razon_social || "Sin proveedor"}{f.numero_factura ? ` #${f.numero_factura}` : ""} · ${fmt(Math.abs(Number(f.total) || 0))} · {f.fecha}
+                </div>
+                {f._traza && <div style={{ marginTop: 2 }}><Traza t={f._traza} /></div>}
+                <div style={{ fontSize: 11, color: colors.inkSoft, marginTop: 2, overflowWrap: "anywhere" }}>
+                  Anulada{f.anulada_nombre ? ` por ${f.anulada_nombre}` : ""}
+                  {f.anulada_at ? ` el ${new Date(f.anulada_at).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" })}` : ""}: {f.anulada_motivo || "sin motivo"}
+                </div>
+              </div>
+              <button onClick={() => volverAContar(f)}
+                style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11.5, color: colors.brand, textDecoration: "underline", whiteSpace: "nowrap" }}>
+                volver a contar
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       {modal && (
         // Se edita dentro de su propia planilla: pasarle otra la movería de período.

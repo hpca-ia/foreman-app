@@ -29,8 +29,16 @@ const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDat
 const num = v => (Math.round(v * 100) / 100).toLocaleString("es-EC");
 const caja = { background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 10, padding: "12px 14px", marginBottom: 12 };
 
-export default function PanelComprado({ obra, facturas = [], onCambio }) {
-  const [renglones, setRenglones] = useState([]);
+export default function PanelComprado({ obra, facturas = [], onCambio , anuladas = []}) {
+  // Los renglones como vienen de la base; los de un documento anulado no
+  // cuentan (migración 204): lo que se anuló no se compró dos veces.
+  const [renglonesLeidos, setRenglones] = useState([]);
+  const idsAnuladas = anuladas.map(f => f.id).join(",");
+  const renglones = useMemo(() => {
+    if (!idsAnuladas) return renglonesLeidos;
+    const fuera = new Set(idsAnuladas.split(",").map(Number));
+    return renglonesLeidos.filter(r => !fuera.has(Number(r.factura_id)));
+  }, [renglonesLeidos, idsAnuladas]);
   const [sinTablas, setSinTablas] = useState(false);
   const [gente, setGente] = useState({ total: 0, activos: 0 });
   const [cargando, setCargando] = useState(true);
