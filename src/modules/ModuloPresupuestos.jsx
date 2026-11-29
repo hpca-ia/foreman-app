@@ -18,6 +18,7 @@ import { RESPUESTAS_VACIAS, faltanRespuestas, unidadParaBase } from "../lib/preg
 import CotizacionPanel from "./CotizacionPanel";
 // La matriz para comparar las cotizaciones de varias empresas antes de que entren.
 import MatrizCotizaciones from "./presupuestos/MatrizCotizaciones";
+import ActualizarDesdeExcel from "./presupuestos/ActualizarDesdeExcel";
 import { rubrosDeLaBase, pedidoDeEmparejar, emparejar } from "./presupuestos/llenarBase";
 import ExportarPresupuesto from "./presupuestos/ExportarPresupuesto";
 import ImportarObra from "./controlObra/ImportarObra";
@@ -114,6 +115,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const [showAdminBD, setShowAdminBD] = useState(false);
   // Comparando cotizaciones: la matriz ocupa el lugar del presupuesto.
   const [comparando, setComparando] = useState(false);
+  // Una versión nueva del Excel que alimenta el presupuesto (versionesDelExcel.js).
+  const [actualizandoExcel, setActualizandoExcel] = useState(false);
   const [form, setForm] = useState({ nombre:"", cliente_id:"", cliente_nombre:"", lead_id:"", honorarios_pct:0, iva_pct:12, notas:"" });
   // Los proyectos, para que el presupuesto cuelgue de uno y se vea desde ahí.
   const [proyectos, setProyectos] = useState([]);
@@ -310,6 +313,64 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const fallo = res.find(r => r.error);
     if (fallo) { alert("No se pudieron actualizar todos los precios: " + fallo.error.message); return; }
     setItems(nuevos); recalcTotales(nuevos); setEligiendoPrecio(null);
+  }
+
+  // UNA VERSIÓN NUEVA DEL EXCEL QUE ALIMENTA EL PRESUPUESTO (Hernán,
+  // 28/11/2026: «que vuelva a leer otra versión y se actualicen rubros,
+  // cantidades y precios e ingresen nuevos rubros»). Qué cambia lo decidió
+  // planDeLaVersion() con lo que se marcó; acá solo se escribe.
+  //
+  //   actualizar  [{ id, campos, mover }]  rubros que ya estaban; `mover`: pasa a otro capítulo
+  //   entran      [{ capitulo, campos }]   al final de su capítulo; uno nuevo va al final
+  //   quitar      [id]
+  // @returns el error, o null si entró todo.
+  async function aplicarVersionDelExcel({ actualizar = [], entran = [], quitar = [] } = {}) {
+    if (!presupuestoActivo) return "No hay un presupuesto abierto.";
+    const pid = presupuestoActivo.id;
+    const sin205 = e => (/fuente_/.test(e?.message || "") ? "Para actualizar desde Excel falta correr la migración 205 en Supabase." : null);
+    const fallo = e => { fetchItems(pid); return sin205(e) || "No se pudo escribir todo en el presupuesto: " + e.message; };
+    let lista = itemsRef.current;
+    let caps = [...capitulosActivos];
+    const capituloDe = nombre => {
+      let c = caps.find(x => x.nombre === nombre);
+      if (!c) { c = { nombre, orden: Math.max(0, ...caps.map(x => Number(x.orden) || 0)) + 1 }; caps = [...caps, c]; }
+      return c;
+    };
+    const ultimoDe = (nombre, capOrden) => Math.max(capOrden * 1000 - 1, ...lista.filter(i => i.capitulo === nombre).map(i => Number(i.orden) || 0));
+
+    // 1. Lo que ya estaba. Si pasa a otro capítulo, va al final de ese.
+    const cambios = actualizar.map(u => {
+      if (!u.mover) return u;
+      const c = capituloDe(u.mover);
+      const orden = ultimoDe(u.mover, c.orden) + 1;
+      lista = lista.map(i => (i.id === u.id ? { ...i, capitulo: u.mover, orden } : i));
+      return { ...u, campos: { ...u.campos, orden } };
+    });
+    for (let k = 0; k < cambios.length; k += 40) {
+      const res = await Promise.all(cambios.slice(k, k + 40).map(u => supabase.from("presupuesto_items").update(u.campos).eq("id", u.id)));
+      const mal = res.find(r => r.error);
+      if (mal) return fallo(mal.error);
+    }
+    // 2. Lo que entra, al final de su capítulo.
+    for (const capN of [...new Set(entran.map(x => x.capitulo))]) {
+      const c = capituloDe(capN);
+      const ultimo = ultimoDe(capN, c.orden);
+      const { data, error } = await supabase.from("presupuesto_items")
+        .insert(entran.filter(x => x.capitulo === capN).map((x, k) => ({ presupuesto_id: pid, ...x.campos, orden: ultimo + 1 + k }))).select();
+      if (error) return fallo(error);
+      lista = [...lista, ...(data || [])];
+    }
+    // 3. Lo que ya no viene y se quitó.
+    if (quitar.length) {
+      const { error } = await supabase.from("presupuesto_items").delete().in("id", quitar);
+      if (error) return fallo(error);
+    }
+    // Los capítulos nuevos, guardados: si no, al recargar reaparecen al final.
+    if (caps.length !== capitulosActivos.length) { setCapitulosActivos(caps); await guardarCapitulos(caps, pid); }
+    await fetchItems(pid);
+    const { data: frescos } = await supabase.from("presupuesto_items").select("id,total").eq("presupuesto_id", pid);
+    if (frescos) await recalcTotales(frescos);
+    return null;
   }
 
   // LO ELEGIDO EN LA MATRIZ DE COTIZACIONES ALIMENTA EL PRESUPUESTO (Hernán,
@@ -1610,6 +1671,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               style={{background:comparando?"var(--brand)":"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:comparando?"#fff":"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>
               {comparando?"← Volver al presupuesto":"Comparar cotizaciones"}</button>}
             {!bloqueado&&puedeEditar&&!comparando&&<button onClick={()=>document.getElementById("cotiz-input").click()} style={{background:"var(--brand-soft)",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--brand)",fontSize:12,fontWeight:600,cursor:"pointer"}}>🤖 Subir cotización</button>}
+            {!bloqueado&&puedeEditar&&!comparando&&presupuestoActivo&&<button className="abrir-actualizar-desde-excel" onClick={()=>setActualizandoExcel(true)}
+              title="Subir una versión nueva del Excel: FOREMAN muestra qué cambia, qué entra y qué ya no viene, y elegís qué se acepta"
+              style={{background:"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Actualizar desde Excel</button>}
             {puedeEditar&&<button onClick={()=>setPasarABase(true)} disabled={items.length===0}
               title={presupuestoActivo?.en_base_at?`Pasado a la base el ${new Date(presupuestoActivo.en_base_at).toLocaleDateString("es-EC")}`:"Cuando lo des por bueno: sus precios entran a la base de rubros"}
               style={{background:"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>
@@ -1629,6 +1693,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       {exportar&&presupuestoActivo&&<ExportarPresupuesto presupuesto={presupuestoActivo} capitulos={capitulosActivos} items={items} currentUser={currentUser}
         onCerrar={()=>setExportar(false)}
         onGuardado={e=>{setPresupuestoActivo(p=>({...p,exportacion:e}));setPresupuestos(ps=>ps.map(p=>p.id===presupuestoActivo.id?{...p,exportacion:e}:p));}}/>}
+      {actualizandoExcel&&presupuestoActivo&&<ActualizarDesdeExcel presupuesto={presupuestoActivo} items={items} currentUser={currentUser}
+        onCerrar={()=>{setActualizandoExcel(false);setArchivosVersion(v=>v+1);}} onAplicar={aplicarVersionDelExcel}/>}
       <input id="cotiz-input" type="file" accept="image/*,.pdf,.xlsx,.xls" onChange={leerCotizacion} style={{display:"none"}}/>
 
       {comparando&&presupuestoActivo&&!showAdminBD&&(
@@ -2304,6 +2370,16 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                 style={{display:"inline-flex",alignItems:"center",gap:4,margin:"3px 4px 1px",padding:"2px 7px",borderRadius:6,
                                   background:"var(--brand-soft)",border:"1px solid var(--border)",fontSize:11,color:"var(--brand)",lineHeight:1.35,maxWidth:"100%"}}>
                                 <span style={{overflowWrap:"anywhere"}}>{notaDelProveedor(item)}</span>
+                              </div>
+                            )}
+                            {/* CUÁL QUEDÓ cuando el Excel y FOREMAN no coincidían (Hernán,
+                                28/11/2026: «siempre con una nota de cuál se eligió abajo
+                                del rubro»). Interna, como la del proveedor. */}
+                            {item.fuente_nota&&(
+                              <div className="nota-de-la-version" title="Solo lo ve el equipo: no sale en el PDF del cliente."
+                                style={{display:"flex",alignItems:"flex-start",gap:4,margin:"3px 4px 1px",padding:"2px 7px",borderRadius:6,
+                                  background:"var(--neutral-soft)",border:"1px solid var(--border)",fontSize:11,color:"var(--ink-soft)",lineHeight:1.35}}>
+                                <span style={{flexShrink:0}}>↻</span><span style={{overflowWrap:"anywhere"}}>{item.fuente_nota}</span>
                               </div>
                             )}
                             {/* Lo que hay que advertir de este rubro: que es

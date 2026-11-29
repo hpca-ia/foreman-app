@@ -248,7 +248,11 @@ export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = f
   const esTotal = r => !esSubtotal(r) && /\btotal(es)?\b/i.test(r.linea) && !r.unidad;
   const esIva = r => /\biva\b/i.test(r.linea) && !r.cant && !r.unidad;
   // Rubro sin precio todavía: descripción y unidad, sin total y sin cantidad × precio.
-  const esPendiente = r => conPendientes && !!r.desc && !!r.unidad && !r.total && !(r.cant && r.precio) && !esSubtotal(r) && !esIva(r);
+  // Con la descripción en SU columna: el cuadro de áreas del pie —«AREA VERDE
+  // 6.499,45», «CAMINERIAS 582», «TOTAL 11.167,10»— tiene el texto donde va la
+  // unidad y el área donde va la cantidad, y entraba como tres rubros en $0
+  // (Presupuesto base Casa Machala REV, 28/11/2026).
+  const esPendiente = r => conPendientes && r.descPropia && !!r.desc && !!r.unidad && !r.total && !(r.cant && r.precio) && !esSubtotal(r) && !esIva(r);
   const ultimoRubro = leidas.reduce((u, r, k) => (esRubro(r) || (r.unidad && r.total) || esPendiente(r) ? k : u), -1);
 
   // ¿Un título sin código entero es un capítulo nuevo o un subtítulo? No se

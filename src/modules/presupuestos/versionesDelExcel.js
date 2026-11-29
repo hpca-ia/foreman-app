@@ -1,0 +1,358 @@
+// LAS VERSIONES DE UN EXCEL QUE ALIMENTA UN PRESUPUESTO.
+//
+// Hernán, 28/11/2026: «Me prepararon un presupuesto en Excel... es parte de la
+// construcción de un presupuesto... eventualmente me van a actualizar el
+// mismo. Quiero poder hacer que vuelva a leer otra versión y se actualicen
+// rubros, cantidades y precios e ingresen nuevos rubros... verificar
+// diferencias, aceptarlas y así ir construyendo el presupuesto».
+//
+// Lo que definió él sobre la maqueta:
+//   · sirve para cualquier presupuesto («indistinto»);
+//   · si un rubro se cambió en FOREMAN y el Excel trae otro valor, se ven los
+//     dos, y siempre queda una nota debajo del rubro de cuál se eligió.
+//   · El Excel trae costo o precio final: se pregunta con la primera versión y
+//     las siguientes lo recuerdan (propuesto el 28/11 y aceptado con «dale»).
+//
+// Acá no se lee ni se escribe la base: se decide qué cambia. Leer el Excel es
+// del lector de siempre (leerPresupuesto.js); escribir, de la pantalla.
+//
+// CÓMO SE RECONOCE UN RUBRO ENTRE VERSIONES. Por su capítulo y su descripción,
+// y nunca por su número: entre una versión y otra se renumeran. En los Excel
+// de Casa Machala, 247 de 282 rubros cambiaron de número del 20 al 21 de
+// octubre. Si la misma descripción se repite en un capítulo, cuenta el orden.
+//
+// LO QUE SE RECUERDA DE CADA RUBRO (migración 205):
+//   fuente_id       de qué Excel vino
+//   fuente_llave    capítulo | descripción | vez, como se reconoce
+//   fuente_valores  lo último que dijo el Excel de él, se haya aceptado o no
+//   fuente_nota     cuál se eligió cuando el Excel y FOREMAN no coincidían
+//
+// Con fuente_valores se sabe qué cambió el Excel y qué se cambió a mano: si el
+// Excel dice lo mismo que la vez pasada, no hay nada que preguntar aunque en
+// FOREMAN diga otra cosa. Y lo que se dijo que no, no se vuelve a preguntar
+// mientras el Excel lo traiga igual.
+
+import { normalizarUnidad, etiquetaUnidad } from "../../lib/unidades.js";
+
+/** El capítulo de los cargos del pie (imprevistos, honorarios), el mismo de «Desde Excel». */
+export const CAP_CARGOS = "HONORARIOS Y CARGOS";
+
+const n = v => Number(v) || 0;
+const r2 = v => Math.round(n(v) * 100) / 100;
+const texto = v => String(v ?? "").trim();
+const llano = s => texto(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const unidadDe = u => normalizarUnidad(u).canon || texto(u);
+const plata = v => n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cant = v => n(v).toLocaleString("es-EC", { maximumFractionDigits: 4 });
+
+const base = (capitulo, descripcion) => `${llano(capitulo)}|${llano(descripcion)}`;
+
+/**
+ * Los renglones del Excel como los va a tener el presupuesto: sin IVA, como
+ * «Desde Excel». Cada uno con su llave.
+ *
+ * @param r     lo que devuelve interpretarPresupuesto / interpretarVariasHojas
+ * @param hojas los nombres de las hojas del libro: al pie de una hoja suele
+ *              haber un cuadro con el total de cada una («CASA PRINCIPAL
+ *              7.763.442,49», «WELLNESS 596.180,16»), y el lector lo toma por
+ *              cargos. No son plata de esta obra: son las otras hojas.
+ */
+export function renglonesDeLaLectura(r, { hojas = [] } = {}) {
+  const iva = r?.ivaPorFila != null ? n(r.ivaPorFila) : null;
+  const f = iva != null ? 1 + iva / 100 : 1;
+  const sonHojas = new Set(hojas.map(llano).filter(Boolean));
+  const lineas = [];
+  for (const x of r?.rubros || []) {
+    if (!texto(x.descripcion)) continue;
+    // El lector deja el precio sin IVA; el total puede traerlo.
+    const precio = n(x.precio_unitario);
+    const cantidad = n(x.cantidad);
+    lineas.push({
+      capitulo: texto(x.capitulo) || "SIN CAPÍTULO", descripcion: texto(x.descripcion), unidad: unidadDe(x.unidad),
+      cantidad, precio, total: cantidad > 0 && precio > 0 ? r2(cantidad * precio) : r2(n(x.total) / f),
+      hoja: x.hoja || null, fila: x.fila ?? null, codigo: texto(x.codigo), pendiente: !!x.pendiente,
+      nota: texto(x.nota) || null, extra: !!x.extra,
+    });
+  }
+  for (const c of r?.cargos || []) {
+    if (!texto(c.descripcion) || sonHojas.has(llano(c.descripcion))) continue;
+    const t = r2(n(c.total) / f);
+    lineas.push({ capitulo: CAP_CARGOS, descripcion: texto(c.descripcion), unidad: "glb", cantidad: 1, precio: t, total: t,
+      hoja: c.hoja || null, fila: c.fila ?? null, codigo: "", cargo: true });
+  }
+  const vistos = new Map();
+  return lineas.map(l => {
+    const b = base(l.capitulo, l.descripcion);
+    const k = (vistos.get(b) || 0) + 1;
+    vistos.set(b, k);
+    return { ...l, llave: `${b}|${k}` };
+  });
+}
+
+/** El precio que se compara: el costo si el Excel trae costo, el precio final si no. */
+export const precioEnForeman = (item, trae) =>
+  (trae === "costo" ? (n(item?.precio_base) > 0 ? n(item.precio_base) : n(item?.precio_unitario)) : n(item?.precio_unitario));
+
+const igual = (campo, a, b) => (campo === "unidad" || campo === "capitulo" ? llano(a) === llano(b) : r2(a) === r2(b));
+const vacio = (campo, v) => (campo === "unidad" || campo === "capitulo" ? !texto(v) : !n(v));
+
+/** Los valores del Excel que se recuerdan con el rubro. */
+const valoresDe = l => ({ capitulo: l.capitulo, descripcion: l.descripcion, unidad: l.unidad, cantidad: r2(l.cantidad), precio: r2(l.precio) });
+
+/**
+ * QUÉ CAMBIA, comparando el Excel con el presupuesto.
+ *
+ * @param items      los rubros del presupuesto
+ * @param fuenteId   el Excel del que es esta versión, o null si es el primero
+ * @param lineas     renglonesDeLaLectura()
+ * @param trae       "costo" | "final"
+ * @param yaNo       lo que se dijo que no en versiones anteriores de este Excel: [{ llave, valores }]
+ * @returns { filas, iguales, igualesPorCap, sinTocar, deOtroExcel, yaDijisteQueNo }
+ *   cada fila: { tipo: "cambia" | "nuevo" | "quitado", linea?, item?, campos?, ligar?, mover? }
+ *   cada campo: { campo, foreman, excel, choque }
+ *   `ligar`: el rubro todavía no es de este Excel y se reconoce ahora.
+ */
+export function compararConElPresupuesto({ items = [], fuenteId = null, lineas = [], trae = "final", yaNo = [] } = {}) {
+  const deEste = fuenteId == null ? [] : items.filter(i => i.fuente_id != null && String(i.fuente_id) === String(fuenteId));
+  const libres = items.filter(i => i.fuente_id == null);
+  const deOtroExcel = items.length - deEste.length - libres.length;
+
+  // La llave de los rubros que no son de ningún Excel, en el orden en que están.
+  const ordenados = [...libres].sort((a, b) => n(a.orden) - n(b.orden));
+  const vistos = new Map();
+  const llaveLibre = new Map();
+  for (const i of ordenados) {
+    const b = base(i.capitulo, i.descripcion);
+    const k = (vistos.get(b) || 0) + 1;
+    vistos.set(b, k);
+    llaveLibre.set(`${b}|${k}`, i);
+  }
+  const porLlave = new Map(deEste.map(i => [texto(i.fuente_llave), i]));
+
+  const usados = new Set();
+  const pares = new Map();   // índice de línea → { item, ligar, mover }
+  // 1. Los de este Excel, por su llave.
+  lineas.forEach((l, k) => {
+    const i = porLlave.get(l.llave);
+    if (i && !usados.has(i.id)) { usados.add(i.id); pares.set(k, { item: i, ligar: false, mover: false }); }
+  });
+  // 2. Los que todavía no son de ningún Excel, por capítulo y descripción.
+  lineas.forEach((l, k) => {
+    if (pares.has(k)) return;
+    const i = llaveLibre.get(l.llave);
+    if (i && !usados.has(i.id)) { usados.add(i.id); pares.set(k, { item: i, ligar: true, mover: false }); }
+  });
+  // 3. Uno de este Excel que pasó a otro capítulo: la misma descripción, en otro lado.
+  lineas.forEach((l, k) => {
+    if (pares.has(k)) return;
+    const d = llano(l.descripcion);
+    const i = deEste.find(x => !usados.has(x.id) && llano(x.fuente_valores?.descripcion ?? x.descripcion) === d);
+    if (i) { usados.add(i.id); pares.set(k, { item: i, ligar: false, mover: true }); }
+  });
+
+  const dichoQueNo = new Map(yaNo.map(x => [x.llave, x.valores]));
+  const filas = [];
+  let iguales = 0, yaDijisteQueNo = 0;
+  const igualesPorCap = {};
+  lineas.forEach((l, k) => {
+    const par = pares.get(k);
+    if (!par) {
+      const antes = dichoQueNo.get(l.llave);
+      if (antes && ["cantidad", "precio", "unidad"].every(c => igual(c, antes[c], valoresDe(l)[c]))) { yaDijisteQueNo++; return; }
+      filas.push({ tipo: "nuevo", linea: l });
+      return;
+    }
+    const { item, ligar, mover } = par;
+    const previo = item.fuente_valores || null;
+    const enForeman = { cantidad: n(item.cantidad), precio: precioEnForeman(item, trae), unidad: texto(item.unidad), capitulo: texto(item.capitulo) };
+    const campos = [];
+    for (const campo of ["cantidad", "precio", "unidad", ...(mover ? ["capitulo"] : [])]) {
+      const excel = campo === "unidad" ? l.unidad : campo === "capitulo" ? l.capitulo : r2(l[campo]);
+      const foreman = enForeman[campo];
+      if (igual(campo, excel, foreman)) continue;
+      if (previo && previo[campo] !== undefined) {
+        // El Excel dice lo mismo que la vez pasada: lo que haya en FOREMAN se
+        // puso a mano, o ya se dijo que no. No hay nada que preguntar.
+        if (igual(campo, excel, previo[campo])) continue;
+        campos.push({ campo, foreman, excel, choque: !igual(campo, foreman, previo[campo]) });
+      } else {
+        // La primera vez: si en FOREMAN está vacío, el Excel lo llena; si ya
+        // tenía otra cosa, se ven los dos.
+        campos.push({ campo, foreman, excel, choque: campo !== "capitulo" && !vacio(campo, foreman) });
+      }
+    }
+    if (campos.length) filas.push({ tipo: "cambia", linea: l, item, campos, ligar, mover });
+    else {
+      iguales++;
+      igualesPorCap[l.capitulo] = (igualesPorCap[l.capitulo] || 0) + 1;
+      // Igual, pero hay que recordarlo con lo que dijo el Excel esta vez.
+      filas.push({ tipo: "igual", linea: l, item, ligar });
+    }
+  });
+  for (const i of deEste) if (!usados.has(i.id)) filas.push({ tipo: "quitado", item: i });
+  const sinTocar = libres.filter(i => !usados.has(i.id)).length;
+  return { filas, iguales, igualesPorCap, sinTocar, deOtroExcel, yaDijisteQueNo };
+}
+
+/** Lo que se elige de entrada: lo del Excel, salvo donde choca con lo de FOREMAN. */
+export function eleccionesDeEntrada(filas = []) {
+  return filas.map(f => ({
+    si: f.tipo !== "igual",
+    campos: Object.fromEntries((f.campos || []).filter(c => c.choque).map(c => [c.campo, "foreman"])),
+  }));
+}
+
+/** Lo que queda de un rubro con lo elegido. */
+function queda(f, e, trae) {
+  const actual = { cantidad: n(f.item.cantidad), precio: precioEnForeman(f.item, trae), unidad: texto(f.item.unidad), capitulo: texto(f.item.capitulo) };
+  const toma = {};
+  for (const c of f.campos || []) {
+    const delExcel = c.choque ? e?.campos?.[c.campo] === "excel" : !!e?.si;
+    if (delExcel) toma[c.campo] = c.excel;
+  }
+  return { ...actual, ...toma, toma };
+}
+
+/** El precio final y el total, con el costo o con el precio final. */
+function precioYTotal(item, cantidad, precio, trae) {
+  if (trae === "costo") {
+    const u = n(item?.utilidad_pct);
+    const pu = r2(precio * (1 + u / 100));
+    return { precio_base: r2(precio), precio_unitario: pu, total: r2(cantidad * pu) };
+  }
+  const baseAntes = n(item?.precio_base);
+  const pu = r2(precio);
+  // Como al escribir el precio final a mano: la base queda y la utilidad sale de las dos.
+  if (baseAntes > 0) return { precio_unitario: pu, utilidad_pct: Math.round((pu / baseAntes - 1) * 10000) / 100, total: r2(cantidad * pu) };
+  return { precio_unitario: pu, total: r2(cantidad * pu) };
+}
+
+/** Cuánto suman los rubros, antes y con lo elegido. */
+export function efectoEnPlata(filas = [], elecciones = [], trae = "final", items = []) {
+  const antes = r2(items.reduce((t, i) => t + n(i.total), 0));
+  let mueve = 0;
+  filas.forEach((f, k) => {
+    const e = elecciones[k];
+    if (f.tipo === "nuevo") { if (e?.si) mueve += f.linea.total; return; }
+    if (f.tipo === "quitado") { if (e?.si) mueve -= n(f.item.total); return; }
+    if (f.tipo !== "cambia") return;
+    const q = queda(f, e, trae);
+    if (!Object.keys(q.toma).length) return;
+    mueve += precioYTotal(f.item, q.cantidad, q.precio, trae).total - n(f.item.total);
+  });
+  return { antes, mueve: r2(mueve), despues: r2(antes + mueve) };
+}
+
+/** Cuánto mueve un renglón con lo elegido en él. */
+export const efectoDeLaFila = (f, e, trae = "final") => efectoEnPlata([f], [e], trae, []).mueve;
+
+/** ¿Este renglón cambia algo con lo elegido? */
+export function entraAlgo(f, e) {
+  if (f.tipo === "igual") return false;
+  if (f.tipo !== "cambia") return !!e?.si;
+  return (f.campos || []).some(c => (c.choque ? e?.campos?.[c.campo] === "excel" : !!e?.si));
+}
+
+const nombreCampo = { cantidad: "la cantidad", precio: "el precio", unidad: "la unidad", capitulo: "el capítulo" };
+const mostrar = (campo, v) => (campo === "precio" ? `$${plata(v)}` : campo === "cantidad" ? cant(v) : campo === "unidad" ? etiquetaUnidad(v) : texto(v));
+
+/**
+ * LA NOTA DE CUÁL SE ELIGIÓ, debajo del rubro (Hernán: «siempre con una nota
+ * de cuál se eligió abajo del rubro»). Solo donde el Excel y FOREMAN no
+ * coincidían: lo demás es el Excel, que es lo que se esperaba.
+ */
+export function notaDeLaEleccion(f, e, etiqueta) {
+  const choques = (f.campos || []).filter(c => c.choque);
+  if (!choques.length) return null;
+  const partes = choques.map(c => (e?.campos?.[c.campo] === "excel"
+    ? `quedó ${nombreCampo[c.campo]} del Excel, ${mostrar(c.campo, c.excel)}; en FOREMAN era ${mostrar(c.campo, c.foreman)}`
+    : `quedó ${nombreCampo[c.campo]} de FOREMAN, ${mostrar(c.campo, c.foreman)}; el Excel decía ${mostrar(c.campo, c.excel)}`));
+  return `${etiqueta}: ${partes.join(" · ")}.`;
+}
+
+/**
+ * LO QUE HAY QUE ESCRIBIR. Sin tocar la base: la pantalla lo escribe.
+ *
+ * @returns {
+ *   actualizar: [{ id, campos }]       rubros que ya están
+ *   entran:     [{ capitulo, campos }] rubros nuevos, al final de su capítulo
+ *   quitar:     [id]
+ *   noAceptados:[{ llave, valores }]   nuevos que se dijo que no, para no volver a preguntarlos
+ *   resumen
+ * }
+ */
+export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = "final", etiqueta = "Versión del Excel" } = {}) {
+  const actualizar = [], entran = [], quitar = [], noAceptados = [];
+  const cuenta = { cambian: 0, nuevos: 0, quitados: 0, iguales: 0, aceptados: 0, noAceptados: 0, choques: 0 };
+  const ligado = l => ({ fuente_id: fuenteId, fuente_llave: l.llave, fuente_valores: valoresDe(l) });
+  filas.forEach((f, k) => {
+    const e = elecciones[k] || {};
+    if (f.tipo === "igual") {
+      cuenta.iguales++;
+      const v = valoresDe(f.linea);
+      const yaEsta = !f.ligar && texto(f.item.fuente_llave) === f.linea.llave
+        && JSON.stringify(f.item.fuente_valores || null) === JSON.stringify(v);
+      if (!yaEsta) actualizar.push({ id: f.item.id, campos: ligado(f.linea) });
+      return;
+    }
+    if (f.tipo === "nuevo") {
+      cuenta.nuevos++;
+      if (!e.si) { cuenta.noAceptados++; noAceptados.push({ llave: f.linea.llave, valores: valoresDe(f.linea) }); return; }
+      cuenta.aceptados++;
+      const l = f.linea;
+      entran.push({
+        capitulo: l.capitulo,
+        campos: {
+          capitulo: l.capitulo, descripcion: l.descripcion, unidad: l.unidad, cantidad: r2(l.cantidad), utilidad_pct: 0,
+          ...(trae === "costo" ? { precio_base: r2(l.precio), precio_unitario: r2(l.precio) } : { precio_unitario: r2(l.precio) }),
+          total: r2(l.total),
+          ...(l.nota ? { nota: l.nota } : {}), ...(l.extra ? { extra: true } : {}),
+          ...ligado(l),
+        },
+      });
+      return;
+    }
+    if (f.tipo === "quitado") {
+      cuenta.quitados++;
+      if (e.si) { cuenta.aceptados++; quitar.push(f.item.id); return; }
+      // Se queda: deja de ser del Excel, para que no se vuelva a preguntar.
+      cuenta.noAceptados++;
+      actualizar.push({ id: f.item.id, campos: { fuente_id: null, fuente_llave: null, fuente_valores: null,
+        fuente_nota: `${etiqueta}: ya no venía en el Excel y se dejó.` } });
+      return;
+    }
+    // Cambia.
+    cuenta.cambian++;
+    const choques = f.campos.filter(c => c.choque).length;
+    cuenta.choques += choques;
+    const q = queda(f, e, trae);
+    const tomados = Object.keys(q.toma);
+    if (tomados.length) cuenta.aceptados++; else cuenta.noAceptados++;
+    const campos = { ...ligado(f.linea) };
+    if ("cantidad" in q.toma || "precio" in q.toma) Object.assign(campos, { cantidad: q.cantidad, ...precioYTotal(f.item, q.cantidad, q.precio, trae) });
+    if ("unidad" in q.toma) campos.unidad = q.unidad;
+    if ("capitulo" in q.toma) campos.capitulo = q.capitulo;
+    const nota = notaDeLaEleccion(f, e, etiqueta);
+    if (nota) campos.fuente_nota = nota;
+    actualizar.push({ id: f.item.id, campos, mover: "capitulo" in q.toma ? q.capitulo : null });
+  });
+  return { actualizar, entran, quitar, noAceptados, resumen: cuenta };
+}
+
+/**
+ * ¿CUADRA EL EXCEL? Lo que dijo el lector, para verlo antes de comparar: las
+ * hojas que leyó, lo que sumó cada una contra lo que el Excel dice, y los
+ * errores de sumas que encontró.
+ */
+export function cuadreDeLaLectura(r, { afuera = [] } = {}) {
+  const errores = (r?.advertencias || []).filter(a => a.nivel === "error").map(a => ({ texto: a.titulo, hoja: a.hoja || null, filas: (a.filas || []).slice(0, 4) }));
+  const hojas = (r?.hojas || []).map(h => ({ nombre: h.nombre, rubros: h.rubros, suma: h.total, escrito: h.declarado,
+    cuadra: h.declarado != null ? Math.abs(n(h.total) - n(h.declarado)) <= 1 : null }));
+  return { errores, hojas, afuera, ok: !errores.length };
+}
+
+/** Cómo se nombra una versión en las notas: «Versión 2 (28/11)». */
+export function etiquetaDeVersion(numero, fecha = new Date()) {
+  const d = new Date(fecha);
+  return `Versión ${numero} (${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")})`;
+}
