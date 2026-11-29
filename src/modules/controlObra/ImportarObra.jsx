@@ -336,7 +336,15 @@ export default function ImportarObra({ currentUser, onVolver, onCreada, destino 
 
   // Contra el Excel: los rubros contra su SUBTOTAL; rubros + cargos (+ su línea
   // de IVA, si tenía) contra su TOTAL. Con las decisiones ya aplicadas.
-  const difSubtotal = control?.subtotal != null ? sumaRubros - control.subtotal : null;
+  // Con el IVA en cada fila, el SUBTOTAL del Excel puede ser la suma sin IVA
+  // (con o sin los cargos): si da así, cuadra (leerPresupuesto.js, revisar).
+  const fIvaFila = ivaPorFila != null ? 1 + n(ivaPorFila) / 100 : null;
+  const difSubtotal = control?.subtotal == null ? null : (() => {
+    const d = sumaRubros - control.subtotal;
+    if (fIvaFila == null || Math.abs(d) <= 1) return d;
+    const sinIva = [sumaRubros / fIvaFila, (sumaRubros + sumaTodosCargos) / fIvaFila].map(x => x - control.subtotal).find(x => Math.abs(x) <= 1);
+    return sinIva ?? d;
+  })();
   const difTotal = control?.total != null ? sumaRubros + sumaTodosCargos + (control.iva?.total || 0) - control.total : null;
 
   async function crearObra() {

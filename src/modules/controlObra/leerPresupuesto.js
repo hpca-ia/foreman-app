@@ -151,7 +151,7 @@ export function precioQueCuadra(filasTodas, m) {
  */
 export const mapaQueCuadra = (filasTodas, m) => mapeoQueCuadra(filasTodas, m, { clavePrecio: "col_precio" });
 
-export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = false, respetarMapa = false, bloque: bloqueInicial = null, ivaForzado = null } = {}) {
+export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = false, respetarMapa = false, bloque: bloqueInicial = null, ivaForzado = null, hojasDelLibro = [] } = {}) {
   // `respetarMapa` salta el saneo automático: lo usa quien corrige la lectura
   // a mano desde la pantalla. El saneo existe para cuando NOVA se equivoca,
   // pero si la persona está mirando su propio Excel y dice de qué columna sale
@@ -254,6 +254,25 @@ export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = f
   // (Presupuesto base Casa Machala REV, 28/11/2026).
   const esPendiente = r => conPendientes && r.descPropia && !!r.desc && !!r.unidad && !r.total && !(r.cant && r.precio) && !esSubtotal(r) && !esIva(r);
   const ultimoRubro = leidas.reduce((u, r, k) => (esRubro(r) || (r.unidad && r.total) || esPendiente(r) ? k : u), -1);
+  // PARA EL SUBTOTAL, DÓNDE TERMINAN LOS RUBROS DE VERDAD: un global cuenta
+  // solo con la descripción en su columna, igual que para leerlo como rubro.
+  // El cuadro de áreas del pie —«AREA VERDE 6.499,45 · CASA PRINCIPAL SIN IVA
+  // 6.750.819,56»— tiene unidad y total en esas columnas y corría el final
+  // hasta abajo: el SUBTOTAL de la hoja quedaba «en medio» y no se comparaba
+  // con nada (Presupuesto base Casa Machala, 28/11/2026). Solo para eso: dónde
+  // empiezan los cargos se sigue contando como siempre, porque en otras
+  // planillas esas filas protegen al total del pie de pasar por un cargo.
+  const ultimoRubroPropio = leidas.reduce((u, r, k) => (esRubro(r) || (r.unidad && r.total && r.descPropia) || esPendiente(r) ? k : u), -1);
+  // EL RESUMEN DE LAS HOJAS AL PIE. Un libro de varias hojas suele cerrar una
+  // de ellas con el total de cada una —«CASA PRINCIPAL 7.763.442,49 · WELLNESS
+  // 596.180,16 · SERVICIOS 375.218,04 · TOTAL CON IVA 8.734.840,69»—. Eso no es
+  // plata de esta hoja: entraba como tres cargos y como su TOTAL, y la hoja
+  // «no cuadraba» por ocho millones.
+  const nombreDeHoja = t => texto(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/\b(sin|con)\s+iva\b.*$/, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const lasHojas = new Set(hojasDelLibro.map(nombreDeHoja).filter(Boolean));
+  const esDelResumenDeHojas = r => lasHojas.size > 1 && !r.descPropia && lasHojas.has(nombreDeHoja(r.desc));
+  let enResumenDeHojas = false;
 
   // ¿Un título sin código entero es un capítulo nuevo o un subtítulo? No se
   // puede confiar en su numeración: hay Excel que titulan "11.10 INSTALACIONES
@@ -367,7 +386,7 @@ export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = f
     if (r.cant && r.precio && r.totalVacio) return omitidas.push({ descripcion: r.desc, codigo: r.codigo, fila: r.fila, motivo: "sin_total", cant: r.cant, precio: r.precio, unidad: r.unidad, capitulo: cap?.nombre || "SIN CAPÍTULO" });
 
     if (esSubtotal(r)) {
-      if (k > ultimoRubro || /general/i.test(r.linea)) { if (r.total) subtotalExcel = r.total; }
+      if (k > ultimoRubroPropio || /general/i.test(r.linea)) { if (r.total) subtotalExcel = r.total; }
       // El subtotal de un bloque entero cae en medio del presupuesto y no es
       // el del capítulo que se está leyendo: si no se parece a lo que ese
       // capítulo lleva sumado, es de otra cosa y tomarlo por suyo inventaba
@@ -378,7 +397,7 @@ export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = f
     }
     // Un total con nombre cierra su bloque: lo que viene después ya no es de
     // la casa de seguridad ni de las caballerizas.
-    if (esTotal(r)) { if (r.total) totalExcel = r.total; bloque = bloqueInicial; return; }
+    if (esTotal(r)) { if (r.total && !enResumenDeHojas) totalExcel = r.total; bloque = bloqueInicial; return; }
     if (esIva(r)) {
       if (r.total) {
         const pct = (r.linea.match(/(\d+(?:[.,]\d+)?)\s*%/) || [])[1];
@@ -393,6 +412,7 @@ export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = f
     // es un monto. Si tiene cantidad y la descripción no salió de su columna,
     // es el cuadro de áreas y no es plata de esta obra.
     if (k > ultimoRubro) {
+      if (esDelResumenDeHojas(r)) { enResumenDeHojas = true; return; }
       if (r.total && (r.descPropia || !r.cant)) cargos.push({ descripcion: r.desc, total: r.total, fila: r.fila });
       // Una fila medida —con unidad y cantidad— que no tiene plata no es un
       // cargo ni es nada: se estaba cayendo en silencio. Es justo la que hay
@@ -460,7 +480,7 @@ export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = f
     .filter(c => c.declarado != null && Math.abs((porCap[c.nombre] || 0) - c.declarado) > 1)
     .map(c => ({ capitulo: c.nombre, excel: c.declarado, importado: porCap[c.nombre] || 0 }));
 
-  const advertencias = revisar({ rubros, omitidas, cargos, capitulos: conRubros, subtotalExcel, totalExcel, ivaExcel, sumaRubros: sumaRubrosExcel, sumaCargos, descuadres, ivaEnFilas: m.ivaEnFilas, usarPrefijos });
+  const advertencias = revisar({ rubros, omitidas, cargos, capitulos: conRubros, subtotalExcel, totalExcel, ivaExcel, sumaRubros: sumaRubrosExcel, sumaCargos, descuadres, ivaEnFilas: m.ivaEnFilas, ivaPorFila: ivaDeFila, usarPrefijos });
 
   // LA BASE SIN IVA, dicha una vez y bien. Es sobre esto que se calculan los
   // honorarios y los costos indirectos; el total con IVA es otra cosa.
@@ -493,7 +513,7 @@ export function interpretarPresupuesto(filasTodas, mapaNova, { conPendientes = f
  * capítulos.
  */
 export function interpretarVariasHojas(hojas = [], opciones = {}) {
-  const leer = (h, extra = {}) => interpretarPresupuesto(h.filas, h.mapa, { ...opciones, bloque: hojas.length > 1 ? h.nombre : null, ...extra });
+  const leer = (h, extra = {}) => interpretarPresupuesto(h.filas, h.mapa, { hojasDelLibro: hojas.map(x => x.nombre), ...opciones, bloque: hojas.length > 1 ? h.nombre : null, ...extra });
   let leidas = hojas.map(h => ({ nombre: h.nombre, r: leer(h) }));
 
   // Una hoja con pocas filas no alcanza para reconocer la tasa sola, y sus
@@ -578,7 +598,7 @@ const moda = a => {
 };
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
-export function revisar({ rubros, omitidas, cargos, capitulos, subtotalExcel, totalExcel, ivaExcel, sumaRubros, sumaCargos, descuadres, ivaEnFilas , usarPrefijos }) {
+export function revisar({ rubros, omitidas, cargos, capitulos, subtotalExcel, totalExcel, ivaExcel, sumaRubros, sumaCargos, descuadres, ivaEnFilas , ivaPorFila = null, usarPrefijos }) {
   const adv = [];
   // "datos" lleva lo necesario para corregir, si quien importa no acepta el error.
   const add = (tipo, nivel, titulo, filas = [], datos = null) => adv.push({ tipo, nivel, titulo, filas, datos });
@@ -610,7 +630,18 @@ export function revisar({ rubros, omitidas, cargos, capitulos, subtotalExcel, to
   // rubros solos salta un error de miles de dólares que no existe — y un error
   // que no existe es peor que ninguno: enseña a saltearse los errores.
   const conCargos = difSub != null && Math.abs(sumaRubros + sumaCargos - subtotalExcel) <= 1;
-  if (difSub != null && Math.abs(difSub) > 1 && !subExplicado && !conCargos)
+  // EL SUBTOTAL PUEDE SER SIN IVA. Con el IVA en cada fila, los totales de
+  // fila lo traen y muchas planillas ponen al pie «SUBTOTAL SIN IVA» —a veces
+  // solo «SUBTOTAL»— antes del TOTAL con IVA. Comparado contra las filas con
+  // IVA salía un descuadre que no existe: en Casa Machala, Wellness daba
+  // $23.268,54 de diferencia cuando rubros e imprevistos sin IVA dan
+  // exactamente los $518.417,53 que dice el Excel.
+  // La tasa de las filas: la que reconoció esta hoja, o la de las otras hojas del libro.
+  const tasaFila = ivaPorFila ?? ivaEnFilas?.pct ?? null;
+  const fIva = tasaFila ? 1 + Number(tasaFila) / 100 : null;
+  const sinIva = difSub != null && fIva != null
+    && (Math.abs(sumaRubros / fIva - subtotalExcel) <= 1 || Math.abs((sumaRubros + sumaCargos) / fIva - subtotalExcel) <= 1);
+  if (difSub != null && Math.abs(difSub) > 1 && !subExplicado && !conCargos && !sinIva)
     add("suma_subtotal", "error", `Los rubros suman $${plata(sumaRubros)} y el SUBTOTAL del Excel dice $${plata(subtotalExcel)} (diferencia $${plata(difSub)}).`, [],
       { excel: subtotalExcel, importado: sumaRubros });
   const heredada = difSub != null ? difSub : explicado;
