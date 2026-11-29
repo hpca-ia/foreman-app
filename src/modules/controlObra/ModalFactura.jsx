@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Upload, Trash2, Plus, Sparkles, Check, Banknote } from "lucide-react";
 import { supabase } from "../../lib/supabase";
-import { subirArchivo, enlaceArchivo } from "../../lib/archivos";
+import { subirArchivo, enlaceArchivo, abrirArchivo, tipoDelPapel } from "../../lib/archivos";
 import { colors } from "../../theme/colors";
 import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
@@ -144,6 +144,37 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   }, [factura?.caja_gasto_id]);
   const delGasto = diferenciasConElGasto(form, gastoDeCaja);
 
+  // EL PAPEL A LA VISTA AL REABRIR (Hernán, 28/11/2026: «al abrir y corregir o
+  // al reabrir una asignación salen solo los datos; es importante volver a ver
+  // la factura para que NOVA lea nuevamente sus ítems y poder asignar mejor»).
+  // Asignar mirando solo un proveedor y un monto es adivinar: el papel dice
+  // qué se compró.
+  const [papel, setPapel] = useState(null);       // { url, tipo }
+  const [verPapel, setVerPapel] = useState(true);
+  const rutaDelPapel = editando ? form.archivo_url || "" : "";
+  const nombreDelPapel = form.archivo_nombre || "";
+  useEffect(() => {
+    if (!rutaDelPapel) { setPapel(null); return undefined; }
+    let vivo = true;
+    enlaceArchivo(rutaDelPapel, 3600)
+      .then(url => { if (vivo) setPapel(url ? { url, tipo: tipoDelPapel(nombreDelPapel, rutaDelPapel) } : null); }, () => {});
+    return () => { vivo = false; };
+  }, [rutaDelPapel, nombreDelPapel]);
+
+  // Y NOVA LEE SUS ÍTEMS SOLA cuando al documento le falta asignar: es para
+  // eso que se lo abre. Una sola vez, y nunca pisa lo ya escrito (leerArchivo
+  // con `esNuevo` en falso). Al que ya está todo asignado no se lo relee solo:
+  // el botón queda ahí.
+  const leerRef = useRef(null);
+  const yaSeLeyo = useRef(false);
+  const faltabaAsignar = editando && factura?.clase !== "anticipo"
+    && Math.abs(Number(factura?.total) || 0) - Math.abs(asignacionesFactura.reduce((t, a) => t + (Number(a.monto) || 0), 0)) > 0.01;
+  useEffect(() => {
+    if (yaSeLeyo.current || !faltabaAsignar || !rutaDelPapel) return;
+    yaSeLeyo.current = true;
+    leerRef.current?.();
+  }, [faltabaAsignar, rutaDelPapel]);
+
   async function revisarDuplicados(extra = {}) {
     const datos = { ...form, ...extra };
     if (!datos.numero_factura && !datos.razon_social && !archivoHash) { setDups({ exactos: [], posibles: [] }); return; }
@@ -184,6 +215,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
    * equivocada un archivo que el sistema ya tiene — y en la mayoría de los
    * casos, el que asigna no es el que cargó.
    */
+  leerRef.current = leerLaQueYaEstá;
   async function leerLaQueYaEstá() {
     if (!form.archivo_url) return;
     setLeyendo(true); setError("");
@@ -856,6 +888,34 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
         <div style={{ marginBottom: 14 }}>
           <AnexosDelGasto facturaId={factura.id} gastoId={factura.caja_gasto_id || null}
             carpeta={gastoDeCaja ? `caja-${gastoDeCaja.caja_id}` : `obra-${obra?.id}`} currentUser={currentUser} />
+        </div>
+      )}
+
+      {/* EL PAPEL, A LA VISTA. La foto se ve acá mismo; el PDF también, y los
+          dos se abren grandes al tocarlos. */}
+      {papel && (
+        <div className="papel-de-la-factura" style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, marginBottom: 14, overflow: "hidden", background: colors.surface }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", background: colors.neutralSoft, flexWrap: "wrap" }}>
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: colors.ink, flex: 1, minWidth: 120, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              El papel{nombreDelPapel ? ` · ${nombreDelPapel}` : ""}
+            </span>
+            <button onClick={() => abrirArchivo(rutaDelPapel, { nombre: nombreDelPapel })}
+              style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11.5, color: colors.brand, textDecoration: "underline" }}>
+              abrir grande
+            </button>
+            <button onClick={() => setVerPapel(v => !v)}
+              style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11.5, color: colors.inkSoft, textDecoration: "underline" }}>
+              {verPapel ? "ocultar" : "mostrar"}
+            </button>
+          </div>
+          {verPapel && (papel.tipo === "imagen" ? (
+            <img src={papel.url} alt="La factura" onClick={() => abrirArchivo(rutaDelPapel, { nombre: nombreDelPapel })}
+              style={{ display: "block", width: "100%", maxHeight: 420, objectFit: "contain", background: "#fff", cursor: "zoom-in" }} />
+          ) : papel.tipo === "pdf" ? (
+            <iframe src={papel.url} title="La factura" style={{ display: "block", width: "100%", height: 420, border: "none", background: "#fff" }} />
+          ) : (
+            <div style={{ padding: 12, fontSize: 12, color: colors.inkSoft }}>Este archivo no se puede mostrar acá: tocá «abrir grande».</div>
+          ))}
         </div>
       )}
 
