@@ -10,7 +10,7 @@
 // Lo que no está guardado no se inventa: un pago sin comprobante subido sale
 // con su fecha, su forma y su referencia, y sin papel.
 
-import { codigoTR, codigoODC, codigoCC, codigoPL, PUERTAS } from "./trazabilidad.js";
+import { codigoTR, codigoODC, codigoCC, codigoPL, codigoROL, PUERTAS } from "./trazabilidad.js";
 
 const n = v => Number(v) || 0;
 const plata = v => `$${n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -70,12 +70,16 @@ export function armarExpediente(h = {}) {
   const rubroDe = {}; (h.rubros || []).forEach(r => { rubroDe[r.id] = r; });
   const actividadDe = {}; (h.actividades || []).forEach(a => { actividadDe[a.id] = a; });
   const facturaDe = {}; facturas.forEach(f => { facturaDe[f.id] = f; });
+  const roles = h.rolesDePago || [];
+  const rolDe = {}; roles.forEach(r => { rolDe[r.id] = r; });
 
   const puerta = ordenes.length ? "odc" : gastos.length ? "cc" : facturas[0]?.origen === "rol" ? "rol" : "control";
   const entro = [
     ...ordenes.map(o => codigoODC(o.id)),
     ...[...new Set(gastos.map(g => g.caja_id))].map(id => `${codigoCC(id)}${cajaDe[id]?.responsable_nombre ? ` ${cajaDe[id].responsable_nombre}` : ""}`),
-    puerta === "rol" ? "ROL" : "", puerta === "control" ? "Directo en el control" : "",
+    // El rol con su número: «ROL1 · del 01/10/2026 al 31/10/2026».
+    puerta === "rol" ? (roles.length ? roles.map(r => `${codigoROL(r.numero)} · del ${dia(r.desde)} al ${dia(r.hasta)}`).join(" · ") : "ROL") : "",
+    puerta === "control" ? "Directo en el control" : "",
   ].filter(Boolean).join(" · ");
   const planillas = [...new Set(facturas.map(f => f.planilla_id).filter(Boolean))].map(id => plDe[id]).filter(Boolean);
   // Un documento anulado no suma (migración 204). Si todos lo están, el monto
@@ -181,6 +185,21 @@ export function armarExpediente(h = {}) {
           limpio(g.aprobado_por_nombre) || "—", cierre ? `N° ${cierre.numero}` : "por rendir", plata(g.monto)];
       }),
       anchos: { 1: { cellWidth: 58 }, 7: { cellWidth: 60, halign: "right" } },
+    });
+  }
+  // EL ROL DE PAGOS (Hernán, 28/11/2026: «cada rol debe tener su número... así
+  // se sabe en qué rol está el trabajador»).
+  if ((h.lineasDeRol || []).length) {
+    bloques.push({
+      titulo: "Rol de pagos",
+      columnas: ["Rol", "Período", "Trabajador", "Cargo", "Días", "Pagado", "Forma", "A pagar"],
+      filas: h.lineasDeRol.map(l => {
+        const r = rolDe[l.rol_id];
+        return [r ? codigoROL(r.numero) : "ROL", r ? `${dia(r.desde)} al ${dia(r.hasta)}` : "—", limpio(l.nombre) || "—", limpio(l.cargo) || "—",
+          l.dias != null ? String(l.dias) : "—", l.pago_fecha ? dia(l.pago_fecha) : "sin pagar",
+          [limpio(l.pago_forma), limpio(l.pago_referencia)].filter(Boolean).join(" ") || "—", plata(l.a_pagar)];
+      }),
+      anchos: { 0: { cellWidth: 44 }, 4: { cellWidth: 36 }, 7: { cellWidth: 64, halign: "right" } },
     });
   }
   if (facturas.length) {

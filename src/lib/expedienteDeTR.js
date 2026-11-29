@@ -60,8 +60,11 @@ export async function historiaDeTR(tr) {
     const [lead] = await traer(supabase.from("leads").select("id,nombre").eq("id", leadId));
     proyecto = { id: leadId, nombre: lead?.nombre || obras[0]?.nombre || cajas[0]?.proyecto_nombre || "" };
   }
+  // EL ROL DE PAGOS de donde salió, con su número y a quién se le pagó.
+  const lineasDeRol = await deEstos("obra_rol_lineas", "*", "obra_factura_id", idsFactura);
+  const rolesDePago = await deEstos("obra_roles", "id,numero,desde,hasta", "id", unicos(lineasDeRol.map(l => l.rol_id)));
   return { tr: numero, proyecto, ordenes, historial, adjuntos, pendientes, facturas, asignaciones, rubros, actividades,
-    pagos, planillas, obras, gastos, cajas, cierres, anexos, cambios: await cambiosDeTR(numero) };
+    pagos, planillas, obras, gastos, cajas, cierres, anexos, lineasDeRol, rolesDePago, cambios: await cambiosDeTR(numero) };
 }
 
 /**

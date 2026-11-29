@@ -52,6 +52,7 @@ export async function conTraza(facturas = [], obra = null, planillas = [], leadP
   const cajaDelGasto = {}; gastos.forEach(g => { cajaDelGasto[g.id] = cajaDe[g.caja_id] || null; });
   const odcDe = {}; compras.forEach(s => { (odcDe[s.factura_id] = odcDe[s.factura_id] || []).push(s.id); });
   const plDe = {}; (planillas || []).forEach(p => { plDe[p.id] = p; });
+  const rolDe = await rolesDeLosPagos(facturas.filter(f => f.origen === "rol").map(f => f.id));
   return facturas.map(f => {
     const c = f.caja_gasto_id ? cajaDelGasto[f.caja_gasto_id] : null;
     const caja = c ? { id: c.id, nombre: c.responsable_nombre } : null;
@@ -59,9 +60,26 @@ export async function conTraza(facturas = [], obra = null, planillas = [], leadP
     return { ...f, _traza: traza({
       tr: f.tr, leadId: leadPorObra ? leadPorObra[f.obra_id] : obra?.lead_id, odc, caja,
       planilla: f.planilla_id ? plDe[f.planilla_id] : null,
-      puerta: puertaDe(f, { odc, caja }),
+      puerta: puertaDe(f, { odc, caja }), rol: rolDe[f.id] || null,
     }) };
   });
+}
+
+/**
+ * EN QUÉ ROL DE PAGOS ESTÁ CADA PAGO (Hernán, 28/11/2026: «cada rol debe tener
+ * su número... así se sabe en qué rol está el trabajador»). El pago de una
+ * persona del rol entra al control como un documento; acá se busca de qué rol
+ * salió: { facturaId: { id, numero, desde, hasta } }.
+ */
+export async function rolesDeLosPagos(facturaIds = []) {
+  const ids = unicos(facturaIds);
+  if (!ids.length) return {};
+  const lineas = await deATandas("obra_rol_lineas", "rol_id,obra_factura_id", "obra_factura_id", ids);
+  const roles = await deATandas("obra_roles", "id,numero,desde,hasta", "id", unicos(lineas.map(l => l.rol_id)));
+  const rolPorId = {}; roles.forEach(r => { rolPorId[r.id] = r; });
+  const out = {};
+  lineas.forEach(l => { if (rolPorId[l.rol_id]) out[l.obra_factura_id] = rolPorId[l.rol_id]; });
+  return out;
 }
 
 /**

@@ -22,6 +22,8 @@ export const codigoPR = leadId => (num(leadId) ? `PR${num(leadId)}` : "");
 export const codigoODC = id => (num(id) ? `ODC${num(id)}` : "");
 export const codigoCC = id => (num(id) ? `CC${num(id)}` : "");
 export const codigoPL = numero => (num(numero) ? `PL${num(numero)}` : "");
+export const codigoROL = numero => (num(numero) ? `ROL${num(numero)}` : "ROL");
+const diaCorto = f => { const m = String(f || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(f || ""); };
 
 /** «PR15-TR52». Sin proyecto —una caja de la oficina—, «TR300» a secas. */
 export function codigoTR(tr, leadId = null) {
@@ -59,8 +61,12 @@ export function puertaDe(factura, { odc = [], caja = null } = {}) {
  * @param planilla { numero, nombre, estado } donde quedó
  * @param puerta   una clave de PUERTAS
  */
-export function traza({ tr = null, leadId = null, odc = [], caja = null, planilla = null, puerta = null } = {}) {
+export function traza({ tr = null, leadId = null, odc = [], caja = null, planilla = null, puerta = null, rol = null } = {}) {
   return {
+    // EL ROL CON SU NÚMERO (Hernán, 28/11/2026: «cada rol debe tener su número;
+    // semana a semana se generan roles de pago, así se sabe en qué rol está el
+    // trabajador»). El número es el del rol dentro de su proyecto.
+    rol: rol && num(rol.numero) ? { numero: num(rol.numero), desde: rol.desde || "", hasta: rol.hasta || "" } : null,
     tr: num(tr), pr: num(leadId),
     odc: [...new Set((odc || []).map(num).filter(Boolean))].sort((a, b) => a - b),
     caja: caja && num(caja.id) ? { id: num(caja.id), nombre: caja.nombre || "" } : null,
@@ -90,7 +96,10 @@ export function partesDeLaTraza(t) {
     partes.push({ clave: "cc", id: t.caja.id, texto: `${codigoCC(t.caja.id)}${t.caja.nombre ? ` ${primerNombre(t.caja.nombre)}` : ""}`,
       titulo: `Viene de la caja chica${t.caja.nombre ? ` de ${t.caja.nombre}` : ""}` });
   }
-  if (t.puerta === "rol") partes.push({ clave: "rol", texto: "ROL", titulo: "Viene del rol de mano de obra" });
+  if (t.rol) {
+    partes.push({ clave: "rol", id: t.rol.numero, texto: codigoROL(t.rol.numero),
+      titulo: `Viene del rol de pagos N° ${t.rol.numero}${t.rol.desde && t.rol.hasta ? `, del ${diaCorto(t.rol.desde)} al ${diaCorto(t.rol.hasta)}` : ""}` });
+  } else if (t.puerta === "rol") partes.push({ clave: "rol", texto: "ROL", titulo: "Viene del rol de mano de obra" });
   if (t.planilla) {
     partes.push({ clave: "pl", texto: codigoPL(t.planilla.numero),
       titulo: `${t.planilla.nombre || `Planilla N° ${t.planilla.numero}`}${t.planilla.estado === "cerrada" ? " (cerrada)" : ""}` });
@@ -104,12 +113,12 @@ export const trazaEnTexto = t => partesDeLaTraza(t).map(p => p.texto).join(" · 
 /** La puerta, en una palabra, para la columna ORIGEN del Excel. */
 export function origenEnTexto(t) {
   if (!t) return "";
-  return [...t.odc.map(codigoODC), t.caja ? codigoCC(t.caja.id) : "", t.puerta === "rol" ? "ROL" : "",
+  return [...t.odc.map(codigoODC), t.caja ? codigoCC(t.caja.id) : "", t.rol ? codigoROL(t.rol.numero) : t.puerta === "rol" ? "ROL" : "",
     t.puerta === "control" ? "CONTROL" : ""].filter(Boolean).join(" · ");
 }
 
 // «PR15-TR52», «tr 52», «TR#52», «odc6», «cc 9», «pl2».
-const UN_CODIGO = /(?:^|[^a-z0-9])(pr|tr|odc|cc|pl)[\s#°.-]*(\d{1,9})(?![a-z0-9])/gi;
+const UN_CODIGO = /(?:^|[^a-z0-9])(pr|tr|odc|cc|pl|rol)[\s#°.-]*(\d{1,9})(?![a-z0-9])/gi;
 
 /**
  * Lo que alguien escribió en un buscador, separado en códigos y resto.
@@ -145,5 +154,6 @@ export function esLaBuscada(t, codigos, unidas = {}) {
   if (codigos.odc != null && !t.odc.includes(codigos.odc)) return false;
   if (codigos.cc != null && t.caja?.id !== codigos.cc) return false;
   if (codigos.pl != null && t.planilla?.numero !== codigos.pl) return false;
+  if (codigos.rol != null && t.rol?.numero !== codigos.rol) return false;
   return true;
 }

@@ -42,7 +42,10 @@ export async function cerrarRol({ lead, periodo, nomina, parametros, roles = [],
   const { data: rol, error } = await supabase.from("obra_roles").insert({
     lead_id: lead.id, obra_id: lead.obra_id || null,
     desde: periodo.desde, hasta: periodo.hasta,
-    numero: roles.length + 1,
+    // EL NÚMERO DEL ROL NO SE REPITE (Hernán, 28/11/2026: «cada rol debe tener
+    // su número»): el siguiente al mayor que haya, no la cuenta de los que
+    // quedan. Contando, al reabrir un rol viejo el nuevo repetía un número.
+    numero: Math.max(0, ...roles.map(r => Number(r.numero) || 0)) + 1,
     estado: "cerrado", parametros,
     total: nomina.total, a_pagar: nomina.aPagar,
     cerrado_por: quien?.id ?? null, cerrado_nombre: quien?.name || null,
