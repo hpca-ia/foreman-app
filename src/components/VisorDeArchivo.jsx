@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Download, ExternalLink, X, FileText, ZoomIn, ZoomOut } from "lucide-react";
-import { enlaceArchivo, descargarArchivo, ponerVisor, tipoDelPapel, paraLeer } from "../lib/archivos";
+import { enlaceArchivo, descargarArchivo, ponerVisor, tipoDelPapel, paraLeer, esTactil } from "../lib/archivos";
+import HojasDelPdf from "./HojasDelPdf";
 import { useArrastrarParaRecorrer } from "../lib/arrastrarParaRecorrer.js";
 
 // EL VISOR DE ARCHIVOS DE FOREMAN: uno solo, para todos los módulos.
@@ -92,6 +93,10 @@ export default function VisorDeArchivo() {
           <div className="no-se-pudo-abrir" role="alert" style={{ margin: "auto", color: "#fff", fontSize: 13.5, textAlign: "center", lineHeight: 1.6 }}>
             No se pudo abrir este archivo.<br />Probá descargarlo; si tampoco baja, puede que lo hayan borrado.
           </div>
+        ) : tipo === "pdf" && esTactil() ? (
+          // EN EL IPAD Y EN EL TELÉFONO el visor de PDF del navegador no
+          // existe adentro de una página: se dibujan sus hojas.
+          <HojasDelPdf url={archivo.url} oscuro />
         ) : tipo === "pdf" ? (
           <iframe className="hoja-del-archivo" title={archivo.nombre} src={paraLeer(archivo.url, "hoja.pdf")}
             style={{ flex: 1, width: "100%", height: "100%", border: "none", borderRadius: 8, background: "#fff" }} />

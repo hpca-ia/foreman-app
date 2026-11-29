@@ -76,8 +76,15 @@ test("en Compras y en Presupuestos el papel se abre a pantalla completa; el cuad
 
 test("«en todos los módulos»: todo archivo se abre en el mismo visor, grande, con Descargar", () => {
   const archivos = codigoDe("../src/lib/archivos.js");
-  // abrirArchivo lo manda al visor de FOREMAN; en el teléfono, o si se pide aparte, a otra pestaña.
-  assert.match(archivos, /if \(visor && !o\.aparte && !esTelefono\(\) && rutaDe\(valor\)\) \{\s+visor\(\{ valor, nombre: nombreDeArchivo\(valor, o\.nombre\) \}\);\s+return true;/);
+  // abrirArchivo lo manda al visor de FOREMAN; si se pide aparte, a otra pestaña.
+  // EN EL TELÉFONO Y EN EL IPAD TAMBIÉN, si es una foto o un PDF (Hernán,
+  // 28/11/2026: «debo poder ver la factura al momento de reasignar»): el visor
+  // ya sabe dibujar las hojas de un PDF. Lo que no se dibuja sigue yendo aparte.
+  assert.match(archivos, /const seDibuja = \["pdf", "imagen"\]\.includes\(tipoDelPapel\(o\.nombre, valor\)\);\s+if \(visor && !o\.aparte && \(!esTelefono\(\) \|\| seDibuja\) && rutaDe\(valor\)\) \{\s+visor\(\{ valor, nombre: nombreDeArchivo\(valor, o\.nombre\) \}\);\s+return true;/);
+  // Un iPad se presenta como una Mac: se lo reconoce por la pantalla táctil.
+  assert.match(archivos, /export const esTactil = \(\) => esTelefono\(\)\s+\|\| \(typeof navigator !== "undefined" && Number\(navigator\.maxTouchPoints\) > 1\);/);
+  // Y ahí el visor dibuja las hojas en vez de usar el visor de PDF del navegador.
+  assert.match(codigoDe("../src/components/VisorDeArchivo.jsx"), /tipo === "pdf" && esTactil\(\) \? \(\s+(\/\/.*\s+)*<HojasDelPdf url=\{archivo\.url\} oscuro \/>/);
   // Como antes, sirve con los segundos de vigencia como segundo dato.
   assert.match(archivos, /const o = typeof opciones === "number" \? \{ segundos: opciones \} : opciones \|\| \{\};/);
   // El visor está montado una sola vez, para toda la aplicación.

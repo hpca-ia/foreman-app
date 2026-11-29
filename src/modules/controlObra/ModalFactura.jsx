@@ -25,6 +25,7 @@ import { desdeLecturaDeFactura } from "./itemsComprados";
 import { leerHastaQueCuadre } from "../lectura/insistir.js";
 import HiloDeLaCompra from "../compras/HiloDeLaCompra";
 import Traza from "../../components/Traza";
+import HojasDelPdf from "../../components/HojasDelPdf";
 import BotonExpediente from "../../components/BotonExpediente";
 import { queCambio, enUnaLinea, asignacionEnTexto, CAMPOS_DEL_MONTO } from "../../lib/queCambio";
 import { anotarCambio } from "../../lib/cambiosDeTR";
@@ -912,7 +913,10 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
             <img src={papel.url} alt="La factura" onClick={() => abrirArchivo(rutaDelPapel, { nombre: nombreDelPapel })}
               style={{ display: "block", width: "100%", maxHeight: 420, objectFit: "contain", background: "#fff", cursor: "zoom-in" }} />
           ) : papel.tipo === "pdf" ? (
-            <iframe src={papel.url} title="La factura" style={{ display: "block", width: "100%", height: 420, border: "none", background: "#fff" }} />
+            // LAS HOJAS DIBUJADAS, no el visor del navegador: en el iPad un
+            // PDF adentro de la página no se ve, y acá hace falta verlo
+            // mientras se asigna. Tocar una hoja la agranda.
+            <HojasDelPdf url={papel.url} alto={460} onAbrirAparte={() => abrirArchivo(rutaDelPapel, { nombre: nombreDelPapel, aparte: true })} />
           ) : (
             <div style={{ padding: 12, fontSize: 12, color: colors.inkSoft }}>Este archivo no se puede mostrar acá: tocá «abrir grande».</div>
           ))}

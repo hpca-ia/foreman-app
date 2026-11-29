@@ -71,6 +71,14 @@ export async function descargarArchivo(valor, nombre = "") {
 
 const esTelefono = () => typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
 
+/**
+ * ¿Se maneja con el dedo? Un iPad se presenta como una Mac —no dice «iPad»—,
+ * así que se lo reconoce por la pantalla táctil. Ahí un PDF no se dibuja
+ * adentro de la página: hay que dibujar sus hojas (HojasDelPdf).
+ */
+export const esTactil = () => esTelefono()
+  || (typeof navigator !== "undefined" && Number(navigator.maxTouchPoints) > 1);
+
 // El visor de FOREMAN, si está en pantalla: lo pone VisorDeArchivo al montarse.
 let visor = null;
 /** @returns cómo sacarlo */
@@ -82,15 +90,23 @@ export function ponerVisor(mostrar) {
 /**
  * Abre el archivo: grande y adentro de FOREMAN, con su botón de descargar.
  *
- * En el teléfono, o si se pide `aparte`, se abre en otra pestaña. Ahí la
- * pestaña se abre antes de pedir el enlace: si se abriera después, el
- * navegador lo tomaría por una ventana emergente y la bloquearía.
+ * EN EL TELÉFONO Y EN EL IPAD TAMBIÉN (Hernán, 28/11/2026: «debo poder ver la
+ * factura al momento de reasignar... no me deja en ningún lado»). Antes ahí se
+ * abría en otra pestaña —se salía de FOREMAN y había que volver— porque el
+ * visor no sabía dibujar un PDF en esos aparatos. Ahora dibuja sus hojas, así
+ * que una foto o un PDF se abren adentro en cualquier aparato. Lo que no se
+ * puede dibujar (un Excel), en el teléfono, sigue yendo a otra pestaña.
+ *
+ * Si se pide `aparte`, se abre en otra pestaña. Ahí la pestaña se abre antes
+ * de pedir el enlace: si se abriera después, el navegador lo tomaría por una
+ * ventana emergente y la bloquearía.
  *
  * @param opciones  { nombre, aparte, segundos } — o los segundos, como antes
  */
 export async function abrirArchivo(valor, opciones = {}) {
   const o = typeof opciones === "number" ? { segundos: opciones } : opciones || {};
-  if (visor && !o.aparte && !esTelefono() && rutaDe(valor)) {
+  const seDibuja = ["pdf", "imagen"].includes(tipoDelPapel(o.nombre, valor));
+  if (visor && !o.aparte && (!esTelefono() || seDibuja) && rutaDe(valor)) {
     visor({ valor, nombre: nombreDeArchivo(valor, o.nombre) });
     return true;
   }
