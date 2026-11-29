@@ -33,6 +33,7 @@ import RevisarPresupuesto from "./presupuestos/RevisarPresupuesto";
 import PanelEtapas from "./presupuestos/PanelEtapas";
 import { CampoPrecio, CampoTexto, SelectorUnidad } from "./presupuestos/camposRubro";
 import { loQueEstaEnCero, avisoDeCero, cuantosEnCero } from "./presupuestos/rubroEnCero";
+import { notaDelProveedor, renglonDelProveedor } from "./presupuestos/proveedorDelRubro";
 import ResultadosBase from "./presupuestos/ResultadosBase";
 import { puntaje } from "../lib/buscarRubros";
 import { lineasHonorarios, totalesPresupuesto } from "./presupuestos/honorarios";
@@ -2294,6 +2295,17 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                             <CampoTexto valor={item.descripcion} multilinea titulo="Toca para editar la descripción"
                               onGuardar={v=>actualizarItemMulti(item.id,{descripcion:v})}
                               style={{color:"var(--ink)",fontSize:12,lineHeight:1.35}}/>
+                            {/* DE QUÉ PROVEEDOR ES EL COSTO (Hernán, 28/11/2026: «que en
+                                notas se diga cuál es el proveedor»). Debajo del rubro,
+                                pero aparte de su nota: la nota sale en el PDF del
+                                cliente y esto no (proveedorDelRubro.js). */}
+                            {notaDelProveedor(item)&&(
+                              <div className="de-quien-es-el-costo" title={renglonDelProveedor(item)}
+                                style={{display:"inline-flex",alignItems:"center",gap:4,margin:"3px 4px 1px",padding:"2px 7px",borderRadius:6,
+                                  background:"var(--brand-soft)",border:"1px solid var(--border)",fontSize:11,color:"var(--brand)",lineHeight:1.35,maxWidth:"100%"}}>
+                                <span style={{overflowWrap:"anywhere"}}>{notaDelProveedor(item)}</span>
+                              </div>
+                            )}
                             {/* Lo que hay que advertir de este rubro: que es
                                 aproximado, que falta el estudio, que la cotización
                                 no llegó. Se escribe a mano, no hay lista. */}
@@ -2330,15 +2342,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                 <Database size={11}/>
                               </button>
                             </div>
-                            {/* DE QUIÉN ES ESTE COSTO, cuando salió de la matriz de
-                                cotizaciones. Y si es la parte de un paquete, se dice:
-                                ese unitario no lo cotizó nadie, es un reparto. */}
-                            {item.cotizacion_proveedor&&Number(item.precio_base)>0&&(
-                              <div className="de-quien-es-el-costo" style={{fontSize:9.5,color:"var(--muted)",textAlign:"right",lineHeight:1.3,marginTop:2,maxWidth:150,marginLeft:"auto",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}
-                                title={item.cotizacion_renglon||""}>
-                                {item.cotizacion_proveedor}{/ · repartido entre \d+ rubros$/.test(item.cotizacion_renglon||"")?" · repartido":""}
-                              </div>
-                            )}
+                            {/* De quién es este costo se dice debajo de la descripción
+                                del rubro (proveedorDelRubro.js). */}
                           </td>
                           <td style={{padding:"5px 8px"}}>
                             <input type="number" className="num-limpio" value={Math.round((Number(item.utilidad_pct)||0)*100)/100}
