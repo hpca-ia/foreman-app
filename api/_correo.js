@@ -1,6 +1,8 @@
 // Enviar correo desde el servidor. Lo comparten el informe del pipeline y el
 // resumen diario; el módulo de caja chica tiene el suyo de antes.
 
+import { noSaleNada, MOTIVO } from "./_vistaPrevia.js";
+
 /**
  * @param responderA  a quién le llega la respuesta. Hace falta cuando el
  *   correo pide una: el remitente es una casilla de avisos que nadie lee, así
@@ -10,6 +12,8 @@ export async function enviarCorreo({ to, subject, html, adjuntos, responderA }) 
   const destinatarios = (Array.isArray(to) ? to : [to]).filter(Boolean);
   if (!destinatarios.length) return { ok: false, error: "sin destinatarios" };
   if (!process.env.RESEND_API_KEY) return { ok: false, error: "falta RESEND_API_KEY" };
+  // En una vista previa o sobre la base de pruebas no sale (_vistaPrevia.js).
+  if (noSaleNada()) return { ok: false, error: MOTIVO, vistaPrevia: true };
 
   // SI EL PEDIDO SE CAE, SE CUENTA. `fetch` no devuelve un error: lo lanza, y
   // lo que se lanza acá arriba se lleva puesta la función entera. Del otro
