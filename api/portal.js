@@ -120,6 +120,36 @@ async function armarInforme(lead) {
     fotosOC = await json(await rest(`orden_cambio_fotos?orden_id=in.(${ids})&select=id,orden_id,storage_path,descripcion&order=id`)) || [];
   }
 
+  // LO QUE DE VERDAD FALTA, dicho por su nombre.
+  //
+  // Un capítulo entero marcado "pendiente" miente cuando lo que falta es una
+  // sola cosa: están todas las lámparas instaladas menos la del hall, y el
+  // cliente lee "LÁMPARAS: pendiente" y entiende que no hay ninguna. Eso cuesta
+  // una llamada, una reunión y una desconfianza que no correspondían.
+  //
+  // Van solo los rubros que alguien señaló a mano en el control de obra. No se
+  // calcula cuál falta: eso lo sabe quien estuvo en la obra, y mandarle al
+  // cliente una lista adivinada sería peor que no mandarle nada.
+  let pendientes = [];
+  if (lead.obra_id) {
+    const rub = await json(await rest(
+      `obra_rubros?obra_id=eq.${lead.obra_id}&crono_senalado=is.true`
+      + `&select=id,descripcion,unidad,cantidad,crono_nota,actividad_id&order=orden`)) || [];
+    if (rub.length) {
+      const acts = await json(await rest(
+        `obra_actividades?obra_id=eq.${lead.obra_id}&select=id,nombre`)) || [];
+      const nombre = new Map(acts.map(a => [a.id, a.nombre]));
+      // Sin plata: el cliente ve QUÉ falta, no cuánto cuesta. Lo segundo es
+      // otra conversación y no se manda sin que alguien lo decida.
+      pendientes = rub.map(r => ({
+        id: r.id,
+        que: r.descripcion,
+        grupo: nombre.get(r.actividad_id) || null,
+        nota: r.crono_nota || null,
+      }));
+    }
+  }
+
   const entregas = await json(await rest(
     `proyecto_entregas?lead_id=eq.${lead.id}`
     + `&select=id,tipo,titulo,descripcion,archivo_nombre,storage_path,estado,enviado_at,`
@@ -142,6 +172,7 @@ async function armarInforme(lead) {
       fotos: fotosObs.filter(f => f.observacion_id === o.id).map(conUrl),
     })),
     avance: avance.map(conUrl),
+    pendientes,
     entregas: entregas.map(conUrl),
     ordenes: ordenes.map(o => {
       const suyas = lineasOC.filter(l => l.orden_id === o.id);

@@ -66,7 +66,7 @@ export default function PortalCliente({ token }) {
     );
   }
 
-  const { proyecto, recorridas, observaciones, avance, entregas, ordenes = [] } = info;
+  const { proyecto, recorridas, observaciones, avance, entregas, ordenes = [], pendientes = [] } = info;
   const ocPendientes = ordenes.filter(o => o.cliente_respondio_at == null);
   const porContestar = entregas.filter(e => e.estado === "enviado").length + ocPendientes.length;
   const fotos = avance.filter(f => f.url).map(f => ({ ...f, titulo: f.titulo || dia(f.fecha) }));
@@ -105,9 +105,34 @@ export default function PortalCliente({ token }) {
       </div>
 
       {/* ── El avance ──────────────────────────────────────────────── */}
+      {/* LO QUE FALTA, POR SU NOMBRE, antes de las fotos.
+          Un capítulo entero marcado "pendiente" miente cuando lo que falta es
+          una sola cosa: están todas las lámparas puestas menos la del hall, y
+          "LÁMPARAS: pendiente" se lee como que no hay ninguna. Decir cuál es
+          evita la llamada, la reunión y la desconfianza que no correspondían. */}
+      {solapa === "avance" && pendientes.length > 0 && (
+        <div style={{ background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`,
+          borderRadius: colors.radiusMd, padding: "11px 13px", marginBottom: 16 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: colors.ink, marginBottom: 6 }}>
+            {pendientes.length === 1 ? "Queda pendiente" : `Quedan ${pendientes.length} pendientes`}
+          </div>
+          <div style={{ display: "grid", gap: 5 }}>
+            {pendientes.map(p => (
+              <div key={p.id} style={{ fontSize: 12.5, color: colors.ink, lineHeight: 1.5 }}>
+                · {p.que}
+                {p.grupo && <span style={{ color: colors.muted }}> — de {p.grupo}</span>}
+                {p.nota && <div style={{ fontSize: 11.5, color: colors.inkSoft, paddingLeft: 10 }}>{p.nota}</div>}
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, color: colors.muted, marginTop: 7, lineHeight: 1.5 }}>
+            Es lo único que falta de esos rubros: el resto está hecho.
+          </div>
+        </div>
+      )}
       {solapa === "avance" && (
         !avance.length
-          ? <Vacio>Todavía no hay fotos de avance cargadas.</Vacio>
+          ? <Vacio>{pendientes.length ? "Todavía no hay fotos de avance cargadas." : "Todavía no hay fotos de avance cargadas."}</Vacio>
           : agruparPorFecha(avance).map(g => (
             <div key={g.fecha} style={{ marginBottom: 20 }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: colors.ink, marginBottom: 7 }}>{dia(g.fecha)}</div>
