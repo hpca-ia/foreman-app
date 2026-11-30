@@ -57,7 +57,7 @@ if (junta.status !== 0) {
 }
 
 const lista = nuevos.split("\n");
-console.log(`\nSe ${cuantos === 1 ? "trajo 1 cambio" : `trajeron ${cuantos} cambios`} aprobados en ADMIN a «${rama}»:`);
+console.log(`\nSe ${cuantos === 1 ? "trajo 1 cambio aprobado" : `trajeron ${cuantos} cambios aprobados`} en ADMIN a «${rama}»:`);
 console.log(lista.slice(0, 25).map(l => `  ${l.length > 140 ? `${l.slice(0, 139)}…` : l}`).join("\n"));
 if (lista.length > 25) console.log(`  … y ${lista.length - 25} más.`);
 
