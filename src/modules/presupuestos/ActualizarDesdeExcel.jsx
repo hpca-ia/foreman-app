@@ -296,12 +296,23 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
     );
     pie = (
       <>
+        {/* SI NO CUADRA, SE DICE ACÁ, AL LADO DEL BOTÓN. Hernán, 28/11/2026, desde
+            el iPad: «salen todas las notas y alertas pero de ahí no puedo
+            ingresarlo». El porqué estaba en el título del botón —que en el iPad
+            no se ve— y la casilla, arriba de todo, debajo de los errores. */}
+        {!lectura.cuadre.ok && (
+          <label className="vi-que-no-cuadra-abajo" style={{ flexBasis: "100%", display: "flex", gap: 9, alignItems: "center", cursor: "pointer", fontSize: 13,
+            background: visto ? "var(--bg)" : "var(--danger-soft)", border: `1px solid ${visto ? "var(--border)" : "var(--danger-border)"}`, borderRadius: 9, padding: "8px 10px",
+            color: visto ? "var(--ink-soft)" : "var(--danger)" }}>
+            <input type="checkbox" checked={visto} onChange={e => setVisto(e.target.checked)} disabled={paso === "aplicando"} style={{ width: 20, height: 20, flexShrink: 0 }} />
+            <span><strong>El Excel no cuadra</strong> ({lectura.cuadre.errores.length} {lectura.cuadre.errores.length === 1 ? "aviso" : "avisos"} arriba). Lo vi: seguir con lo que dice el Excel.</span>
+          </label>
+        )}
         <div className="lo-que-queda" style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.4 }}>
           <strong style={{ color: "var(--ink)" }}>{marcadas} de {visibles.length}</strong> marcados · los rubros quedan en <strong style={{ color: "var(--ink)" }}>${plata(plataAhora.despues)}</strong> sin IVA ({signo(plataAhora.mueve)})
         </div>
         <button onClick={() => setElecciones(es => es.map((e, k) => (filas[k]?.tipo === "igual" ? e : { ...e, si: true })))} disabled={paso === "aplicando"} style={boton}>Marcar todo</button>
         <button className="aceptar-la-version" onClick={aceptar} disabled={paso === "aplicando" || bloqueadoPorCuadre}
-          title={bloqueadoPorCuadre ? "El Excel no cuadra: marcá «Lo vi» para seguir" : undefined}
           style={{ ...botonPri, opacity: paso === "aplicando" || bloqueadoPorCuadre ? 0.5 : 1 }}>
           {paso === "aplicando" ? "Aplicando…" : visibles.length ? "Aceptar lo marcado" : "Guardar la versión"}
         </button>
