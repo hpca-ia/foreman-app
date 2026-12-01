@@ -141,3 +141,4 @@ Los pendientes (licitación, inspecciones, posventa, permisos, mediciones por IA
 ## 10. Pendientes que no son del CDE
 
 - **ADMIN · reglas de la base:** cualquier usuario con PIN lee y escribe todas las tablas y todos los archivos, incluida `usuarios.pin_hash`. La regla por usuario de `leads` (022) quedó sin efecto desde la 057. Detalle en el punto 6.1 y en el plan de multiempresa del punto 7.
+- **ADMIN · el proyecto con letras:** Hernán, 1/12/2026: «me gusta todo con letras, incluso en admin». Hoy ADMIN nombra el proyecto con su número (`PR40`, `codigoPR` en `src/lib/trazabilidad.js`) y el CDE con una sigla (`RBG`), que guarda en `documento_proyectos.sigla` (migración 501, todavía sin publicar). Para que sea una sola en todo FOREMAN, ADMIN tiene que leer esa sigla —o llevarla a la ficha del proyecto— y mostrarla donde hoy muestra el PR. Eso toca pantallas de ADMIN: lo hace ese chat. El número de la TR no cambia.
