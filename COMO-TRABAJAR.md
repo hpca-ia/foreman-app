@@ -26,6 +26,7 @@ Sin tu «publicá», nada llega a `main`.
 - Adentro se entra a FOREMAN con el PIN de siempre.
 - **La vista previa trabaja sobre la base de pruebas**, foreman-pruebas: arriba de todo aparece la franja naranja **«BASE DE PRUEBAS»** y la pestaña dice «PRUEBAS · FOREMAN». Ahí se puede tocar todo; nada llega a los datos reales, y no sale ningún correo ni WhatsApp.
 - **Si no ves la franja, estás en el FOREMAN de verdad.**
+- **La versión de pruebas tiene una dirección fija**, para el acceso directo del iPad (que se llama «PRUEBAS»). Muestra siempre lo último que se publicó, sobre la base de pruebas: la rama `pruebas` se copia sola de `main` en cada publicación. En esa rama no se trabaja.
 
 ## La base de pruebas
 
