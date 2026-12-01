@@ -142,3 +142,49 @@ Los pendientes (licitación, inspecciones, posventa, permisos, mediciones por IA
 
 - **ADMIN · reglas de la base:** cualquier usuario con PIN lee y escribe todas las tablas y todos los archivos, incluida `usuarios.pin_hash`. La regla por usuario de `leads` (022) quedó sin efecto desde la 057. Detalle en el punto 6.1 y en el plan de multiempresa del punto 7.
 - **ADMIN · el proyecto con letras:** Hernán, 1/12/2026: «me gusta todo con letras, incluso en admin». Hoy ADMIN nombra el proyecto con su número (`PR40`, `codigoPR` en `src/lib/trazabilidad.js`) y el CDE con una sigla (`RBG`), que guarda en `documento_proyectos.sigla` (migración 501, todavía sin publicar). Para que sea una sola en todo FOREMAN, ADMIN tiene que leer esa sigla —o llevarla a la ficha del proyecto— y mostrarla donde hoy muestra el PR. Eso toca pantallas de ADMIN: lo hace ese chat. El número de la TR no cambia.
+
+## 11. Plan del 1b: quién ve cada documento, y los externos (1/12/2026, espera el visto de Hernán)
+
+Lo que definió Hernán el 1/12/2026:
+
+- **Los externos ven solo los archivos elegidos**, uno por uno, no toda su disciplina.
+- **El externo puede ver, comentar y subir actualizaciones** («Ing. Pérez puede verlo, comentarlos y subir actualizaciones»).
+- **Los internos tampoco ven todo:** «el residente no tiene que ver un presupuesto que sí puede ver un PM». Se marca **por cargo**.
+
+Va en tres entregas, cada una probada en PRUEBAS antes de la siguiente.
+
+### 1b-1 · Quién ve cada documento (internos)
+
+- Cada documento tiene «¿Quién lo ve?»: **todo el equipo del proyecto** (lo normal) o **restringido a ciertos cargos**. El Director lo ve siempre.
+- La disciplina puede nacer restringida (ej. «PRE · Presupuestos»): lo que se suba ahí ya queda oculto para los cargos que no estén marcados. Se cambia en los Ajustes de Documentos.
+- Lo restringido no aparece en la lista, ni en la búsqueda, ni en el aviso por correo de quien no puede verlo.
+- **Migración 502:** `documentos.cargos` y `documento_disciplinas.cargos` (lista de cargos; vacía = todo el equipo), y **reglas de la base por cargo** en las tablas del CDE: la base misma no entrega la fila a quien no tiene el cargo (el cargo viaja en la sesión, como en la migración 022). Es el primer candado de verdad del CDE.
+- **Lo que no cubre:** el archivo está en el depósito compartido, cuyas reglas son de ADMIN (punto 10). Hasta que ADMIN las cierre, quien tenga PIN y sepa la ruta exacta podría bajar el archivo. La ruta no se muestra a quien no ve el documento.
+
+### 1b-2 · El enlace del externo: ver y comentar
+
+- Desde un proyecto se crea un **acceso externo**: nombre, empresa, correo, fecha de vencimiento. Da un enlace propio, que se puede cortar en cualquier momento.
+- A ese acceso se le **eligen los documentos**, uno por uno (o varios marcados de la lista). Ve la revisión vigente de cada uno, solo si está Compartida o Aprobada, y la puede descargar.
+- **Comentarios** por documento: el externo escribe, el equipo contesta desde la ficha del documento. Cada externo ve solo sus propios hilos. Son de texto; marcar sobre el plano es el módulo 2.
+- Queda anotado cuándo abrió el enlace y qué descargó.
+- **Migración 503:** `documento_accesos` (el enlace: a quién, hasta cuándo, cortado o no), `documento_acceso_items` (qué documentos ve), `documento_comentarios`, `documento_aperturas`.
+- **Servidor:** una función nueva del lado del externo. `api/portal.js` tiene más de 1.500 líneas y no se le agrega código. Para no pasar de las 12 funciones de Vercel, `api/traer.js` pasa a ser `api/documentos.js`, que atiende las dos cosas: traer de la nube y el enlace del externo. Siguen siendo 11.
+- El externo no tiene usuario ni sesión: todo lo que ve pasa por el servidor, que comprueba el enlace en cada pedido.
+
+### 1b-3 · El externo sube actualizaciones
+
+- En su enlace, el externo sube un archivo **sobre uno de sus documentos** (una actualización) o **propone uno nuevo**, con una nota.
+- Lo que sube queda en una bandeja de **Recibidos** del proyecto. No es una revisión hasta que alguien del equipo lo **acepta** (y entonces entra como revisión nueva, con su letra o número) o lo **devuelve** con un motivo, que el externo ve en su enlace.
+- Tope por archivo: el mismo de la organización. Por la función del servidor no pasan archivos grandes: el servidor le da al externo un permiso de un solo uso para subir directo al depósito.
+- **Migración 504:** `documento_recibidos`.
+- Aviso por correo al equipo cuando llega algo a Recibidos, y al externo cuando se acepta o se devuelve.
+
+### Lo que queda para después del 1b
+
+Lo que el plan original ponía en el 1b y ahora pasa a una entrega 1c: el envío formal con su número y su PDF de constancia (transmittal), la subida que se reanuda, el cupo de espacio y la marca de almacenamiento barato.
+
+### Lo que hay que saber
+
+- **Un externo no puede abrir PRUEBAS** (pide la cuenta de Vercel). El enlace del externo lo prueba Hernán; el externo de verdad lo usa recién cuando esté publicado.
+- En PRUEBAS no sale ningún correo.
+- Decidido por Claude, sin confirmar: la bandeja de Recibidos; que cada externo vea solo sus propios comentarios; que el externo vea solo revisiones Compartidas o Aprobadas.
