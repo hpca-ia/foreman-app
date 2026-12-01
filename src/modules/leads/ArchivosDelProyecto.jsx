@@ -107,6 +107,15 @@ export default function ArchivosDelProyecto({ lead, currentUser, editable = true
       window.alert(`"${a.nombre}" es parte de una aprobación que el cliente ya contestó: queda guardado en el registro de aprobaciones y no se borra. Si no querés que lo siga viendo, apagale el ojo.`);
       return;
     }
+    // LA REVISIÓN DE UN DOCUMENTO NO SE BORRA DESDE ACÁ: es parte de su historia
+    // (módulo Documentos, migración 501). Sin esa migración la consulta falla y
+    // se sigue como siempre.
+    const { data: deUnDocumento } = await supabase.from("documento_revisiones").select("id")
+      .or(`archivo_id.eq.${a.id},vista_archivo_id.eq.${a.id}`).limit(1);
+    if ((deUnDocumento || []).length) {
+      window.alert(`"${a.nombre}" es la revisión de un documento (${a.descripcion || "módulo Documentos"}): queda guardado con su historia y no se borra desde acá. Si ya no vale, archivá esa revisión en Documentos.`);
+      return;
+    }
     if (!window.confirm(`¿Borrar "${a.nombre}"? No se puede deshacer.`)) return;
     await supabase.storage.from("task-files").remove([a.storage_path]);
     await supabase.from("proyecto_archivos").delete().eq("id", a.id);

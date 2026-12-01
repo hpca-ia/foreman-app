@@ -47,6 +47,11 @@ export const GRUPOS_PERMISOS = [
       // los proyectos. Un arquitecto puede necesitar lo primero sin lo
       // segundo, y un residente no necesita ninguna de las dos.
       { id: "pipeline.ver", label: "Pipeline", nota: "El embudo comercial: qué se está persiguiendo y en qué etapa va cada cosa. Es de dirección, gerencia y los arquitectos que llevan propuestas" },
+      // EL CDE NACE APAGADO PARA TODOS LOS ROLES. Hernán, 1/12/2026: «los módulos
+      // del CDE van ocultos detrás de un interruptor por usuario (al inicio solo
+      // para mí)». No está en ningún POR_DEFECTO a propósito: lo que no está,
+      // es apagado. Se le prende a cada persona en su ficha de permisos.
+      { id: "cde.ver", label: "Documentos (CDE)", nota: "La gestión técnica: los documentos publicados de cada proyecto, con sus revisiones. En construcción: prendelo solo a quien lo vaya a probar" },
       { id: "ajustes.ver", label: "Ajustes", nota: "Usuarios, proyectos y datos de la empresa" },
     ],
   },

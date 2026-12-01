@@ -1,0 +1,273 @@
+// LEER Y GUARDAR LOS DOCUMENTOS.
+//
+// Las cuentas —qué revisión sigue, a qué estado se pasa, qué código toca—
+// están en reglas.js. Acá solo se habla con la base y con el depósito.
+//
+// EL ARCHIVO DE UNA REVISIÓN ES UN ARCHIVO DEL PROYECTO: una fila de
+// `proyecto_archivos`, en el mismo depósito de siempre. Por eso se abre con el
+// mismo visor, se ve en «Archivos» de la ficha del proyecto (en la carpeta
+// Documentos) y se le puede pedir al cliente que lo apruebe con lo que ya hay.
+import { supabase } from "../../lib/supabase";
+import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
+import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
+import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia } from "./reglas";
+
+const BUCKET = "task-files";
+const CARPETA = "Documentos";
+const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
+export const SIN_CDE = "Faltan las tablas del CDE en esta base. Hay que correr las migraciones 500 y 501.";
+
+/** La organización —con su tope y cómo numera— y la lista de disciplinas. */
+export async function cargarConfiguracion() {
+  const [o, d] = await Promise.all([
+    supabase.from("organizaciones").select("id,nombre,tope_archivo_mb,cupo_bytes,revisiones").order("id").limit(1),
+    supabase.from("documento_disciplinas").select("id,codigo,nombre,orden,activa").order("orden"),
+  ]);
+  if (o.error || d.error) return { organizacion: null, disciplinas: [], sinTablas: falta(o.error || d.error), error: (o.error || d.error).message };
+  return { organizacion: o.data?.[0] || null, disciplinas: d.data || [], sinTablas: false };
+}
+
+/**
+ * Los documentos de un proyecto, cada uno con sus revisiones y su vigente.
+ * @returns { documentos, sigla, sinTablas, error }
+ */
+export async function cargarDocumentos(leadId) {
+  const { data: docs, error } = await supabase.from("documentos")
+    .select("id,lead_id,codigo,titulo,disciplina_id,revision_vigente_id,creado_nombre,created_at,updated_at").eq("lead_id", leadId);
+  if (error) return { documentos: [], sigla: "", sinTablas: falta(error), error: error.message };
+  const ids = (docs || []).map(d => d.id);
+  const [r, s] = await Promise.all([
+    ids.length
+      ? supabase.from("documento_revisiones").select("*, archivo:proyecto_archivos!documento_revisiones_archivo_id_fkey(id,nombre,storage_path,tipo,tamano,visible_cliente), vista:proyecto_archivos!documento_revisiones_vista_archivo_id_fkey(id,nombre,storage_path,tipo,tamano)")
+          .in("documento_id", ids).order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] }),
+    supabase.from("documento_proyectos").select("sigla").eq("lead_id", leadId).maybeSingle(),
+  ]);
+  if (r.error) return { documentos: [], sigla: "", sinTablas: falta(r.error), error: r.error.message };
+  const porDoc = {};
+  (r.data || []).forEach(x => { (porDoc[x.documento_id] = porDoc[x.documento_id] || []).push(x); });
+  return {
+    documentos: (docs || []).map(d => {
+      const revisiones = porDoc[d.id] || [];
+      return { ...d, revisiones, vigente: revisiones.find(x => x.id === d.revision_vigente_id) || revisiones.find(x => !x.reemplazada_at) || null };
+    }),
+    sigla: s.data?.sigla || "", sinTablas: false,
+  };
+}
+
+/** Las miniaturas: { [revision_id]: enlace } de las que tienen vista previa o son una imagen. */
+export async function enlacesDeVistas(revisiones = []) {
+  const con = revisiones.map(r => ({ id: r.id, ruta: r.vista_previa || (r.archivo?.tipo === "imagen" ? r.archivo.storage_path : null) })).filter(x => x.ruta);
+  if (!con.length) return {};
+  const urls = await enlacesArchivos(con.map(x => x.ruta));
+  return Object.fromEntries(con.map((x, i) => [x.id, urls[i]]).filter(([, u]) => u));
+}
+
+/** La sigla del proyecto, que queda guardada para los códigos que vengan. */
+export async function guardarSigla(leadId, sigla) {
+  const s = siglaLimpia(sigla);
+  if (s.length < 2) return "La sigla del proyecto tiene que tener al menos dos letras.";
+  const { error } = await supabase.from("documento_proyectos").upsert({ lead_id: leadId, sigla: s }, { onConflict: "lead_id" });
+  return error ? error.message : null;
+}
+
+/** El SHA-256 del archivo, en hexadecimal. null si el navegador no puede calcularlo. */
+export async function huellaDe(archivo) {
+  try {
+    const bytes = await archivo.arrayBuffer();
+    const h = await crypto.subtle.digest("SHA-256", bytes);
+    return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join("");
+  } catch { return null; }
+}
+
+/**
+ * Sube un archivo al depósito y lo anota en los archivos del proyecto.
+ * Si no se puede anotar, el archivo se saca: suelto en el depósito no lo vería nadie.
+ * @returns { fila } o { error }
+ */
+async function subirAlProyecto({ lead, documento, revision, archivo, quien, sufijo = "", ahora }) {
+  const ruta = rutaDeRevision({ leadId: lead.id, documentoId: documento.id, revision, nombre: archivo.name, ahora, sufijo });
+  const r = await subirArchivo(ruta, archivo);
+  if (r.error) return { error: `«${archivo.name}» no se pudo subir: ${r.error.message || r.error}` };
+  const { data, error } = await supabase.from("proyecto_archivos").insert({
+    lead_id: lead.id, storage_path: ruta, nombre: archivo.name, carpeta: CARPETA,
+    descripcion: `${documento.codigo} rev. ${revision}${sufijo === "vista" ? " (PDF para verlo)" : ""}`,
+    tipo: claseDeArchivo(archivo.name), tamano: archivo.size,
+    subido_por: quien?.id ?? null, subido_nombre: quien?.name || null,
+  }).select("id,storage_path").single();
+  if (error) {
+    await supabase.storage.from(BUCKET).remove([ruta]);
+    return { error: `«${archivo.name}» no se pudo guardar: ${error.message}` };
+  }
+  return { fila: data };
+}
+
+/** Deshace una subida que no llegó a ser revisión: la fila y el archivo. */
+async function deshacerSubida(fila) {
+  if (!fila) return;
+  await supabase.from("proyecto_archivos").delete().eq("id", fila.id);
+  await supabase.storage.from(BUCKET).remove([fila.storage_path]);
+}
+
+/**
+ * Sube una revisión: el archivo, su PDF de acompañamiento si lo trae, su
+ * miniatura, y la revisión en sí. La anterior queda reemplazada y a la vista.
+ *
+ * Lo último —la revisión— entra de una sola vez en la base (migración 501):
+ * si falla, lo subido se deshace y el documento queda como estaba.
+ *
+ * @param miniatura  un Blob JPEG con la primera hoja, o null
+ * @returns { revision } o { error }
+ */
+export async function subirRevision({ lead, documento, revision, emision, archivo, pdfParaVer = null, miniatura = null, nota = "", quien = null }) {
+  const rev = revisionLimpia(revision);
+  if (!rev) return { error: "Falta la revisión." };
+  const ahora = Date.now();
+  const principal = await subirAlProyecto({ lead, documento, revision: rev, archivo, quien, ahora });
+  if (principal.error) return { error: principal.error };
+  let vista = { fila: null };
+  if (pdfParaVer) {
+    vista = await subirAlProyecto({ lead, documento, revision: rev, archivo: pdfParaVer, quien, sufijo: "vista", ahora });
+    if (vista.error) { await deshacerSubida(principal.fila); return { error: vista.error }; }
+  }
+  // La miniatura es una ayuda: si no sube, la revisión entra igual, sin ella.
+  let rutaMini = null;
+  if (miniatura) {
+    const ruta = rutaDeRevision({ leadId: lead.id, documentoId: documento.id, revision: rev, nombre: "miniatura.jpg", ahora, sufijo: "mini" });
+    const m = await subirArchivo(ruta, miniatura, { contentType: "image/jpeg" });
+    if (!m.error) rutaMini = ruta;
+  }
+  const { data, error } = await supabase.rpc("documento_nueva_revision", {
+    p_documento_id: documento.id, p_revision: rev, p_emision: emision || "revision",
+    p_archivo_id: principal.fila.id, p_vista_archivo_id: vista.fila?.id ?? null, p_vista_previa: rutaMini,
+    p_huella: await huellaDe(archivo), p_nota: nota || null,
+    p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null,
+  });
+  if (error) {
+    await deshacerSubida(vista.fila);
+    await deshacerSubida(principal.fila);
+    if (rutaMini) await supabase.storage.from(BUCKET).remove([rutaMini]);
+    return { error: /documento_revisiones_documento_id_revision_key|duplicate/i.test(error.message) ? `Este documento ya tiene una revisión ${rev}.` : error.message };
+  }
+  return { revision: data };
+}
+
+/**
+ * Un documento nuevo, con su primera revisión. Si la revisión no entra, el
+ * documento no queda: uno sin ningún archivo no le sirve a nadie.
+ * @returns { documento, revision } o { error }
+ */
+export async function crearDocumento({ lead, codigo, titulo, disciplinaId = null, revision, emision, archivo, pdfParaVer = null, miniatura = null, nota = "", quien = null }) {
+  const { data: documento, error } = await supabase.from("documentos").insert({
+    lead_id: lead.id, codigo: codigoLimpio(codigo), titulo: String(titulo || "").trim(), disciplina_id: disciplinaId || null,
+    creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
+  }).select().single();
+  if (error) {
+    if (falta(error)) return { error: SIN_CDE };
+    return { error: /documentos_codigo_del_proyecto|duplicate/i.test(error.message) ? `Ya hay un documento con el código ${codigoLimpio(codigo)} en este proyecto.` : error.message };
+  }
+  const r = await subirRevision({ lead, documento, revision, emision, archivo, pdfParaVer, miniatura, nota, quien });
+  if (r.error) {
+    await supabase.from("documentos").delete().eq("id", documento.id);
+    return { error: r.error };
+  }
+  return { documento, revision: r.revision };
+}
+
+async function anotar(documentoId, fila, quien) {
+  return supabase.from("documento_movimientos").insert({ documento_id: documentoId, autor_id: quien?.id ?? null, autor_nombre: quien?.name || null, ...fila });
+}
+
+/**
+ * Pasar una revisión de un estado a otro. Solo los pasos que permiten las
+ * reglas, y solo si la revisión sigue donde la pantalla cree que está: si otra
+ * persona la movió mientras tanto, no se pisa.
+ * @returns null o el error
+ */
+export async function cambiarEstado(revision, a, quien) {
+  if (!puedePasar(revision.estado, a)) return `Una revisión ${estadoDice(revision.estado).toLowerCase()} no puede pasar a ${estadoDice(a)}.`;
+  const { data, error } = await supabase.from("documento_revisiones")
+    .update({ estado: a, estado_at: new Date().toISOString() }).eq("id", revision.id).eq("estado", revision.estado).select("id");
+  if (error) return error.message;
+  if (!(data || []).length) return "Otra persona ya cambió el estado de esta revisión. Volvé a abrir el documento.";
+  await anotar(revision.documento_id, { revision_id: revision.id, revision: revision.revision, que: "estado", de: revision.estado, a }, quien);
+  return null;
+}
+
+/**
+ * Corregir el código, el título o la disciplina. Queda en la historia qué
+ * decía antes.
+ * @returns null o el error
+ */
+export async function corregirDatos(documento, cambios, quien, disciplinas = []) {
+  const nuevo = {
+    codigo: codigoLimpio(cambios.codigo ?? documento.codigo),
+    titulo: String(cambios.titulo ?? documento.titulo).trim(),
+    disciplina_id: cambios.disciplina_id === undefined ? documento.disciplina_id : cambios.disciplina_id || null,
+  };
+  if (!nuevo.codigo || !nuevo.titulo) return "El código y el título no pueden quedar vacíos.";
+  const disc = id => disciplinas.find(d => d.id === id)?.codigo || "sin disciplina";
+  const que = [
+    nuevo.codigo !== documento.codigo && `el código de ${documento.codigo} a ${nuevo.codigo}`,
+    nuevo.titulo !== documento.titulo && `el título de «${documento.titulo}» a «${nuevo.titulo}»`,
+    nuevo.disciplina_id !== documento.disciplina_id && `la disciplina de ${disc(documento.disciplina_id)} a ${disc(nuevo.disciplina_id)}`,
+  ].filter(Boolean);
+  if (!que.length) return null;
+  const { error } = await supabase.from("documentos").update({ ...nuevo, updated_at: new Date().toISOString() }).eq("id", documento.id);
+  if (error) return /documentos_codigo_del_proyecto|duplicate/i.test(error.message) ? `Ya hay un documento con el código ${nuevo.codigo} en este proyecto.` : error.message;
+  await anotar(documento.id, { que: "datos", detalle: `Cambió ${que.join(", ")}` }, quien);
+  return null;
+}
+
+/** La historia de un documento, de lo más nuevo a lo más viejo. */
+export async function cargarHistoria(documentoId) {
+  const { data, error } = await supabase.from("documento_movimientos")
+    .select("id,revision_id,revision,que,de,a,detalle,autor_nombre,created_at").eq("documento_id", documentoId).order("created_at", { ascending: false }).order("id", { ascending: false });
+  return error ? [] : data || [];
+}
+
+/** El registro de aprobaciones del cliente de este proyecto: lo que hace falta para saber qué contestó sobre cada revisión. */
+export async function cargarAprobaciones(leadId) {
+  const { data, error } = await supabase.from("aprobaciones_cliente")
+    .select("id,task_id,pedida_at,respuesta,respuesta_at,respuesta_nota,retirada_at,archivos,pide_archivos,vence_el").eq("lead_id", leadId);
+  return error ? [] : data || [];
+}
+
+/**
+ * PEDIRLE AL CLIENTE QUE APRUEBE UNA REVISIÓN, con lo que FOREMAN ya tiene.
+ *
+ * No hay un mecanismo nuevo: se arma el mismo pedido que sale de la pestaña
+ * «Aprobaciones» del proyecto. Entra un punto al checklist con el código y la
+ * revisión en el título, se le muestra al cliente, y se le pide aprobar SOLO
+ * el archivo de esta revisión (migración 191). Como cada revisión tiene su
+ * archivo, lo que apruebe es esta revisión y no la que venga después.
+ *
+ * Pedir es compartir: si la revisión estaba En curso, pasa a Compartido.
+ *
+ * @returns { ok, aviso } o { error }
+ */
+export async function pedirAprobacionDelCliente({ lead, documento, revision, quien, hasta = null, descripcion = "" }) {
+  const { count } = await supabase.from("tasks").select("id", { count: "exact", head: true }).eq("lead_id", lead.id);
+  const r = await agregarTarea({
+    lead, titulo: tituloDelPedido(documento, revision), tipo: "Gestión", orden: (count || 0) + 1,
+    assignee_id: quien?.id ?? null, nombreResponsable: quien?.name || null, quien,
+  });
+  if (r.error) return { error: r.error };
+  const item = r.item;
+  const e1 = await mostrarAlCliente(item, true, quien);
+  if (e1) return { error: `El punto quedó en el checklist, pero no se le pudo mostrar al cliente: ${e1}` };
+  // El archivo de la revisión —y su PDF para verlo, si lo tiene— pasan a ser de ese punto y a verse en su enlace.
+  const ids = [revision.archivo_id, revision.vista_archivo_id].filter(Boolean);
+  const { error: e2 } = await supabase.from("proyecto_archivos").update({ task_id: item.id, visible_cliente: true }).in("id", ids);
+  if (e2) return { error: `El punto quedó en el checklist, pero no se le pudo mostrar el archivo al cliente: ${e2.message}` };
+  const e3 = await pedirAprobacion(item, true, quien, { descripcion, hasta, archivos: ids });
+  if (e3 && !/^Quedó pedido/.test(e3)) return { error: `El punto quedó en el checklist, pero no se pudo pedir la aprobación: ${e3}` };
+  await supabase.from("documento_revisiones").update({ aprobacion_task_id: item.id }).eq("id", revision.id);
+  await anotar(documento.id, { revision_id: revision.id, revision: revision.revision, que: "aprobacion", detalle: hasta ? `Hasta el ${hasta}` : null }, quien);
+  if (revision.estado === "en_curso") await cambiarEstado(revision, "compartido", quien);
+  const enlace = await enlaceDelClienteDe(lead.id);
+  return {
+    ok: true,
+    aviso: [e3, enlace ? "" : "Este proyecto todavía no tiene prendido el enlace del cliente: sin él no tiene dónde aprobar. Se prende en la ficha del proyecto."].filter(Boolean).join(" "),
+  };
+}

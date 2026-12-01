@@ -1,0 +1,251 @@
+import { useState, useEffect, useCallback } from "react";
+import { ChevronLeft, Download, Upload, Eye, Pencil, History, FileText, Box, Image as Foto, UserCheck } from "lucide-react";
+import { colors } from "../../theme/colors";
+import Button from "../../components/ui/Button";
+import Badge from "../../components/ui/Badge";
+import { inputStyle } from "../../components/ui/Input";
+import { abrirArchivo } from "../../lib/archivos";
+import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido } from "./reglas";
+import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente } from "./datos";
+import FormularioRevision from "./FormularioRevision";
+
+// UN DOCUMENTO, CON TODA SU HISTORIA.
+//
+// Arriba, la revisión que vale hoy: qué archivo es, en qué estado está y qué
+// se puede hacer con ella. Abajo, todas las anteriores —ninguna se borra ni se
+// pisa— y la historia de quién hizo qué.
+//
+// LO QUE SE HACE, SE HACE SOBRE UNA REVISIÓN. Compartir, aprobar, pedirle al
+// cliente: todo es de la B o de la C, nunca «del documento». Es lo que deja
+// contestar, meses después, qué plano exacto fue el que se aprobó.
+
+const TONO = { muted: colors.muted, warning: colors.warning, success: colors.success, inkSoft: colors.inkSoft, danger: colors.danger };
+const fecha = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" }) : "");
+const fechaHora = f => (f ? new Date(f).toLocaleString("es-EC", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+const ICONO = { cad: Box, imagen: Foto };
+
+export function EstadoDeRevision({ estado }) {
+  const e = ESTADOS[estado] || { dice: estado, tono: "muted" };
+  return <Badge color={TONO[e.tono] || colors.muted}>{e.dice}</Badge>;
+}
+
+const APROBACION = {
+  pendiente: { dice: "El cliente todavía no contestó", tono: "warning" },
+  aprobado: { dice: "El cliente la aprobó", tono: "success" },
+  observado: { dice: "El cliente la observó", tono: "danger" },
+  retirado: { dice: "Se le dejó de pedir al cliente", tono: "muted" },
+};
+
+export default function FichaDocumento({ lead, documento, documentos = [], disciplinas = [], aprobaciones = [], miniaturas = {},
+  esquema, topeMb, sigla, editable, quien, onVolver, onCambio }) {
+  const [historia, setHistoria] = useState([]);
+  const [subiendo, setSubiendo] = useState(false);
+  const [corrigiendo, setCorrigiendo] = useState(null);
+  const [pidiendo, setPidiendo] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState("");
+
+  const documentoId = documento.id;
+  const leerHistoria = useCallback(async () => { setHistoria(await cargarHistoria(documentoId)); }, [documentoId]);
+  useEffect(() => { leerHistoria(); }, [leerHistoria, documento.updated_at, documento.revisiones.length, documento.vigente?.estado]);
+
+  const vigente = documento.vigente;
+  const anteriores = enOrden(documento.revisiones).filter(r => r.id !== vigente?.id);
+  const disciplina = disciplinas.find(d => d.id === documento.disciplina_id);
+  const delCliente = vigente ? aprobacionDe(aprobaciones, vigente) : null;
+
+  async function pasar(revision, paso) {
+    const pregunta = paso.a === "archivado"
+      ? `¿Archivar la revisión ${revision.revision} de ${documento.codigo}? Queda guardada, pero ya no se puede volver a usar: habría que subir otra.`
+      : paso.a === "aprobado" ? `¿Marcar como aprobada la revisión ${revision.revision} de ${documento.codigo}? Lo aprobado no vuelve atrás: si cambia, se sube una revisión nueva.` : "";
+    if (pregunta && !window.confirm(pregunta)) return;
+    setOcupado(true); setAviso("");
+    const e = await cambiarEstado(revision, paso.a, quien);
+    setOcupado(false);
+    if (e) setAviso(e);
+    await onCambio?.();
+  }
+
+  async function guardarCorreccion() {
+    if (codigoRepetido(documentos, corrigiendo.codigo, documento.id)) { setAviso(`Ya hay un documento con el código ${corrigiendo.codigo} en este proyecto.`); return; }
+    setOcupado(true); setAviso("");
+    const e = await corregirDatos(documento, corrigiendo, quien, disciplinas);
+    setOcupado(false);
+    if (e) { setAviso(e); return; }
+    setCorrigiendo(null);
+    await onCambio?.();
+  }
+
+  async function pedir() {
+    setOcupado(true); setAviso("");
+    const r = await pedirAprobacionDelCliente({ lead, documento, revision: vigente, quien, hasta: pidiendo.hasta || null, descripcion: pidiendo.descripcion });
+    setOcupado(false);
+    if (r.error) { setAviso(r.error); return; }
+    setPidiendo(null);
+    setAviso(r.aviso || "Quedó pedido. El cliente lo ve en su enlace; para avisarle por correo o WhatsApp, andá a la pestaña Aprobaciones del proyecto.");
+    await onCambio?.();
+  }
+
+  const abrir = a => a && abrirArchivo(a.storage_path, { nombre: a.nombre });
+
+  // Una función y no un componente: definido acá adentro, React lo desmontaría
+  // en cada cambio y la miniatura parpadearía.
+  const renglon = (r, esVigente = false) => {
+    const Icono = ICONO[r.archivo?.tipo] || FileText;
+    return (
+      <div key={r.id} className={esVigente ? "revision-vigente" : "revision-anterior"} style={{ display: "flex", gap: 11, padding: esVigente ? 0 : "9px 12px", borderTop: esVigente ? "none" : `1px solid ${colors.neutralSoft}`, alignItems: "flex-start" }}>
+        {esVigente && (miniaturas[r.id]
+          ? <img src={miniaturas[r.id]} alt={`Vista previa de la revisión ${r.revision}`} onClick={() => abrir(r.vista || r.archivo)}
+              style={{ width: 132, height: 132, objectFit: "cover", objectPosition: "top", borderRadius: 8, border: `1px solid ${colors.border}`, cursor: "pointer", flexShrink: 0 }} />
+          : <div style={{ width: 132, height: 132, borderRadius: 8, background: colors.neutralSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+              <Icono size={30} color={colors.muted} />
+            </div>)}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
+            <span style={{ fontSize: esVigente ? 15 : 13, fontWeight: 700, color: colors.ink }}>Rev. {r.revision}</span>
+            <EstadoDeRevision estado={r.estado} />
+            <span style={{ fontSize: 11, color: colors.muted }}>{EMISIONES[r.emision]?.corto}</span>
+            {!esVigente && r.reemplazada_at && <span style={{ fontSize: 11, color: colors.muted }}>· reemplazada el {fecha(r.reemplazada_at)}</span>}
+          </div>
+          <div style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 3 }}>
+            {r.archivo?.nombre || "Archivo"}{r.archivo?.tamano ? ` · ${pesoDice(r.archivo.tamano)}` : ""} · {r.subida_nombre || "—"} · {fecha(r.created_at)}
+          </div>
+          {r.nota && <div style={{ fontSize: 12, color: colors.ink, marginTop: 5, lineHeight: 1.5 }}>{r.nota}</div>}
+          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+            <Button variant="outline" size="sm" onClick={() => abrir(r.vista || r.archivo)}><Eye size={12} /> Ver</Button>
+            {r.vista && <Button variant="outline" size="sm" onClick={() => abrirArchivo(r.archivo.storage_path, { nombre: r.archivo.nombre, aparte: true })}><Download size={12} /> Bajar el original</Button>}
+          </div>
+          {esVigente && r.huella && (
+            <div title="La huella del archivo (SHA-256): si alguien cambiara el archivo, la huella sería otra." style={{ fontSize: 10, color: colors.muted, marginTop: 7, fontFamily: "monospace" }}>
+              Huella: {r.huella.slice(0, 16)}…
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="ficha-documento" style={{ fontFamily: colors.font }}>
+      <button onClick={onVolver} style={{ background: "none", border: "none", color: colors.inkSoft, cursor: "pointer", fontSize: 12.5, padding: 0, marginBottom: 10, display: "flex", alignItems: "center", gap: 3, fontFamily: colors.font }}>
+        <ChevronLeft size={15} /> Todos los documentos
+      </button>
+
+      {!corrigiendo ? (
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 12 }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 11.5, fontWeight: 700, color: colors.brand, letterSpacing: 0.3 }}>{documento.codigo}</div>
+            <div style={{ fontSize: 18, fontWeight: 700, color: colors.ink, lineHeight: 1.3 }}>{documento.titulo}</div>
+            <div style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>{disciplina ? `${disciplina.codigo} · ${disciplina.nombre}` : "Sin disciplina"} · {lead.nombre}</div>
+          </div>
+          {editable && (
+            <Button variant="outline" size="sm" onClick={() => { setAviso(""); setCorrigiendo({ codigo: documento.codigo, titulo: documento.titulo, disciplina_id: documento.disciplina_id || "" }); }}>
+              <Pencil size={12} /> Corregir
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: 12, marginBottom: 12 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+            <input aria-label="Código" value={corrigiendo.codigo} onChange={e => setCorrigiendo(c => ({ ...c, codigo: e.target.value.toUpperCase() }))} style={{ ...inputStyle, width: 170 }} />
+            <select aria-label="Disciplina" value={corrigiendo.disciplina_id} onChange={e => setCorrigiendo(c => ({ ...c, disciplina_id: e.target.value ? Number(e.target.value) : "" }))} style={{ ...inputStyle, flex: 1, minWidth: 170 }}>
+              <option value="">Sin disciplina</option>
+              {disciplinas.map(d => <option key={d.id} value={d.id}>{d.codigo} · {d.nombre}</option>)}
+            </select>
+          </div>
+          <input aria-label="Título" value={corrigiendo.titulo} onChange={e => setCorrigiendo(c => ({ ...c, titulo: e.target.value }))} style={{ ...inputStyle, marginBottom: 8 }} />
+          <div style={{ display: "flex", gap: 6 }}>
+            <Button variant="primary" size="sm" disabled={ocupado} onClick={guardarCorreccion}>Guardar</Button>
+            <Button variant="secondary" size="sm" onClick={() => setCorrigiendo(null)}>Cancelar</Button>
+          </div>
+        </div>
+      )}
+
+      {aviso && <div role="status" style={{ fontSize: 12, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "8px 11px", marginBottom: 12, lineHeight: 1.5 }}>{aviso}</div>}
+
+      {subiendo && (
+        <FormularioRevision lead={lead} documento={documento} documentos={documentos} disciplinas={disciplinas} sigla={sigla}
+          esquema={esquema} topeMb={topeMb} quien={quien} onCancelar={() => setSubiendo(false)}
+          onListo={async () => { setSubiendo(false); await onCambio?.(); }} />
+      )}
+
+      {vigente && (
+        <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 14 }}>
+          <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, marginBottom: 9 }}>LA REVISIÓN VIGENTE</div>
+          {renglon(vigente, true)}
+
+          {delCliente && (
+            <div className="aprobacion-del-cliente" style={{ display: "flex", alignItems: "flex-start", gap: 7, marginTop: 12, paddingTop: 11, borderTop: `1px solid ${colors.neutralSoft}`, fontSize: 12, color: TONO[APROBACION[delCliente.estado].tono], lineHeight: 1.5 }}>
+              <UserCheck size={14} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <b>{APROBACION[delCliente.estado].dice}</b>
+                {delCliente.cuando ? ` el ${fecha(delCliente.cuando)}` : delCliente.pedida_at ? ` · se le pidió el ${fecha(delCliente.pedida_at)}` : ""}
+                {delCliente.estado === "pendiente" && delCliente.vence_el ? ` · tiene hasta el ${fecha(`${delCliente.vence_el}T12:00:00`)}` : ""}
+                {delCliente.nota && <div style={{ color: colors.ink }}>«{delCliente.nota}»</div>}
+                {delCliente.estado === "aprobado" && vigente.estado === "compartido" && (
+                  <div style={{ color: colors.inkSoft }}>Podés marcarla como aprobada acá abajo.</div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {editable && (
+            <div style={{ display: "flex", gap: 6, marginTop: 12, paddingTop: 11, borderTop: `1px solid ${colors.neutralSoft}`, flexWrap: "wrap" }}>
+              {pasosDesde(vigente.estado).map(p => (
+                <Button key={p.a} size="sm" disabled={ocupado} variant={p.a === "archivado" ? "secondary" : p.a === "en_curso" ? "outline" : "primary"} onClick={() => pasar(vigente, p)}>{p.dice}</Button>
+              ))}
+              {["en_curso", "compartido"].includes(vigente.estado) && (!delCliente || ["observado", "retirado"].includes(delCliente.estado)) && (
+                <Button size="sm" variant="outline" disabled={ocupado} onClick={() => { setAviso(""); setPidiendo({ hasta: "", descripcion: "" }); }}><UserCheck size={12} /> Pedirle al cliente que la apruebe</Button>
+              )}
+              <Button size="sm" variant="outline" disabled={ocupado || subiendo} onClick={() => { setAviso(""); setSubiendo(true); }} style={{ marginLeft: "auto" }}><Upload size={12} /> Subir una revisión nueva</Button>
+            </div>
+          )}
+
+          {pidiendo && (
+            <div style={{ background: colors.bg, borderRadius: 8, padding: 11, marginTop: 11 }}>
+              <div style={{ fontSize: 12, color: colors.inkSoft, lineHeight: 1.5, marginBottom: 8 }}>
+                El cliente va a ver en su enlace <b>solo esta revisión</b> ({documento.codigo} rev. {vigente.revision}) con los botones para aprobarla u observarla.
+                Queda en el registro de aprobaciones del proyecto.
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+                <label style={{ fontSize: 11, color: colors.inkSoft }}>Tiene hasta (opcional)
+                  <input aria-label="Fecha límite" type="date" value={pidiendo.hasta} onChange={e => setPidiendo(p => ({ ...p, hasta: e.target.value }))} style={{ ...inputStyle, width: 160, display: "block", marginTop: 3 }} />
+                </label>
+                <label style={{ fontSize: 11, color: colors.inkSoft, flex: 1, minWidth: 200 }}>Unas palabras para él (opcional)
+                  <input aria-label="Mensaje al cliente" value={pidiendo.descripcion} onChange={e => setPidiendo(p => ({ ...p, descripcion: e.target.value }))} style={{ ...inputStyle, display: "block", marginTop: 3 }} />
+                </label>
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <Button variant="primary" size="sm" disabled={ocupado} onClick={pedir}>{ocupado ? "Pidiendo…" : "Pedir la aprobación"}</Button>
+                <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => setPidiendo(null)}>Cancelar</Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!!anteriores.length && (
+        <div style={{ marginBottom: 14 }}>
+          <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, marginBottom: 5 }}>REVISIONES ANTERIORES · {anteriores.length}</div>
+          <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
+            {anteriores.map(r => renglon(r))}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, marginBottom: 5, display: "flex", alignItems: "center", gap: 5 }}><History size={11} /> HISTORIA</div>
+        <div className="historia-del-documento" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "4px 12px" }}>
+          {historia.map(m => (
+            <div key={m.id} style={{ padding: "7px 0", borderTop: `1px solid ${colors.neutralSoft}`, fontSize: 12, color: colors.ink, lineHeight: 1.5 }}>
+              {movimientoDice(m)}
+              {m.que === "revision" && m.detalle ? <span style={{ color: colors.inkSoft }}> — {m.detalle}</span> : null}
+              <div style={{ fontSize: 10.5, color: colors.muted }}>{m.autor_nombre || "—"} · {fechaHora(m.created_at)}</div>
+            </div>
+          ))}
+          {!historia.length && <div style={{ padding: "9px 0", fontSize: 12, color: colors.muted }}>Sin movimientos todavía.</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

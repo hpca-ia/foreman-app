@@ -1,0 +1,143 @@
+# FOREMAN CDE · diagnóstico y plan del módulo 1
+
+1/12/2026. Leído el código y las 206 migraciones. Nada de esto está construido: es la propuesta para que la apruebes o la corrijas.
+
+## 1. Lo que ya existe y se reutiliza tal cual
+
+| Qué | Dónde está | Para qué lo uso |
+|---|---|---|
+| Archivos del proyecto | tabla `proyecto_archivos` (061, 184), depósito privado `task-files`, `src/lib/archivos.js` | Cada revisión de un documento guarda su archivo acá. No se crea otro cajón. |
+| Aprobaciones del cliente | `aprobaciones_cliente` (187, 188, 191), `PedirAprobacion.jsx`, `api/portal.js` | Ya se puede pedir aprobar un archivo puntual (`pide_archivos`). Como cada revisión tiene su propio archivo, la aprobación queda atada a esa revisión. |
+| Enlace del cliente | `leads.portal_token`, `api/portal.js`, `PortalCliente.jsx` | El mismo mecanismo sirve para los enlaces con caducidad de los envíos. |
+| Permisos por persona | tabla `usuario_permisos` (049), `src/lib/permisos.js`, `PermisosDeUsuario.jsx` | Es el interruptor por usuario que pediste. Ya existe. |
+| Módulos que cargan al abrirse | `React.lazy` en `src/App.jsx` | El CDE entra como un módulo más, sin pesar en lo demás. |
+| Dibujo de PDF | `HojasDelPdf.jsx`, `src/lib/hojasDePdf.js` (pdfjs-dist) | Vista previa liviana del módulo 1, y base de los pines (módulo 2) y la medición (módulo 5). |
+| Versiones | patrón `version` / `reemplaza_a` / `reemplazada_at` (cotizaciones 195, órdenes de cambio 151) | Lo imito para las revisiones, así se parece a lo que ya conocés. |
+| Respaldo a Dropbox | `api/_respaldo.js` | Las tablas y los archivos nuevos entran solos al respaldo. |
+| Observaciones, actas, libro, compras, órdenes de cambio, presupuesto | sus módulos | No se tocan en el módulo 1. Los módulos 2 a 6 se enganchan a ellos. |
+
+## 2. Lo que se extiende
+
+- **`proyecto_archivos`**: no cambia de forma. Las revisiones apuntan a sus filas.
+- **Registro de aprobaciones**: al mostrar una aprobación se agrega el código y la revisión del documento («ARQ-001 rev. B»). Es un cambio chico en `aprobaciones.js` y `PedirAprobacion.jsx`.
+- **Permisos**: un permiso nuevo, `cde.ver`, apagado para todos los roles.
+- **`App.jsx` y `Sidebar.jsx`**: una entrada «Documentos», visible solo con el permiso.
+- **`api/portal.js`**: una entrada más para abrir un envío por enlace. No se crea una función nueva porque el plan de Vercel permite 12 y ya hay 10.
+- **`scripts/migrar.mjs`**: una opción `--desde` (ver punto 5).
+
+No toco `src/modules/cronograma`, las tablas `cronograma_*`, ni modalidades, liquidación, órdenes de cambio y planillas. Tampoco agrego código a ningún archivo de más de 1.500 líneas.
+
+## 3. Tablas nuevas que propongo (módulo 1)
+
+Todas nacen con `organizacion_id`.
+
+| Tabla | Qué guarda |
+|---|---|
+| `organizaciones` | Una fila hoy: la oficina. Tiene el cupo de espacio. Es la base de multiempresa. |
+| `documento_disciplinas` | Lista editable: ARQ, EST, HID, ELE, MEC… con su nombre. |
+| `documentos` | El documento: proyecto, código, título, disciplina, estado y cuál es su revisión vigente. El código no se repite dentro de un proyecto. |
+| `documento_revisiones` | Cada revisión: letra o número, su archivo (`proyecto_archivos`), su vista previa, quién la subió, nota de cambios, a cuál reemplaza y cuándo fue reemplazada. Guarda la huella del archivo, para probar que lo aprobado no cambió. |
+| `documento_movimientos` | El historial: quién pasó qué de un estado a otro y cuándo. Solo se agrega, nunca se edita. |
+| `documento_envios` | El envío (transmittal): número, proyecto, a quién, motivo (para revisión, para construcción, para información), nota, quién y cuándo, y el enlace con su fecha de caducidad. |
+| `documento_envio_items` | Qué revisiones fueron en cada envío, y cuándo las abrió el destinatario. |
+
+**Los estados** son los que pediste: En curso → Compartido → Aprobado → Archivado. Los lleva cada revisión. Al subir una revisión nueva, la anterior queda marcada como reemplazada y sigue a la vista en el historial, con sus aprobaciones y sus envíos.
+
+**Por qué tablas nuevas y no más columnas en `proyecto_archivos`:** un documento tiene muchas revisiones, y un envío lleva muchas revisiones. Eso no entra en una sola tabla sin repetir datos. Pero el archivo en sí sigue siendo una fila de `proyecto_archivos`, así que lo que ya funciona con ella (el visor, mostrar al cliente, pedir aprobación, el candado que no deja borrar lo aprobado) sigue funcionando sin cambios.
+
+## 4. Plan del módulo 1
+
+Propongo entregarlo en dos vistas previas, porque son dos cosas que se prueban distinto. Si preferís una sola, se hace igual.
+
+**Entrega 1a · documentos y revisiones**
+1. Migración 500: organizaciones y disciplinas. Migración 501: documentos, revisiones e historial.
+2. Permiso `cde.ver`, apagado para todos y prendido para vos.
+3. Módulo «Documentos»: se elige el proyecto, y aparece la lista por disciplina con código, título, revisión vigente y estado.
+4. Subir un documento nuevo, subir una revisión nueva (la anterior queda en el historial), cambiar de estado, ver el historial completo.
+5. Pedir la aprobación del cliente sobre una revisión concreta, con lo que ya existe.
+6. Vista previa liviana: de un PDF se saca sola la primera hoja como imagen. De un CAD no se puede sacar, así que se sube junto con su PDF.
+7. Pruebas para lo que es cálculo: qué letra sigue, qué pasos de estado se permiten, cuál es la vigente, el cupo.
+
+**Entrega 1b · envíos y archivos pesados**
+1. Migración 502: envíos y sus ítems.
+2. Armar un envío eligiendo revisiones, con su PDF de constancia y su número.
+3. Enlace con caducidad para quien no tiene usuario: ve solo lo de ese envío y queda anotado cuándo lo abrió.
+4. Subida que se reanuda si se corta la conexión.
+5. Cupo de espacio por organización, con aviso antes de llegar al tope.
+6. Marca de «pasar a almacenamiento barato» en las revisiones reemplazadas. En esta etapa solo se marca; mover los archivos queda para después.
+
+## 5. Las migraciones desde el 500
+
+`npm run migrar` ya funciona con números salteados: anota cada migración por su número y corre las que faltan, sin importar el orden. Necesita dos ajustes:
+
+- **Una opción `--desde 500`**, para correr solo las mías. Sin eso, en la base de pruebas correría también las de ADMIN que todavía no aprobaste.
+- **`npm run cde-en-pruebas`**: comprueba que la base sea la de pruebas, y corre las migraciones 500 en adelante. Hay que correrlo después de cada refresco, porque el refresco deja la base igual a producción y borra lo del CDE.
+
+En ADMIN no cambia nada: las 500+ no existen en `main` hasta tu «publicá». Cuando publiques un módulo del CDE, sus migraciones se corren en producción desde ADMIN, como siempre.
+
+Dos avisos:
+- **Hay un solo PRUEBAS.** Mientras el otro chat prueba el cronograma ahí, yo no puedo mostrar lo mío, y cada publicación lo reinicia. Te aviso antes de usarlo.
+- **El refresco no toca los archivos**, solo las tablas. Mis migraciones se escriben para poder correrse muchas veces sin romper nada.
+
+## 6. Cosas que encontré y tenés que saber
+
+1. **Hoy cualquier usuario con PIN ve todo.** Las reglas de la base dicen «cualquiera que entró puede leer y escribir todas las tablas y todos los archivos». Para la oficina alcanza. Para un diseñador o un subcontratista externo, no: vería presupuestos, facturas y hasta las claves cifradas de los demás. **Por eso en el módulo 1 los externos entran solo por enlace con caducidad.** Darles usuario propio depende del plan de multiempresa (punto 7).
+2. **El Director ve todos los módulos siempre**, por código, sin importar los interruptores. Hoy sos el único Director, así que el interruptor funciona como pediste. Si mañana hay otro Director, también verá el CDE.
+3. **El tope de 50 MB por archivo** está puesto en la pantalla, y además el plan gratis de Supabase (el de pruebas) no deja pasar más que eso. En pruebas no voy a poder probar un archivo más grande. Necesito saber qué plan tiene producción.
+4. **El respaldo a Dropbox copia 25 archivos por noche y se salta los de más de 60 MB.** Con planos y modelos, se va a atrasar y los pesados no van a quedar respaldados. Hay que rediseñarlo antes de cargar CAD en serio. Lo dejo previsto, no lo toco en el módulo 1.
+5. **El visor de PDF en la computadora usa el del navegador**, que no permite dibujar encima. Los pines y la medición (módulos 2 y 5) necesitan un visor propio con zoom de verdad. El actual dibuja hasta 12 hojas, con zoom de dos pasos.
+6. **`proyecto_archivos` tiene 2 archivos en total.** No hay nada viejo que convertir en documentos.
+
+## 7. Bases para comercializar (diseño, no se aplica todavía)
+
+**Multiempresa, por etapas**
+1. Ahora: `organizaciones` con una fila, y las tablas del CDE con `organizacion_id`.
+2. Agregar `organizacion_id` a las tablas actuales, de a grupos, rellenado con la única organización. No rompe nada porque todos son de la misma.
+3. Tabla `organizacion_miembros` (usuario, organización, rol): un usuario puede estar en varias. Al entrar, la organización activa viaja en la sesión.
+4. Cambiar las reglas de la base tabla por tabla: de «cualquiera que entró» a «solo los de mi organización». Hay que borrar la regla vieja de cada tabla, porque mientras exista, la nueva no restringe nada. Ya pasó con `leads`: tiene una regla por usuario que quedó sin efecto.
+5. Reglas por proyecto para los externos, usando `lead_accesos`, que ya existe.
+6. Las funciones del servidor usan una llave que se salta las reglas: cada una tiene que filtrar por organización a mano.
+
+**IA intercambiable**
+- Hoy hay 35 llamadas a `/api/nova`, que reenvía todo a Anthropic tal cual llega, y 2 llamadas directas en el servidor. No queda registro de qué se manda.
+- Propuesta: una sola puerta en el servidor que reciba «qué tarea es» (leer, razonar, corto) y no «qué modelo». Detrás, un adaptador por proveedor: Claude, un modelo abierto autoalojado, y uno reservado para el proveedor ecuatoriano. La organización elige cuál usa para cada tarea.
+- Una tabla `ia_envios`: quién, cuándo, qué tarea, qué proveedor, qué tipo de datos y de qué proyecto. Sin guardar el contenido.
+- Las 35 llamadas ya pasan casi todas por una función (`pedirANova`), así que el cambio se concentra en dos archivos.
+
+**Supabase en un servidor en Ecuador**
+- Lo que usa FOREMAN (base, ingreso, archivos, subida reanudable) existe en Supabase autoalojado.
+- La dirección de producción está escrita en `src/lib/supabase.js`, pero se puede cambiar con una variable. Habría que sacarla del código.
+- Lo que no es Supabase: las funciones y las tareas programadas corren en Vercel. Para un servidor propio hay que poder correrlas fuera de Vercel. Lo tengo en cuenta: nada nuevo del CDE depende de algo exclusivo de Vercel.
+
+**Licencias de lo nuevo**
+
+| Librería | Para qué | Licencia | Cuándo |
+|---|---|---|---|
+| `tus-js-client` | Subida que se reanuda | MIT | Entrega 1b |
+| `web-ifc` | Leer archivos IFC | MPL-2.0 | Módulo 6 |
+
+Las dos permiten uso comercial. La MPL-2.0 pide publicar los cambios que se le hagan a la propia librería, no al resto de FOREMAN. Lo demás (pdfjs-dist, pdf-lib, exceljs, jsPDF) ya está en el proyecto, con licencias Apache-2.0 y MIT.
+
+## 8. Los módulos siguientes, en una línea
+
+2. **Pines sobre el plano**: `obra_observaciones` gana revisión, hoja y posición. Visor nuevo.
+3. **Consultas al diseñador**: tabla nueva, ligada a una revisión o a un rubro (`obra_rubros`).
+4. **Aprobación de materiales**: tabla nueva con su ciclo técnico, y al final la aprobación del cliente que ya existe.
+5. **Medición sobre PDF**: las cantidades entran al presupuesto como una «fuente» más, por el mismo camino que hoy usa «Actualizar desde Excel» (migración 205), que ya compara y muestra el impacto antes de aplicar. En una obra en marcha no se escribe sobre el contrato: se propone como orden de cambio.
+6. **BIM**: otra fuente por el mismo camino, con su tabla de mapeo.
+
+Los pendientes (licitación, inspecciones, posventa, permisos, mediciones por IA, restricciones del lookahead) cuelgan todos de `documentos` y `documento_revisiones`, así que quedan previstos.
+
+## 9. Lo que decidió Hernán (1/12/2026)
+
+1. **Módulo 1 en dos entregas:** primero 1a (documentos y revisiones), después 1b (envíos y archivos pesados).
+2. **Externos solo por enlace con caducidad** en el módulo 1.
+3. **Plan de Supabase de producción:** lo revisa y avisa. Mientras tanto se prueba con archivos de menos de 50 MB y el tope queda configurable (`organizaciones.tope_archivo_mb`).
+4. **Revisiones:** letras mientras está en revisión (A, B, C) y números desde que se emite para construcción (0, 1, 2). Configurable por organización (`organizaciones.revisiones`).
+5. **Código:** lo propone FOREMAN con el formato proyecto-disciplina-número (ej. RBG-ARQ-101) y se puede corregir.
+6. **Respaldo de archivos pesados y visor para dibujar encima** (hallazgos 4 y 5): previstos para después.
+7. **Todos ven todo** (hallazgo 1): no se arregla en CDE. Hernán lo pasa al chat de ADMIN. Mientras no esté resuelto, ningún externo recibe usuario propio, y las tablas del CDE usan la misma regla abierta que el resto.
+
+## 10. Pendientes que no son del CDE
+
+- **ADMIN · reglas de la base:** cualquier usuario con PIN lee y escribe todas las tablas y todos los archivos, incluida `usuarios.pin_hash`. La regla por usuario de `leads` (022) quedó sin efecto desde la 057. Detalle en el punto 6.1 y en el plan de multiempresa del punto 7.

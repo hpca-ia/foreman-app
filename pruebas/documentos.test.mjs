@@ -1,0 +1,276 @@
+// Los documentos del CDE: qué revisión sigue, a qué estado se puede pasar y
+// qué código se propone. Hernán, 1/12/2026, al aprobar el plan: «letras
+// mientras está en revisión (A, B, C) y números desde que se emite para
+// construcción (0, 1, 2). Que sea configurable por organización», y «lo propone
+// FOREMAN con el formato proyecto-disciplina-número (ej. RBG-ARQ-101), y se
+// puede corregir».
+//
+// Un plano con la letra equivocada se construye igual: nadie lo nota hasta que
+// está hecho. Por eso estas cuentas no se dejan a ojo.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  siguienteRevision, emisionQueSigue, esquemaDe, letrasDeNumero, numeroDeLetras, revisionRepetida, vigenteDe, enOrden,
+  pasosDesde, puedePasar, estadoDice, ORDEN_DE_ESTADOS,
+  siglaDe, siglaLimpia, proponerCodigo, codigoLimpio, codigoRepetido,
+  claseDeArchivo, porQueNoEntra, topeDe, rutaDeRevision,
+  porDisciplina, filtrar, cuentaPorEstado, movimientoDice, tituloDelPedido, aprobacionDe,
+} from "../src/modules/documentos/reglas.js";
+
+const leer = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
+const MB = 1024 * 1024;
+
+// ── Las revisiones ──
+
+test("la primera revisión de un documento es la A; la primera para construcción, la 0", () => {
+  assert.equal(siguienteRevision([], "revision"), "A");
+  assert.equal(siguienteRevision([], "construccion"), "0");
+});
+
+test("en revisión siguen las letras: A, B, C", () => {
+  const revs = [{ revision: "A", emision: "revision" }, { revision: "B", emision: "revision" }];
+  assert.equal(siguienteRevision(revs, "revision"), "C");
+});
+
+test("al emitirse para construcción arranca en 0, aunque en revisión ya fuera por la C", () => {
+  const revs = [{ revision: "A", emision: "revision" }, { revision: "B", emision: "revision" }, { revision: "C", emision: "revision" }];
+  assert.equal(siguienteRevision(revs, "construccion"), "0");
+  assert.equal(siguienteRevision([...revs, { revision: "0", emision: "construccion" }, { revision: "1", emision: "construccion" }], "construccion"), "2");
+});
+
+test("después de la Z viene la AA, no un símbolo", () => {
+  assert.equal(letrasDeNumero(26), "Z");
+  assert.equal(letrasDeNumero(27), "AA");
+  assert.equal(numeroDeLetras("AA"), 27);
+  assert.equal(siguienteRevision([{ revision: "Z", emision: "revision" }], "revision"), "AA");
+});
+
+test("una revisión corregida a mano con otro formato no rompe la cuenta de las demás", () => {
+  const revs = [{ revision: "A", emision: "revision" }, { revision: "B1", emision: "revision" }, { revision: "B", emision: "revision" }];
+  assert.equal(siguienteRevision(revs, "revision"), "C");
+  // Y en números, una letra colada no cuenta.
+  assert.equal(siguienteRevision([{ revision: "0", emision: "construccion" }, { revision: "X", emision: "construccion" }], "construccion"), "1");
+});
+
+test("cada organización elige cómo numera; sin elegir, letras y después números", () => {
+  assert.deepEqual(esquemaDe(null), { revision: "letras", construccion: "numeros" });
+  assert.deepEqual(esquemaDe({ revisiones: { revision: "numeros", construccion: "letras" } }), { revision: "numeros", construccion: "letras" });
+  // Un valor que no existe no deja al documento sin numeración.
+  assert.deepEqual(esquemaDe({ revisiones: { revision: "romanos" } }), { revision: "letras", construccion: "numeros" });
+  const todoNumeros = esquemaDe({ revisiones: { revision: "numeros", construccion: "numeros" } });
+  assert.equal(siguienteRevision([], "revision", todoNumeros), "0");
+  assert.equal(siguienteRevision([{ revision: "0", emision: "revision" }], "revision", todoNumeros), "1");
+});
+
+test("un documento que ya se emitió para construcción no vuelve solo a las letras", () => {
+  assert.equal(emisionQueSigue([{ revision: "A", emision: "revision" }]), "revision");
+  assert.equal(emisionQueSigue([{ revision: "A", emision: "revision" }, { revision: "0", emision: "construccion" }]), "construccion");
+});
+
+test("no se puede subir dos veces la misma revisión, se escriba como se escriba", () => {
+  const revs = [{ revision: "A" }, { revision: "B" }];
+  assert.equal(revisionRepetida(revs, " b "), true);
+  assert.equal(revisionRepetida(revs, "C"), false);
+  assert.equal(revisionRepetida(revs, ""), false);
+});
+
+test("la vigente es la que nadie reemplazó, y la lista va de la más nueva a la más vieja", () => {
+  const revs = [
+    { id: 1, revision: "A", created_at: "2026-12-01T10:00:00Z", reemplazada_at: "2026-12-03T09:00:00Z" },
+    { id: 2, revision: "B", created_at: "2026-12-03T09:00:00Z", reemplazada_at: null },
+  ];
+  assert.equal(vigenteDe(revs).revision, "B");
+  assert.deepEqual(enOrden(revs).map(r => r.revision), ["B", "A"]);
+  assert.equal(vigenteDe([]), null);
+});
+
+// ── Los estados ──
+
+test("los estados van En curso → Compartido → Aprobado → Archivado, de a un paso", () => {
+  assert.deepEqual(ORDEN_DE_ESTADOS, ["en_curso", "compartido", "aprobado", "archivado"]);
+  assert.equal(puedePasar("en_curso", "compartido"), true);
+  assert.equal(puedePasar("compartido", "aprobado"), true);
+  assert.equal(puedePasar("aprobado", "archivado"), true);
+  // No se aprueba lo que nunca se compartió.
+  assert.equal(puedePasar("en_curso", "aprobado"), false);
+});
+
+test("lo compartido puede volver a En curso; lo aprobado no vuelve atrás y de archivado no se sale", () => {
+  assert.equal(puedePasar("compartido", "en_curso"), true);
+  assert.equal(puedePasar("aprobado", "compartido"), false);
+  assert.equal(puedePasar("aprobado", "en_curso"), false);
+  assert.deepEqual(pasosDesde("archivado"), []);
+  assert.deepEqual(pasosDesde("no-existe"), []);
+  assert.equal(estadoDice("en_curso"), "En curso");
+});
+
+// ── El código ──
+
+test("la sigla se propone del nombre del proyecto: RES BG es RBG", () => {
+  assert.equal(siglaDe("RES BG"), "RBG");
+  assert.equal(siglaDe("Casa Machala"), "CM");
+  assert.equal(siglaDe("Aeropuerto"), "AER");
+  assert.equal(siglaDe("Edificio de la Colón"), "EC");
+  assert.equal(siglaDe(""), "PRY");
+  assert.equal(siglaLimpia(" rbg-2 "), "RBG2");
+});
+
+test("el código es proyecto-disciplina-número y arranca en 101", () => {
+  assert.equal(proponerCodigo({ sigla: "RBG", disciplina: "ARQ", codigos: [] }), "RBG-ARQ-101");
+});
+
+test("el número sigue al más alto de esa disciplina, sin mirar las otras", () => {
+  const codigos = ["RBG-ARQ-101", "RBG-ARQ-102", "RBG-EST-101", "RBG-ARQ-110"];
+  assert.equal(proponerCodigo({ sigla: "RBG", disciplina: "ARQ", codigos }), "RBG-ARQ-111");
+  assert.equal(proponerCodigo({ sigla: "RBG", disciplina: "EST", codigos }), "RBG-EST-102");
+  assert.equal(proponerCodigo({ sigla: "RBG", disciplina: "HID", codigos }), "RBG-HID-101");
+});
+
+test("un código corregido a mano con otro formato no cuenta ni estorba", () => {
+  const codigos = ["RBG-ARQ-101", "PLANTA-BAJA", "RBG-ARQ-10A", "rbg-arq-105"];
+  assert.equal(proponerCodigo({ sigla: "RBG", disciplina: "ARQ", codigos }), "RBG-ARQ-106");
+  assert.equal(proponerCodigo({ sigla: "", disciplina: "ARQ", codigos }), "");
+});
+
+test("el código no se repite en el proyecto, se escriba como se escriba", () => {
+  const docs = [{ id: 1, codigo: "RBG-ARQ-101" }, { id: 2, codigo: "RBG-ARQ-102" }];
+  assert.equal(codigoRepetido(docs, "rbg-arq-101"), true);
+  assert.equal(codigoRepetido(docs, " RBG ARQ 102 "), true);
+  assert.equal(codigoRepetido(docs, "RBG-ARQ-103"), false);
+  // Al corregir un documento, su propio código no es una repetición.
+  assert.equal(codigoRepetido(docs, "RBG-ARQ-101", 1), false);
+  assert.equal(codigoLimpio(" rbg  arq 101 "), "RBG-ARQ-101");
+});
+
+// ── Los archivos ──
+
+test("el tope de un archivo es el de la organización; sin dato, 50 MB", () => {
+  assert.equal(topeDe(null), 50);
+  assert.equal(topeDe({ tope_archivo_mb: 500 }), 500);
+  assert.equal(porQueNoEntra({ name: "planta.pdf", size: 49 * MB }, 50), "");
+  assert.match(porQueNoEntra({ name: "modelo.rvt", size: 51 * MB }, 50), /pesa 51,0 MB y el tope es 50 MB/);
+  // Con el tope subido, el mismo archivo entra.
+  assert.equal(porQueNoEntra({ name: "modelo.rvt", size: 51 * MB }, 500), "");
+  assert.match(porQueNoEntra({ name: "vacio.pdf", size: 0 }, 50), /vacío/);
+  assert.match(porQueNoEntra(null, 50), /Falta elegir/);
+});
+
+test("un CAD es un CAD y un PDF un PDF", () => {
+  assert.equal(claseDeArchivo("Planta baja.DWG"), "cad");
+  assert.equal(claseDeArchivo("modelo.ifc"), "cad");
+  assert.equal(claseDeArchivo("A-101.pdf"), "pdf");
+  assert.equal(claseDeArchivo("render.JPG"), "imagen");
+  assert.equal(claseDeArchivo("memoria.docx"), "hoja");
+  assert.equal(claseDeArchivo("algo.zip"), "otro");
+});
+
+test("cada revisión se guarda en su propia ruta: nunca pisa el archivo de otra", () => {
+  const a = rutaDeRevision({ leadId: 40, documentoId: 7, revision: "A", nombre: "Planta baja (1).pdf", ahora: 1000 });
+  const b = rutaDeRevision({ leadId: 40, documentoId: 7, revision: "B", nombre: "Planta baja (1).pdf", ahora: 2000 });
+  assert.equal(a, "proyecto-40/documentos/7/rev-A-1000-Planta_baja__1_.pdf");
+  assert.notEqual(a, b);
+  // Empieza con la carpeta del proyecto: el respaldo a Dropbox la reconoce sin tocar su lista.
+  assert.match(a, /^proyecto-40\//);
+  // El PDF que acompaña a un CAD va al lado, con su marca.
+  assert.match(rutaDeRevision({ leadId: 40, documentoId: 7, revision: "A", nombre: "x.pdf", ahora: 1, sufijo: "vista" }), /rev-A-1-vista-x\.pdf$/);
+});
+
+test("la subida nunca pisa: el módulo no usa upsert ni escribe en proyecto_archivos sin pasar por su ruta", () => {
+  const datos = leer("../src/modules/documentos/datos.js");
+  assert.doesNotMatch(datos, /upsert:\s*true/);
+  assert.match(datos, /rutaDeRevision\(/);
+});
+
+// ── La lista ──
+
+const DISCIPLINAS = [{ id: 2, codigo: "EST", nombre: "Estructura", orden: 20 }, { id: 1, codigo: "ARQ", nombre: "Arquitectura", orden: 10 }];
+const DOCS = [
+  { id: 1, codigo: "RBG-ARQ-110", titulo: "Cortes", disciplina_id: 1, vigente: { estado: "aprobado" } },
+  { id: 2, codigo: "RBG-ARQ-102", titulo: "Planta alta", disciplina_id: 1, vigente: { estado: "compartido" } },
+  { id: 3, codigo: "RBG-EST-101", titulo: "Cimentación", disciplina_id: 2, vigente: { estado: "en_curso" } },
+  { id: 4, codigo: "MEMORIA", titulo: "Memoria técnica", disciplina_id: null, vigente: { estado: "archivado" } },
+];
+
+test("la lista sale por disciplina, en el orden de la oficina, y adentro por código", () => {
+  const grupos = porDisciplina(DOCS, DISCIPLINAS);
+  assert.deepEqual(grupos.map(g => g.disciplina?.codigo || "sin"), ["ARQ", "EST", "sin"]);
+  assert.deepEqual(grupos[0].documentos.map(d => d.codigo), ["RBG-ARQ-102", "RBG-ARQ-110"]);
+});
+
+test("lo archivado no estorba: sale solo si se lo pide", () => {
+  assert.deepEqual(filtrar(DOCS).map(d => d.id), [1, 2, 3]);
+  assert.deepEqual(filtrar(DOCS, { estado: "archivado" }).map(d => d.id), [4]);
+  assert.deepEqual(filtrar(DOCS, { estado: "aprobado" }).map(d => d.id), [1]);
+  // Se busca por código o por título, sin importar tildes ni mayúsculas.
+  assert.deepEqual(filtrar(DOCS, { texto: "cimentacion" }).map(d => d.id), [3]);
+  assert.deepEqual(filtrar(DOCS, { texto: "arq-1" }).map(d => d.id), [1, 2]);
+  assert.deepEqual(cuentaPorEstado(DOCS), { en_curso: 1, compartido: 1, aprobado: 1, archivado: 1, total: 4 });
+});
+
+// ── La historia y la aprobación del cliente ──
+
+test("la historia se lee en frases", () => {
+  assert.equal(movimientoDice({ que: "creado", a: "A" }), "Creó el documento con la revisión A");
+  assert.equal(movimientoDice({ que: "revision", de: "A", a: "B" }), "Subió la revisión B, que reemplaza a la A");
+  assert.equal(movimientoDice({ que: "estado", revision: "B", de: "en_curso", a: "compartido" }), "Pasó la revisión B de En curso a Compartido");
+  assert.equal(movimientoDice({ que: "aprobacion", revision: "B" }), "Le pidió al cliente que apruebe la revisión B");
+});
+
+const DOC = { id: 7, codigo: "RBG-ARQ-101", titulo: "Planta baja" };
+const REV_A = { id: 70, revision: "A", archivo_id: 41, aprobacion_task_id: 196 };
+const REV_B = { id: 71, revision: "B", archivo_id: 52, aprobacion_task_id: 300 };
+
+test("el pedido al cliente dice el código y la revisión: es lo que queda en el registro", () => {
+  assert.equal(tituloDelPedido(DOC, REV_B), "Aprobar RBG-ARQ-101 rev. B · Planta baja");
+});
+
+test("una aprobación del cliente es de UNA revisión: la de su archivo, no la del documento entero", () => {
+  const filas = [
+    { id: 1, task_id: 196, pedida_at: "2026-12-01T10:00:00Z", respuesta: "aprobado", respuesta_at: "2026-12-02T15:00:00Z", archivos: [{ id: 41 }], pide_archivos: [41] },
+    { id: 2, task_id: 300, pedida_at: "2026-12-05T10:00:00Z", respuesta: null, pide_archivos: [52], vence_el: "2026-12-10" },
+  ];
+  assert.deepEqual(aprobacionDe(filas, REV_A), { estado: "aprobado", pedida_at: "2026-12-01T10:00:00Z", cuando: "2026-12-02T15:00:00Z", nota: "", vence_el: null });
+  // La B sigue esperando: que la A esté aprobada no la aprueba.
+  assert.equal(aprobacionDe(filas, REV_B).estado, "pendiente");
+  assert.equal(aprobacionDe(filas, REV_B).vence_el, "2026-12-10");
+  // A la que nunca se le pidió, nada.
+  assert.equal(aprobacionDe(filas, { id: 72, revision: "C", archivo_id: 60, aprobacion_task_id: null }), null);
+});
+
+test("si el cliente observó y después se le volvió a pedir, vale el último pedido", () => {
+  const filas = [
+    { id: 1, task_id: 300, pedida_at: "2026-12-05T10:00:00Z", respuesta: "observado", respuesta_at: "2026-12-06T09:00:00Z", respuesta_nota: "Falta la cota del baño", archivos: [{ id: 52 }] },
+    { id: 2, task_id: 300, pedida_at: "2026-12-07T10:00:00Z", respuesta: null, pide_archivos: [52] },
+  ];
+  assert.equal(aprobacionDe(filas.slice(0, 1), REV_B).estado, "observado");
+  assert.equal(aprobacionDe(filas.slice(0, 1), REV_B).nota, "Falta la cota del baño");
+  assert.equal(aprobacionDe(filas, REV_B).estado, "pendiente");
+  // Y uno retirado sin respuesta se dice retirado.
+  assert.equal(aprobacionDe([{ id: 3, task_id: 300, pedida_at: "2026-12-08T10:00:00Z", respuesta: null, retirada_at: "2026-12-09T10:00:00Z", pide_archivos: [52] }], REV_B).estado, "retirado");
+});
+
+// ── Las migraciones del CDE ──
+
+test("las tablas del CDE nacen con organizacion_id", () => {
+  const sql = leer("../supabase/migrations/500_organizaciones_y_disciplinas.sql") + leer("../supabase/migrations/501_documentos_y_revisiones.sql");
+  const tablas = [...sql.matchAll(/create table if not exists public\.(\w+) \(([\s\S]*?)\n\);/g)];
+  assert.deepEqual(tablas.map(t => t[1]), ["organizaciones", "documento_disciplinas", "documento_proyectos", "documentos", "documento_revisiones", "documento_movimientos"]);
+  for (const [, nombre, cuerpo] of tablas) {
+    if (nombre === "organizaciones") continue;
+    assert.match(cuerpo, /organizacion_id\s+bigint not null default public\.organizacion_actual\(\) references public\.organizaciones\(id\)/, `${nombre} sin organizacion_id`);
+  }
+});
+
+test("la historia de un documento solo se agrega: no hay regla que deje corregirla ni borrarla", () => {
+  const sql = leer("../supabase/migrations/501_documentos_y_revisiones.sql");
+  const reglas = [...sql.matchAll(/create policy "([^"]+)" on public\.documento_movimientos for (\w+)/g)].map(m => m[2]);
+  assert.deepEqual(reglas.sort(), ["insert", "select"]);
+});
+
+test("cde-en-pruebas corre solo las migraciones del CDE y solo en la base de pruebas", () => {
+  const paquete = JSON.parse(leer("../package.json"));
+  assert.equal(paquete.scripts["cde-en-pruebas"], "node scripts/migrar.mjs --dale --desde 500 --solo-pruebas");
+  const migrar = leer("../scripts/migrar.mjs");
+  assert.match(migrar, /--solo-pruebas"\) && !\/kmjvowggbuvukzskyopz\/\.test\(url\)/);
+});
