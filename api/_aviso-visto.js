@@ -140,6 +140,7 @@ export default async function handler(req, res) {
     if (!salieron.length) return res.status(200).json({ ok: false, error: fallaron[0]?.error || "No se pudo mandar el pedido de visto." });
     return res.status(200).json({ ok: true, enviadoA: salieron, fallaron });
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }

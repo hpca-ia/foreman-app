@@ -6,10 +6,11 @@
 
 import { correrRespaldo } from "./_respaldoTarea.js";
 import { configurado, usuarioDeToken, rest } from "./_supabase.js";
+import { conAviso } from "./_errores.js";
 
 export const config = { maxDuration: 60 };
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Método no permitido" });
   if (!configurado()) return res.status(503).json({ error: "Falta SUPABASE_SECRET_KEY en Vercel" });
 
@@ -23,6 +24,9 @@ export default async function handler(req, res) {
   try {
     res.status(200).json(await correrRespaldo({ correo: req.body?.correo === true }));
   } catch (e) {
+    res.causa = e;
     res.status(500).json({ error: e.message });
   }
 }
+
+export default conAviso("respaldo", handler);

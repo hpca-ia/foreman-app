@@ -12,6 +12,7 @@
 
 import { rest, configurado } from "./_supabase.js";
 import { json } from "./_pipeline.js";
+import { conAviso } from "./_errores.js";
 
 const escapar = t => String(t || "").replace(/\\/g, "\\\\").replace(/;/g, "\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
 const soloFecha = f => String(f).slice(0, 10).replace(/-/g, "");
@@ -19,7 +20,7 @@ const sello = d => new Date(d).toISOString().replace(/[-:]/g, "").split(".")[0] 
 // Una línea de iCalendar no puede pasar de 75 octetos: se parte con un espacio.
 const plegar = l => l.match(/.{1,72}/g).join("\r\n ");
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!configurado()) return res.status(503).send("Falta configurar el servidor");
   const llave = String(req.query.k || "").trim();
   if (llave.length < 20) return res.status(400).send("Enlace incompleto");
@@ -86,6 +87,9 @@ export default async function handler(req, res) {
     res.setHeader("Cache-Control", "public, max-age=900");
     res.status(200).send(ics);
   } catch (e) {
+    res.causa = e;
     res.status(500).send("No se pudo armar el calendario: " + e.message);
   }
 }
+
+export default conAviso("calendario", handler);

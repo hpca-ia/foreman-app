@@ -21,6 +21,7 @@ import { permisosDe } from "./_permisos.js";
 import { responder } from "./_agente.js";
 import { anotarEntrega, avisoAlCliente, atenderAlCliente } from "./_whatsappDeClientes.js";
 import { rest, configurado as baseConfigurada } from "./_supabase.js";
+import { conAviso, avisarFalla } from "./_errores.js";
 
 export const config = { api: { bodyParser: false } };   // la firma se calcula sobre el cuerpo crudo
 
@@ -32,7 +33,7 @@ async function filas(r) {
   try { const d = await r.json(); return Array.isArray(d) ? d : d ? [d] : []; } catch { return []; }
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   // El saludo de Meta al conectar el webhook: devuelve el desafío tal cual.
   if (req.method === "GET") {
     const q = req.query || {};
@@ -104,9 +105,12 @@ export default async function handler(req, res) {
     await anotarSalida({ telefono: de, usuario_id: usuario.id, usuario_nombre: usuario.nombre, texto: respuesta });
     return res.status(200).json({ ok: true });
   } catch (e) {
+    avisarFalla({ error: e, donde: "/api/whatsapp" });
     // Que el problema se vea en la conversación: si NOVA se queda muda, uno no
     // sabe si no entendió, si no llegó o si se cayó.
     await enviar(de, `Se me trabó algo acá adentro: ${String(e.message || e).slice(0, 200)}`).catch(() => {});
     return res.status(200).json({ ok: false });
   }
 }
+
+export default conAviso("whatsapp", handler);

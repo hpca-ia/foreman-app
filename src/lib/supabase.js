@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { pedirALaBase } from "./avisoDeErrores.js";
 
 // DE QUÉ BASE LEE Y EN CUÁL ESCRIBE ESTA COPIA DE FOREMAN.
 //
@@ -29,4 +30,5 @@ const SUPABASE_KEY = usarDeAfuera ? claveDeAfuera : CLAVE_PRODUCCION;
 /** ¿Esta copia de FOREMAN trabaja sobre otra base que la de producción? */
 export const esBaseDePruebas = SUPABASE_URL !== PRODUCCION;
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+// `pedirALaBase` es el fetch de siempre, y en producción avisa si la base falla.
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, { global: { fetch: pedirALaBase } });

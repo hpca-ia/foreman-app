@@ -2,12 +2,13 @@
 // Requiere variable de entorno: RESEND_API_KEY
 import { noSaleNada, MOTIVO } from "./_vistaPrevia.js";
 import { sesionValida } from "./_supabase.js";
+import { conAviso, avisarFalla } from "./_errores.js";
 
 export const config = {
   api: { bodyParser: { sizeLimit: "15mb" } },
 };
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
   if (!(await sesionValida(req))) return res.status(401).json({ error: "Tu sesión venció. Vuelve a entrar a FOREMAN." });
 
@@ -25,6 +26,7 @@ export default async function handler(req, res) {
 
     return res.status(400).json({ error: "Tipo desconocido" });
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }
@@ -61,6 +63,7 @@ async function enviarEmail({ to, subject, html, attachments }) {
     },
     body: JSON.stringify(cuerpo),
   });
+  if (!r.ok) avisarFalla({ tipo: "Correo", titulo: `No salió un correo: Resend respondió ${r.status}`, donde: "correo de caja chica", datos: { estado: r.status } });
   return r.json();
 }
 
@@ -235,3 +238,5 @@ async function reporteCajaChica(res, datos) {
 
   return res.status(200).json({ ok: true, enviadoA: destinatarios, result });
 }
+
+export default conAviso("email", handler);

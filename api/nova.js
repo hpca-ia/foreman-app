@@ -4,6 +4,7 @@ import { consultarRuc, autorizacionDe, hallazgosDe, veredicto, reglaNegocioPopul
 
 const json = async r => { try { return await r.json(); } catch { return null; } };
 import { CONOCIDO } from "./_modelos.js";
+import { conAviso, avisarFalla } from "./_errores.js";
 
 // El texto de una respuesta de NOVA. No es content[0]: un modelo con
 // razonamiento extendido devuelve primero un bloque "thinking" y leer el
@@ -79,7 +80,8 @@ async function revisarEnSri(req, res) {
     consultarRuc(ruc || String(clave || "").slice(10, 23)),
     json(await rest("ajustes_oficina?clave=eq.empresa&select=valor")),
   ]);
-  if (auth?.error && catastro?.error) return res.status(502).json({ error: auth.error });
+  // El SRI caído no es una falla de FOREMAN: se le dice a la persona y nada más.
+  if (auth?.error && catastro?.error) { res.noAvisar = true; return res.status(502).json({ error: auth.error }); }
 
   const hallazgos = hallazgosDe({
     ruc: catastro?.ruc || null,
@@ -138,7 +140,7 @@ async function claude(body) {
 }
 
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   // Solo quien entró a FOREMAN: si no, cualquiera podría gastar el crédito de NOVA.
   if (!(await sesionValida(req))) return res.status(401).json({ error: "Tu sesión venció. Vuelve a entrar a FOREMAN." });
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
@@ -154,9 +156,15 @@ export default async function handler(req, res) {
   try {
     const body = req.body;
     const { estado, cuerpo } = await claude(body);
+    if (estado >= 400) {
+      avisarFalla({ tipo: "NOVA", titulo: `NOVA no respondió: Anthropic contestó ${estado}`, donde: "/api/nova", datos: { estado, codigo: cuerpo?.error?.type } });
+      res.noAvisar = true;   // ya está avisado
+    }
     return res.status(estado).json(cuerpo);
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }
 
+export default conAviso("nova", handler);

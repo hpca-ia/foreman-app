@@ -16,13 +16,14 @@ import { configurado } from "./_supabase.js";
 import pipeline from "./_cron-pipeline.js";
 import respaldo from "./_cron-respaldo.js";
 import libro from "./_cron-libro.js";
+import { conAviso } from "./_errores.js";
 
 const RELOJES = { pipeline, respaldo, libro };
 
 // El respaldo es el que tarda: sube la base entera a Dropbox.
 export const config = { maxDuration: 60 };
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   const secreto = process.env.CRON_SECRET;
   if (!secreto) return res.status(503).json({ error: "Falta CRON_SECRET en Vercel" });
   if (req.headers.authorization !== `Bearer ${secreto}`) return res.status(401).json({ error: "No autorizado" });
@@ -34,6 +35,9 @@ export default async function handler(req, res) {
   try {
     return await reloj(req, res);
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }
+
+export default conAviso("cron", handler);

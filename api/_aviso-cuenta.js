@@ -90,6 +90,7 @@ export default async function handler(req, res) {
     }
     res.status(200).json({ ok: true, enviadoA: usuario.email });
   } catch (e) {
+    res.causa = e;
     res.status(500).json({ error: e.message });
   }
 }

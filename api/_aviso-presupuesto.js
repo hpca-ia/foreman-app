@@ -78,6 +78,7 @@ export default async function handler(req, res) {
     }
     return res.status(200).json({ ok: true, enviadoA: para });
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }

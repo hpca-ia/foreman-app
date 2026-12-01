@@ -40,6 +40,7 @@ export default async function handler(req, res) {
     return await mandarLibro(req, res);
   } catch (e) {
     const donde = String(e?.stack || "").split("\n")[1]?.trim().replace(/^at\s+/, "") || "";
+    res.causa = e;
     return res.status(500).json({ error: `Se rompió mandando el libro: ${e?.message || e}${donde ? ` (${donde})` : ""}` });
   }
 }

@@ -1,5 +1,6 @@
 import { Component } from "react";
 import { colors } from "../theme/colors";
+import { avisarError } from "../lib/avisoDeErrores";
 
 // UNA PANTALLA EN BLANCO NO SE PUEDE ARREGLAR.
 //
@@ -31,6 +32,7 @@ export default class SiSeRompe extends Component {
     this.setState({ donde });
     // Y queda en la consola entero, para cuando haga falta el detalle.
     console.error("FOREMAN se rompió dibujando:", error, info);
+    avisarError(error);
   }
 
   render() {
