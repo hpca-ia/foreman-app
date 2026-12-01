@@ -184,9 +184,7 @@ export default function Recibidos({ lead, documentos = [], disciplinas = [], sig
         <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, flex: 1 }}>Recibidos · {lead.nombre}</div>
         <Button variant="secondary" size="sm" onClick={onCerrar}>Cerrar</Button>
       </div>
-      <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 11, lineHeight: 1.5 }}>
-        Lo que subieron los externos con su enlace. No reemplaza nada hasta que alguien lo acepta.
-      </div>
+      <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 11 }}>Lo que subieron los externos. No reemplaza nada hasta que alguien lo acepta.</div>
       {cargando && <div style={{ fontSize: 12, color: colors.muted }}>Cargando…</div>}
       {!cargando && !recibidos.length && <div style={{ fontSize: 12, color: colors.muted }}>Todavía no llegó nada.</div>}
       {enEspera.map(fila)}

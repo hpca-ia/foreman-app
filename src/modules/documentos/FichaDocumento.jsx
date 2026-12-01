@@ -123,11 +123,6 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
             {r.archivo && <Button variant="outline" size="sm" onClick={() => descargar(r, r.archivo)}><Download size={12} /> {r.vista ? "Descargar el original" : "Descargar"}</Button>}
             {r.vista && <Button variant="outline" size="sm" onClick={() => descargar(r, r.vista)}><Download size={12} /> Descargar el PDF</Button>}
           </div>
-          {esVigente && r.huella && (
-            <div title="La huella del archivo (SHA-256): si alguien cambiara el archivo, la huella sería otra." style={{ fontSize: 10, color: colors.muted, marginTop: 7, fontFamily: "monospace" }}>
-              Huella: {r.huella.slice(0, 16)}…
-            </div>
-          )}
         </div>
       </div>
     );

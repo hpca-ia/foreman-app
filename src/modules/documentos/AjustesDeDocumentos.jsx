@@ -72,8 +72,7 @@ export default function AjustesDeDocumentos({ organizacion, disciplinas = [], on
         </label>
       </div>
       <div style={{ fontSize: 11, color: colors.muted, marginBottom: 9, lineHeight: 1.5 }}>
-        En revisión: {ejemplo(esquema.revision)} · Para construcción: {ejemplo(esquema.construccion)} · Vale para todos los proyectos y para lo que se suba desde ahora; lo ya subido no cambia.
-        El tope no puede pasar de lo que deja el plan de Supabase.
+        En revisión: {ejemplo(esquema.revision)} · Para construcción: {ejemplo(esquema.construccion)} · Vale para lo que se suba desde ahora.
       </div>
       <Button variant="primary" size="sm" disabled={!cambioGeneral || ocupado} onClick={guardarGeneral}>Guardar</Button>
 

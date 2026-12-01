@@ -118,10 +118,13 @@ export default function FormularioRevision({ lead, documento = null, documentos 
       {esNuevo && (
         <>
           <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
-            <label style={{ width: 110 }}>
-              <span style={etiqueta}>Sigla del proyecto</span>
-              <input aria-label="Sigla del proyecto" value={sigla} onChange={e => setSigla(siglaLimpia(e.target.value))} style={inputStyle} />
-            </label>
+            {/* La sigla se pide una sola vez por proyecto: después ya está guardada. */}
+            {!siglaGuardada && (
+              <label style={{ width: 110 }}>
+                <span style={etiqueta}>Sigla del proyecto</span>
+                <input aria-label="Sigla del proyecto" value={sigla} onChange={e => setSigla(siglaLimpia(e.target.value))} style={inputStyle} />
+              </label>
+            )}
             <label style={{ flex: 1, minWidth: 180 }}>
               <span style={etiqueta}>Disciplina</span>
               <select aria-label="Disciplina" value={disciplinaId} onChange={e => setDisciplinaId(e.target.value)} style={inputStyle}>
@@ -181,17 +184,15 @@ export default function FormularioRevision({ lead, documento = null, documentos 
       </div>
       {archivo?.traido && (
         <div style={{ fontSize: 10.5, color: colors.inkSoft, marginTop: 5, lineHeight: 1.5 }}>
-          Traído de la nube. FOREMAN guarda una copia: si el archivo cambia allá, esta revisión sigue igual.
+          FOREMAN guardó una copia: si el archivo cambia en la nube, esta revisión sigue igual.
         </div>
       )}
-      <div style={{ fontSize: 10.5, color: colors.muted, margin: "5px 0 10px", lineHeight: 1.5 }}>
-        PDF, CAD, modelos, imágenes, Word o Excel. Hasta {topeMb} MB. El enlace tiene que ser de los que abre cualquiera que lo tenga. Acá va lo publicado: lo que se comparte, se aprueba o se manda a obra.
-      </div>
+      <div style={{ fontSize: 10.5, color: colors.muted, margin: "5px 0 10px" }}>Hasta {topeMb} MB. El enlace tiene que abrirlo cualquiera que lo tenga.</div>
 
       {esCad && (
         <div style={{ background: colors.bg, borderRadius: 8, padding: 10, marginBottom: 10 }}>
           <div style={{ fontSize: 11.5, color: colors.inkSoft, marginBottom: 6, lineHeight: 1.5 }}>
-            Un CAD o un modelo no se puede ver sin su programa. Si subís también su PDF, cualquiera lo abre desde FOREMAN.
+            Si subís también su PDF, cualquiera lo abre sin el programa.
           </div>
           <button onClick={() => pdfRef.current?.click()} style={{ ...botonArchivo, padding: "8px" }}>
             <FileText size={14} /> {pdfParaVer ? `${pdfParaVer.name} · ${pesoDice(pdfParaVer.size)}` : "Agregar el PDF para verlo (opcional)"}

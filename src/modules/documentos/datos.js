@@ -434,11 +434,11 @@ export async function cargarAccesos(leadId) {
 }
 
 /** Un enlace nuevo para alguien de afuera, con los documentos que va a ver. @returns { acceso } o { error } */
-export async function crearAcceso({ lead, nombre, empresa = "", email = "", venceEl = null, documentoIds = [], puedeSubir = false, quien = null }) {
+export async function crearAcceso({ lead, nombre, empresa = "", email = "", venceEl = null, documentoIds = [], puedeSubir = false, veTodo = false, disciplinas = [], quien = null }) {
   if (!String(nombre || "").trim()) return { error: "Falta el nombre de la persona." };
   const { data, error } = await supabase.from("documento_accesos").insert({
     lead_id: lead.id, nombre: String(nombre).trim(), empresa: String(empresa).trim() || null, email: String(email).trim() || null,
-    token: nuevaLlave(), vence_el: venceEl || null, puede_subir: !!puedeSubir, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
+    token: nuevaLlave(), vence_el: venceEl || null, puede_subir: !!puedeSubir, ve_todo: !!veTodo, disciplinas: veTodo ? [] : disciplinas, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
   }).select().single();
   if (error) return { error: falta(error) ? "Falta correr la migración 503 del CDE." : error.message };
   if (documentoIds.length) {
@@ -559,4 +559,13 @@ export async function devolverRecibido(recibido, motivo, quien) {
     estado: "devuelto", motivo: String(motivo).trim(), resuelto_por: quien?.id ?? null, resuelto_nombre: quien?.name || null, resuelto_at: new Date().toISOString(),
   }).eq("id", recibido.id).eq("estado", "recibido");
   return error ? error.message : null;
+}
+
+/** Si ve todo el proyecto o disciplinas enteras, también lo que se suba después (migración 505). @returns null o el error */
+export async function cambiarAlcance(accesoId, { veTodo, disciplinas }) {
+  const cambio = {};
+  if (veTodo != null) cambio.ve_todo = !!veTodo;
+  if (disciplinas != null) cambio.disciplinas = disciplinas;
+  const { error } = await supabase.from("documento_accesos").update(cambio).eq("id", accesoId);
+  return error ? (falta(error) || /ve_todo|disciplinas/.test(error.message) ? "Falta correr la migración 505 del CDE." : error.message) : null;
 }

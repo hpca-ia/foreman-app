@@ -683,3 +683,36 @@ test("elegirle un documento a un externo es compartírselo: lo que está en curs
   assert.deepEqual(porCompartir(documentos, [1, 2, 3, 5]).map(r => r.id), [10]);
   assert.deepEqual([yaSalio(rev(1, "compartido")), yaSalio(rev(1, "aprobado")), yaSalio(rev(1, "en_curso")), yaSalio(rev(1, "archivado")), yaSalio(null)], [true, true, false, false, false]);
 });
+
+test("el externo que ve todo: entra lo nuevo, pero no lo restringido ni lo que no se compartió", async () => {
+  const { documentosDelAcceso } = await import("../api/_externo.js");
+  const { loQueVeElExterno, alcanceDice } = await import("../src/modules/documentos/reglas.js");
+  const documentos = [
+    { id: 1, disciplina_id: 10, cargos: [] },            // compartido
+    { id: 2, disciplina_id: 10, cargos: [] },            // en curso: todavía no sale
+    { id: 3, disciplina_id: 20, cargos: ["gerente"] },   // restringido, compartido
+    { id: 4, disciplina_id: 20, cargos: [] },            // compartido
+  ];
+  const revisiones = [
+    { id: 11, documento_id: 1, estado: "compartido" }, { id: 21, documento_id: 2, estado: "en_curso" },
+    { id: 31, documento_id: 3, estado: "aprobado" }, { id: 41, documento_id: 4, estado: "compartido" },
+  ];
+  const ids = (acceso, elegidos = []) => documentosDelAcceso(acceso, documentos, elegidos, revisiones).map(d => d.id);
+  assert.deepEqual(ids({ ve_todo: true }), [1, 4]);
+  assert.deepEqual(ids({ disciplinas: [10] }), [1]);
+  assert.deepEqual(ids({ disciplinas: [20] }), [4]);
+  assert.deepEqual(ids({}), []);
+  // Lo elegido a mano entra siempre: también el restringido y el que está en curso.
+  assert.deepEqual(ids({ ve_todo: true }, [2, 3]), [1, 2, 3, 4]);
+  assert.deepEqual(ids({}, [3]), [3]);
+  // La pantalla del equipo cuenta lo mismo que entrega el servidor.
+  const conRevs = documentos.map(d => ({ ...d, revisiones: revisiones.filter(r => r.documento_id === d.id) }));
+  assert.deepEqual(loQueVeElExterno({ ve_todo: true, elegidos: [] }, conRevs), [1, 4]);
+  assert.deepEqual(loQueVeElExterno({ disciplinas: [20], elegidos: [2] }, conRevs), [2, 4]);
+  const disc = [{ id: 10, codigo: "ARQ" }, { id: 20, codigo: "EST" }];
+  assert.equal(alcanceDice({ ve_todo: true, elegidos: [1] }, disc), "Ve todo el proyecto");
+  assert.equal(alcanceDice({ disciplinas: [10, 20], elegidos: [] }, disc), "Ve ARQ, EST enteras");
+  assert.equal(alcanceDice({ disciplinas: [10], elegidos: [4, 3] }, disc), "Ve ARQ entera y 2 documentos más");
+  assert.equal(alcanceDice({ elegidos: [1] }, disc), "Ve 1 documento");
+  assert.equal(alcanceDice({ elegidos: [] }, disc), "No ve ningún documento");
+});

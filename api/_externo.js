@@ -114,6 +114,28 @@ export function rutaDeRecibido(leadId, accesoId, nombre, ahora = Date.now()) {
 export const esRutaDeEsteAcceso = (ruta, acceso) =>
   typeof ruta === "string" && !ruta.includes("..") && new RegExp(`^proyecto-${acceso.lead_id}/documentos/recibidos/${acceso.id}/\\d{10,}-[\\w.-]{1,80}$`).test(ruta);
 
+/**
+ * Los documentos que ve un acceso (migración 505). Sin red: para probarlo.
+ *
+ * Los elegidos uno por uno, siempre. Además, si «ve todo» o ve una disciplina
+ * entera, los que entren por ahí —también los que se suban después—, con dos
+ * frenos: uno restringido a ciertos cargos no entra solo, hay que elegirlo a
+ * mano; y uno que todavía no tiene nada compartido no se muestra.
+ *
+ * @param documentos  todos los del proyecto, con `cargos` y `disciplina_id`
+ * @param elegidos    ids elegidos a mano
+ */
+export function documentosDelAcceso(acceso, documentos = [], elegidos = [], revisiones = []) {
+  const aMano = new Set(elegidos);
+  const enteras = new Set(acceso?.disciplinas || []);
+  return documentos.filter(d => {
+    if (aMano.has(d.id)) return true;
+    if (!(acceso?.ve_todo || enteras.has(d.disciplina_id))) return false;
+    if ((d.cargos || []).length) return false;
+    return !!revisionQueSale(d, revisiones);
+  });
+}
+
 /** Enlaces temporales a archivos del depósito: { [ruta]: enlace }. */
 async function firmar(rutas, segundos) {
   const limpias = [...new Set(rutas.filter(Boolean))];
@@ -132,18 +154,18 @@ async function topeDeLaOrganizacion() {
 
 /** Todo lo de un acceso: sus documentos elegidos y lo que cuelga de ellos. */
 async function cargar(acceso) {
-  const items = await json(await rest(`documento_acceso_items?acceso_id=eq.${acceso.id}&select=documento_id`));
-  const ids = items.map(i => i.documento_id);
-  const [proyectos, documentos] = await Promise.all([
+  const [items, proyectos, delProyecto, disciplinas] = await Promise.all([
+    json(await rest(`documento_acceso_items?acceso_id=eq.${acceso.id}&select=documento_id`)),
     json(await rest(`leads?id=eq.${acceso.lead_id}&select=id,nombre`)),
-    ids.length ? json(await rest(`documentos?id=${enLista(ids)}&lead_id=eq.${acceso.lead_id}&select=id,codigo,titulo,disciplina_id,revision_vigente_id`)) : [],
-  ]);
-  const docIds = documentos.map(d => d.id);
-  const [revisiones, comentarios, disciplinas] = await Promise.all([
-    docIds.length ? json(await rest(`documento_revisiones?documento_id=${enLista(docIds)}&select=id,documento_id,revision,emision,estado,archivo_id,vista_archivo_id,vista_previa,nota,reemplazada_at,created_at`)) : [],
-    docIds.length ? json(await rest(`documento_comentarios?documento_id=${enLista(docIds)}&interno=eq.false&select=id,documento_id,revision,texto,autor_nombre,acceso_id,interno,created_at`)) : [],
+    json(await rest(`documentos?lead_id=eq.${acceso.lead_id}&select=id,codigo,titulo,disciplina_id,revision_vigente_id,cargos`)),
     json(await rest("documento_disciplinas?select=id,codigo,nombre")),
   ]);
+  const todosLosIds = delProyecto.map(d => d.id);
+  const todas = todosLosIds.length ? await json(await rest(`documento_revisiones?documento_id=${enLista(todosLosIds)}&select=id,documento_id,revision,emision,estado,archivo_id,vista_archivo_id,vista_previa,nota,reemplazada_at,created_at`)) : [];
+  const documentos = documentosDelAcceso(acceso, delProyecto, items.map(i => i.documento_id), todas);
+  const docIds = documentos.map(d => d.id);
+  const revisiones = todas.filter(r => docIds.includes(r.documento_id));
+  const comentarios = docIds.length ? await json(await rest(`documento_comentarios?documento_id=${enLista(docIds)}&interno=eq.false&select=id,documento_id,revision,texto,autor_nombre,acceso_id,interno,created_at`)) : [];
   const recibidos = await json(await rest(`documento_recibidos?acceso_id=eq.${acceso.id}&select=id,documento_id,titulo,nota,nombre,tamano,estado,motivo,created_at&order=created_at.desc&limit=60`));
   return { proyecto: proyectos[0] || null, documentos, revisiones, comentarios, disciplinas, recibidos };
 }
@@ -154,7 +176,7 @@ export default async function handler(req, res) {
 
   const { llave, que } = req.body || {};
   if (!esLlave(llave)) return res.status(404).json({ error: porQueNoSirve(null) });
-  const acceso = (await json(await rest(`documento_accesos?token=eq.${llave}&select=id,lead_id,nombre,empresa,email,vence_el,cortado_at,puede_subir,creado_por`)))[0] || null;
+  const acceso = (await json(await rest(`documento_accesos?token=eq.${llave}&select=id,lead_id,nombre,empresa,email,vence_el,cortado_at,puede_subir,ve_todo,disciplinas,creado_por`)))[0] || null;
   const motivo = porQueNoSirve(acceso);
   if (motivo) return res.status(acceso ? 410 : 404).json({ error: motivo });
 

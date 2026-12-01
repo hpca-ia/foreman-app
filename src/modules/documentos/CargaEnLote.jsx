@@ -106,15 +106,15 @@ export default function CargaEnLote({ lead, documentos = [], disciplinas = [], s
   return (
     <div className="carga-en-lote" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 14, fontFamily: colors.font }}>
       <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, marginBottom: 3 }}>Subir varios documentos</div>
-      <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 10, lineHeight: 1.5 }}>
-        Elegí todos los archivos juntos. FOREMAN propone el código, el título y la revisión de cada uno a partir de su nombre; corregí lo que haga falta y guardá una sola vez.
-      </div>
+      <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 10 }}>FOREMAN propone el código, el título y la revisión de cada archivo a partir de su nombre. Corregí lo que haga falta.</div>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
-        <label style={{ width: 110 }}>
-          <span style={etiqueta}>Sigla del proyecto</span>
-          <input aria-label="Sigla del proyecto" value={sigla} disabled={!!filas.length} onChange={e => setSigla(siglaLimpia(e.target.value))} style={inputStyle} />
-        </label>
+        {!siglaGuardada && (
+          <label style={{ width: 110 }}>
+            <span style={etiqueta}>Sigla del proyecto</span>
+            <input aria-label="Sigla del proyecto" value={sigla} disabled={!!filas.length} onChange={e => setSigla(siglaLimpia(e.target.value))} style={inputStyle} />
+          </label>
+        )}
         <label style={{ flex: 1, minWidth: 190 }}>
           <span style={etiqueta}>Disciplina, si el nombre no la dice</span>
           <select aria-label="Disciplina por defecto" value={porDefecto} onChange={e => setPorDefecto(e.target.value)} style={inputStyle}>
@@ -144,9 +144,7 @@ export default function CargaEnLote({ lead, documentos = [], disciplinas = [], s
       </button>
       <input ref={archivosRef} aria-label="Archivos" type="file" multiple style={{ display: "none" }}
         onChange={e => { const lista = [...(e.target.files || [])]; e.target.value = ""; agregar(lista); }} />
-      <div style={{ fontSize: 10.5, color: colors.muted, margin: "5px 0 10px", lineHeight: 1.5 }}>
-        Hasta {topeMb} MB cada uno. Si el nombre trae el código de un documento que ya está (por ejemplo «{documentos[0]?.codigo || "RBG-ARQ-101"} …»), entra como su revisión siguiente.
-      </div>
+      <div style={{ fontSize: 10.5, color: colors.muted, margin: "5px 0 10px" }}>Hasta {topeMb} MB cada uno. Si el nombre trae el código de un documento que ya está, entra como su revisión siguiente.</div>
 
       {!!filas.length && (
         <div className="tabla-del-lote" style={{ border: `1px solid ${colors.border}`, borderRadius: 8, overflow: "hidden", marginBottom: 10 }}>
@@ -199,7 +197,7 @@ export default function CargaEnLote({ lead, documentos = [], disciplinas = [], s
       {!!pendientes.length && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: colors.inkSoft, marginBottom: 9, cursor: "pointer" }}>
           <input type="checkbox" aria-label="Avisar al equipo" checked={avisar} disabled={ocupado} onChange={e => setAvisar(e.target.checked)} />
-          Avisar por correo al equipo del proyecto (un solo correo con todo lo que se subió)
+          Avisar por correo al equipo del proyecto
         </label>
       )}
 

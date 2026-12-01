@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from "react";
-import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Files, Settings, Lock, ExternalLink, MessageSquare, Inbox } from "lucide-react";
+import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Settings, Lock, ExternalLink, MessageSquare } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
@@ -45,12 +45,11 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   const [cargando, setCargando] = useState(true);
   const [aviso, setAviso] = useState("");
   const [abierto, setAbierto] = useState(null);
-  const [nuevo, setNuevo] = useState(false);
-  const [varios, setVarios] = useState(false);
-  const [ajustes, setAjustes] = useState(false);
-  const [externos, setExternos] = useState(false);
+  // UN SOLO PANEL ABIERTO A LA VEZ, y mientras está abierto no se ve la lista
+  // (Hernán, 1/12/2026: «con las actualizaciones se está haciendo confusa y
+  // redundante»). null | "nuevo" | "varios" | "accesos" | "recibidos" | "ajustes"
+  const [panel, setPanel] = useState(null);
   const [comentados, setComentados] = useState({});
-  const [recibidos, setRecibidos] = useState(false);
   const [enEspera, setEnEspera] = useState(0);
   const [busca, setBusca] = useState("");
   const [estado, setEstado] = useState("");
@@ -84,11 +83,12 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
     setComentados(cuenta);
     setEnEspera(esperan);
   }, [leadId]);
-  useEffect(() => { setAbierto(null); setNuevo(false); setVarios(false); setExternos(false); setRecibidos(false); setAviso(""); cargar(); }, [cargar]);
+  useEffect(() => { setAbierto(null); setPanel(p => (p === "ajustes" ? p : null)); setAviso(""); cargar(); }, [cargar]);
 
   // Los ajustes valen para toda la oficina: los cambia solo el Director.
   const esDirector = currentUser?.role === "owner";
   const verAnteriores = esDirector || puede("cde.anteriores");
+  const enPanel = !!panel && panel !== "ajustes";
   const esquema = esquemaDe(config.organizacion);
   const topeMb = topeDe(config.organizacion);
   const elAbierto = documentos.find(d => d.id === abierto) || null;
@@ -114,24 +114,24 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
         <div style={{ flex: 1, minWidth: 200 }}>
           <div style={{ fontSize: 20, fontWeight: 700, color: colors.ink }}>Documentos</div>
-          <div style={{ fontSize: 12, color: colors.muted }}>Lo publicado de cada proyecto: planos, memorias y especificaciones, con sus revisiones.</div>
+          
         </div>
         <select aria-label="Proyecto" value={leadId} onChange={e => setLeadId(e.target.value)} style={{ ...inputStyle, width: "auto", minWidth: 240, background: "#fff" }}>
           <option value="">Elegí el proyecto…</option>
           {proyectos.map(l => <option key={l.id} value={l.id}>{l.nombre}{esAprobado(l) ? "" : " (lead)"}</option>)}
         </select>
         {esDirector && config.organizacion && (
-          <button aria-label="Ajustes de Documentos" title="Ajustes de Documentos" onClick={() => setAjustes(v => !v)}
-            style={{ background: ajustes ? colors.brandSoft : "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: 8, cursor: "pointer", display: "flex", color: colors.inkSoft }}>
+          <button aria-label="Ajustes de Documentos" title="Ajustes de Documentos" onClick={() => setPanel(p => (p === "ajustes" ? null : "ajustes"))}
+            style={{ background: panel === "ajustes" ? colors.brandSoft : "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: 8, cursor: "pointer", display: "flex", color: colors.inkSoft }}>
             <Settings size={16} />
           </button>
         )}
       </div>
 
-      {ajustes && esDirector && (
+      {panel === "ajustes" && esDirector && (
         <Suspense fallback={null}>
           <AjustesDeDocumentos organizacion={config.organizacion} disciplinas={config.disciplinas}
-            onCambio={async () => setConfig(await cargarConfiguracion())} onCerrar={() => setAjustes(false)} />
+            onCambio={async () => setConfig(await cargarConfiguracion())} onCerrar={() => setPanel(null)} />
         </Suspense>
       )}
 
@@ -150,44 +150,51 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
           onVolver={() => setAbierto(null)} onCambio={cargar} />
       )}
 
-      {lead && !elAbierto && (
+      {/* Un panel: subir, o los externos. Dos pestañas arriba para pasar de una cosa a la otra. */}
+      {lead && !elAbierto && enPanel && (
         <>
-          {nuevo && (
+          <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+            {(panel === "nuevo" || panel === "varios" ? [["nuevo", "Un documento"], ["varios", "Varios a la vez"]]
+              : [["accesos", "Accesos"], ["recibidos", `Recibidos${enEspera ? ` · ${enEspera}` : ""}`]]).map(([id, dice]) => (
+              <button key={id} role="tab" aria-selected={panel === id} onClick={() => setPanel(id)}
+                style={{ border: `1px solid ${panel === id ? colors.brand : colors.border}`, background: panel === id ? colors.brand : "#fff", color: panel === id ? "#fff" : colors.inkSoft,
+                  borderRadius: 20, padding: "5px 13px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>{dice}</button>
+            ))}
+          </div>
+
+          {panel === "nuevo" && (
             <FormularioRevision lead={lead} documentos={documentos} disciplinas={config.disciplinas} sigla={sigla} siglaPropuesta={siglaDe(lead.nombre)}
-              esquema={esquema} topeMb={topeMb} quien={currentUser} onCancelar={() => setNuevo(false)}
-              onListo={async id => { setNuevo(false); await cargar(); setAbierto(id); }} />
+              esquema={esquema} topeMb={topeMb} quien={currentUser} onCancelar={() => setPanel(null)}
+              onListo={async id => { setPanel(null); await cargar(); setAbierto(id); }} />
           )}
-
-          {recibidos && (
-            <Suspense fallback={null}>
-              <Recibidos lead={lead} documentos={documentos} disciplinas={config.disciplinas} sigla={sigla} siglaPropuesta={siglaDe(lead.nombre)}
-                esquema={esquema} quien={currentUser} onCambio={cargar} onCerrar={() => setRecibidos(false)} />
-            </Suspense>
-          )}
-
-          {externos && (
-            <Suspense fallback={null}>
-              <AccesosExternos lead={lead} documentos={documentos} disciplinas={config.disciplinas} quien={currentUser} onCambio={cargar} onCerrar={() => setExternos(false)} />
-            </Suspense>
-          )}
-
-          {varios && (
-            <Suspense fallback={null}>
+          <Suspense fallback={null}>
+            {panel === "varios" && (
               <CargaEnLote lead={lead} documentos={documentos} disciplinas={config.disciplinas} sigla={sigla} siglaPropuesta={siglaDe(lead.nombre)}
-                esquema={esquema} topeMb={topeMb} quien={currentUser} onCancelar={() => setVarios(false)}
-                onListo={async (subidos, { seguir }) => { await cargar(); if (!seguir) setVarios(false); }} />
-            </Suspense>
-          )}
+                esquema={esquema} topeMb={topeMb} quien={currentUser} onCancelar={() => setPanel(null)}
+                onListo={async (subidos, { seguir }) => { await cargar(); if (!seguir) setPanel(null); }} />
+            )}
+            {panel === "accesos" && (
+              <AccesosExternos lead={lead} documentos={documentos} disciplinas={config.disciplinas} quien={currentUser} onCambio={cargar} onCerrar={() => setPanel(null)} />
+            )}
+            {panel === "recibidos" && (
+              <Recibidos lead={lead} documentos={documentos} disciplinas={config.disciplinas} sigla={sigla} siglaPropuesta={siglaDe(lead.nombre)}
+                esquema={esquema} quien={currentUser} onCambio={cargar} onCerrar={() => setPanel(null)} />
+            )}
+          </Suspense>
+        </>
+      )}
 
+      {lead && !elAbierto && !enPanel && (
+        <>
           <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
             {chip("", "Vigentes", cuenta.total - cuenta.archivado)}
             {ORDEN_DE_ESTADOS.map(e => chip(e, ESTADOS[e].dice, cuenta[e]))}
-            {editable && !nuevo && !varios && (
+            {editable && (
               <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-                {!recibidos && !!enEspera && <Button variant="outline" size="md" onClick={() => setRecibidos(true)} style={{ borderColor: colors.warning, color: colors.warning }}><Inbox size={14} /> Recibidos · {enEspera}</Button>}
-                {!externos && <Button variant="outline" size="md" onClick={() => setExternos(true)}><ExternalLink size={14} /> Externos</Button>}
-                <Button variant="outline" size="md" onClick={() => setVarios(true)}><Files size={14} /> Subir varios</Button>
-                <Button variant="primary" size="md" onClick={() => setNuevo(true)}><Plus size={14} /> Documento nuevo</Button>
+                <Button variant="outline" size="md" onClick={() => setPanel(enEspera ? "recibidos" : "accesos")} style={enEspera ? { borderColor: colors.warning, color: colors.warning } : undefined}>
+                  <ExternalLink size={14} /> Externos{enEspera ? ` · ${enEspera} ${enEspera === 1 ? "recibido" : "recibidos"}` : ""}
+                </Button>
+                <Button variant="primary" size="md" onClick={() => setPanel("nuevo")}><Plus size={14} /> Subir</Button>
               </span>
             )}
           </div>
@@ -197,7 +204,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
               style={{ ...inputStyle, background: "#fff", marginBottom: 10 }} />
           )}
 
-          {!documentos.length && !nuevo && !varios && (
+          {!documentos.length && (
             <div style={{ textAlign: "center", color: colors.muted, padding: "40px 16px", fontSize: 12.5, lineHeight: 1.6, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
               <FileText size={24} style={{ marginBottom: 6 }} />
               <div>Este proyecto todavía no tiene documentos.</div>

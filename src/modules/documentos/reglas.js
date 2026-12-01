@@ -343,6 +343,30 @@ export function porCompartir(documentos = [], elegidos = []) {
   return documentos.filter(d => elegidos.includes(d.id) && d.vigente?.estado === "en_curso" && !(d.revisiones || []).some(yaSalio)).map(d => d.vigente);
 }
 
+/**
+ * Los documentos que ve un externo, para mostrarlo en FOREMAN: la misma regla
+ * que aplica el servidor (api/_externo.js → documentosDelAcceso). Los elegidos
+ * a mano, más los que entran por «ve todo» o por una disciplina entera: de
+ * esos, no los restringidos a ciertos cargos ni los que no tienen nada compartido.
+ * @returns ids
+ */
+export function loQueVeElExterno(acceso, documentos = []) {
+  const aMano = new Set(acceso?.elegidos || []);
+  const enteras = new Set(acceso?.disciplinas || []);
+  return documentos.filter(d => aMano.has(d.id)
+    || ((acceso?.ve_todo || enteras.has(d.disciplina_id)) && !cargosLimpios(d.cargos).length && (d.revisiones || []).some(yaSalio))).map(d => d.id);
+}
+
+/** «Todo el proyecto», «ARQ y EST enteras y 2 más», «3 documentos». */
+export function alcanceDice(acceso, disciplinas = []) {
+  if (acceso?.ve_todo) return "Ve todo el proyecto";
+  const enteras = (acceso?.disciplinas || []).map(id => disciplinas.find(d => d.id === id)?.codigo).filter(Boolean);
+  const n = (acceso?.elegidos || []).length;
+  const sueltos = n ? `${n} ${n === 1 ? "documento" : "documentos"}` : "";
+  if (enteras.length) return `Ve ${enteras.join(", ")} ${enteras.length === 1 ? "entera" : "enteras"}${sueltos ? ` y ${sueltos} más` : ""}`;
+  return sueltos ? `Ve ${sueltos}` : "No ve ningún documento";
+}
+
 /** La fecha de acá a tantos días, «2026-12-31», para proponer el vencimiento. */
 export function fechaEn(dias, desde = new Date()) {
   const f = new Date(desde.getTime() + dias * 86400000);

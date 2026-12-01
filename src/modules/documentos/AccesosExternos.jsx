@@ -4,8 +4,8 @@ import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
-import { estadoDelAcceso, fechaEn, porDisciplina, porCompartir, yaSalio } from "./reglas";
-import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVencimiento, cambiarPuedeSubir, enlaceDelExterno, cambiarEstado } from "./datos";
+import { estadoDelAcceso, fechaEn, porDisciplina, porCompartir, yaSalio, alcanceDice, cargosLimpios } from "./reglas";
+import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVencimiento, cambiarPuedeSubir, cambiarAlcance, enlaceDelExterno, cambiarEstado } from "./datos";
 
 // LOS DE AFUERA: a quién se le dio un enlace en este proyecto, y qué ve.
 //
@@ -28,6 +28,8 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
   const [nuevo, setNuevo] = useState(null);
   const [abierto, setAbierto] = useState(null);
   const [marcados, setMarcados] = useState([]);
+  // Si ve todo el proyecto o disciplinas enteras —también lo que se suba después—.
+  const [alcance, setAlcance] = useState({ veTodo: false, disciplinas: [] });
   const [copiado, setCopiado] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -56,8 +58,11 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
 
   // Elegirle un documento a un externo es compartírselo: las revisiones que
   // estaban «En curso» pasan a «Compartido», y queda en la historia de cada una.
-  async function compartirLoElegido(ids) {
-    const pendientes = porCompartir(documentos, ids);
+  async function compartirLoElegido(ids, alc = { veTodo: false, disciplinas: [] }) {
+    // Lo que entra por «todo» o por una disciplina entera también se comparte
+    // ahora, salvo lo restringido a ciertos cargos, que no entra solo.
+    const porAlcance = documentos.filter(d => (alc.veTodo || alc.disciplinas.includes(d.disciplina_id)) && !cargosLimpios(d.cargos).length).map(d => d.id);
+    const pendientes = porCompartir(documentos, [...new Set([...ids, ...porAlcance])]);
     for (const r of pendientes) await cambiarEstado(r, "compartido", quien);
     if (pendientes.length) await onCambio?.();
   }
@@ -66,15 +71,19 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
     if (ocupado) return;
     setOcupado(true); setAviso("");
     const r = await crearAcceso({ lead, ...nuevo, quien });
-    if (r.acceso) await compartirLoElegido(nuevo.documentoIds);
+    if (r.acceso) await compartirLoElegido(nuevo.documentoIds, nuevo);
     setOcupado(false);
     if (r.error) setAviso(r.error);
     if (r.acceso) { setNuevo(null); await cargar(); abrir({ ...r.acceso, elegidos: r.acceso.elegidos || [] }); }
   }
 
-  const abrir = a => { setAbierto(a.id); setMarcados(a.elegidos); };
+  const abrir = a => { setAbierto(a.id); setMarcados(a.elegidos); setAlcance({ veTodo: !!a.ve_todo, disciplinas: a.disciplinas || [] }); };
   const guardarElegidos = async a => {
-    if (await hacer(async () => { const e = await elegirDocumentos(a.id, a.elegidos, marcados); if (!e) await compartirLoElegido(marcados); return e; })) setAbierto(null);
+    if (await hacer(async () => {
+      const e = (await elegirDocumentos(a.id, a.elegidos, marcados)) || (await cambiarAlcance(a.id, alcance));
+      if (!e) await compartirLoElegido(marcados, alcance);
+      return e;
+    })) setAbierto(null);
   };
 
   async function copiar(a) {
@@ -85,36 +94,62 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
 
   const cortar = a => { if (window.confirm(`¿Cortar el enlace de ${a.nombre}? Deja de abrir en el acto. Para volver a darle acceso hay que crearle uno nuevo.`)) hacer(() => cortarAcceso(a.id)); };
 
-  const elegir = (lista, poner) => (
+  const opcion = (activo, dice, alTocar) => (
+    <button type="button" aria-pressed={activo} onClick={alTocar}
+      style={{ flex: 1, border: `1px solid ${activo ? colors.brand : colors.border}`, background: activo ? colors.brandSoft : "#fff", color: activo ? colors.brand : colors.inkSoft,
+        borderRadius: 8, padding: "7px 8px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>{dice}</button>
+  );
+
+  // Qué ve: todo el proyecto, o lo que se le elija (documentos sueltos y disciplinas enteras).
+  const elegir = (lista, poner, alc, ponerAlc) => (
+    <>
+    <div style={{ display: "flex", gap: 6, marginBottom: 7 }}>
+      {opcion(alc.veTodo, "Todo el proyecto", () => ponerAlc({ ...alc, veTodo: true }))}
+      {opcion(!alc.veTodo, "Solo lo que elija", () => ponerAlc({ ...alc, veTodo: false }))}
+    </div>
+    {alc.veTodo && (
+      <div className="ve-todo" style={{ fontSize: 12, color: colors.inkSoft, background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "9px 11px", lineHeight: 1.55 }}>
+        Ve todos los documentos del proyecto, también los que se suban después. Cada uno le aparece cuando tiene una revisión compartida.
+        Los restringidos a ciertos cargos no entran: si querés que vea alguno, pasá a «Solo lo que elija» y tildalo.
+      </div>
+    )}
+    {!alc.veTodo && (
     <div className="elegir-documentos" style={{ border: `1px solid ${colors.border}`, borderRadius: 8, maxHeight: 300, overflow: "auto", background: "#fff" }}>
       {!documentos.length && <div style={{ padding: 10, fontSize: 12, color: colors.muted }}>Este proyecto todavía no tiene documentos.</div>}
       {!!documentos.length && (
         <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 10px", borderBottom: `1px solid ${colors.neutralSoft}`, position: "sticky", top: 0, background: "#fff", zIndex: 1 }}>
           <span style={{ fontSize: 11.5, color: colors.inkSoft, flex: 1 }}>{lista.length} de {documentos.length} elegidos</span>
-          <button type="button" style={enlace} disabled={lista.length === documentos.length} onClick={() => poner(documentos.map(d => d.id))}>Seleccionar todo</button>
-          <button type="button" style={enlace} disabled={!lista.length} onClick={() => poner([])}>Ninguno</button>
+          <button type="button" style={enlace} disabled={!lista.length && !alc.disciplinas.length} onClick={() => { poner([]); ponerAlc({ ...alc, disciplinas: [] }); }}>Ninguno</button>
         </div>
       )}
       {grupos.map(g => {
-        const suyos = g.documentos.map(d => d.id);
-        const todos = suyos.every(id => lista.includes(id));
+        const entera = !!g.disciplina && alc.disciplinas.includes(g.disciplina.id);
         return (
         <div key={g.disciplina?.id || "sin"}>
           <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, padding: "6px 10px 2px", background: colors.bg, display: "flex", alignItems: "center" }}>
             <span style={{ flex: 1 }}>{g.disciplina ? `${g.disciplina.codigo} · ${g.disciplina.nombre.toUpperCase()}` : "SIN DISCIPLINA"}</span>
-            <button type="button" aria-label={`${todos ? "Quitar" : "Elegir"} todo ${g.disciplina?.codigo || "sin disciplina"}`} style={{ ...enlace, fontSize: 10.5, letterSpacing: 0 }}
-              onClick={() => poner(todos ? lista.filter(id => !suyos.includes(id)) : [...new Set([...lista, ...suyos])])}>{todos ? "Quitar estos" : "Elegir estos"}</button>
+            {g.disciplina && (
+              <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 10.5, fontWeight: 600, letterSpacing: 0, color: entera ? colors.brand : colors.inkSoft, cursor: "pointer" }}>
+                <input type="checkbox" aria-label={`Toda ${g.disciplina.codigo}`} checked={entera}
+                  onChange={e => ponerAlc({ ...alc, disciplinas: e.target.checked ? [...alc.disciplinas, g.disciplina.id] : alc.disciplinas.filter(x => x !== g.disciplina.id) })} />
+                Toda, también lo nuevo
+              </label>
+            )}
           </div>
           {g.documentos.map(d => {
             const sale = (d.revisiones || []).some(yaSalio);
             const sinArchivo = !d.vigente;
+            const restringido = !!cargosLimpios(d.cargos).length;
+            // Por la disciplina entera entra solo, salvo que esté restringido: ese hay que tildarlo.
+            const porEntera = entera && !restringido;
+            const tildado = lista.includes(d.id) || porEntera;
             return (
               <label key={d.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 10px", fontSize: 12.5, color: colors.ink, cursor: "pointer" }}>
-                <input type="checkbox" aria-label={`Ve ${d.codigo}`} checked={lista.includes(d.id)} onChange={e => poner(e.target.checked ? [...lista, d.id] : lista.filter(x => x !== d.id))} />
+                <input type="checkbox" aria-label={`Ve ${d.codigo}`} checked={tildado} disabled={porEntera && !lista.includes(d.id)} onChange={e => poner(e.target.checked ? [...lista, d.id] : lista.filter(x => x !== d.id))} />
                 <b style={{ color: colors.brand, fontSize: 11.5 }}>{d.codigo}</b>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.titulo}</span>
-                {!sale && !sinArchivo && lista.includes(d.id) && <span style={{ fontSize: 10.5, color: colors.brand, whiteSpace: "nowrap" }}>pasa a Compartido al guardar</span>}
-                {!sale && !sinArchivo && !lista.includes(d.id) && <span style={{ fontSize: 10.5, color: colors.muted, whiteSpace: "nowrap" }}>En curso</span>}
+                {restringido && !lista.includes(d.id) && <span style={{ fontSize: 10.5, color: colors.warning, whiteSpace: "nowrap" }}>restringido: solo si lo tildás</span>}
+                {!sale && !sinArchivo && tildado && <span style={{ fontSize: 10.5, color: colors.brand, whiteSpace: "nowrap" }}>pasa a Compartido al guardar</span>}
               </label>
             );
           })}
@@ -122,6 +157,8 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
         );
       })}
     </div>
+    )}
+    </>
   );
 
   return (
@@ -131,7 +168,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
         <Button variant="secondary" size="sm" onClick={onCerrar}>Cerrar</Button>
       </div>
       <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 11, lineHeight: 1.5 }}>
-        Consultores y contratistas entran con un enlace propio, sin cuenta. Ven solo los documentos que les elijas, los descargan y los comentan. Al elegirle uno que está «En curso», pasa a «Compartido». Ven siempre la última revisión compartida. Si los dejás, también suben archivos, que llegan a Recibidos.
+        Cada externo entra con su enlace, sin cuenta: ve lo que le elijas, lo descarga y lo comenta.
       </div>
 
       {cargando && <div style={{ fontSize: 12, color: colors.muted, padding: "8px 0" }}>Cargando…</div>}
@@ -144,7 +181,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
               <div style={{ flex: 1, minWidth: 180 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>{a.nombre}{a.empresa ? <span style={{ fontWeight: 400, color: colors.inkSoft }}> · {a.empresa}</span> : null}</div>
                 <div style={{ fontSize: 11, color: colors.muted, marginTop: 1 }}>
-                  {a.elegidos.length === 1 ? "Ve 1 documento" : `Ve ${a.elegidos.length} documentos`}
+                  {alcanceDice(a, disciplinas)}
                   {a.ultima_apertura_at ? ` · lo abrió por última vez el ${fechaHora(a.ultima_apertura_at)}` : " · todavía no lo abrió"}
                   {a.descargas ? ` · ${a.descargas} ${a.descargas === 1 ? "descarga" : "descargas"}` : ""}
                   {a.puede_subir ? " · puede subir archivos" : ""}
@@ -152,13 +189,13 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
               </div>
               <Badge color={TONO[estado.tono]}>{estado.dice}</Badge>
               {estado.vale && <Button variant="outline" size="sm" onClick={() => copiar(a)}>{copiado === a.id ? <><Check size={12} /> Copiado</> : <><Copy size={12} /> Copiar el enlace</>}</Button>}
-              {!a.cortado_at && <Button variant="outline" size="sm" onClick={() => (abierto === a.id ? setAbierto(null) : abrir(a))}>{abierto === a.id ? "Cerrar" : "Qué ve"}</Button>}
+              {!a.cortado_at && <Button variant="outline" size="sm" onClick={() => (abierto === a.id ? setAbierto(null) : abrir(a))}>{abierto === a.id ? "Cerrar" : "Editar"}</Button>}
             </div>
             {abierto === a.id && (
               <div style={{ marginTop: 9 }}>
-                {elegir(marcados, setMarcados)}
+                {elegir(marcados, setMarcados, alcance, setAlcance)}
                 <div style={{ display: "flex", gap: 8, alignItems: "flex-end", marginTop: 8, flexWrap: "wrap" }}>
-                  <Button variant="primary" size="sm" disabled={ocupado} onClick={() => guardarElegidos(a)}>Guardar lo que ve</Button>
+                  <Button variant="primary" size="sm" disabled={ocupado} onClick={() => guardarElegidos(a)}>Guardar</Button>
                   <label style={{ fontSize: 11, color: colors.inkSoft }}>Vale hasta
                     <input aria-label={`Vencimiento de ${a.nombre}`} type="date" defaultValue={a.vence_el || ""} disabled={ocupado}
                       onChange={e => hacer(() => cambiarVencimiento(a.id, e.target.value))} style={{ ...inputStyle, width: 150, display: "block", marginTop: 3, padding: "5px 8px" }} />
@@ -187,11 +224,11 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
             <label style={{ width: 160 }}><span style={etiqueta}>Vale hasta</span>
               <input aria-label="Vencimiento" type="date" value={nuevo.venceEl} onChange={e => setNuevo(v => ({ ...v, venceEl: e.target.value }))} style={inputStyle} /></label>
           </div>
-          <span style={etiqueta}>¿Qué documentos ve? (puede ser ninguno, si el enlace es solo para que entregue)</span>
-          {elegir(nuevo.documentoIds, ids => setNuevo(v => ({ ...v, documentoIds: ids })))}
+          <span style={etiqueta}>¿Qué ve?</span>
+          {elegir(nuevo.documentoIds, ids => setNuevo(v => ({ ...v, documentoIds: ids })), nuevo, alc => setNuevo(v => ({ ...v, veTodo: alc.veTodo, disciplinas: alc.disciplinas })))}
           <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: colors.ink, cursor: "pointer", marginTop: 9 }}>
             <input type="checkbox" aria-label="Puede subir archivos" checked={!!nuevo.puedeSubir} onChange={e => setNuevo(v => ({ ...v, puedeSubir: e.target.checked }))} />
-            Puede subir archivos: actualizaciones de lo que ve, o documentos nuevos. Llegan a Recibidos y no reemplazan nada hasta que alguien los acepte.
+            Puede subir archivos (llegan a Recibidos; no reemplazan nada hasta que alguien los acepte)
           </label>
           <div style={{ display: "flex", gap: 6, marginTop: 9 }}>
             <Button variant="primary" size="md" disabled={ocupado || !nuevo.nombre.trim()} onClick={crear}>{ocupado ? "Creando…" : "Crear el enlace"}</Button>
@@ -199,7 +236,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
           </div>
         </div>
       ) : (
-        <Button variant="outline" size="md" onClick={() => { setAviso(""); setNuevo({ nombre: "", empresa: "", email: "", venceEl: fechaEn(30), documentoIds: [], puedeSubir: false }); }}><Plus size={13} /> Darle acceso a un externo</Button>
+        <Button variant="outline" size="md" onClick={() => { setAviso(""); setNuevo({ nombre: "", empresa: "", email: "", venceEl: fechaEn(30), documentoIds: [], puedeSubir: false, veTodo: false, disciplinas: [] }); }}><Plus size={13} /> Darle acceso a un externo</Button>
       )}
 
       {aviso && <div role="alert" style={{ fontSize: 11.5, color: colors.warning, marginTop: 9, lineHeight: 1.5 }}>{aviso}</div>}
