@@ -24,7 +24,15 @@ Sin tu «publicá», nada llega a `main`.
 ### Para abrir una vista previa
 - Hay que tener abierta la sesión de **Vercel en Safari**. Las vistas previas están protegidas: piden entrar con la cuenta de Vercel. La app del ícono de inicio no sirve para esto.
 - Adentro se entra a FOREMAN con el PIN de siempre.
-- **Cuidado: hoy la vista previa usa los datos reales.** La dirección de la base está escrita en el código y todavía no existe una base de pruebas. Lo que se guarde en una vista previa queda guardado de verdad. Hasta que exista la base de pruebas, en una vista previa se mira, y no se cargan datos inventados.
+- **La vista previa trabaja sobre la base de pruebas**, foreman-pruebas: arriba de todo aparece la franja naranja **«BASE DE PRUEBAS»** y la pestaña dice «PRUEBAS · FOREMAN». Ahí se puede tocar todo; nada llega a los datos reales, y no sale ningún correo ni WhatsApp.
+- **Si no ves la franja, estás en el FOREMAN de verdad.**
+
+## La base de pruebas
+
+- Es una **copia de los datos reales**, sin los archivos (fotos, PDF y Excel). Se entra con el mismo perfil y el mismo PIN.
+- **No es un espejo: es una foto.** Se refresca con `npm run refrescar-pruebas`, en la carpeta de ADMIN, o pidiéndole a Claude «refrescá la base de pruebas». Tarda unos 7 minutos, y lo que se haya hecho en pruebas se pierde: la copia vuelve a ser igual a lo real.
+- **Claude la refresca antes de pasar cada vista previa**, para probar con los datos de ese momento.
+- El proyecto de Supabase es gratis. Si pasa una semana sin usarse, Supabase lo pausa; se reactiva con un botón desde su panel.
 
 ## Cada cuánto traer lo de ADMIN a CDE
 
@@ -39,7 +47,7 @@ Mientras más seguido, menos choques.
 
 - Nunca se suben a GitHub: git las ignora.
 - En ADMIN, `.env.local` tiene la conexión a la base de **producción**. La usa el comando de migraciones.
-- En CDE, `.env.local` **no** tiene la conexión a producción. Cuando exista la base de pruebas, va la de pruebas, nunca la de producción.
+- En CDE, `.env.local` tiene la conexión a la base de **pruebas**, nunca la de producción.
 - Las migraciones de la base se corren solo desde ADMIN.
 
 ## Si algo sale mal

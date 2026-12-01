@@ -1,5 +1,6 @@
 // api/email.js — Envio de emails con Resend
 // Requiere variable de entorno: RESEND_API_KEY
+import { noSaleNada, MOTIVO } from "./_vistaPrevia.js";
 import { sesionValida } from "./_supabase.js";
 
 export const config = {
@@ -42,6 +43,8 @@ const AVISO = `<div style="max-width:500px;margin:14px auto 0;color:#9CA3AF;font
 </div>`;
 
 async function enviarEmail({ to, subject, html, attachments }) {
+  // En una vista previa o sobre la base de pruebas no sale (_vistaPrevia.js).
+  if (noSaleNada()) return { error: { message: MOTIVO }, vistaPrevia: true };
   const cuerpo = {
     from: "FOREMAN <notificaciones@hcastudio.com>",
     to: Array.isArray(to) ? to : [to],

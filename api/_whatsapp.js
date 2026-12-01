@@ -6,6 +6,7 @@
 // queda guardado con el nombre de quien escribió. A un número desconocido no
 // se le cuenta nada: ni que la app existe.
 
+import { noSaleNada, MOTIVO } from "./_vistaPrevia.js";
 import crypto from "crypto";
 import { rest } from "./_supabase.js";
 
@@ -61,6 +62,7 @@ export async function identificar(telefono) {
 /** El texto que NOVA le manda de vuelta a la persona. */
 export async function enviar(a, texto) {
   if (!configurado()) return { error: "WhatsApp no está configurado" };
+  if (noSaleNada()) return { error: MOTIVO, vistaPrevia: true };
   const r = await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
@@ -204,6 +206,7 @@ export function errorDeEntrega(errores) {
  */
 export async function enviarPlantilla(a, { nombre, idioma, huecos }) {
   if (!configurado()) return { error: "WhatsApp no está configurado" };
+  if (noSaleNada()) return { error: MOTIVO, vistaPrevia: true };
   try {
     const r = await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/messages`, {
       method: "POST",
@@ -236,7 +239,7 @@ export async function anotarPlantilla(fila) {
 
 /** El doble visto azul: que se note que NOVA está leyendo, no que se colgó. */
 export async function marcarLeido(id) {
-  if (!configurado() || !id) return;
+  if (!configurado() || !id || noSaleNada()) return;
   await fetch(`${GRAPH}/${process.env.WHATSAPP_PHONE_ID}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
