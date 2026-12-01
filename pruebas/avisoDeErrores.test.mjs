@@ -14,6 +14,9 @@ const DSN = "https://0123456789abcdef0123456789abcdef@o1.ingest.us.sentry.io/456
 const DESTINO = "https://o1.ingest.us.sentry.io/api/456/envelope/?sentry_version=7&sentry_key=0123456789abcdef0123456789abcdef&sentry_client=foreman%2F1";
 const LLAVE = "Zk3vQ9-pLm2_xT7rYw8sBn4d";
 const SUPA = "https://qxoincfvscvbqvoxamdi.supabase.co";
+// Lo que salió, menos el número al azar y la hora, que pueden traer cualquier
+// cifra: el 1/12/2026 la hora tuvo un «1234» adentro, como el PIN inventado.
+const sinHora = t => t.replace(/"event_id":"[0-9a-f]{32}"|"timestamp":[\d.]+|"sent_at":"[^"]*"/g, "");
 
 test("la pantalla y el servidor usan la misma lista de lo que puede salir", () => {
   assert.equal(codigo("../api/_nucleoDeErrores.js"), codigo("../src/lib/nucleoDeErrores.js"));
@@ -94,7 +97,7 @@ test("el aviso es una lista fija: lo que no está en la lista no sale", () => {
   assert.deepEqual(Object.keys(a).sort(), ["environment", "event_id", "exception", "fingerprint", "level", "platform", "release", "sdk", "tags", "timestamp"]);
   assert.deepEqual(a.tags, { parte: "base", donde: "FOREMAN · compras", metodo: "POST", estado: "400", codigo: "42703", tabla: "tasks" });
   assert.equal(a.exception.values[0].value, "La base no pudo guardar en tasks: falta una columna: de [correo]");
-  const todo = JSON.stringify(a);
+  const todo = sinHora(JSON.stringify(a));
   for (const p of [LLAVE, "ana@", "ACME", "45952", "1234", "cookies", "Ana"]) assert.ok(!todo.includes(p), p);
   // Que Sentry no anote la IP.
   assert.deepEqual(a.sdk.settings, { infer_ip: "never" });
@@ -232,7 +235,7 @@ test("la base que no guarda avisa sin datos, y la respuesta llega igual a la pan
   await new Promise(x => setTimeout(x, 20));
   assert.equal(salio.length, 1);
   assert.equal(salio[0].aviso.exception.values[0].value, "La base no pudo guardar en tasks: falta una columna");
-  for (const p of ["ACME", "45952", "1234", "ana@"]) assert.ok(!salio[0].op.body.includes(p), p);
+  for (const p of ["ACME", "45952", "1234", "ana@"]) assert.ok(!sinHora(salio[0].op.body).includes(p), p);
 });
 
 test("una función que Vercel cortó avisa desde la pantalla; un error que el servidor contestó, no", async () => {
@@ -294,7 +297,7 @@ test("un 500 avisa ANTES de contestar, con la línea, y sin lo que traía el ped
     assert.equal(a.tags.donde, "/api/aviso (acta)");
     assert.equal(a.platform, "node");
     assert.ok(a.exception.values[0].stacktrace.frames.length > 0);
-    for (const p of [LLAVE, "1234", "ACME", "ana@", "Bearer"]) assert.ok(!salio[0].includes(p), p);
+    for (const p of [LLAVE, "1234", "ACME", "ana@", "Bearer"]) assert.ok(!sinHora(salio[0]).includes(p), p);
   });
 });
 
