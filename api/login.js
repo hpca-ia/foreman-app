@@ -11,6 +11,7 @@
 
 import crypto from "crypto";
 import { configurado, rest, auth } from "./_supabase.js";
+import { conAviso } from "./_errores.js";
 
 // Freno a quien prueba PIN tras PIN. Vive en la memoria de la función: no es
 // perfecto, pero sube mucho el costo de probar los 10.000 PIN posibles.
@@ -65,7 +66,7 @@ async function sesionPara(email) {
   return { error: "no se pudo canjear el enlace de acceso" };
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method === "GET") {
     if (!configurado()) return res.status(200).json({ configurado: false });
     const r = await rest("usuarios?activo=not.is.false&select=id,nombre,rol,color&order=nombre");
@@ -120,6 +121,9 @@ export default async function handler(req, res) {
       usuario,
     });
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }
+
+export default conAviso("login", handler);

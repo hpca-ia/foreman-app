@@ -18,6 +18,7 @@ export default async function handler(req, res) {
     const r = await mandarResumen();
     return res.status(r.ok ? 200 : 500).json(r);
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }

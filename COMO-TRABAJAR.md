@@ -38,9 +38,21 @@ Sin tu «publicá», nada llega a `main`.
 ## La base de pruebas
 
 - Es una **copia de los datos reales**, sin los archivos (fotos, PDF y Excel). Se entra con el mismo perfil y el mismo PIN.
-- **No es un espejo: es una foto.** Se refresca con `npm run refrescar-pruebas`, en la carpeta de ADMIN, o pidiéndole a Claude «refrescá la base de pruebas». Tarda unos 7 minutos, y lo que se haya hecho en pruebas se pierde: la copia vuelve a ser igual a lo real.
+- **No es un espejo: es una foto.** Se refresca con `npm run refrescar-pruebas`, en la carpeta de ADMIN, o pidiéndole a Claude «refrescá la base de pruebas». Tarda unos 7 minutos, y lo que se haya hecho en pruebas se pierde: la copia vuelve a ser igual a lo real, salvo los contactos.
+- **Los correos y teléfonos de clientes, proveedores y externos no son los de verdad** (Hernán, 1/12/2026). El refresco los cambia por otros que no existen, como `persona-1a2b3c4d5e@pruebas.invalid` o `+999 00 123 4567`, antes de que se vea la copia. Montos, cédulas, RUC, fechas y datos de obra quedan iguales. El equipo y la oficina conservan los suyos. Las reglas están en `scripts/contactos-de-prueba.sql`.
+- **Hay dos candados para que nada le llegue a nadie de afuera:** los contactos de prueba y el bloqueo de envíos (`api/_vistaPrevia.js`). Al equipo lo protege solo el bloqueo.
 - **Claude la refresca antes de pasar cada vista previa**, para probar con los datos de ese momento.
 - El proyecto de Supabase es gratis. Si pasa una semana sin usarse, Supabase lo pausa; se reactiva con un botón desde su panel.
+
+## Avisos de errores (Sentry)
+
+- Cuando algo falla en el **FOREMAN de verdad**, se le avisa a Sentry, y Sentry le manda un correo a Hernán. **PRUEBAS, las vistas previas y las computadoras no avisan.**
+- **Avisa:** una pantalla que se rompe, la base que no deja leer o guardar, un archivo que no sube, una función del servidor que falla o se corta, NOVA que no responde, y un correo o WhatsApp que no sale.
+- **No avisa:** la falta de señal, la sesión vencida, los repetidos, las reglas que frenan a propósito y el SRI caído.
+- **Sale solo una lista corta:** qué falló, en qué módulo o función, en qué línea del código y en qué versión. No salen las llaves de los enlaces, correos, montos, teléfonos, PIN ni lo que se escribió. En el mensaje de un error puede quedar algún nombre. La lista está en `src/lib/nucleoDeErrores.js`, copiada igual en `api/_nucleoDeErrores.js`: si cambia una, cambia la otra.
+- **No instalar el programa de Sentry:** por defecto manda la IP, la dirección completa con las llaves y los pedidos enteros.
+- La dirección de Sentry va en Vercel, en `REACT_APP_SENTRY_DSN`, **solo en Production**. Sin ella, no sale ningún aviso.
+- **Una función nueva en `/api`** termina con `export default conAviso("nombre", handler);`.
 
 ## Para los chats de Claude: cómo mandar un cambio a PRUEBAS
 

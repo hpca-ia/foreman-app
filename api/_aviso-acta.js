@@ -59,6 +59,7 @@ export default async function handler(req, res) {
     return await mandarActa(req, res);
   } catch (e) {
     const donde = String(e?.stack || "").split("\n")[1]?.trim().replace(/^at\s+/, "") || "";
+    res.causa = e;
     return res.status(500).json({ error: `Se rompió mandando el acta: ${e?.message || e}${donde ? ` (${donde})` : ""}` });
   }
 }

@@ -8,6 +8,7 @@ import { paraTarea, tareaDelCompromiso } from "./_compromisos.js";
 import { listaDelCliente, loDelCliente, respuestaDelCliente, correoDeLaRespuesta, archivosAprobados, decisionesDelCliente, archivosDelPedido } from "./_listaDelCliente.js";
 import { paraElCliente as sinReaperturas } from "./_reaperturaDelLibro.js";
 import { presupuestosDelCliente, respuestaDelPresupuesto, correoDeLaRespuestaDelPresupuesto } from "./_presupuestoCompartido.js";
+import { conAviso } from "./_errores.js";
 
 // El portal del cliente. Única puerta, y no tiene login.
 //
@@ -1099,7 +1100,7 @@ async function mandarElActaDesdeElVisto(req, res, acta) {
   return res.status(200).json({ ok: true, ...r.cuerpo, sinPdf: !adjunto });
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (!configurado()) return res.status(500).json({ error: "El portal no está configurado." });
 
   // El visto del acta: lo da quien responde por ella, y lo da desde el correo.
@@ -1162,6 +1163,7 @@ export default async function handler(req, res) {
     // Falló el servidor, no el enlace: al cliente se le dice que pruebe de
     // nuevo, y el motivo queda acá para quien lo tenga que arreglar.
     console.error("[portal] no se pudo leer el proyecto del enlace:", e.message);
+    res.causa = e;
     return res.status(500).json({ error: "No se pudo abrir en este momento. Probá de nuevo en un rato." });
   }
   // El mismo mensaje para una llave inventada y para un portal apagado: decir
@@ -1173,6 +1175,7 @@ export default async function handler(req, res) {
     if (req.method === "POST") return await contestar(req, res, lead);
     return res.status(405).json({ error: "Método no permitido" });
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }
@@ -1563,3 +1566,5 @@ async function contestar(req, res, lead) {
 
   return res.status(400).json({ error: "No sé qué hacer con eso." });
 }
+
+export default conAviso("portal", handler);

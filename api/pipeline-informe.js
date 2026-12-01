@@ -12,8 +12,9 @@
 import { sesionValida } from "./_supabase.js";
 import { enviarCorreo, plantilla, texto2html, esc } from "./_correo.js";
 import { datosDelProyecto, destinatarios, informeDeNova } from "./_pipeline.js";
+import { conAviso } from "./_errores.js";
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Método no permitido" });
   if (!(await sesionValida(req))) return res.status(401).json({ error: "Tu sesión venció. Vuelve a entrar a FOREMAN." });
 
@@ -51,6 +52,9 @@ export default async function handler(req, res) {
     const r = await enviarCorreo({ to: para, subject: `${d.lead.nombre} — ${etapa}`, html });
     return res.status(200).json({ ...r, texto: informe });
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }
+
+export default conAviso("pipeline-informe", handler);

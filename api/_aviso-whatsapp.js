@@ -74,6 +74,7 @@ export default async function handler(req, res) {
   try {
     return req.method === "GET" ? await comoEsta(req, res) : await probar(req, res);
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }

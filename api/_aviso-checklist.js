@@ -86,6 +86,7 @@ export default async function handler(req, res) {
     }).catch(() => {});
     return res.status(200).json({ ok: true, enviadoA: gente.map(g => g.nombre) });
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }

@@ -7,6 +7,9 @@
 // se le cuenta nada: ni que la app existe.
 
 import { noSaleNada, MOTIVO } from "./_vistaPrevia.js";
+import { avisarFalla } from "./_errores.js";
+
+const noSalio = estado => avisarFalla({ tipo: "WhatsApp", titulo: `No salió un WhatsApp: Meta respondió ${estado}`, donde: "whatsapp", datos: { estado } });
 import crypto from "crypto";
 import { rest } from "./_supabase.js";
 
@@ -73,7 +76,7 @@ export async function enviar(a, texto) {
       text: { preview_url: false, body: String(texto || "").slice(0, 4000) },
     }),
   });
-  if (!r.ok) return { error: `Meta respondió ${r.status}: ${(await r.text()).slice(0, 300)}` };
+  if (!r.ok) { noSalio(r.status); return { error: `Meta respondió ${r.status}: ${(await r.text()).slice(0, 300)}` }; }
   return r.json();
 }
 
@@ -213,7 +216,7 @@ export async function enviarPlantilla(a, { nombre, idioma, huecos }) {
       headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
       body: JSON.stringify(cuerpoDePlantilla({ a, nombre, idioma, huecos })),
     });
-    if (!r.ok) return errorDeMeta(r.status, await r.text());
+    if (!r.ok) { noSalio(r.status); return errorDeMeta(r.status, await r.text()); }
     const d = await r.json();
     const id = d?.messages?.[0]?.id || null;
     return id ? { id } : { error: "Meta aceptó el pedido pero no devolvió el mensaje." };

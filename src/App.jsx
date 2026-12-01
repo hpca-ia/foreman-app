@@ -23,6 +23,7 @@ import { avisosDelTablero } from "./lib/avisos";
 import CargadorDeAvisos from "./components/CargadorDeAvisos";
 import VisorDeArchivo from "./components/VisorDeArchivo";
 import AvisoDeVersionNueva from "./components/AvisoDeVersionNueva";
+import { anotarPantalla } from "./lib/avisoDeErrores";
 import { adondeVolver, recargar, hayUnaNuevaConocida, nadaAMedias, loQueHayAbierto } from "./lib/versionNueva";
 import { avisosDelPipeline, esMiAviso, diaCorto, etapaAlCrear } from "./modules/leads/pipeline";
 import { aprobacionesVencidas, esMiAprobacion } from "./modules/leads/aprobaciones.js";
@@ -90,6 +91,8 @@ export default function App() {
   useEffect(() => { setShowAlerts(false); setShowAjustes(false); setShowModal(false); }, [usuario]);
   useEffect(() => { cargarPermisos().then(setPermisos); cargarPermisosUsuario().then(setPermisosUsuario); }, []);
   useEffect(() => { recargarEquipo(); }, []);
+  // Si algo falla, el aviso dice en qué módulo fue.
+  useEffect(() => { anotarPantalla(vistaPedida); }, [vistaPedida]);
 
   // Si la sesión se vence, la app lo dice y manda a entrar de nuevo. Antes se
   // quedaba abierta y todo lo que uno escribía fallaba con un error de la base

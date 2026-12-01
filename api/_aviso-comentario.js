@@ -52,6 +52,7 @@ export default async function handler(req, res) {
     const r = await enviarCorreo({ to: para, subject: `Comentario en: ${tarea.title}`, html });
     return res.status(200).json(r);
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }

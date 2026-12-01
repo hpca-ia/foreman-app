@@ -29,6 +29,7 @@ import checklist from "./_aviso-checklist.js";
 import pedido from "./_aviso-pedido.js";
 import whatsapp from "./_aviso-whatsapp.js";
 import presupuesto from "./_aviso-presupuesto.js";
+import { conAviso } from "./_errores.js";
 
 const AVISOS = { tarea, reunion, comentario, cuenta, resumen, orden, plan, acta, sri, libro, compra, revision, aprobar, visto, checklist, pedido, whatsapp, presupuesto };
 
@@ -52,9 +53,11 @@ export const config = {
   maxDuration: 60,
 };
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   const de = String(req.query?.de || "");
   const aviso = AVISOS[de];
   if (!aviso) return res.status(400).json({ error: `No sé mandar el aviso "${de}"` });
   return aviso(req, res);
 }
+
+export default conAviso("aviso", handler);

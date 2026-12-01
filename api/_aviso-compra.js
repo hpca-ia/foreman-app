@@ -97,6 +97,7 @@ export default async function handler(req, res) {
     });
     return res.status(200).json({ ok: !r?.error, mandados: r?.error ? 0 : para.length, error: r?.error || null });
   } catch (e) {
+    res.causa = e;
     return res.status(500).json({ error: e.message });
   }
 }

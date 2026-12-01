@@ -2,6 +2,7 @@
 // resumen diario; el módulo de caja chica tiene el suyo de antes.
 
 import { noSaleNada, MOTIVO } from "./_vistaPrevia.js";
+import { avisarFalla } from "./_errores.js";
 
 /**
  * @param responderA  a quién le llega la respuesta. Hace falta cuando el
@@ -33,10 +34,13 @@ export async function enviarCorreo({ to, subject, html, adjuntos, responderA }) 
     }),
     });
   } catch (e) {
+    avisarFalla({ tipo: "Correo", titulo: "No salió un correo: no se pudo hablar con Resend", donde: "correo" });
     return { ok: false, error: `no se pudo hablar con el servidor de correo: ${e?.message || e}`
       + (adjuntos?.length ? ". Suele ser el adjunto: si el PDF pesa mucho, la conexión se corta antes de terminar de subirlo." : "") };
   }
   const datos = await r.json().catch(() => ({}));
+  // Solo el nombre del error: el mensaje de Resend puede traer la dirección.
+  if (!r.ok) avisarFalla({ tipo: "Correo", titulo: `No salió un correo: Resend respondió ${r.status}`, donde: "correo", datos: { estado: r.status, codigo: datos.name } });
   return r.ok ? { ok: true, enviadoA: destinatarios, id: datos.id } : { ok: false, error: datos.message || `Resend rechazó el envío (${r.status})` };
 }
 
