@@ -296,6 +296,32 @@ export function sinLosRestringidos(archivos = [], idsQueVe = []) {
   return archivos.filter(a => !esDeDocumentos(a) || ve.has(a.id));
 }
 
+// ── Los de afuera ───────────────────────────────────────────────────────────
+
+/**
+ * En qué está el enlace de alguien de afuera. Vale todo el día en que vence.
+ * @param hoy  «2026-12-01»
+ * @returns { vale, dice, tono }
+ */
+export function estadoDelAcceso(acceso, hoy) {
+  if (acceso?.cortado_at) return { vale: false, dice: "Cortado", tono: "muted" };
+  const vence = texto(acceso?.vence_el).slice(0, 10);
+  if (vence && vence < hoy) return { vale: false, dice: `Venció el ${vence.split("-").reverse().join("/")}`, tono: "warning" };
+  return { vale: true, dice: vence ? `Vale hasta el ${vence.split("-").reverse().join("/")}` : "Sin vencimiento", tono: "success" };
+}
+
+/** La fecha de acá a tantos días, «2026-12-31», para proponer el vencimiento. */
+export function fechaEn(dias, desde = new Date()) {
+  const f = new Date(desde.getTime() + dias * 86400000);
+  return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, "0")}-${String(f.getDate()).padStart(2, "0")}`;
+}
+
+/** Qué cambiar para que lo elegido quede como se marcó: { agregar, sacar }. */
+export function cambioDeElegidos(antes = [], ahora = []) {
+  const a = new Set(antes), b = new Set(ahora);
+  return { agregar: [...b].filter(x => !a.has(x)), sacar: [...a].filter(x => !b.has(x)) };
+}
+
 // ── La lista ────────────────────────────────────────────────────────────────
 
 /**

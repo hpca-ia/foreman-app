@@ -7,6 +7,7 @@ import { inputStyle } from "../../components/ui/Input";
 import { abrirArchivo, descargarArchivo } from "../../lib/archivos";
 import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice } from "./reglas";
 import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
+import Comentarios from "./Comentarios";
 import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente } from "./datos";
 import FormularioRevision from "./FormularioRevision";
 
@@ -266,6 +267,8 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           )}
         </div>
       )}
+
+      <Comentarios documento={documento} quien={quien} onCambio={onCambio} />
 
       <div>
         <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, marginBottom: 5, display: "flex", alignItems: "center", gap: 5 }}><History size={11} /> HISTORIA</div>

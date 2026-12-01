@@ -332,7 +332,7 @@ test("el servidor solo va a Dropbox, Google y Microsoft: ni adentro, ni a un par
 });
 
 test("una redirección a otro sitio no se sigue, y las vueltas tienen fin", async () => {
-  const { bajar } = await import("../api/traer.js");
+  const { bajar } = await import("../api/_traer.js");
   const salto = a => ({ status: 302, headers: new Map([["location", a]]) });
   const idas = [];
   const ir = async url => { idas.push(url); return url.includes("dropbox.com/s/") ? salto("https://169.254.169.254/latest") : { status: 200, headers: new Map() }; };
@@ -349,7 +349,7 @@ test("una redirección a otro sitio no se sigue, y las vueltas tienen fin", asyn
 });
 
 test("lo que pasa del tope se corta sin terminar de bajarlo", async () => {
-  const { leerHasta } = await import("../api/traer.js");
+  const { leerHasta } = await import("../api/_traer.js");
   const cuerpo = n => new Response(new Uint8Array(n)).body;
   const entra = await leerHasta({ body: cuerpo(1000) }, 1000);
   assert.equal(entra.bytes.length, 1000);
@@ -527,4 +527,90 @@ test("en los archivos del proyecto no aparece el de un documento que la persona 
   // Ve la revisión del plano, no la del presupuesto ni la traída de un documento restringido. Lo que no es de Documentos queda siempre.
   assert.deepEqual(sinLosRestringidos(archivos, [1]).map(a => a.id), [1, 4, 5]);
   assert.deepEqual(sinLosRestringidos(archivos, [1, 2, 3]).map(a => a.id), [1, 2, 3, 4, 5]);
+});
+
+// ── El enlace del externo (api/_externo.js) ──
+
+test("el enlace vale hasta el día en que vence, y cortado no vale", async () => {
+  const { porQueNoSirve, esLlave, hoyEnEcuador } = await import("../api/_externo.js");
+  assert.match(porQueNoSirve(null), /no existe/);
+  assert.equal(porQueNoSirve({ vence_el: "2026-12-10" }, "2026-12-10"), "");
+  assert.match(porQueNoSirve({ vence_el: "2026-12-10" }, "2026-12-11"), /venció/);
+  assert.equal(porQueNoSirve({ vence_el: null }, "2030-01-01"), "");
+  assert.match(porQueNoSirve({ vence_el: "2030-01-01", cortado_at: "2026-12-01T10:00:00Z" }, "2026-12-01"), /ya no está activo/);
+  // A las 3 de la madrugada de Londres, en Ecuador todavía es el día anterior.
+  assert.equal(hoyEnEcuador(new Date("2026-12-11T03:00:00Z")), "2026-12-10");
+  assert.equal(esLlave("a".repeat(48)), true);
+  for (const mala of ["", "abc", "a".repeat(39), `${"a".repeat(40)}&select=*`, "A".repeat(48), null, 123]) assert.equal(esLlave(mala), false, String(mala));
+});
+
+test("el externo ve solo lo elegido que ya salió de la oficina, y sus comentarios que no son internos", async () => {
+  const { loQueVe, revisionQueSale } = await import("../api/_externo.js");
+  const acceso = { id: 5, nombre: "Ing. Pérez", empresa: "Estructuras SA", vence_el: "2026-12-31" };
+  const documentos = [
+    { id: 9, codigo: "RBG-EST-102", titulo: "Losa", disciplina_id: 2, revision_vigente_id: 22 },
+    { id: 8, codigo: "RBG-EST-101", titulo: "Cimentación", disciplina_id: 2, revision_vigente_id: 12 },
+  ];
+  const revisiones = [
+    { id: 11, documento_id: 8, revision: "A", estado: "aprobado", reemplazada_at: "x", archivo_id: 100 },
+    { id: 12, documento_id: 8, revision: "B", estado: "compartido", archivo_id: 101, vista_archivo_id: 102, vista_previa: "p/mini.jpg", nota: "Se bajó el nivel", created_at: "2026-12-01T10:00:00Z" },
+    { id: 22, documento_id: 9, revision: "A", estado: "en_curso", archivo_id: 103 },
+  ];
+  assert.equal(revisionQueSale(documentos[1], revisiones).revision, "B");
+  assert.equal(revisionQueSale(documentos[0], revisiones), null, "lo que está en curso no sale");
+  const ve = loQueVe({
+    acceso, proyecto: { nombre: "RES BG" }, documentos, revisiones, disciplinas: [{ id: 2, codigo: "EST", nombre: "Estructura" }],
+    archivos: [{ id: 101, nombre: "cim.dwg", tamano: 500, tipo: "cad", storage_path: "proyecto-40/documentos/8/secreto.dwg" }],
+    comentarios: [
+      { id: 2, documento_id: 8, texto: "Listo", autor_nombre: "Ana", created_at: "2026-12-02T10:00:00Z" },
+      { id: 1, documento_id: 8, texto: "Revisar eje 3", acceso_id: 5, autor_nombre: "Ing. Pérez · Estructuras SA", revision: "B", created_at: "2026-12-01T12:00:00Z" },
+      { id: 3, documento_id: 8, texto: "Ojo: cobra caro", autor_nombre: "Hernán", interno: true, created_at: "2026-12-02T11:00:00Z" },
+      { id: 4, documento_id: 8, texto: "Coincido", acceso_id: 6, autor_nombre: "Arq. Ruiz", created_at: "2026-12-02T12:00:00Z" },
+    ],
+    miniaturas: { 12: "https://firmado" },
+  });
+  assert.deepEqual(ve.documentos.map(d => d.codigo), ["RBG-EST-101", "RBG-EST-102"]);
+  const cim = ve.documentos[0];
+  assert.deepEqual([cim.revision.revision, cim.revision.tienePdf, cim.revision.miniatura, cim.disciplina], ["B", true, "https://firmado", "EST · Estructura"]);
+  // Ve los comentarios del plano —los suyos, los del equipo y los de otro externo—, en orden; el interno no.
+  assert.deepEqual(cim.comentarios.map(c => [c.texto, c.deAfuera, c.mio]), [["Revisar eje 3", true, true], ["Listo", false, false], ["Coincido", true, false]]);
+  assert.equal(ve.documentos[1].revision, null);
+  // Ni la ruta del archivo ni nada interno viaja en la respuesta.
+  const todo = JSON.stringify(ve);
+  for (const prohibido of ["secreto", "storage_path", "cobra caro", "huella", "archivo_id"]) assert.ok(!todo.includes(prohibido), prohibido);
+});
+
+test("Documentos entra al servidor por una sola función, y siguen siendo once", async () => {
+  const { readdirSync } = await import("node:fs");
+  const funciones = readdirSync(new URL("../api/", import.meta.url)).filter(f => f.endsWith(".js") && !f.startsWith("_"));
+  assert.ok(funciones.includes("documentos.js") && !funciones.includes("traer.js"));
+  assert.equal(funciones.length, 11);
+  const puerta = readFileSync(new URL("../api/documentos.js", import.meta.url), "utf8");
+  assert.match(puerta, /const HACE = \{ traer, externo \};/);
+  assert.match(puerta, /export default conAviso\("documentos", handler\);/);
+  // El lado del externo no confía en ninguna sesión: no la mira.
+  const externo = readFileSync(new URL("../api/_externo.js", import.meta.url), "utf8");
+  assert.doesNotMatch(externo, /usuarioDeToken|sesionValida/);
+  assert.match(externo, /if \(!esLlave\(llave\)\) return res\.status\(404\)/);
+});
+
+test("el enlace de alguien de afuera: vale, venció o se cortó; y qué cambia al elegirle documentos", async () => {
+  const { estadoDelAcceso, cambioDeElegidos, fechaEn } = await import("../src/modules/documentos/reglas.js");
+  assert.deepEqual(estadoDelAcceso({ vence_el: "2026-12-31" }, "2026-12-31"), { vale: true, dice: "Vale hasta el 31/12/2026", tono: "success" });
+  assert.deepEqual(estadoDelAcceso({ vence_el: "2026-12-31" }, "2027-01-01"), { vale: false, dice: "Venció el 31/12/2026", tono: "warning" });
+  assert.equal(estadoDelAcceso({ vence_el: "2030-01-01", cortado_at: "x" }, "2026-12-01").dice, "Cortado");
+  assert.equal(estadoDelAcceso({ vence_el: null }, "2026-12-01").dice, "Sin vencimiento");
+  assert.deepEqual(cambioDeElegidos([1, 2, 3], [2, 3, 4]), { agregar: [4], sacar: [1] });
+  assert.deepEqual(cambioDeElegidos([], []), { agregar: [], sacar: [] });
+  assert.equal(fechaEn(30, new Date(2026, 11, 1, 10)), "2026-12-31");
+});
+
+test("la 503 no le abre nada a quien no tiene sesión, y un comentario no se corrige", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/503_accesos_externos_y_comentarios.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /to anon|to public/);
+  assert.doesNotMatch(sql, /on public\.documento_comentarios for (update|delete|all)/);
+  assert.doesNotMatch(sql, /on public\.documento_aperturas for (insert|update|delete|all)/);
+  for (const tabla of ["documento_accesos", "documento_comentarios"]) assert.match(sql, new RegExp(`create table if not exists public\\.${tabla} \\([^;]*organizacion_id`), tabla);
+  // Desde la app nadie escribe un comentario haciéndose pasar por alguien de afuera.
+  assert.match(sql, /with check \(acceso_id is null and exists/);
 });

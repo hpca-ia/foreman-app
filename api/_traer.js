@@ -1,4 +1,5 @@
-// api/traer.js — Traer a FOREMAN un archivo desde su enlace de Dropbox, Drive u OneDrive.
+// Traer a FOREMAN un archivo desde su enlace de Dropbox, Drive u OneDrive.
+// Entra por api/documentos.js?hace=traer.
 //
 // Hernán, 1/12/2026: «para que subir no sea complejo: de donde se trabaja
 // activamente entrás a FOREMAN y descargás a FOREMAN».
@@ -17,10 +18,7 @@
 
 import { createHash } from "node:crypto";
 import { configurado, usuarioDeToken, rest, deposito } from "./_supabase.js";
-import { conAviso } from "./_errores.js";
 import { enlaceParaBajar, sePuedeIr, nombreDeLaRespuesta, rutaDeLoTraido, porQueNoEsArchivo, NOMBRE_DEL_SERVICIO } from "./_enlaceDeNube.js";
-
-export const config = { maxDuration: 60 };
 
 const DEPOSITO = "task-files";
 const MB = 1024 * 1024;
@@ -68,7 +66,7 @@ export async function leerHasta(respuesta, tope) {
   return { bytes: Buffer.concat(partes, total) };
 }
 
-async function handler(req, res) {
+export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Método no permitido" });
   if (!configurado()) return res.status(503).json({ error: "Falta SUPABASE_SECRET_KEY en Vercel" });
   if (!(await usuarioDeToken(req))) return res.status(401).json({ error: "Tu sesión venció. Volvé a entrar a FOREMAN." });
@@ -129,5 +127,3 @@ async function handler(req, res) {
     return res.status(500).json({ error: "No se pudo traer el archivo." });
   }
 }
-
-export default conAviso("traer", handler);

@@ -10,7 +10,7 @@
 import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
-import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos } from "./reglas";
+import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos } from "./reglas";
 
 const BUCKET = "task-files";
 const CARPETA = "Documentos";
@@ -137,14 +137,14 @@ export async function huellaDe(archivo) {
 }
 
 /**
- * Trae un archivo desde su enlace de Dropbox, Drive u OneDrive (api/traer.js).
+ * Trae un archivo desde su enlace de Dropbox, Drive u OneDrive (api/_traer.js).
  * Lo que devuelve se usa igual que un archivo elegido de la computadora: tiene
  * nombre y peso, y en `traido` dónde lo dejó el servidor.
  * @returns { archivo: { name, size, traido: { ruta, huella, servicio } } } o { error }
  */
 export async function traerDeLaNube(leadId, enlace) {
   try {
-    const r = await fetch("/api/traer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId, enlace }) });
+    const r = await fetch("/api/documentos?hace=traer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId, enlace }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.ruta) return { error: d.error || "No se pudo traer el archivo. Probá de nuevo." };
     return { archivo: { name: d.nombre, size: d.tamano, traido: { ruta: d.ruta, huella: d.huella, servicio: d.servicio } } };
@@ -372,4 +372,110 @@ export async function pedirAprobacionDelCliente({ lead, documento, revision, qui
     ok: true,
     aviso: [e3, enlace ? "" : "Este proyecto todavía no tiene prendido el enlace del cliente: sin él no tiene dónde aprobar. Se prende en la ficha del proyecto."].filter(Boolean).join(" "),
   };
+}
+
+// ── Los de afuera: su enlace, lo que ven y los comentarios (migración 503) ──
+
+/** Una llave larga y al azar para el enlace: no se puede adivinar. */
+function nuevaLlave() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** La dirección que se le manda a quien es de afuera. */
+export const enlaceDelExterno = acceso => `${window.location.origin}/?docs=${acceso.token}`;
+
+/**
+ * Los enlaces de un proyecto, cada uno con los documentos que ve (`elegidos`,
+ * ids) y lo último que hizo.
+ * @returns { accesos } o { accesos: [], error }
+ */
+export async function cargarAccesos(leadId) {
+  const { data: accesos, error } = await supabase.from("documento_accesos").select("*").eq("lead_id", leadId).order("created_at", { ascending: false });
+  if (error) return { accesos: [], sinTablas: falta(error), error: error.message };
+  const ids = (accesos || []).map(a => a.id);
+  if (!ids.length) return { accesos: [] };
+  const [items, aperturas] = await Promise.all([
+    supabase.from("documento_acceso_items").select("acceso_id,documento_id").in("acceso_id", ids),
+    supabase.from("documento_aperturas").select("acceso_id,que").in("acceso_id", ids).eq("que", "descargo"),
+  ]);
+  return { accesos: accesos.map(a => ({
+    ...a,
+    elegidos: (items.data || []).filter(i => i.acceso_id === a.id).map(i => i.documento_id),
+    descargas: (aperturas.data || []).filter(x => x.acceso_id === a.id).length,
+  })) };
+}
+
+/** Un enlace nuevo para alguien de afuera, con los documentos que va a ver. @returns { acceso } o { error } */
+export async function crearAcceso({ lead, nombre, empresa = "", email = "", venceEl = null, documentoIds = [], quien = null }) {
+  if (!String(nombre || "").trim()) return { error: "Falta el nombre de la persona." };
+  const { data, error } = await supabase.from("documento_accesos").insert({
+    lead_id: lead.id, nombre: String(nombre).trim(), empresa: String(empresa).trim() || null, email: String(email).trim() || null,
+    token: nuevaLlave(), vence_el: venceEl || null, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
+  }).select().single();
+  if (error) return { error: falta(error) ? "Falta correr la migración 503 del CDE." : error.message };
+  if (documentoIds.length) {
+    const e = await elegirDocumentos(data.id, [], documentoIds);
+    if (e) return { acceso: { ...data, elegidos: [], descargas: 0 }, error: `El enlace se creó, pero no se pudieron elegir los documentos: ${e}` };
+  }
+  return { acceso: { ...data, elegidos: documentoIds, descargas: 0 } };
+}
+
+/** Deja lo elegido como se marcó. @returns null o el error */
+export async function elegirDocumentos(accesoId, antes = [], ahora = []) {
+  const { agregar, sacar } = cambioDeElegidos(antes, ahora);
+  if (agregar.length) {
+    const { error } = await supabase.from("documento_acceso_items").insert(agregar.map(documento_id => ({ acceso_id: accesoId, documento_id })));
+    if (error) return error.message;
+  }
+  if (sacar.length) {
+    const { error } = await supabase.from("documento_acceso_items").delete().eq("acceso_id", accesoId).in("documento_id", sacar);
+    if (error) return error.message;
+  }
+  return null;
+}
+
+/** Cortar el enlace: deja de abrir en el acto. No se borra: queda quién tuvo acceso a qué. @returns null o el error */
+export async function cortarAcceso(accesoId) {
+  const { error } = await supabase.from("documento_accesos").update({ cortado_at: new Date().toISOString() }).eq("id", accesoId);
+  return error ? error.message : null;
+}
+
+/** Cambiar hasta cuándo vale. @returns null o el error */
+export async function cambiarVencimiento(accesoId, venceEl) {
+  const { error } = await supabase.from("documento_accesos").update({ vence_el: venceEl || null }).eq("id", accesoId);
+  return error ? error.message : null;
+}
+
+/**
+ * Los comentarios de un documento y quiénes de afuera lo tienen a la vista.
+ * @returns { comentarios, externos: [{ id, nombre, empresa, vence_el, cortado_at }] }
+ */
+export async function cargarComentarios(documentoId) {
+  const [c, i] = await Promise.all([
+    supabase.from("documento_comentarios").select("id,revision,texto,autor_id,acceso_id,autor_nombre,interno,created_at").eq("documento_id", documentoId).order("created_at"),
+    supabase.from("documento_acceso_items").select("acceso:documento_accesos(id,nombre,empresa,vence_el,cortado_at)").eq("documento_id", documentoId),
+  ]);
+  return { comentarios: c.data || [], externos: (i.data || []).map(x => x.acceso).filter(Boolean), sinTablas: falta(c.error) };
+}
+
+/** Un comentario del equipo. `interno`: no sale por ningún enlace. @returns { comentario } o { error } */
+export async function comentar({ documento, texto, interno = false, quien = null }) {
+  const t = String(texto || "").trim();
+  if (!t) return { error: "El comentario está vacío." };
+  const { data, error } = await supabase.from("documento_comentarios").insert({
+    documento_id: documento.id, revision: documento.vigente?.revision || null, texto: t, interno: !!interno,
+    autor_id: quien?.id ?? null, autor_nombre: quien?.name || null,
+  }).select().single();
+  return error ? { error: error.message } : { comentario: data };
+}
+
+/** Cuántos comentarios tiene cada documento de la lista: { [documento_id]: n }. */
+export async function cuentaDeComentarios(documentoIds = []) {
+  if (!documentoIds.length) return {};
+  const { data } = await supabase.from("documento_comentarios").select("documento_id").in("documento_id", documentoIds);
+  const cuenta = {};
+  (data || []).forEach(c => { cuenta[c.documento_id] = (cuenta[c.documento_id] || 0) + 1; });
+  return cuenta;
 }

@@ -165,7 +165,7 @@ Va en tres entregas, cada una probada en PRUEBAS antes de la siguiente.
 
 - Desde un proyecto se crea un **acceso externo**: nombre, empresa, correo, fecha de vencimiento. Da un enlace propio, que se puede cortar en cualquier momento.
 - A ese acceso se le **eligen los documentos**, uno por uno (o varios marcados de la lista). Ve la revisión vigente de cada uno, solo si está Compartida o Aprobada, y la puede descargar.
-- **Comentarios** por documento: el externo escribe, el equipo contesta desde la ficha del documento. Cada externo ve solo sus propios hilos. Son de texto; marcar sobre el plano es el módulo 2.
+- **Comentarios** por documento: el externo escribe, el equipo contesta desde la ficha del documento. **Quien tiene acceso a un plano ve sus comentarios**, también los de otros (Hernán, 1/12/2026: «los externos que suban documentos deben poder ver comentarios de planos»). El equipo puede marcar un comentario como «solo para el equipo», que no sale por ningún enlace. Son de texto; marcar sobre el plano es el módulo 2.
 - Queda anotado cuándo abrió el enlace y qué descargó.
 - **Migración 503:** `documento_accesos` (el enlace: a quién, hasta cuándo, cortado o no), `documento_acceso_items` (qué documentos ve), `documento_comentarios`, `documento_aperturas`.
 - **Servidor:** una función nueva del lado del externo. `api/portal.js` tiene más de 1.500 líneas y no se le agrega código. Para no pasar de las 12 funciones de Vercel, `api/traer.js` pasa a ser `api/documentos.js`, que atiende las dos cosas: traer de la nube y el enlace del externo. Siguen siendo 11.
@@ -187,4 +187,5 @@ Lo que el plan original ponía en el 1b y ahora pasa a una entrega 1c: el envío
 
 - **Un externo no puede abrir PRUEBAS** (pide la cuenta de Vercel). El enlace del externo lo prueba Hernán; el externo de verdad lo usa recién cuando esté publicado.
 - En PRUEBAS no sale ningún correo.
-- Decidido por Claude, sin confirmar: la bandeja de Recibidos; que cada externo vea solo sus propios comentarios; que el externo vea solo revisiones Compartidas o Aprobadas.
+- Hernán, 1/12/2026: «el equipo tiene acceso a todo excepto lo que se le restrinja». Es como quedó en el 1b-1: sin marcar nada, lo ve todo el equipo.
+- Decidido por Claude, sin confirmar: la bandeja de Recibidos; el comentario «solo para el equipo»; que el externo vea solo revisiones Compartidas o Aprobadas.

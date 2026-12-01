@@ -1,18 +1,19 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from "react";
-import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Files, Settings, Lock } from "lucide-react";
+import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Files, Settings, Lock, ExternalLink, MessageSquare } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga } from "./reglas";
 import { descargarArchivo } from "../../lib/archivos";
-import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, SIN_CDE } from "./datos";
+import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, SIN_CDE } from "./datos";
 import FichaDocumento, { EstadoDeRevision } from "./FichaDocumento";
 import FormularioRevision from "./FormularioRevision";
 
 // Se cargan recién cuando se abren: son para de vez en cuando.
 const CargaEnLote = lazy(() => import("./CargaEnLote"));
 const AjustesDeDocumentos = lazy(() => import("./AjustesDeDocumentos"));
+const AccesosExternos = lazy(() => import("./AccesosExternos"));
 
 // DOCUMENTOS: lo publicado de cada proyecto, con sus revisiones.
 //
@@ -46,6 +47,8 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   const [nuevo, setNuevo] = useState(false);
   const [varios, setVarios] = useState(false);
   const [ajustes, setAjustes] = useState(false);
+  const [externos, setExternos] = useState(false);
+  const [comentados, setComentados] = useState({});
   const [busca, setBusca] = useState("");
   const [estado, setEstado] = useState("");
 
@@ -73,9 +76,11 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
     setDocumentos(d.documentos);
     setSigla(d.sigla);
     setAprobaciones(a);
-    setMiniaturas(await enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)));
+    const [minis, cuenta] = await Promise.all([enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)), cuentaDeComentarios(d.documentos.map(x => x.id))]);
+    setMiniaturas(minis);
+    setComentados(cuenta);
   }, [leadId]);
-  useEffect(() => { setAbierto(null); setNuevo(false); setVarios(false); setAviso(""); cargar(); }, [cargar]);
+  useEffect(() => { setAbierto(null); setNuevo(false); setVarios(false); setExternos(false); setAviso(""); cargar(); }, [cargar]);
 
   // Los ajustes valen para toda la oficina: los cambia solo el Director.
   const esDirector = currentUser?.role === "owner";
@@ -149,6 +154,12 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
               onListo={async id => { setNuevo(false); await cargar(); setAbierto(id); }} />
           )}
 
+          {externos && (
+            <Suspense fallback={null}>
+              <AccesosExternos lead={lead} documentos={documentos} disciplinas={config.disciplinas} quien={currentUser} onCerrar={() => setExternos(false)} />
+            </Suspense>
+          )}
+
           {varios && (
             <Suspense fallback={null}>
               <CargaEnLote lead={lead} documentos={documentos} disciplinas={config.disciplinas} sigla={sigla} siglaPropuesta={siglaDe(lead.nombre)}
@@ -162,6 +173,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
             {ORDEN_DE_ESTADOS.map(e => chip(e, ESTADOS[e].dice, cuenta[e]))}
             {editable && !nuevo && !varios && (
               <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                {!externos && <Button variant="outline" size="md" onClick={() => setExternos(true)}><ExternalLink size={14} /> Gente de afuera</Button>}
                 <Button variant="outline" size="md" onClick={() => setVarios(true)}><Files size={14} /> Subir varios</Button>
                 <Button variant="primary" size="md" onClick={() => setNuevo(true)}><Plus size={14} /> Documento nuevo</Button>
               </span>
@@ -218,6 +230,11 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                         <span title={delCliente.estado === "aprobado" ? "El cliente la aprobó" : delCliente.estado === "observado" ? "El cliente la observó" : "Esperando al cliente"}
                           style={{ color: delCliente.estado === "aprobado" ? colors.success : delCliente.estado === "observado" ? colors.danger : colors.warning, display: "flex" }}>
                           <UserCheck size={15} />
+                        </span>
+                      )}
+                      {!!comentados[d.id] && (
+                        <span className="comentados" title={comentados[d.id] === 1 ? "1 comentario" : `${comentados[d.id]} comentarios`} style={{ color: colors.inkSoft, display: "flex", alignItems: "center", gap: 3, fontSize: 11 }}>
+                          <MessageSquare size={13} /> {comentados[d.id]}
                         </span>
                       )}
                       {v && <span style={{ fontSize: 13, fontWeight: 700, color: colors.ink, minWidth: 44, textAlign: "right" }}>Rev. {v.revision}</span>}
