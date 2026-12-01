@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
-import { ChevronLeft, Download, Upload, Eye, Pencil, History, FileText, Box, Image as Foto, UserCheck } from "lucide-react";
+import { ChevronLeft, Download, Upload, Eye, Pencil, History, FileText, Box, Image as Foto, UserCheck, Lock } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
 import { abrirArchivo, descargarArchivo } from "../../lib/archivos";
-import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga } from "./reglas";
+import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice } from "./reglas";
+import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
 import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente } from "./datos";
 import FormularioRevision from "./FormularioRevision";
 
@@ -71,7 +72,7 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
   async function guardarCorreccion() {
     if (codigoRepetido(documentos, corrigiendo.codigo, documento.id)) { setAviso(`Ya hay un documento con el código ${corrigiendo.codigo} en este proyecto.`); return; }
     setOcupado(true); setAviso("");
-    const e = await corregirDatos(documento, corrigiendo, quien, disciplinas);
+    const e = await corregirDatos(documento, corrigiendo, quien, disciplinas, ETIQUETAS);
     setOcupado(false);
     if (e) { setAviso(e); return; }
     setCorrigiendo(null);
@@ -143,9 +144,14 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
             <div style={{ fontSize: 11.5, fontWeight: 700, color: colors.brand, letterSpacing: 0.3 }}>{documento.codigo}</div>
             <div style={{ fontSize: 18, fontWeight: 700, color: colors.ink, lineHeight: 1.3 }}>{documento.titulo}</div>
             <div style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>{disciplina ? `${disciplina.codigo} · ${disciplina.nombre}` : "Sin disciplina"} · {lead.nombre}</div>
+            {!!cargosLimpios(documento.cargos).length && (
+              <div className="restringido" style={{ fontSize: 11.5, color: colors.warning, marginTop: 4, display: "flex", alignItems: "center", gap: 5 }}>
+                <Lock size={12} /> Restringido · {quienLoVeDice(documento.cargos, ETIQUETAS)} (y el Director)
+              </div>
+            )}
           </div>
           {editable && (
-            <Button variant="outline" size="sm" onClick={() => { setAviso(""); setCorrigiendo({ codigo: documento.codigo, titulo: documento.titulo, disciplina_id: documento.disciplina_id || "" }); }}>
+            <Button variant="outline" size="sm" onClick={() => { setAviso(""); setCorrigiendo({ codigo: documento.codigo, titulo: documento.titulo, disciplina_id: documento.disciplina_id || "", cargos: cargosLimpios(documento.cargos) }); }}>
               <Pencil size={12} /> Corregir
             </Button>
           )}
@@ -160,6 +166,9 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
             </select>
           </div>
           <input aria-label="Título" value={corrigiendo.titulo} onChange={e => setCorrigiendo(c => ({ ...c, titulo: e.target.value }))} style={{ ...inputStyle, marginBottom: 8 }} />
+          <div style={{ marginBottom: 10 }}>
+            <QuienLoVe cargos={corrigiendo.cargos} miCargo={quien?.role} disabled={ocupado} onChange={cargos => setCorrigiendo(c => ({ ...c, cargos }))} />
+          </div>
           <div style={{ display: "flex", gap: 6 }}>
             <Button variant="primary" size="sm" disabled={ocupado} onClick={guardarCorreccion}>Guardar</Button>
             <Button variant="secondary" size="sm" onClick={() => setCorrigiendo(null)}>Cancelar</Button>

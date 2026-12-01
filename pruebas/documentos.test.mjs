@@ -463,3 +463,68 @@ test("el aviso le llega a quien entra al proyecto y ve Documentos, y no a quien 
   assert.equal(resumenDeLoSubido([{ codigo: "RBG-ARQ-109", revision: "A" }]), "Documento nuevo: RBG-ARQ-109");
   assert.equal(resumenDeLoSubido([{ codigo: "a" }, { codigo: "b" }, { codigo: "c", nueva: true }]), "2 documentos nuevos y 1 revisión nueva");
 });
+
+// ── Quién lo ve, por cargo (reglas.js y migración 502) ──
+
+test("sin lista lo ve todo el equipo; con lista, esos cargos y el Director", async () => {
+  const { loVe, cargosLimpios, cargosAlGuardar, quienLoVeDice } = await import("../src/modules/documentos/reglas.js");
+  assert.equal(loVe([], "residente"), true);
+  assert.equal(loVe(null, "residente"), true);
+  assert.equal(loVe(["gerente", "arquitecto"], "residente"), false);
+  assert.equal(loVe(["gerente", "arquitecto"], "arquitecto"), true);
+  assert.equal(loVe(["gerente"], "owner"), true);
+  assert.equal(loVe(["gerente"], ""), false);
+  // El Director no se anota —ve siempre—, y no hay repetidos ni cargos inventados.
+  assert.deepEqual(cargosLimpios(["gerente", "owner", "gerente", " ", null, "marciano"], ["gerente", "arquitecto"]), ["gerente"]);
+  // Quien restringe queda adentro.
+  assert.deepEqual(cargosAlGuardar(["arquitecto"], "gerente"), ["arquitecto", "gerente"]);
+  assert.deepEqual(cargosAlGuardar(["arquitecto"], "owner"), ["arquitecto"]);
+  assert.deepEqual(cargosAlGuardar([], "gerente"), []);
+  const et = { gerente: "Gerente de Proyecto", arquitecto: "Arquitecto", residente: "Residente" };
+  assert.equal(quienLoVeDice([], et), "Todo el equipo");
+  assert.equal(quienLoVeDice(["gerente"], et), "Solo Gerente de Proyecto");
+  assert.equal(quienLoVeDice(["gerente", "arquitecto", "residente"], et), "Solo Gerente de Proyecto, Arquitecto y Residente");
+});
+
+test("la 502 pone el candado en la base: ninguna tabla de documentos queda abierta a cualquiera", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/502_quien_ve_cada_documento.sql", import.meta.url), "utf8");
+  for (const tabla of ["documentos", "documento_revisiones"]) {
+    assert.match(sql, new RegExp(`drop policy if exists "equipo foreman" on public\\.${tabla};`), `${tabla} deja la regla abierta`);
+    assert.match(sql, new RegExp(`create policy "por cargo" on public\\.${tabla} for all to authenticated`), tabla);
+  }
+  assert.match(sql, /drop policy if exists "equipo foreman lee" on public\.documento_movimientos;/);
+  // La historia sigue sin poder corregirse ni borrarse.
+  assert.doesNotMatch(sql, /on public\.documento_movimientos for (update|delete|all)/);
+  // Y ni el documento ni la disciplina se crean con `using (true)` para escribir.
+  assert.doesNotMatch(sql.replace(/--.*$/gm, ""), /for (all|insert|update|delete) to authenticated\s+using \(true\)/);
+  assert.match(sql, /create trigger documento_toma_los_cargos before insert on public\.documentos/);
+});
+
+test("en el aviso, a cada quien se le nombra solo lo que su cargo ve", async () => {
+  const { repartirAviso } = await import("../api/_aviso-documento.js");
+  const subidos = [{ codigo: "RBG-ARQ-101" }, { codigo: "RBG-PRE-101" }];
+  const cargosDe = { "RBG-ARQ-101": [], "RBG-PRE-101": ["gerente"] };
+  const usuarios = [{ id: 1, rol: "owner" }, { id: 2, rol: "gerente" }, { id: 3, rol: "residente" }, { id: 4, rol: "arquitecto" }];
+  const grupos = repartirAviso(subidos, cargosDe, usuarios);
+  assert.deepEqual(grupos.map(g => [g.para.map(u => u.id), g.subidos.map(s => s.codigo)]), [
+    [[1, 2], ["RBG-ARQ-101", "RBG-PRE-101"]],
+    [[3, 4], ["RBG-ARQ-101"]],
+  ]);
+  // Si todo lo subido es restringido, al que no lo ve no le llega nada.
+  assert.deepEqual(repartirAviso([subidos[1]], cargosDe, usuarios).map(g => g.para.map(u => u.id)), [[1, 2]]);
+});
+
+test("en los archivos del proyecto no aparece el de un documento que la persona no ve", async () => {
+  const { sinLosRestringidos, esDeDocumentos } = await import("../src/modules/documentos/reglas.js");
+  const archivos = [
+    { id: 1, storage_path: "proyecto-40/documentos/7/rev-A-1-planta.pdf" },
+    { id: 2, storage_path: "proyecto-40/documentos/9/rev-A-1-presupuesto.xlsx" },
+    { id: 3, storage_path: "proyecto-40/documentos/traidos/1-otro.pdf" },
+    { id: 4, storage_path: "leads/40/1700-foto.jpg" },
+    { id: 5, storage_path: "proyecto-40/contratos/documentos de obra.pdf" },
+  ];
+  assert.deepEqual(archivos.map(esDeDocumentos), [true, true, true, false, false]);
+  // Ve la revisión del plano, no la del presupuesto ni la traída de un documento restringido. Lo que no es de Documentos queda siempre.
+  assert.deepEqual(sinLosRestringidos(archivos, [1]).map(a => a.id), [1, 4, 5]);
+  assert.deepEqual(sinLosRestringidos(archivos, [1, 2, 3]).map(a => a.id), [1, 2, 3, 4, 5]);
+});

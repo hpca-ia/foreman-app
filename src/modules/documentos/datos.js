@@ -10,7 +10,7 @@
 import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
-import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe } from "./reglas";
+import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos } from "./reglas";
 
 const BUCKET = "task-files";
 const CARPETA = "Documentos";
@@ -21,7 +21,7 @@ export const SIN_CDE = "Faltan las tablas del CDE en esta base. Hay que correr l
 export async function cargarConfiguracion() {
   const [o, d] = await Promise.all([
     supabase.from("organizaciones").select("id,nombre,tope_archivo_mb,cupo_bytes,revisiones").order("id").limit(1),
-    supabase.from("documento_disciplinas").select("id,codigo,nombre,orden,activa").order("orden"),
+    supabase.from("documento_disciplinas").select("id,codigo,nombre,orden,activa,cargos").order("orden"),
   ]);
   if (o.error || d.error) return { organizacion: null, disciplinas: [], sinTablas: falta(o.error || d.error), error: (o.error || d.error).message };
   return { organizacion: o.data?.[0] || null, disciplinas: d.data || [], sinTablas: false };
@@ -56,12 +56,29 @@ export async function agregarDisciplina({ codigo, nombre, orden }) {
  * se cambia: está adentro del código de cada documento.
  * @returns null o el error
  */
-export async function corregirDisciplina(id, { nombre, activa }) {
+export async function corregirDisciplina(id, { nombre, activa, cargos }) {
   const cambio = {};
+  // Con qué cargos nacen los documentos de esta disciplina. No toca los que ya están.
+  if (cargos != null) cambio.cargos = cargosLimpios(cargos);
   if (nombre != null) { if (!String(nombre).trim()) return "Falta el nombre de la disciplina."; cambio.nombre = String(nombre).trim(); }
   if (activa != null) cambio.activa = !!activa;
   const { error } = await supabase.from("documento_disciplinas").update(cambio).eq("id", id);
   return error ? error.message : null;
+}
+
+/**
+ * De los archivos de un proyecto, los que esta persona puede ver: saca los de
+ * documentos restringidos a otros cargos. La base ya no le entrega esas
+ * revisiones (migración 502); acá se usa eso para no mostrar tampoco su archivo.
+ * Si las tablas del CDE no están, no saca nada.
+ */
+export async function archivosQueVe(archivos = []) {
+  const deDocumentos = archivos.filter(esDeDocumentos).map(a => a.id);
+  if (!deDocumentos.length) return archivos;
+  const { data, error } = await supabase.from("documento_revisiones").select("archivo_id,vista_archivo_id")
+    .or(`archivo_id.in.(${deDocumentos.join(",")}),vista_archivo_id.in.(${deDocumentos.join(",")})`);
+  if (error) return archivos;
+  return sinLosRestringidos(archivos, (data || []).flatMap(r => [r.archivo_id, r.vista_archivo_id]).filter(Boolean));
 }
 
 /**
@@ -70,7 +87,7 @@ export async function corregirDisciplina(id, { nombre, activa }) {
  */
 export async function cargarDocumentos(leadId) {
   const { data: docs, error } = await supabase.from("documentos")
-    .select("id,lead_id,codigo,titulo,disciplina_id,revision_vigente_id,creado_nombre,created_at,updated_at").eq("lead_id", leadId);
+    .select("id,lead_id,codigo,titulo,disciplina_id,revision_vigente_id,cargos,creado_nombre,created_at,updated_at").eq("lead_id", leadId);
   if (error) return { documentos: [], sigla: "", sinTablas: falta(error), error: error.message };
   const ids = (docs || []).map(d => d.id);
   const [r, s] = await Promise.all([
@@ -228,7 +245,8 @@ export async function crearDocumento({ lead, codigo, titulo, disciplinaId = null
   }).select().single();
   if (error) {
     if (falta(error)) return { error: SIN_CDE };
-    return { error: /documentos_codigo_del_proyecto|duplicate/i.test(error.message) ? `Ya hay un documento con el código ${codigoLimpio(codigo)} en este proyecto.` : error.message };
+    if (/row-level security/i.test(error.message)) return { error: "Esa disciplina está restringida a otros cargos: no podés subir ahí." };
+    return { error: /documentos_codigo_del_proyecto|duplicate/i.test(error.message) ? `Ya hay un documento con el código ${codigoLimpio(codigo)} en este proyecto. Puede ser uno que no ves.` : error.message };
   }
   const r = await subirRevision({ lead, documento, revision, emision, archivo, pdfParaVer, miniatura, nota, quien });
   if (r.error) {
@@ -277,22 +295,28 @@ export async function cambiarEstado(revision, a, quien) {
  * decía antes.
  * @returns null o el error
  */
-export async function corregirDatos(documento, cambios, quien, disciplinas = []) {
+export async function corregirDatos(documento, cambios, quien, disciplinas = [], etiquetas = {}) {
   const nuevo = {
     codigo: codigoLimpio(cambios.codigo ?? documento.codigo),
     titulo: String(cambios.titulo ?? documento.titulo).trim(),
     disciplina_id: cambios.disciplina_id === undefined ? documento.disciplina_id : cambios.disciplina_id || null,
+    cargos: cambios.cargos === undefined ? cargosLimpios(documento.cargos) : cargosAlGuardar(cambios.cargos, quien?.role),
   };
+  const antes = cargosLimpios(documento.cargos);
   if (!nuevo.codigo || !nuevo.titulo) return "El código y el título no pueden quedar vacíos.";
   const disc = id => disciplinas.find(d => d.id === id)?.codigo || "sin disciplina";
   const que = [
     nuevo.codigo !== documento.codigo && `el código de ${documento.codigo} a ${nuevo.codigo}`,
     nuevo.titulo !== documento.titulo && `el título de «${documento.titulo}» a «${nuevo.titulo}»`,
     nuevo.disciplina_id !== documento.disciplina_id && `la disciplina de ${disc(documento.disciplina_id)} a ${disc(nuevo.disciplina_id)}`,
+    [...nuevo.cargos].sort().join() !== [...antes].sort().join() && `quién lo ve, de «${quienLoVeDice(antes, etiquetas)}» a «${quienLoVeDice(nuevo.cargos, etiquetas)}»`,
   ].filter(Boolean);
   if (!que.length) return null;
   const { error } = await supabase.from("documentos").update({ ...nuevo, updated_at: new Date().toISOString() }).eq("id", documento.id);
-  if (error) return /documentos_codigo_del_proyecto|duplicate/i.test(error.message) ? `Ya hay un documento con el código ${nuevo.codigo} en este proyecto.` : error.message;
+  if (error) {
+    if (/row-level security/i.test(error.message)) return "No podés dejar el documento restringido a cargos que no son el tuyo.";
+    return /documentos_codigo_del_proyecto|duplicate/i.test(error.message) ? `Ya hay un documento con el código ${nuevo.codigo} en este proyecto.` : error.message;
+  }
   await anotar(documento.id, { que: "datos", detalle: `Cambió ${que.join(", ")}` }, quien);
   return null;
 }

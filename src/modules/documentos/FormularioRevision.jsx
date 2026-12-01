@@ -5,8 +5,9 @@ import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import {
   EMISIONES, siguienteRevision, emisionQueSigue, revisionRepetida, revisionLimpia,
-  proponerCodigo, codigoRepetido, codigoLimpio, siglaLimpia, claseDeArchivo, porQueNoEntra, pesoDice,
+  proponerCodigo, codigoRepetido, codigoLimpio, siglaLimpia, claseDeArchivo, porQueNoEntra, pesoDice, cargosLimpios, quienLoVeDice,
 } from "./reglas";
+import { ETIQUETAS } from "./QuienLoVe";
 import { crearDocumento, subirRevision, guardarSigla, traerDeLaNube, soltarLoTraido, avisarAlEquipo } from "./datos";
 import { miniaturaDe } from "./vistaPrevia";
 
@@ -136,6 +137,11 @@ export default function FormularioRevision({ lead, documento = null, documentos 
             <div style={{ fontSize: 11, color: colors.muted, marginTop: -6, marginBottom: 10 }}>
               FOREMAN proponía {codigoPropuesto || "—"}.{" "}
               <button onClick={() => setCodigoAMano(null)} style={{ background: "none", border: "none", color: colors.brand, cursor: "pointer", fontSize: 11, padding: 0, fontFamily: colors.font }}>Volver al propuesto</button>
+            </div>
+          )}
+          {!!cargosLimpios(disciplina?.cargos).length && (
+            <div className="nace-restringido" style={{ fontSize: 11.5, color: colors.warning, marginTop: -4, marginBottom: 10, lineHeight: 1.5 }}>
+              Los documentos de {disciplina.codigo} nacen restringidos: {quienLoVeDice(disciplina.cargos, ETIQUETAS).toLowerCase()} (y el Director). Se cambia después, en «Corregir».
             </div>
           )}
           <label style={{ display: "block", marginBottom: 10 }}>

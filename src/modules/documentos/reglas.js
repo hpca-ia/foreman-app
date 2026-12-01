@@ -246,6 +246,56 @@ export function nombreDeDescarga(codigo, revision, nombre) {
   return adelante ? `${adelante} - ${n}` : n;
 }
 
+// ── Quién lo ve ─────────────────────────────────────────────────────────────
+//
+// Hernán, 1/12/2026: «el residente no tiene que ver un presupuesto que sí puede
+// ver un PM», y se marca «por cargo». Sin lista lo ve todo el equipo; el
+// Director, siempre. La base aplica la misma regla (migración 502).
+
+/** La lista de cargos, sin repetidos, sin el Director —que ve siempre— y solo con cargos que existan. */
+export function cargosLimpios(cargos, validos = null) {
+  const lista = [...new Set((Array.isArray(cargos) ? cargos : []).map(c => texto(c)).filter(c => c && c !== "owner"))];
+  return validos ? lista.filter(c => validos.includes(c)) : lista;
+}
+
+/** ¿Alguien con este cargo ve algo restringido a estos cargos? */
+export const loVe = (cargos, cargo) => !cargosLimpios(cargos).length || cargo === "owner" || cargosLimpios(cargos).includes(cargo);
+
+/**
+ * Al guardar, quien restringe queda adentro: nadie se deja afuera de un
+ * documento por error (y la base tampoco lo deja).
+ */
+export function cargosAlGuardar(cargos, miCargo, validos = null) {
+  const lista = cargosLimpios(cargos, validos);
+  if (!lista.length || miCargo === "owner" || !miCargo || lista.includes(miCargo)) return lista;
+  return [...lista, miCargo];
+}
+
+/** «Todo el equipo» o «Solo Gerente de Proyecto y Arquitecto». */
+export function quienLoVeDice(cargos, etiquetas = {}) {
+  const lista = cargosLimpios(cargos).map(c => etiquetas[c] || c);
+  if (!lista.length) return "Todo el equipo";
+  return `Solo ${lista.length === 1 ? lista[0] : `${lista.slice(0, -1).join(", ")} y ${lista[lista.length - 1]}`}`;
+}
+
+/** ¿Este archivo del proyecto es de una revisión de Documentos? Se sabe por dónde está guardado. */
+export const esDeDocumentos = archivo => /^proyecto-\d+\/documentos\//.test(texto(archivo?.storage_path));
+
+/**
+ * Los archivos del proyecto, sin los de documentos que esta persona no ve.
+ *
+ * El archivo de cada revisión es también un archivo del proyecto, y esa lista
+ * la ve todo el que entra al proyecto: sin esto, el presupuesto restringido
+ * aparecería ahí con su nombre. Se sacan los que son de Documentos y no están
+ * entre las revisiones que la base le entregó a esta persona.
+ *
+ * @param idsQueVe  los ids de archivo de las revisiones que sí ve
+ */
+export function sinLosRestringidos(archivos = [], idsQueVe = []) {
+  const ve = new Set(idsQueVe);
+  return archivos.filter(a => !esDeDocumentos(a) || ve.has(a.id));
+}
+
 // ── La lista ────────────────────────────────────────────────────────────────
 
 /**

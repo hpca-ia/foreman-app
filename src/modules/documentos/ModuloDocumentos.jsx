@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from "react";
-import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Files, Settings } from "lucide-react";
+import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Files, Settings, Lock } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
@@ -204,7 +204,10 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                         ? <img src={miniaturas[v.id]} alt="" style={{ width: 40, height: 40, objectFit: "cover", objectPosition: "top", borderRadius: 6, border: `1px solid ${colors.border}`, flexShrink: 0 }} />
                         : <div style={{ width: 40, height: 40, borderRadius: 6, background: colors.neutralSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icono size={16} color={colors.muted} /></div>}
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: colors.brand }}>{d.codigo}</div>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: colors.brand, display: "flex", alignItems: "center", gap: 5 }}>
+                          {d.codigo}
+                          {!!(d.cargos || []).length && <span className="candado" title="Restringido: no lo ve todo el equipo" style={{ color: colors.warning, display: "flex" }}><Lock size={11} /></span>}
+                        </div>
                         <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.titulo}</div>
                         <div style={{ fontSize: 10.5, color: colors.muted }}>
                           {v ? `${EMISIONES[v.emision]?.corto} · ${v.subida_nombre || "—"} · ${fecha(v.created_at)}` : "Sin revisión"}

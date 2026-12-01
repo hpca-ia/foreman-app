@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Lock, Users } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
-import { esquemaDe, topeDe, siglaLimpia, siguienteRevision } from "./reglas";
+import { esquemaDe, topeDe, siglaLimpia, siguienteRevision, cargosLimpios, quienLoVeDice } from "./reglas";
+import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
 import { guardarOrganizacion, agregarDisciplina, corregirDisciplina } from "./datos";
 
 // LOS AJUSTES DE DOCUMENTOS: cómo numera la oficina sus revisiones, cuánto
@@ -25,6 +26,8 @@ export default function AjustesDeDocumentos({ organizacion, disciplinas = [], on
   const [tope, setTope] = useState(String(topeDe(organizacion)));
   const [nueva, setNueva] = useState({ codigo: "", nombre: "" });
   const [nombres, setNombres] = useState({});
+  // La disciplina a la que se le está eligiendo quién la ve.
+  const [abierta, setAbierta] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
 
@@ -77,7 +80,8 @@ export default function AjustesDeDocumentos({ organizacion, disciplinas = [], on
       <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, margin: "16px 0 6px" }}>DISCIPLINAS</div>
       <div style={{ border: `1px solid ${colors.border}`, borderRadius: 8, overflow: "hidden", marginBottom: 8 }}>
         {disciplinas.map(d => (
-          <div key={d.id} className="fila-disciplina" style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", borderTop: `1px solid ${colors.neutralSoft}`, opacity: d.activa === false ? 0.55 : 1 }}>
+          <div key={d.id} style={{ borderTop: `1px solid ${colors.neutralSoft}`, opacity: d.activa === false ? 0.55 : 1 }}>
+          <div className="fila-disciplina" style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px" }}>
             <span style={{ width: 54, fontSize: 12.5, fontWeight: 700, color: colors.ink }}>{d.codigo}</span>
             <input aria-label={`Nombre de ${d.codigo}`} value={nombres[d.id] ?? d.nombre} onChange={e => setNombres(v => ({ ...v, [d.id]: e.target.value }))}
               onBlur={() => renombrar(d)} style={{ ...inputStyle, flex: 1, padding: "5px 8px", fontSize: 12.5 }} />
@@ -85,6 +89,19 @@ export default function AjustesDeDocumentos({ organizacion, disciplinas = [], on
               <input type="checkbox" aria-label={`${d.codigo} en uso`} checked={d.activa !== false} disabled={ocupado} onChange={e => hacer(() => corregirDisciplina(d.id, { activa: e.target.checked }))} />
               En uso
             </label>
+            <button aria-label={`Quién ve ${d.codigo}`} aria-expanded={abierta === d.id} onClick={() => setAbierta(v => (v === d.id ? null : d.id))}
+              title={quienLoVeDice(d.cargos, ETIQUETAS)}
+              style={{ background: "none", border: `1px solid ${colors.border}`, borderRadius: 6, padding: "4px 7px", cursor: "pointer", fontFamily: colors.font, fontSize: 11,
+                color: cargosLimpios(d.cargos).length ? colors.warning : colors.inkSoft, display: "flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
+              {cargosLimpios(d.cargos).length ? <><Lock size={11} /> Restringida</> : <><Users size={11} /> Todos</>}
+            </button>
+          </div>
+          {abierta === d.id && (
+            <div style={{ padding: "4px 10px 10px 72px" }}>
+              <QuienLoVe cargos={d.cargos} disabled={ocupado} nombre={`los documentos nuevos de ${d.codigo}`} onChange={cargos => hacer(() => corregirDisciplina(d.id, { cargos }))} />
+              <div style={{ fontSize: 11, color: colors.muted, marginTop: 5, lineHeight: 1.5 }}>Vale para lo que se suba desde ahora. Los documentos que ya están no cambian: cada uno se corrige en su ficha.</div>
+            </div>
+          )}
           </div>
         ))}
       </div>

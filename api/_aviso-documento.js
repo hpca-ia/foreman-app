@@ -42,6 +42,27 @@ export function quienesSeEnteran({ lead, accesos = [], usuarios = [], permisosRo
   });
 }
 
+/**
+ * A cada quien, solo lo que su cargo ve (migración 502): un documento
+ * restringido no se le nombra a quien no puede abrirlo. Los que ven lo mismo
+ * comparten correo.
+ *
+ * @param cargosDe  { [codigo]: ["gerente", …] } — vacío o sin anotar: todo el equipo
+ * @returns [{ para: [usuarios], subidos: [...] }]
+ */
+export function repartirAviso(subidos = [], cargosDe = {}, usuarios = []) {
+  const ve = (u, s) => { const c = cargosDe[s.codigo] || []; return !c.length || u.rol === "owner" || c.includes(u.rol); };
+  const grupos = new Map();
+  usuarios.forEach(u => {
+    const suyos = subidos.filter(s => ve(u, s));
+    if (!suyos.length) return;
+    const clave = suyos.map(s => s.codigo).join("|");
+    if (!grupos.has(clave)) grupos.set(clave, { para: [], subidos: suyos });
+    grupos.get(clave).para.push(u);
+  });
+  return [...grupos.values()];
+}
+
 /** «3 documentos nuevos y 2 revisiones nuevas», para el asunto. */
 export function resumenDeLoSubido(subidos = []) {
   const revisiones = subidos.filter(s => s.nueva).length;
@@ -69,12 +90,13 @@ export default async function handler(req, res) {
     .filter(s => s.codigo);
   if (!Number.isInteger(leadId) || leadId <= 0 || !subidos.length) return res.status(400).json({ error: "Falta el proyecto o lo que se subió." });
 
-  const [leads, accesos, usuarios, permisosRol, permisosUsuario] = await Promise.all([
+  const [leads, accesos, usuarios, permisosRol, permisosUsuario, documentos] = await Promise.all([
     json(await rest(`leads?id=eq.${leadId}&select=id,nombre,created_by,responsable_id`)),
     json(await rest(`lead_accesos?lead_id=eq.${leadId}&select=usuario_id`)),
     json(await rest("usuarios?select=id,nombre,email,rol,activo,auth_user_id")),
     json(await rest("permisos_rol?permiso=eq.cde.ver&select=rol,activo")),
     json(await rest("usuario_permisos?permiso=eq.cde.ver&select=usuario_id,activo")),
+    json(await rest(`documentos?lead_id=eq.${leadId}&select=codigo,cargos`)),
   ]);
   const lead = leads[0];
   if (!lead) return res.status(404).json({ error: "No se encontró el proyecto." });
@@ -82,26 +104,30 @@ export default async function handler(req, res) {
   const para = quienesSeEnteran({ lead, accesos, usuarios, permisosRol, permisosUsuario, autorId: autor?.id ?? null });
   if (!para.length) return res.status(200).json({ ok: true, mandados: 0, motivo: "Nadie más del proyecto tiene prendido Documentos." });
 
-  const filas = subidos.map(s => `
+  const cargosDe = Object.fromEntries(documentos.map(d => [d.codigo, d.cargos || []]));
+  const tabla = lista => lista.map(s => `
     <tr>
       <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap"><strong>${esc(s.codigo)}</strong></td>
       <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top">${esc(s.titulo)}${s.nota ? `<div style="color:#6B7280;font-size:12.5px">${esc(s.nota)}</div>` : ""}</td>
       <td style="padding:7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap">Rev. <strong>${esc(s.revision)}</strong>${s.nueva ? "" : " · nuevo"}</td>
     </tr>`).join("");
-  const resumen = resumenDeLoSubido(subidos);
-  const html = plantilla({
-    titulo: "Documentos",
-    subtitulo: lead.nombre,
-    cuerpo: `
-      <p style="margin:0 0 12px">${autor?.nombre ? `<strong>${esc(autor.nombre)}</strong> subió` : "Se subió"} a <strong>${esc(lead.nombre)}</strong>:</p>
-      <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:13.5px">${filas}</table>
-      <p style="margin:14px 0 0;color:#6B7280;font-size:12.5px">
-        Desde ahora, la revisión vigente de cada uno es la que dice acá. Están en FOREMAN, en Documentos.
-      </p>`,
-    pie: "Correo automático de FOREMAN · HCA Studio.",
-  });
 
-  const r = await enviarCorreo({ to: para.map(u => String(u.email).trim().toLowerCase()), subject: `${lead.nombre} · ${resumen}`, html });
+  let mandados = 0, r = null;
+  for (const grupo of repartirAviso(subidos, cargosDe, para)) {
+    const html = plantilla({
+      titulo: "Documentos",
+      subtitulo: lead.nombre,
+      cuerpo: `
+        <p style="margin:0 0 12px">${autor?.nombre ? `<strong>${esc(autor.nombre)}</strong> subió` : "Se subió"} a <strong>${esc(lead.nombre)}</strong>:</p>
+        <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:13.5px">${tabla(grupo.subidos)}</table>
+        <p style="margin:14px 0 0;color:#6B7280;font-size:12.5px">
+          Desde ahora, la revisión vigente de cada uno es la que dice acá. Están en FOREMAN, en Documentos.
+        </p>`,
+      pie: "Correo automático de FOREMAN · HCA Studio.",
+    });
+    r = await enviarCorreo({ to: grupo.para.map(u => String(u.email).trim().toLowerCase()), subject: `${lead.nombre} · ${resumenDeLoSubido(grupo.subidos)}`, html });
+    if (!r?.error) mandados += grupo.para.length;
+  }
   // En una vista previa o sobre la base de pruebas no sale nada (_vistaPrevia.js): no es un error.
-  return res.status(200).json({ ok: !r?.error || !!r?.vistaPrevia, mandados: r?.error ? 0 : para.length, error: r?.vistaPrevia ? null : r?.error || null });
+  return res.status(200).json({ ok: !r?.error || !!r?.vistaPrevia, mandados, error: r?.vistaPrevia ? null : r?.error || null });
 }

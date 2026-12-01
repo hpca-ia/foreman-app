@@ -5,6 +5,7 @@ import { colors } from "../../theme/colors";
 import { inputStyle } from "../../components/ui/Input";
 import { enlacesArchivos, abrirArchivo } from "../../lib/archivos";
 import { mostrarArchivoAlCliente, esDeUnaAprobacion } from "./proyecto";
+import { archivosQueVe } from "../documentos/datos";
 
 // El cajón del proyecto: planos, CAD, PDF del cliente, fotos del terreno.
 //
@@ -58,10 +59,13 @@ export default function ArchivosDelProyecto({ lead, currentUser, editable = true
       .select("*").eq("lead_id", lead.id).order("created_at", { ascending: false });
     if (error) { setSinTabla(/relation|does not exist|schema cache/i.test(error.message)); return; }
     setSinTabla(false);
-    setArchivos(data || []);
+    // Los archivos de documentos restringidos a otros cargos no se muestran acá
+    // tampoco (CDE, migración 502).
+    const visibles = await archivosQueVe(data || []);
+    setArchivos(visibles);
     // Solo se piden los enlaces de las imágenes: son las únicas que se ven en
     // miniatura. Para el resto basta pedirlo al tocar.
-    const fotos = (data || []).filter(a => a.tipo === "imagen");
+    const fotos = visibles.filter(a => a.tipo === "imagen");
     if (fotos.length) {
       const urls = await enlacesArchivos(fotos.map(a => a.storage_path));
       const mapa = {};
