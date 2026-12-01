@@ -44,8 +44,10 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
   const [pidiendo, setPidiendo] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
+  const [verAnteriores, setVerAnteriores] = useState(false);
 
   const documentoId = documento.id;
+  useEffect(() => { setVerAnteriores(false); }, [documentoId]);
   const leerHistoria = useCallback(async () => { setHistoria(await cargarHistoria(documentoId)); }, [documentoId]);
   useEffect(() => { leerHistoria(); }, [leerHistoria, documento.updated_at, documento.revisiones.length, documento.vigente?.estado]);
 
@@ -108,7 +110,7 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
             <span style={{ fontSize: esVigente ? 15 : 13, fontWeight: 700, color: colors.ink }}>Rev. {r.revision}</span>
             <EstadoDeRevision estado={r.estado} />
             <span style={{ fontSize: 11, color: colors.muted }}>{EMISIONES[r.emision]?.corto}</span>
-            {!esVigente && r.reemplazada_at && <span style={{ fontSize: 11, color: colors.muted }}>· reemplazada el {fecha(r.reemplazada_at)}</span>}
+            {!esVigente && <Badge color={colors.muted}>Reemplazada{r.reemplazada_at ? ` el ${fecha(r.reemplazada_at)}` : ""}</Badge>}
           </div>
           <div style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 3 }}>
             {r.archivo?.nombre || "Archivo"}{r.archivo?.tamano ? ` · ${pesoDice(r.archivo.tamano)}` : ""} · {r.subida_nombre || "—"} · {fecha(r.created_at)}
@@ -228,12 +230,26 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
         </div>
       )}
 
+      {/* Hernán, 1/12/2026: «que el equipo siempre vea solo la más actual, y a un
+          lado las previas como referencia». Las anteriores están cerradas hasta
+          que alguien las pide, y abiertas dicen que no son para trabajar. */}
       {!!anteriores.length && (
-        <div style={{ marginBottom: 14 }}>
-          <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, marginBottom: 5 }}>REVISIONES ANTERIORES · {anteriores.length}</div>
-          <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
-            {anteriores.map(r => renglon(r))}
-          </div>
+        <div className="revisiones-anteriores" style={{ marginBottom: 14 }}>
+          <button onClick={() => setVerAnteriores(v => !v)} aria-expanded={verAnteriores}
+            style={{ width: "100%", background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 12px", cursor: "pointer",
+              fontFamily: colors.font, display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: colors.inkSoft, textAlign: "left" }}>
+            <ChevronLeft size={14} style={{ transform: verAnteriores ? "rotate(90deg)" : "rotate(-90deg)", flexShrink: 0 }} />
+            <span><b>{anteriores.length === 1 ? "1 revisión anterior" : `${anteriores.length} revisiones anteriores`}</b> · solo como referencia</span>
+            <span style={{ marginLeft: "auto", color: colors.brand, fontWeight: 600 }}>{verAnteriores ? "Esconder" : "Ver"}</span>
+          </button>
+          {verAnteriores && (
+            <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden", marginTop: 6, opacity: 0.92 }}>
+              <div role="note" style={{ fontSize: 11.5, color: colors.warning, background: colors.warningSoft, padding: "7px 12px", lineHeight: 1.5 }}>
+                Estas revisiones ya fueron reemplazadas. Para trabajar se usa la vigente: la rev. {vigente?.revision}.
+              </div>
+              {anteriores.map(r => renglon(r))}
+            </div>
+          )}
         </div>
       )}
 
