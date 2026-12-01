@@ -38,5 +38,13 @@ export function ponerFranjaDePruebas(doc = typeof document !== "undefined" ? doc
   };
   meta("apple-mobile-web-app-title", "PRUEBAS");
   meta("theme-color", "#B45309");
+  // Y el ícono: el naranja con rayas y la palabra PRUEBAS (public/iconos), en la
+  // pestaña, en el acceso directo del iPad y en la app de Chrome del Dock
+  // (Hernán, 30/11/2026: «quiero que sea app en el dock»).
+  for (const l of doc.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')) {
+    l.setAttribute("href", l.getAttribute("href").replace("/iconos/foreman-", "/iconos/pruebas-"));
+  }
+  const m = doc.querySelector('link[rel="manifest"]');
+  if (m) m.setAttribute("href", "/manifest-pruebas.json");
   return f;
 }

@@ -28,7 +28,7 @@ test("la franja se pone antes de que arranque cualquier pantalla", () => {
 });
 
 test("la franja dice lo que es, no tapa los toques, cambia el título y no se pone dos veces", () => {
-  const { window } = new JSDOM('<!doctype html><head><title>FOREMAN</title><meta name="apple-mobile-web-app-title" content="FOREMAN"><meta name="theme-color" content="#F7F7F5"></head><body><div id=root></div></body>');
+  const { window } = new JSDOM('<!doctype html><head><title>FOREMAN</title><meta name="apple-mobile-web-app-title" content="FOREMAN"><meta name="theme-color" content="#F7F7F5"><link rel="icon" sizes="32x32" href="/iconos/foreman-32.png"><link rel="apple-touch-icon" href="/iconos/foreman-180.png"><link rel="manifest" href="/manifest.json"></head><body><div id=root></div></body>');
   const f = ponerFranjaDePruebas(window.document);
   assert.equal(f.textContent, TEXTO_DE_PRUEBAS);
   assert.match(TEXTO_DE_PRUEBAS, /BASE DE PRUEBAS/);
@@ -37,6 +37,10 @@ test("la franja dice lo que es, no tapa los toques, cambia el título y no se po
   // El acceso directo del iPad se llama PRUEBAS, con la barra naranja.
   assert.equal(window.document.querySelector('meta[name="apple-mobile-web-app-title"]').content, "PRUEBAS");
   assert.equal(window.document.querySelector('meta[name="theme-color"]').content, "#B45309");
+  // Y el ícono naranja, en la pestaña, el iPad y la app del Dock.
+  assert.equal(window.document.querySelector('link[rel="icon"]').getAttribute("href"), "/iconos/pruebas-32.png");
+  assert.equal(window.document.querySelector('link[rel="apple-touch-icon"]').getAttribute("href"), "/iconos/pruebas-180.png");
+  assert.equal(window.document.querySelector('link[rel="manifest"]').getAttribute("href"), "/manifest-pruebas.json");
   assert.equal(ponerFranjaDePruebas(window.document), null);
   assert.equal(window.document.querySelectorAll("#franja-de-pruebas").length, 1);
   assert.equal(window.document.title, "PRUEBAS · FOREMAN");
@@ -54,4 +58,19 @@ test("refrescar la base de pruebas: en producción solo lee, escribe solo en pru
   // La copia con datos reales no queda en la computadora.
   assert.match(r, /trap 'rm -rf "\$TMP"' EXIT/);
   assert.match(codigoDe("../package.json"), /"refrescar-pruebas": "bash scripts\/refrescar-pruebas\.sh"/);
+});
+
+test("cada versión tiene su ícono, y los archivos que nombra existen", async () => {
+  const { existsSync } = await import("node:fs");
+  const html = codigoDe("../public/index.html");
+  for (const [, ruta] of html.matchAll(/href="(\/(?:iconos\/[^"]+|manifest\.json))"/g)) {
+    assert.ok(existsSync(new URL(`../public${ruta}`, import.meta.url)), ruta);
+  }
+  for (const archivo of ["../public/manifest.json", "../public/manifest-pruebas.json"]) {
+    const m = JSON.parse(codigoDe(archivo));
+    for (const i of m.icons) assert.ok(existsSync(new URL(`../public${i.src}`, import.meta.url)), i.src);
+    // Cada ícono pedido por foreman- tiene su par pruebas-.
+    for (const i of m.icons) assert.ok(existsSync(new URL(`../public${i.src.replace("foreman-", "pruebas-")}`, import.meta.url)), i.src);
+  }
+  assert.equal(JSON.parse(codigoDe("../public/manifest-pruebas.json")).short_name, "PRUEBAS");
 });
