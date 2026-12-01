@@ -85,6 +85,9 @@ if [[ "$A" == "$B" ]]; then
 else
   # Entre leer y comparar alguien pudo cargar algo en producción: se dice cuál.
   echo "   Distintas en (pudo entrar algo nuevo en producción mientras tanto):"
-  diff <(echo "$A" | tr ',' '\n') <(echo "$B" | tr ',' '\n') | grep '^[<>]' | head -10
+  # «|| true»: con diferencias, diff termina en 1 y cortaba acá el comando,
+  # como si hubiera fallado, con la copia ya bien hecha (1/12/2026).
+  diff <(echo "$A" | tr ',' '\n') <(echo "$B" | tr ',' '\n') | grep '^[<>]' \
+    | sed -e 's/^</   producción:/' -e 's/^>/   pruebas:   /' || true
 fi
 echo "Listo en $(( $(date +%s) - INICIO )) segundos. La base de pruebas tiene los datos de las $(date +%H:%M)."

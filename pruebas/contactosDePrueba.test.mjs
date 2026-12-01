@@ -8,6 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 
 const codigo = r => readFileSync(new URL(r, import.meta.url), "utf8");
 const sh = codigo("../scripts/refrescar-pruebas.sh");
@@ -26,6 +27,21 @@ test("sin el archivo del reemplazo no se copia nada", () => {
   const seguro = sh.indexOf('[[ -s "$CONTACTOS" ]] ||');
   assert.ok(seguro > 0 && seguro < sh.indexOf('"$P/pg_dump" "$PROD"'));
   assert.match(sh, /grep -q 'CONTACTOS total'/);
+});
+
+test("si entra algo nuevo en producción mientras copia, lo dice y termina bien", () => {
+  const desde = sh.indexOf('if [[ "$A" == "$B" ]]; then');
+  const tramo = sh.slice(desde);
+  const correr = (a, b) => spawnSync("bash", ["-c", `set -euo pipefail; A='${a}'; B='${b}'; FILAS=1; INICIO=0; ${tramo}`], { encoding: "utf8" });
+  const distinto = correr("leads=12,obras=3,tasks=5", "leads=11,obras=2,tasks=5");
+  assert.equal(distinto.status, 0, distinto.stderr);
+  assert.match(distinto.stdout, /producción: obras=3/);
+  assert.match(distinto.stdout, /pruebas: +obras=2/);
+  assert.doesNotMatch(distinto.stdout, /tasks/);
+  assert.match(distinto.stdout, /Listo en/);
+  const igual = correr("tasks=5", "tasks=5");
+  assert.equal(igual.status, 0);
+  assert.match(igual.stdout, /Iguales: 1 tablas/);
 });
 
 test("si queda un contacto real, se deshace todo", () => {
