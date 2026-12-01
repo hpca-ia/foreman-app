@@ -55,14 +55,14 @@ export default function Comentarios({ documento, quien, onCambio }) {
         {!!activos.length && (
           <div className="lo-ven-de-afuera" style={{ fontSize: 11.5, color: colors.inkSoft, marginBottom: 9, display: "flex", alignItems: "flex-start", gap: 5, lineHeight: 1.5 }}>
             <ExternalLink size={12} style={{ flexShrink: 0, marginTop: 3 }} />
-            <span>Lo ven de afuera: {activos.map(e => [e.nombre, e.empresa].filter(Boolean).join(" · ")).join("; ")}. Leen estos comentarios, salvo los marcados «solo para el equipo».</span>
+            <span>Lo ven externos: {activos.map(e => [e.nombre, e.empresa].filter(Boolean).join(" · ")).join("; ")}. Leen estos comentarios, salvo los marcados «solo para el equipo».</span>
           </div>
         )}
         {comentarios.map(c => (
           <div key={c.id} className="comentario" style={{ background: c.interno ? colors.warningSoft : c.acceso_id ? colors.brandSoft : colors.bg, borderRadius: 8, padding: "7px 10px", marginBottom: 6 }}>
             <div style={{ fontSize: 11, color: colors.inkSoft, marginBottom: 2, display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
               <b>{c.autor_nombre || (c.acceso_id ? "Externo" : "Equipo")}</b>
-              {c.acceso_id ? <span>· de afuera</span> : null}
+              {c.acceso_id ? <span>· externo</span> : null}
               {c.interno ? <span style={{ color: colors.warning, display: "inline-flex", alignItems: "center", gap: 3 }}><Lock size={10} /> solo para el equipo</span> : null}
               {c.revision ? <span>· sobre la rev. {c.revision}</span> : null}
               <span>· {fechaHora(c.created_at)}</span>
@@ -78,7 +78,7 @@ export default function Comentarios({ documento, quien, onCambio }) {
           <Button variant="primary" size="sm" disabled={!texto.trim() || ocupado} onClick={enviar}>{ocupado ? "Enviando…" : "Comentar"}</Button>
           <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, color: colors.inkSoft, cursor: "pointer" }}>
             <input type="checkbox" aria-label="Solo para el equipo" checked={interno} onChange={e => setInterno(e.target.checked)} />
-            Solo para el equipo (no lo ve nadie de afuera)
+            Solo para el equipo (no lo ve ningún externo)
           </label>
         </div>
         {aviso && <div role="alert" style={{ fontSize: 11.5, color: colors.warning, marginTop: 7 }}>{aviso}</div>}

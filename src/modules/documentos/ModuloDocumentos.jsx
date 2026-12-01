@@ -173,7 +173,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
             {ORDEN_DE_ESTADOS.map(e => chip(e, ESTADOS[e].dice, cuenta[e]))}
             {editable && !nuevo && !varios && (
               <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
-                {!externos && <Button variant="outline" size="md" onClick={() => setExternos(true)}><ExternalLink size={14} /> Gente de afuera</Button>}
+                {!externos && <Button variant="outline" size="md" onClick={() => setExternos(true)}><ExternalLink size={14} /> Externos</Button>}
                 <Button variant="outline" size="md" onClick={() => setVarios(true)}><Files size={14} /> Subir varios</Button>
                 <Button variant="primary" size="md" onClick={() => setNuevo(true)}><Plus size={14} /> Documento nuevo</Button>
               </span>

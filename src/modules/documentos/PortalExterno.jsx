@@ -33,7 +33,8 @@ const boton = { background: "#fff", border: `1px solid ${colors.border}`, border
 export default function PortalExterno({ token }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
-  const [aviso, setAviso] = useState("");
+  const [avisos, setAvisos] = useState({});
+  const [abriendo, setAbriendo] = useState(null);
   const [textos, setTextos] = useState({});
   const [enviando, setEnviando] = useState(null);
 
@@ -44,22 +45,39 @@ export default function PortalExterno({ token }) {
   }, [token]);
   useEffect(() => { document.title = "Documentos · FOREMAN"; cargar(); }, [cargar]);
 
+  // El aviso de cada documento sale al lado de sus botones: arriba de la
+  // página, quien está mirando el cuarto documento no lo ve.
+  const avisar = (documento, texto) => setAvisos(v => ({ ...v, [documento.id]: texto }));
+
   async function abrir(documento, cual, bajar) {
-    setAviso("");
-    // La pestaña se abre ya, en el mismo toque: si no, el teléfono la bloquea.
-    const w = bajar ? null : window.open("", "_blank", "noopener");
+    if (abriendo) return;
+    avisar(documento, ""); setAbriendo(`${documento.id}-${cual}-${bajar ? "b" : "v"}`);
+    // Para ver, la pestaña se abre YA, en el mismo toque, y después se la manda
+    // al archivo: si se abre cuando llega la respuesta, el navegador la bloquea.
+    // Sin «noopener»: con eso el navegador abre la pestaña pero no deja
+    // mandarla a ningún lado, y queda en blanco (1/12/2026).
+    const pestana = bajar ? null : window.open("", "_blank");
     const d = await pedir(token, { que: "archivo", documentoId: documento.id, cual, bajar });
-    if (d.error) { if (w) w.close(); setAviso(d.error); return; }
-    if (w) w.location.href = d.url; else window.location.href = d.url;
+    setAbriendo(null);
+    if (d.error) { if (pestana) pestana.close(); avisar(documento, d.error); return; }
+    if (bajar) {
+      // Un enlace con «descargar»: baja el archivo sin sacar a la persona de la página.
+      const a = document.createElement("a");
+      a.href = d.url; a.download = d.nombre || ""; a.rel = "noreferrer";
+      document.body.appendChild(a); a.click(); a.remove();
+      return;
+    }
+    if (pestana) { try { pestana.opener = null; } catch { /* no importa */ } pestana.location.href = d.url; }
+    else window.location.href = d.url;   // el navegador no dejó abrir otra pestaña: se abre en esta
   }
 
   async function comentar(documento) {
     const texto = (textos[documento.id] || "").trim();
     if (!texto || enviando) return;
-    setEnviando(documento.id); setAviso("");
+    setEnviando(documento.id); avisar(documento, "");
     const d = await pedir(token, { que: "comentar", documentoId: documento.id, texto });
     setEnviando(null);
-    if (d.error) { setAviso(d.error); return; }
+    if (d.error) { avisar(documento, d.error); return; }
     setTextos(t => ({ ...t, [documento.id]: "" }));
     setDatos(v => ({ ...v, documentos: v.documentos.map(x => (x.id === documento.id ? { ...x, comentarios: [...x.comentarios, d.comentario] } : x)) }));
   }
@@ -83,8 +101,6 @@ export default function PortalExterno({ token }) {
         Para {datos.quien.nombre}{datos.quien.empresa ? ` · ${datos.quien.empresa}` : ""}.
         {datos.quien.vence_el ? ` Este enlace vale hasta el ${fecha(`${datos.quien.vence_el}T12:00:00`)}.` : ""} Es personal: no lo reenvíes.
       </div>
-
-      {aviso && <div role="status" style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "8px 11px", marginBottom: 12, lineHeight: 1.5 }}>{aviso}</div>}
 
       {!datos.documentos.length && (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 22, fontSize: 13, color: colors.muted, textAlign: "center" }}>Todavía no te compartieron ningún documento.</div>
@@ -113,10 +129,10 @@ export default function PortalExterno({ token }) {
                     <div style={{ fontSize: 11, color: colors.muted, marginTop: 3 }}>{r.archivo?.nombre}{r.archivo?.tamano ? ` · ${pesoDice(r.archivo.tamano)}` : ""}</div>
                     <div style={{ display: "flex", gap: 6, marginTop: 9, flexWrap: "wrap" }}>
                       {(r.tienePdf || ["pdf", "imagen"].includes(r.archivo?.tipo)) && (
-                        <button style={boton} onClick={() => abrir(d, r.tienePdf ? "pdf" : "original", false)}><Eye size={13} /> Ver</button>
+                        <button style={boton} disabled={!!abriendo} onClick={() => abrir(d, r.tienePdf ? "pdf" : "original", false)}><Eye size={13} /> {abriendo === `${d.id}-${r.tienePdf ? "pdf" : "original"}-v` ? "Abriendo…" : "Ver"}</button>
                       )}
-                      <button style={boton} onClick={() => abrir(d, "original", true)}><Download size={13} /> {r.tienePdf ? "Descargar el original" : "Descargar"}</button>
-                      {r.tienePdf && <button style={boton} onClick={() => abrir(d, "pdf", true)}><Download size={13} /> Descargar el PDF</button>}
+                      <button style={boton} disabled={!!abriendo} onClick={() => abrir(d, "original", true)}><Download size={13} /> {abriendo === `${d.id}-original-b` ? "Descargando…" : r.tienePdf ? "Descargar el original" : "Descargar"}</button>
+                      {r.tienePdf && <button style={boton} disabled={!!abriendo} onClick={() => abrir(d, "pdf", true)}><Download size={13} /> {abriendo === `${d.id}-pdf-b` ? "Descargando…" : "Descargar el PDF"}</button>}
                     </div>
                   </>
                 ) : (
@@ -124,6 +140,8 @@ export default function PortalExterno({ token }) {
                 )}
               </div>
             </div>
+
+            {avisos[d.id] && <div role="alert" style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "8px 11px", marginTop: 10, lineHeight: 1.5 }}>{avisos[d.id]}</div>}
 
             <div className="comentarios" style={{ marginTop: 13, paddingTop: 11, borderTop: `1px solid ${colors.neutralSoft}` }}>
               <div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, marginBottom: 6, display: "flex", alignItems: "center", gap: 5 }}>

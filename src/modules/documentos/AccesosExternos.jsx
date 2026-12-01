@@ -100,7 +100,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
   return (
     <div className="accesos-externos" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 14, fontFamily: colors.font }}>
       <div style={{ display: "flex", alignItems: "center", marginBottom: 4 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, flex: 1 }}>Gente de afuera · {lead.nombre}</div>
+        <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, flex: 1 }}>Externos · {lead.nombre}</div>
         <Button variant="secondary" size="sm" onClick={onCerrar}>Cerrar</Button>
       </div>
       <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 11, lineHeight: 1.5 }}>
@@ -143,7 +143,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
         );
       })}
 
-      {!cargando && !accesos.length && !nuevo && <div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Nadie de afuera tiene acceso a este proyecto.</div>}
+      {!cargando && !accesos.length && !nuevo && <div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Ningún externo tiene acceso a este proyecto.</div>}
 
       {nuevo ? (
         <div className="acceso-nuevo" style={{ background: colors.bg, borderRadius: 8, padding: 11, marginTop: 6 }}>
@@ -163,7 +163,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
           </div>
         </div>
       ) : (
-        <Button variant="outline" size="md" onClick={() => { setAviso(""); setNuevo({ nombre: "", empresa: "", email: "", venceEl: fechaEn(30), documentoIds: [] }); }}><Plus size={13} /> Darle acceso a alguien de afuera</Button>
+        <Button variant="outline" size="md" onClick={() => { setAviso(""); setNuevo({ nombre: "", empresa: "", email: "", venceEl: fechaEn(30), documentoIds: [] }); }}><Plus size={13} /> Darle acceso a un externo</Button>
       )}
 
       {aviso && <div role="alert" style={{ fontSize: 11.5, color: colors.warning, marginTop: 9, lineHeight: 1.5 }}>{aviso}</div>}

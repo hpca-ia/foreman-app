@@ -140,7 +140,8 @@ export default async function handler(req, res) {
     if (!revision) return res.status(404).json({ error: "Ese documento todavía no tiene una revisión compartida." });
     const id = req.body?.cual === "pdf" && revision.vista_archivo_id ? revision.vista_archivo_id : revision.archivo_id;
     const archivo = (await json(await rest(`proyecto_archivos?id=eq.${id}&select=storage_path,nombre`)))[0];
-    const firmado = archivo ? (await firmar([archivo.storage_path], 300))[archivo.storage_path] : null;
+    // Se pidió uno solo: se toma el que vuelva, sin depender de cómo el depósito escribe la ruta al contestar.
+    const firmado = archivo ? Object.values(await firmar([archivo.storage_path], 300))[0] || null : null;
     if (!firmado) return res.status(404).json({ error: "No se encontró el archivo. Avisale a quien te mandó el enlace." });
     const nombre = `${documento.codigo} rev ${revision.revision} - ${archivo.nombre}`;
     if (req.body?.bajar) await anotar({ que: "descargo", documento_id: documento.id, revision: revision.revision });
