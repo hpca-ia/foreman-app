@@ -7,17 +7,20 @@
 // De un CAD o de un modelo no se puede sacar: por eso esos se suben con su PDF
 // al lado, y la miniatura sale de ese PDF.
 import { hojasDelPdf } from "../../lib/hojasDePdf";
+import { enlaceArchivo } from "../../lib/archivos";
 import { claseDeArchivo } from "./reglas";
 
 const ANCHO = 900;
 
 /**
- * @param archivo  el File elegido (un PDF)
+ * @param archivo  el File elegido (un PDF), o uno traído de la nube
  * @returns un Blob JPEG con la primera hoja, o null si no es un PDF o no se pudo leer
  */
 export async function miniaturaDe(archivo) {
   if (!archivo || claseDeArchivo(archivo.name) !== "pdf") return null;
-  const url = URL.createObjectURL(archivo);
+  // Lo traído de la nube no está en la computadora: se lee del depósito.
+  const url = archivo.traido ? await enlaceArchivo(archivo.traido.ruta, 600) : URL.createObjectURL(archivo);
+  if (!url) return null;
   try {
     const { hojas } = await hojasDelPdf(url, { ancho: ANCHO, tope: 1 });
     if (!hojas[0]?.src) return null;
@@ -26,6 +29,6 @@ export async function miniaturaDe(archivo) {
     // Un PDF que no se deja leer se sube igual: solo queda sin miniatura.
     return null;
   } finally {
-    URL.revokeObjectURL(url);
+    if (!archivo.traido) URL.revokeObjectURL(url);
   }
 }

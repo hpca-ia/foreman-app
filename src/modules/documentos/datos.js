@@ -73,6 +73,8 @@ export async function guardarSigla(leadId, sigla) {
 
 /** El SHA-256 del archivo, en hexadecimal. null si el navegador no puede calcularlo. */
 export async function huellaDe(archivo) {
+  // La de un archivo traído de la nube la calculó el servidor al bajarlo.
+  if (archivo?.traido) return archivo.traido.huella || null;
   try {
     const bytes = await archivo.arrayBuffer();
     const h = await crypto.subtle.digest("SHA-256", bytes);
@@ -81,14 +83,39 @@ export async function huellaDe(archivo) {
 }
 
 /**
+ * Trae un archivo desde su enlace de Dropbox, Drive u OneDrive (api/traer.js).
+ * Lo que devuelve se usa igual que un archivo elegido de la computadora: tiene
+ * nombre y peso, y en `traido` dónde lo dejó el servidor.
+ * @returns { archivo: { name, size, traido: { ruta, huella, servicio } } } o { error }
+ */
+export async function traerDeLaNube(leadId, enlace) {
+  try {
+    const r = await fetch("/api/traer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId, enlace }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ruta) return { error: d.error || "No se pudo traer el archivo. Probá de nuevo." };
+    return { archivo: { name: d.nombre, size: d.tamano, traido: { ruta: d.ruta, huella: d.huella, servicio: d.servicio } } };
+  } catch {
+    return { error: "No se pudo traer el archivo: no hay conexión." };
+  }
+}
+
+/** Saca del depósito un archivo traído que al final no se usó. */
+export async function soltarLoTraido(archivo) {
+  if (archivo?.traido?.ruta) await supabase.storage.from(BUCKET).remove([archivo.traido.ruta]);
+}
+
+/**
  * Sube un archivo al depósito y lo anota en los archivos del proyecto.
  * Si no se puede anotar, el archivo se saca: suelto en el depósito no lo vería nadie.
  * @returns { fila } o { error }
  */
 async function subirAlProyecto({ lead, documento, revision, archivo, quien, sufijo = "", ahora }) {
-  const ruta = rutaDeRevision({ leadId: lead.id, documentoId: documento.id, revision, nombre: archivo.name, ahora, sufijo });
-  const r = await subirArchivo(ruta, archivo);
-  if (r.error) return { error: `«${archivo.name}» no se pudo subir: ${r.error.message || r.error}` };
+  // Lo traído de la nube ya está en el depósito: lo dejó ahí el servidor.
+  const ruta = archivo.traido?.ruta || rutaDeRevision({ leadId: lead.id, documentoId: documento.id, revision, nombre: archivo.name, ahora, sufijo });
+  if (!archivo.traido) {
+    const r = await subirArchivo(ruta, archivo);
+    if (r.error) return { error: `«${archivo.name}» no se pudo subir: ${r.error.message || r.error}` };
+  }
   const { data, error } = await supabase.from("proyecto_archivos").insert({
     lead_id: lead.id, storage_path: ruta, nombre: archivo.name, carpeta: CARPETA,
     descripcion: `${documento.codigo} rev. ${revision}${sufijo === "vista" ? " (PDF para verlo)" : ""}`,

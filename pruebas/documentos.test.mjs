@@ -283,3 +283,91 @@ test("lo descargado lleva el código y la revisión adelante, sin repetir el có
   assert.equal(nombreDeDescarga("", "", "memoria.docx"), "memoria.docx");
   assert.equal(nombreDeDescarga("RBG-EST-101", "A", ""), "RBG-EST-101 rev A - archivo");
 });
+
+// ── Traer un archivo desde su enlace de la nube (api/_enlaceDeNube.js, api/traer.js) ──
+
+test("el enlace de compartir se convierte en el de bajar, en cada servicio", async () => {
+  const { enlaceParaBajar, servicioDe } = await import("../api/_enlaceDeNube.js");
+  const dbx = enlaceParaBajar("https://www.dropbox.com/scl/fi/abc123/Planta%20baja.pdf?rlkey=xyz&dl=0");
+  assert.equal(dbx.servicio, "dropbox");
+  assert.equal(dbx.url, "https://www.dropbox.com/scl/fi/abc123/Planta%20baja.pdf?rlkey=xyz&dl=1");
+  assert.equal(enlaceParaBajar("https://www.dropbox.com/s/abc/plano.dwg").url, "https://www.dropbox.com/s/abc/plano.dwg?dl=1");
+
+  const drive = enlaceParaBajar("https://drive.google.com/file/d/1AbC_d-9/view?usp=sharing");
+  assert.equal(drive.url, "https://drive.usercontent.google.com/download?id=1AbC_d-9&export=download&confirm=t");
+  assert.equal(enlaceParaBajar("https://drive.google.com/open?id=1AbC").url, "https://drive.usercontent.google.com/download?id=1AbC&export=download&confirm=t");
+  // Lo hecho en Google no es un archivo: se pide convertido.
+  assert.equal(enlaceParaBajar("https://docs.google.com/document/d/1Doc/edit").url, "https://docs.google.com/document/d/1Doc/export?format=pdf");
+  assert.equal(enlaceParaBajar("https://docs.google.com/spreadsheets/d/1Hoja/edit#gid=0").url, "https://docs.google.com/spreadsheets/d/1Hoja/export?format=xlsx");
+
+  const uno = enlaceParaBajar("https://1drv.ms/b/s!AbCdEf");
+  assert.equal(uno.servicio, "onedrive");
+  assert.match(uno.url, /^https:\/\/api\.onedrive\.com\/v1\.0\/shares\/u![\w-]+\/root\/content$/);
+  assert.equal(enlaceParaBajar("https://estudio.sharepoint.com/:b:/g/personal/ana/EabC?e=1").url, "https://estudio.sharepoint.com/:b:/g/personal/ana/EabC?e=1&download=1");
+  assert.equal(servicioDe("https://estudio-my.sharepoint.com/x"), "onedrive");
+});
+
+test("una carpeta no es un archivo, y lo que no es un enlace de la nube no se acepta", async () => {
+  const { enlaceParaBajar } = await import("../api/_enlaceDeNube.js");
+  assert.match(enlaceParaBajar("https://www.dropbox.com/scl/fo/abc/h?rlkey=x&dl=0").error, /carpeta de Dropbox/);
+  assert.match(enlaceParaBajar("https://www.dropbox.com/sh/abc/xyz").error, /carpeta de Dropbox/);
+  assert.match(enlaceParaBajar("https://drive.google.com/drive/folders/1AbC").error, /carpeta de Drive/);
+  assert.match(enlaceParaBajar("https://drive.google.com/drive/my-drive").error, /No reconozco/);
+  for (const malo of ["", "plano.pdf", "https://ejemplo.com/plano.pdf", "http://www.dropbox.com/s/a/b.pdf", "ftp://dropbox.com/a"]) {
+    assert.match(enlaceParaBajar(malo).error, /Pegá el enlace de compartir/, malo);
+  }
+});
+
+test("el servidor solo va a Dropbox, Google y Microsoft: ni adentro, ni a un parecido", async () => {
+  const { sePuedeIr } = await import("../api/_enlaceDeNube.js");
+  for (const bueno of ["https://www.dropbox.com/s/a", "https://uc1234.dl.dropboxusercontent.com/cd/0/get/x", "https://drive.usercontent.google.com/download?id=1",
+    "https://doc-0s-docs.googleusercontent.com/x", "https://public.bn.files.1drv.com/y", "https://estudio.sharepoint.com/z"]) {
+    assert.equal(sePuedeIr(bueno), true, bueno);
+  }
+  for (const malo of ["http://www.dropbox.com/s/a", "https://169.254.169.254/latest/meta-data", "https://localhost/x", "https://10.0.0.5/x",
+    "https://dropbox.com.malo.net/s/a", "https://nodropbox.com/s/a", "https://dropbox.com@malo.net/s/a", "https://www.dropbox.com:8443/s/a",
+    "https://qxoincfvscvbqvoxamdi.supabase.co/rest/v1/usuarios", "file:///etc/passwd", "https://google.com.ar.malo.io/x"]) {
+    assert.equal(sePuedeIr(malo), false, malo);
+  }
+});
+
+test("una redirección a otro sitio no se sigue, y las vueltas tienen fin", async () => {
+  const { bajar } = await import("../api/traer.js");
+  const salto = a => ({ status: 302, headers: new Map([["location", a]]) });
+  const idas = [];
+  const ir = async url => { idas.push(url); return url.includes("dropbox.com/s/") ? salto("https://169.254.169.254/latest") : { status: 200, headers: new Map() }; };
+  const r = await bajar("https://www.dropbox.com/s/a/plano.pdf?dl=1", { ir });
+  assert.match(r.error, /no es Dropbox, Google Drive ni OneDrive/);
+  assert.deepEqual(idas, ["https://www.dropbox.com/s/a/plano.pdf?dl=1"], "a la dirección de adentro no se llegó a ir");
+
+  const bien = await bajar("https://www.dropbox.com/s/a/plano.pdf?dl=1", { ir: async url => (url.includes("dropbox.com/s/") ? salto("https://uc1.dl.dropboxusercontent.com/cd/plano.pdf") : { status: 200, headers: new Map() }) });
+  assert.equal(bien.respuesta.status, 200);
+  assert.equal(bien.direccion, "https://uc1.dl.dropboxusercontent.com/cd/plano.pdf");
+
+  const vueltas = await bajar("https://www.dropbox.com/s/a", { ir: async () => salto("https://www.dropbox.com/s/a") });
+  assert.match(vueltas.error, /demasiadas vueltas/);
+});
+
+test("lo que pasa del tope se corta sin terminar de bajarlo", async () => {
+  const { leerHasta } = await import("../api/traer.js");
+  const cuerpo = n => new Response(new Uint8Array(n)).body;
+  const entra = await leerHasta({ body: cuerpo(1000) }, 1000);
+  assert.equal(entra.bytes.length, 1000);
+  assert.equal((await leerHasta({ body: cuerpo(1001) }, 1000)).pasado, true);
+});
+
+test("el nombre sale de lo que contesta el servicio, y no puede salirse de su carpeta", async () => {
+  const { nombreDeLaRespuesta, rutaDeLoTraido, porQueNoEsArchivo } = await import("../api/_enlaceDeNube.js");
+  assert.equal(nombreDeLaRespuesta(`attachment; filename="plano.pdf"; filename*=UTF-8''Planta%20baja%20%C3%A1rea.pdf`, "https://x"), "Planta baja área.pdf");
+  assert.equal(nombreDeLaRespuesta('attachment; filename="RBG-ARQ-101.dwg"', "https://x"), "RBG-ARQ-101.dwg");
+  assert.equal(nombreDeLaRespuesta("", "https://uc1.dl.dropboxusercontent.com/cd/0/Memoria%20t%C3%A9cnica.docx"), "Memoria técnica.docx");
+  assert.equal(nombreDeLaRespuesta("", "https://api.onedrive.com/v1.0/shares/u!abc/root/content"), "");
+  assert.equal(nombreDeLaRespuesta('attachment; filename="../../otro/plano.pdf"', "https://x"), "_.._otro_plano.pdf");
+  assert.equal(rutaDeLoTraido(40, "Planta baja área.pdf", 1700000000000), "proyecto-40/documentos/traidos/1700000000000-Planta_baja_area.pdf");
+  assert.ok(!rutaDeLoTraido(40, "../../x.pdf", 1).includes("/.."), "sin subir de carpeta");
+
+  assert.equal(porQueNoEsArchivo({ estado: 200, tipo: "application/pdf", servicio: "dropbox" }), "");
+  assert.match(porQueNoEsArchivo({ estado: 200, tipo: "text/html; charset=utf-8", servicio: "drive" }), /Google Drive mostró una página/);
+  assert.match(porQueNoEsArchivo({ estado: 403, tipo: "", servicio: "onedrive" }), /OneDrive no deja bajar/);
+  assert.match(porQueNoEsArchivo({ estado: 404, tipo: "", servicio: "dropbox" }), /no existe/);
+});

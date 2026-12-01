@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { Upload, FileText } from "lucide-react";
+import { Upload, FileText, Link2 } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
@@ -7,7 +7,7 @@ import {
   EMISIONES, siguienteRevision, emisionQueSigue, revisionRepetida, revisionLimpia,
   proponerCodigo, codigoRepetido, codigoLimpio, siglaLimpia, claseDeArchivo, porQueNoEntra, pesoDice,
 } from "./reglas";
-import { crearDocumento, subirRevision, guardarSigla } from "./datos";
+import { crearDocumento, subirRevision, guardarSigla, traerDeLaNube, soltarLoTraido } from "./datos";
 import { miniaturaDe } from "./vistaPrevia";
 
 // SUBIR UN DOCUMENTO NUEVO, O UNA REVISIÓN NUEVA DE UNO QUE YA ESTÁ.
@@ -40,6 +40,9 @@ export default function FormularioRevision({ lead, documento = null, documentos 
   const [nota, setNota] = useState("");
   const [ocupado, setOcupado] = useState("");
   const [aviso, setAviso] = useState("");
+  // Traerlo de la nube, pegando su enlace de compartir (Hernán, 1/12/2026).
+  const [enlace, setEnlace] = useState("");
+  const [trayendo, setTrayendo] = useState(false);
   const archivoRef = useRef(null);
   const pdfRef = useRef(null);
 
@@ -80,6 +83,21 @@ export default function FormularioRevision({ lead, documento = null, documentos 
     if (r.error) { setAviso(r.error); return; }
     onListo?.(esNuevo ? r.documento.id : documento.id);
   }
+
+  // El archivo cambia por otro: si el anterior se había traído de la nube y no
+  // se llegó a usar, se saca del depósito, donde no lo vería nadie.
+  const ponerArchivo = nuevo => { soltarLoTraido(archivo); setArchivo(nuevo); setPdfParaVer(null); };
+
+  async function traer() {
+    if (!enlace.trim() || trayendo || ocupado) return;
+    setAviso(""); setTrayendo(true);
+    const r = await traerDeLaNube(lead.id, enlace.trim());
+    setTrayendo(false);
+    if (r.error) { setAviso(r.error); return; }
+    ponerArchivo(r.archivo); setEnlace("");
+  }
+
+  const cancelar = () => { soltarLoTraido(archivo); onCancelar?.(); };
 
   const elegir = (e, poner) => { const f = e.target.files?.[0] || null; e.target.value = ""; if (f) poner(f); };
   const botonArchivo = { width: "100%", background: "#fff", border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "11px",
@@ -144,9 +162,19 @@ export default function FormularioRevision({ lead, documento = null, documentos 
       <button onClick={() => archivoRef.current?.click()} style={botonArchivo}>
         <Upload size={15} /> {archivo ? `${archivo.name} · ${pesoDice(archivo.size)}` : "Elegir el archivo"}
       </button>
-      <input ref={archivoRef} aria-label="Archivo" type="file" style={{ display: "none" }} onChange={e => elegir(e, f => { setArchivo(f); setPdfParaVer(null); })} />
+      <input ref={archivoRef} aria-label="Archivo" type="file" style={{ display: "none" }} onChange={e => elegir(e, ponerArchivo)} />
+      <div className="traer-de-la-nube" style={{ display: "flex", gap: 6, marginTop: 6 }}>
+        <input aria-label="Enlace del archivo" value={enlace} onChange={e => setEnlace(e.target.value)} onKeyDown={e => { if (e.key === "Enter") traer(); }}
+          placeholder="…o pegá su enlace de Dropbox, Drive u OneDrive" inputMode="url" autoCapitalize="off" autoCorrect="off" style={{ ...inputStyle, flex: 1 }} />
+        <Button variant="outline" size="md" disabled={!enlace.trim() || trayendo || !!ocupado} onClick={traer}><Link2 size={13} /> {trayendo ? "Trayendo…" : "Traer"}</Button>
+      </div>
+      {archivo?.traido && (
+        <div style={{ fontSize: 10.5, color: colors.inkSoft, marginTop: 5, lineHeight: 1.5 }}>
+          Traído de la nube. FOREMAN guarda una copia: si el archivo cambia allá, esta revisión sigue igual.
+        </div>
+      )}
       <div style={{ fontSize: 10.5, color: colors.muted, margin: "5px 0 10px", lineHeight: 1.5 }}>
-        PDF, CAD, modelos o imágenes. Hasta {topeMb} MB. Acá va lo publicado: lo que se comparte, se aprueba o se manda a obra.
+        PDF, CAD, modelos, imágenes, Word o Excel. Hasta {topeMb} MB. El enlace tiene que ser de los que abre cualquiera que lo tenga. Acá va lo publicado: lo que se comparte, se aprueba o se manda a obra.
       </div>
 
       {esCad && (
@@ -172,10 +200,10 @@ export default function FormularioRevision({ lead, documento = null, documentos 
       )}
 
       <div style={{ display: "flex", gap: 6 }}>
-        <Button variant="primary" size="md" disabled={!!falta || !!ocupado} onClick={guardar}>
+        <Button variant="primary" size="md" disabled={!!falta || !!ocupado || trayendo} onClick={guardar}>
           {ocupado || (esNuevo ? "Guardar el documento" : `Subir la revisión ${revisionLimpia(revision) || ""}`)}
         </Button>
-        <Button variant="secondary" size="md" disabled={!!ocupado} onClick={onCancelar}>Cancelar</Button>
+        <Button variant="secondary" size="md" disabled={!!ocupado || trayendo} onClick={cancelar}>Cancelar</Button>
       </div>
     </div>
   );
