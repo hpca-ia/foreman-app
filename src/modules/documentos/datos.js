@@ -10,7 +10,7 @@
 import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
-import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos } from "./reglas";
+import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos, losQueSiguenALaDisciplina } from "./reglas";
 
 const BUCKET = "task-files";
 const CARPETA = "Documentos";
@@ -51,6 +51,29 @@ export async function agregarDisciplina({ codigo, nombre, orden }) {
 }
 
 /**
+ * Cambia quién ve una disciplina —la «carpeta»— y, con ella, los documentos
+ * que tiene adentro y que hasta ahora la seguían. Los que alguien marcó
+ * distinto a mano no se tocan. Lo hace el Director, que los ve todos.
+ * @returns null o el error
+ */
+async function restringirDisciplina(id, cargos) {
+  const nuevos = cargosLimpios(cargos);
+  const [d, docs] = await Promise.all([
+    supabase.from("documento_disciplinas").select("cargos").eq("id", id).single(),
+    supabase.from("documentos").select("id,disciplina_id,cargos").eq("disciplina_id", id),
+  ]);
+  if (d.error) return d.error.message;
+  const siguen = losQueSiguenALaDisciplina(docs.data || [], id, d.data?.cargos || []);
+  const { error } = await supabase.from("documento_disciplinas").update({ cargos: nuevos }).eq("id", id);
+  if (error) return error.message;
+  if (siguen.length) {
+    const r = await supabase.from("documentos").update({ cargos: nuevos, updated_at: new Date().toISOString() }).in("id", siguen);
+    if (r.error) return `La disciplina cambió, pero sus documentos no: ${r.error.message}`;
+  }
+  return null;
+}
+
+/**
  * Cambiarle el nombre a una disciplina, o apagarla. Apagada deja de ofrecerse
  * para los documentos nuevos; los que ya la tienen la conservan. El código no
  * se cambia: está adentro del código de cada documento.
@@ -58,8 +81,9 @@ export async function agregarDisciplina({ codigo, nombre, orden }) {
  */
 export async function corregirDisciplina(id, { nombre, activa, cargos }) {
   const cambio = {};
-  // Con qué cargos nacen los documentos de esta disciplina. No toca los que ya están.
-  if (cargos != null) cambio.cargos = cargosLimpios(cargos);
+  // Quién ve esta disciplina: vale para los documentos que vengan y para los
+  // que ya tiene adentro (abajo), salvo los marcados distinto a mano.
+  if (cargos != null) return restringirDisciplina(id, cargos);
   if (nombre != null) { if (!String(nombre).trim()) return "Falta el nombre de la disciplina."; cambio.nombre = String(nombre).trim(); }
   if (activa != null) cambio.activa = !!activa;
   const { error } = await supabase.from("documento_disciplinas").update(cambio).eq("id", id);

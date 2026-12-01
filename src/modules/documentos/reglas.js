@@ -271,6 +271,24 @@ export function cargosAlGuardar(cargos, miCargo, validos = null) {
   return [...lista, miCargo];
 }
 
+/** ¿Dos listas de cargos dicen lo mismo? El orden no importa. */
+export const mismosCargos = (a, b) => [...cargosLimpios(a)].sort().join() === [...cargosLimpios(b)].sort().join();
+
+/**
+ * Al cambiar quién ve una disciplina, qué documentos suyos cambian con ella:
+ * los que tenían lo mismo que la disciplina. El que se marcó distinto a mano
+ * —más abierto o más cerrado— se queda como está.
+ *
+ * Hernán, 1/12/2026: «todo el equipo puede ver todo excepto las carpetas o
+ * archivos restringidos, que en ese caso se escoge quién sí los puede ver».
+ * Restringir la carpeta restringe lo que tiene adentro, no solo lo que venga.
+ *
+ * @returns los ids de los documentos que siguen a la disciplina
+ */
+export function losQueSiguenALaDisciplina(documentos = [], disciplinaId, cargosDeAntes = []) {
+  return documentos.filter(d => d.disciplina_id === disciplinaId && mismosCargos(d.cargos, cargosDeAntes)).map(d => d.id);
+}
+
 /** «Todo el equipo» o «Solo Gerente de Proyecto y Arquitecto». */
 export function quienLoVeDice(cargos, etiquetas = {}) {
   const lista = cargosLimpios(cargos).map(c => etiquetas[c] || c);

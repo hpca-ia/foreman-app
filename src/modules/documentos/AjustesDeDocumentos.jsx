@@ -98,8 +98,8 @@ export default function AjustesDeDocumentos({ organizacion, disciplinas = [], on
           </div>
           {abierta === d.id && (
             <div style={{ padding: "4px 10px 10px 72px" }}>
-              <QuienLoVe cargos={d.cargos} disabled={ocupado} nombre={`los documentos nuevos de ${d.codigo}`} onChange={cargos => hacer(() => corregirDisciplina(d.id, { cargos }))} />
-              <div style={{ fontSize: 11, color: colors.muted, marginTop: 5, lineHeight: 1.5 }}>Vale para lo que se suba desde ahora. Los documentos que ya están no cambian: cada uno se corrige en su ficha.</div>
+              <QuienLoVe cargos={d.cargos} disabled={ocupado} nombre={`todo lo de ${d.codigo}`} onChange={cargos => hacer(() => corregirDisciplina(d.id, { cargos }))} />
+              <div style={{ fontSize: 11, color: colors.muted, marginTop: 5, lineHeight: 1.5 }}>Vale para todos los documentos de {d.codigo}: los que ya están y los que se suban. Si a alguno le marcaste otra cosa en su ficha, ese se queda como lo dejaste.</div>
             </div>
           )}
           </div>

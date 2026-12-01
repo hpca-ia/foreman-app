@@ -141,7 +141,7 @@ export default function FormularioRevision({ lead, documento = null, documentos 
           )}
           {!!cargosLimpios(disciplina?.cargos).length && (
             <div className="nace-restringido" style={{ fontSize: 11.5, color: colors.warning, marginTop: -4, marginBottom: 10, lineHeight: 1.5 }}>
-              Los documentos de {disciplina.codigo} nacen restringidos: {quienLoVeDice(disciplina.cargos, ETIQUETAS).toLowerCase()} (y el Director). Se cambia después, en «Corregir».
+              {disciplina.codigo} está restringida: la ve {quienLoVeDice(disciplina.cargos, ETIQUETAS).toLowerCase()} (y el Director).
             </div>
           )}
           <label style={{ display: "block", marginBottom: 10 }}>

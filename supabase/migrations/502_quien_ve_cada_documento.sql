@@ -7,9 +7,11 @@
 -- decir todo el equipo, que es lo normal: planos, detalles, especificaciones.
 -- El Director lo ve siempre.
 --
--- La disciplina también tiene su lista: es la que se le pone al documento
--- cuando nace sin una propia. Así «PRE · Presupuestos» puede nacer restringida
--- y nadie tiene que acordarse de marcar cada archivo.
+-- La disciplina —la «carpeta»— también tiene su lista: es la que se le pone al
+-- documento cuando nace sin una propia, y cuando el Director la cambia, la app
+-- se la cambia también a los documentos que ya tiene adentro (datos.js). Así
+-- «PRE · Presupuestos» queda restringida entera y nadie tiene que acordarse de
+-- marcar cada archivo.
 --
 -- ES EL PRIMER CANDADO DE VERDAD DEL CDE. Hasta acá las tablas de Documentos
 -- usaban la regla del resto de FOREMAN («equipo foreman»: entra cualquiera con

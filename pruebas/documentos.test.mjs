@@ -614,3 +614,19 @@ test("la 503 no le abre nada a quien no tiene sesión, y un comentario no se cor
   // Desde la app nadie escribe un comentario haciéndose pasar por alguien de afuera.
   assert.match(sql, /with check \(acceso_id is null and exists/);
 });
+
+test("restringir la carpeta restringe lo que tiene adentro, menos lo marcado distinto a mano", async () => {
+  const { losQueSiguenALaDisciplina, mismosCargos } = await import("../src/modules/documentos/reglas.js");
+  const documentos = [
+    { id: 1, disciplina_id: 5, cargos: [] },
+    { id: 2, disciplina_id: 5, cargos: ["gerente"] },      // marcado a mano: más cerrado que su carpeta
+    { id: 3, disciplina_id: 5, cargos: null },
+    { id: 4, disciplina_id: 6, cargos: [] },               // otra carpeta
+  ];
+  // La carpeta 5 estaba abierta: cambian los que estaban abiertos como ella.
+  assert.deepEqual(losQueSiguenALaDisciplina(documentos, 5, []), [1, 3]);
+  // Si la carpeta estaba en «gerente», al cambiarla cambia el que la seguía.
+  assert.deepEqual(losQueSiguenALaDisciplina(documentos, 5, ["gerente"]), [2]);
+  assert.equal(mismosCargos(["arquitecto", "gerente"], ["gerente", "arquitecto", "owner"]), true);
+  assert.equal(mismosCargos([], ["gerente"]), false);
+});
