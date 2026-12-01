@@ -41,3 +41,17 @@ test("la franja dice lo que es, no tapa los toques, cambia el título y no se po
   assert.equal(window.document.querySelectorAll("#franja-de-pruebas").length, 1);
   assert.equal(window.document.title, "PRUEBAS · FOREMAN");
 });
+
+test("refrescar la base de pruebas: en producción solo lee, escribe solo en pruebas y todo junto o nada", () => {
+  const r = codigoDe("../scripts/refrescar-pruebas.sh");
+  // Los seguros, antes de tocar nada.
+  assert.match(r, /\[\[ "\$PROD" == \*qxoincfvscvbqvoxamdi\* \]\]/);
+  assert.match(r, /\[\[ "\$TEST" == \*kmjvowggbuvukzskyopz\* \]\]/);
+  assert.match(r, /\[\[ "\$TEST" != \*qxoincfvscvbqvoxamdi\* \]\]/);
+  // A producción solo se le pide pg_dump y lecturas.
+  assert.doesNotMatch(r, /psql" "\$PROD" (?!-Atc "set default_transaction_read_only = on)/);
+  assert.match(r, /psql" "\$TEST" -v ON_ERROR_STOP=1 --single-transaction/);
+  // La copia con datos reales no queda en la computadora.
+  assert.match(r, /trap 'rm -rf "\$TMP"' EXIT/);
+  assert.match(codigoDe("../package.json"), /"refrescar-pruebas": "bash scripts\/refrescar-pruebas\.sh"/);
+});
