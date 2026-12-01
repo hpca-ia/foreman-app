@@ -4,7 +4,7 @@
 -- proveedores y externos por direcciones de prueba en la copia (montos y datos
 -- de obra intactos). Que el bloqueo de envíos siga, pero como segundo candado».
 --
--- Lo corre scripts/refrescar-pruebas.sh DENTRO de la misma transacción que
+-- Lo corre scripts/refrescar-base.sh, para las dos bases, DENTRO de la misma transacción que
 -- carga la copia: en la base de pruebas los contactos reales no se ven nunca,
 -- ni un segundo. Si algo falla, se deshace todo y queda como estaba.
 --

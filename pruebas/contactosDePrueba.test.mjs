@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 const codigo = r => readFileSync(new URL(r, import.meta.url), "utf8");
-const sh = codigo("../scripts/refrescar-pruebas.sh");
+const sh = codigo("../scripts/refrescar-base.sh");
 const sql = codigo("../scripts/contactos-de-prueba.sql");
 
 test("el reemplazo va en la misma transacción que la copia, antes de que se vea nada", () => {
@@ -37,13 +37,14 @@ test("con trabajo del CDE sin publicar no se refresca: se mira antes de copiar y
   assert.ok(antes > 0 && antes < copia, "antes de leer producción");
   assert.ok(adentro > 0 && adentro < vaciar && vaciar < copia, "lo primero de la transacción, antes de vaciar");
   assert.equal((sh.match(/\$SIN_PUBLICAR/g) || []).length, 2, "las dos veces, la misma regla");
+  assert.match(sh, /if \[\[ "\$CUIDAR_CDE" == "si" \]\]; then cat <<SQL/);
   assert.match(sh, /version::numeric >= 500/);
 });
 
 test("si entra algo nuevo en producción mientras copia, lo dice y termina bien", () => {
   const desde = sh.indexOf('if [[ "$A" == "$B" ]]; then');
   const tramo = sh.slice(desde);
-  const correr = (a, b) => spawnSync("bash", ["-c", `set -euo pipefail; A='${a}'; B='${b}'; FILAS=1; INICIO=0; ${tramo}`], { encoding: "utf8" });
+  const correr = (a, b) => spawnSync("bash", ["-c", `set -euo pipefail; CUAL=admin; NOMBRE=x; A='${a}'; B='${b}'; FILAS=1; INICIO=0; ${tramo}`], { encoding: "utf8" });
   const distinto = correr("leads=12,obras=3,tasks=5", "leads=11,obras=2,tasks=5");
   assert.equal(distinto.status, 0, distinto.stderr);
   assert.match(distinto.stdout, /producción: obras=3/);

@@ -1,0 +1,286 @@
+// Dos bases de pruebas, una para ADMIN y otra para el CDE (Hernán, 1/12/2026:
+// «quiero que los dos trabajen en paralelo, de forma independiente»).
+//
+// Lo que cuidan: ninguna vista previa usa producción ni la base del otro chat,
+// aunque falte una variable o esté mal cargada; la llave de una base no viaja
+// a la otra; y cada refresco escribe en una sola.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+import { BASES, PRODUCCION, SIN_BASE, baseDeVistaPrevia, cualBase, direccionDe, esDePruebas, esRamaDelCde } from "../src/lib/ambiente.js";
+import { CARAS, ponerFranjaDePruebas } from "../src/lib/franjaDePruebas.js";
+
+const codigo = r => readFileSync(new URL(r, import.meta.url), "utf8");
+const raiz = fileURLToPath(new URL("..", import.meta.url));
+const ADMIN = "https://kmjvowggbuvukzskyopz.supabase.co";
+
+/** ambiente.js con un identificador inventado del CDE, como va a estar cuando exista. */
+const conCde = async (ref = "abcdefghijklmnopqrst") => {
+  const c = codigo("../src/lib/ambiente.js").replace(/(cde: \{ nombre: "foreman-cde", ref: )"[a-z]*"/, `$1"${ref}"`);
+  return { ref, url: `https://${ref}.supabase.co`, ...await import(`data:text/javascript,${encodeURIComponent(c)}`) };
+};
+
+test("la pantalla, el servidor y los comandos tienen los mismos identificadores", () => {
+  assert.equal(codigo("../api/_ambiente.js"), codigo("../src/lib/ambiente.js"));
+  const sh = codigo("../scripts/bases.sh");
+  const ref = n => sh.match(new RegExp(`^${n}="([a-z]*)"$`, "m"))?.[1];
+  assert.equal(`https://${ref("REF_PRODUCCION")}.supabase.co`, PRODUCCION);
+  assert.equal(ref("REF_ADMIN"), BASES.admin.ref);
+  assert.equal(ref("REF_CDE"), BASES.cde.ref);
+  const refs = [ref("REF_PRODUCCION"), BASES.admin.ref, BASES.cde.ref].filter(Boolean);
+  assert.equal(new Set(refs).size, refs.length, "las tres son distintas");
+});
+
+test("la rama cde y sus hijas son del CDE; las demás, de ADMIN", () => {
+  for (const r of ["cde", "cde-documentos", "cde-1b"]) assert.equal(esRamaDelCde(r), true, r);
+  for (const r of ["main", "pruebas", "dos-bases", "cdelta", "mi-cde", "cde_x", "CDE", "cde-", "", undefined, null]) assert.equal(esRamaDelCde(r), false, String(r));
+});
+
+test("cada rama usa su base, y ninguna otra", async () => {
+  const c = await conCde();
+  const variables = { url: ADMIN, llave: "llave-admin", llaveCde: "llave-cde" };
+  for (const rama of ["cde", "cde-documentos"]) {
+    assert.deepEqual(c.baseDeVistaPrevia({ rama, ...variables }), { url: c.url, llave: "llave-cde" }, rama);
+  }
+  for (const rama of ["pruebas", "dos-bases", undefined]) {
+    assert.deepEqual(c.baseDeVistaPrevia({ rama, ...variables }), { url: ADMIN, llave: "llave-admin" }, String(rama));
+  }
+  assert.equal(c.cualBase(c.url), "cde");
+  assert.equal(c.esDePruebas(c.url), true);
+});
+
+test("si falta algo o está mal, se queda sin base: ni producción, ni la del otro, ni la llave del otro", async () => {
+  const c = await conCde();
+  const casos = [
+    { rama: "cde", url: ADMIN, llave: "llave-admin", llaveCde: "" },
+    { rama: "cde-x", url: PRODUCCION, llave: "llave-admin", llaveCde: undefined },
+    { rama: "pruebas", url: "", llave: "", llaveCde: "llave-cde" },
+    { rama: "pruebas", url: PRODUCCION, llave: "llave", llaveCde: "llave-cde" },
+    { rama: "pruebas", url: c.url, llave: "llave-cde", llaveCde: "llave-cde" },
+    { rama: "pruebas", url: ADMIN + ".otro.com", llave: "llave" },
+    { rama: "pruebas", url: ADMIN, llave: "  ", llaveCde: "llave-cde" },
+  ];
+  for (const caso of casos) {
+    const b = c.baseDeVistaPrevia(caso);
+    assert.equal(b.url, SIN_BASE, JSON.stringify(caso));
+    assert.equal(b.llave, "");
+    assert.ok(b.falta, "dice por qué");
+  }
+  // Mientras foreman-cde no exista, el CDE no usa ninguna, aunque tenga llave.
+  if (!BASES.cde.ref) {
+    assert.equal(baseDeVistaPrevia({ rama: "cde", url: ADMIN, llave: "a", llaveCde: "b" }).url, SIN_BASE);
+    assert.equal(direccionDe("cde"), SIN_BASE);
+  }
+});
+
+test("una base vacía no se confunde con ninguna, y el bloqueo de envíos cubre las dos", async () => {
+  assert.equal(cualBase(""), "otra");
+  assert.equal(cualBase(SIN_BASE), "otra");
+  assert.equal(cualBase(`${PRODUCCION}/`), "produccion");
+  assert.equal(esDePruebas(PRODUCCION), false);
+  assert.equal(esDePruebas(`${ADMIN}/`), true);
+  const { noSaleNada } = await import("../api/_vistaPrevia.js");
+  assert.equal(noSaleNada({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "cde" }), true);
+  assert.equal(noSaleNada({ SUPABASE_URL: ADMIN }), true);
+  assert.equal(noSaleNada({ SUPABASE_URL: PRODUCCION }), false);
+  if (BASES.cde.ref) assert.equal(noSaleNada({ SUPABASE_URL: direccionDe("cde") }), true);
+  assert.match(codigo("../api/_vistaPrevia.js"), /return esDePruebas\(env\.SUPABASE_URL\)/);
+});
+
+test("el servidor: la dirección y la llave salen juntas, y nadie más lee la llave", () => {
+  for (const f of readdirSync(new URL("../api", import.meta.url)).filter(x => x.endsWith(".js") && x !== "_supabase.js")) {
+    assert.ok(!codigo(`../api/${f}`).includes("process.env.SUPABASE_SECRET_KEY"), f);
+  }
+  const correr = env => {
+    const r = spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e",
+      'const { SUPABASE_URL, llaveSecreta, configurado } = await import("./api/_supabase.js"); console.log(JSON.stringify([SUPABASE_URL, llaveSecreta(), configurado()]));'],
+      { cwd: raiz, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const v = { SUPABASE_URL: ADMIN, SUPABASE_SECRET_KEY: "admin" };
+  assert.deepEqual(correr({ ...v, VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "pruebas" }), [ADMIN, "admin", true]);
+  assert.deepEqual(correr({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "pruebas", SUPABASE_SECRET_KEY: "prod" }), [SIN_BASE, "", false]);
+  assert.deepEqual(correr({ ...v, VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "cde" }), [SIN_BASE, "", false], "sin su llave, el CDE no usa la de ADMIN");
+  // Production, igual que siempre.
+  assert.deepEqual(correr({ VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main", SUPABASE_SECRET_KEY: "prod" }), [PRODUCCION, "prod", true]);
+  assert.deepEqual(correr({ SUPABASE_SECRET_KEY: "x" }), [PRODUCCION, "x", true]);
+});
+
+test("la pantalla elige igual, y fuera de una vista previa no cambia", () => {
+  const s = codigo("../src/lib/supabase.js");
+  assert.match(s, /process\.env\.REACT_APP_ENTORNO === "preview"\s+\? baseDeVistaPrevia\(\{/);
+  assert.match(s, /rama: process\.env\.REACT_APP_RAMA/);
+  assert.match(s, /llaveCde: process\.env\.REACT_APP_SUPABASE_KEY_CDE/);
+  assert.match(s, /export const SUPABASE_URL = deVistaPrevia \? deVistaPrevia\.url : usarDeAfuera \? deAfuera : PRODUCCION;/);
+  const { build, prebuild } = JSON.parse(codigo("../package.json")).scripts;
+  assert.match(build, /REACT_APP_RAMA="\$\{VERCEL_GIT_COMMIT_REF:-\}"/);
+  assert.equal(prebuild, "node scripts/version.mjs && node scripts/base-del-build.mjs");
+});
+
+test("una vista previa sin su base no se arma, y dice qué falta; producción ni lo mira", () => {
+  const armar = env => spawnSync(process.execPath, ["scripts/base-del-build.mjs"], { cwd: raiz, encoding: "utf8", env: { PATH: process.env.PATH, ...env } });
+  const bien = { SUPABASE_URL: ADMIN, SUPABASE_SECRET_KEY: "s", REACT_APP_SUPABASE_URL: ADMIN, REACT_APP_SUPABASE_KEY: "p" };
+  let r = armar({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "pruebas", ...bien });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /«pruebas» con la base foreman-pruebas/);
+  r = armar({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "pruebas", ...bien, SUPABASE_SECRET_KEY: "" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /para el servidor, falta la llave de foreman-pruebas/);
+  assert.doesNotMatch(r.stderr, /para la pantalla/);
+  r = armar({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "cde-x", ...bien });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /«cde-x» va con la base foreman-cde/);
+  for (const env of [{ VERCEL_ENV: "production" }, {}]) assert.equal(armar(env).status, 0);
+});
+
+test("la franja dice cuál es, con su color, su nombre y su ícono", () => {
+  const ver = cual => {
+    const { window } = new JSDOM('<!doctype html><head><title>FOREMAN</title><link rel="icon" href="/iconos/foreman-32.png"><link rel="apple-touch-icon" href="/iconos/foreman-180.png"><link rel="manifest" href="/manifest.json"></head><body></body>');
+    const d = window.document, f = ponerFranjaDePruebas(cual, d);
+    return { texto: f.textContent, titulo: d.title, color: d.querySelector('meta[name="theme-color"]').content,
+      nombre: d.querySelector('meta[name="apple-mobile-web-app-title"]').content, icono: d.querySelector('link[rel="icon"]').getAttribute("href"),
+      manifiesto: d.querySelector('link[rel="manifest"]').getAttribute("href") };
+  };
+  assert.deepEqual(ver("admin"), { texto: CARAS.admin.texto, titulo: "PRUEBAS ADMIN · FOREMAN", color: "#B45309", nombre: "PRUEBAS", icono: "/iconos/pruebas-32.png", manifiesto: "/manifest-pruebas.json" });
+  assert.deepEqual(ver("cde"), { texto: CARAS.cde.texto, titulo: "PRUEBAS CDE · FOREMAN", color: "#6D28D9", nombre: "PRUEBAS CDE", icono: "/iconos/pruebas-cde-32.png", manifiesto: "/manifest-pruebas-cde.json" });
+  assert.match(CARAS.admin.texto, /^BASE DE PRUEBAS · ADMIN/);
+  assert.match(CARAS.cde.texto, /^BASE DE PRUEBAS · CDE/);
+  // Una copia sin su base no dice que es de pruebas.
+  assert.equal(ver("otra").texto, CARAS.otra.texto);
+  assert.doesNotMatch(CARAS.otra.texto, /BASE DE PRUEBAS/);
+  assert.match(codigo("../src/index.js"), /if \(esBaseDePruebas\) ponerFranjaDePruebas\(baseActual\);/);
+  for (const n of ["32", "180", "192", "512", "512-maskable"]) {
+    assert.ok(existsSync(new URL(`../public/iconos/pruebas-cde-${n}.png`, import.meta.url)), n);
+  }
+  const m = JSON.parse(codigo("../public/manifest-pruebas-cde.json"));
+  assert.equal(m.short_name, "PRUEBAS CDE");
+  for (const i of m.icons) assert.match(i.src, /^\/iconos\/pruebas-cde-/);
+});
+
+// ── El refresco, de verdad, con programas de mentira ──────────────────────
+//
+// Corre el comando entero en carpetas temporales. psql, pg_dump, brew y npm son
+// de mentira: anotan a qué base los llamaron, y ninguno usa la red.
+
+const PROD_REF = "qxoincfvscvbqvoxamdi", ADMIN_REF = BASES.admin.ref, CDE_REF = "abcdefghijklmnopqrst";
+const con = ref => `postgresql://postgres.${ref}:clave@aws.pooler.supabase.com:5432/postgres`;
+
+function escenario({ admin = {}, cde = {}, refCde = CDE_REF, hay = "ninguna", falla = "" } = {}) {
+  const d = mkdtempSync(join(tmpdir(), "dos-bases-"));
+  const A = join(d, "foreman-app"), C = join(d, "foreman-cde"), B = join(d, "bin"), L = join(d, "libpq", "bin");
+  for (const x of [A, C, B, L]) mkdirSync(x, { recursive: true });
+  cpSync(join(raiz, "scripts"), join(A, "scripts"), { recursive: true });
+  const bases = join(A, "scripts", "bases.sh");
+  writeFileSync(bases, readFileSync(bases, "utf8").replace(/^REF_CDE=.*$/m, `REF_CDE="${refCde}"`));
+  const env = o => Object.entries(o).map(([k, v]) => `${k}=${v}\n`).join("");
+  writeFileSync(join(A, ".env.local"), env({ DATABASE_URL: con(PROD_REF), DATABASE_URL_PRUEBAS: con(ADMIN_REF), ...admin }));
+  writeFileSync(join(C, ".env.local"), env({ DATABASE_URL: con(CDE_REF), ...cde }));
+  writeFileSync(join(C, "package.json"), '{ "scripts": { "cde-en-pruebas": "x" } }');
+  const registro = join(d, "registro"), sql = join(d, "sql");
+  writeFileSync(registro, "");
+  const programa = (ruta, texto) => writeFileSync(ruta, `#!/bin/bash\n${texto}\n`, { mode: 0o755 });
+  const anotar = n => `case "$*" in *${PROD_REF}*) b=PROD;; *${ADMIN_REF}*) b=ADMIN;; *${CDE_REF}*) b=CDE;; *) b=ninguna;; esac`;
+  programa(join(B, "brew"), `echo "${join(d, "libpq")}"`);
+  programa(join(B, "git"), `printf 'worktree ${A}\\nbranch refs/heads/main\\n\\nworktree ${C}\\nbranch refs/heads/cde\\n'`);
+  programa(join(B, "npm"), `case "$DATABASE_URL" in *${PROD_REF}*) b=PROD;; *${ADMIN_REF}*) b=ADMIN;; *${CDE_REF}*) b=CDE;; *) b=ninguna;; esac; echo "npm $* $b $(basename "$PWD")" >> "${registro}"`);
+  programa(join(L, "pg_dump"), `${anotar()}; echo "pg_dump $b" >> "${registro}"; echo "select 'copia';"`);
+  programa(join(L, "psql"), `${anotar()}
+for a in "$@"; do f="$s"; s="$a"; [ "$f" = "-f" ] && archivo="$a"; done
+if [ -n "$archivo" ]; then echo "ESCRIBE $b" >> "${registro}"; cp "$archivo" "${sql}"; ${falla === "carga" ? 'echo "ERROR: x" >&2; exit 3' : 'echo "NOTICE: CONTACTOS total: 1 filas"'}; exit 0; fi
+echo "lee $b" >> "${registro}"
+case "$*" in *"'ninguna'"*foreman_migraciones*) echo "${hay}";; *foreman_migraciones*) echo "";; *) echo "tasks=5";; esac`);
+  return {
+    correr: (...args) => {
+      const r = spawnSync("bash", [join(A, "scripts", "refrescar-base.sh"), ...args], { cwd: A, encoding: "utf8", env: { PATH: `${B}:${process.env.PATH}`, TMPDIR: d, HOME: d } });
+      return { codigo: r.status, dijo: r.stdout + r.stderr, registro: readFileSync(registro, "utf8"), sql: existsSync(sql) ? readFileSync(sql, "utf8") : "" };
+    },
+    limpiar: () => rmSync(d, { recursive: true, force: true }),
+  };
+}
+const probar = (op, hacer) => { const e = escenario(op); try { hacer(e); } finally { e.limpiar(); } };
+const escribio = r => [...r.registro.matchAll(/^ESCRIBE (\w+)$/gm)].map(m => m[1]);
+
+test("refrescar-cde escribe solo en foreman-cde, reemplaza los contactos y vuelve a correr lo del CDE", () => probar({}, e => {
+  const r = e.correr("cde");
+  assert.equal(r.codigo, 0, r.dijo);
+  assert.deepEqual(escribio(r), ["CDE"]);
+  assert.doesNotMatch(r.registro, /ADMIN/, "foreman-pruebas ni se lee");
+  assert.match(r.registro, /^npm run -s cde-en-pruebas CDE foreman-cde$/m, "con la conexión de su base, en su carpeta");
+  assert.ok(r.registro.indexOf("ESCRIBE CDE") < r.registro.indexOf("npm run"), "primero la copia");
+  assert.match(r.sql, /contactos_propios/);
+  assert.match(r.sql, /insert into storage\.buckets/);
+  assert.ok(r.sql.indexOf("select 'copia'") < r.sql.indexOf("contactos_propios"));
+  assert.ok(r.sql.indexOf("contactos_propios") < r.sql.indexOf("alter publication"));
+}));
+
+test("refrescar-pruebas escribe solo en foreman-pruebas y no corre nada del CDE", () => probar({}, e => {
+  const r = e.correr("admin");
+  assert.equal(r.codigo, 0, r.dijo);
+  assert.deepEqual(escribio(r), ["ADMIN"]);
+  assert.doesNotMatch(r.registro, /CDE|npm/);
+  assert.match(r.sql, /lock table public\.foreman_migraciones/);
+  assert.match(r.sql, /contactos_propios/);
+  assert.doesNotMatch(r.sql, /storage\.buckets/);
+}));
+
+test("si en la base de ADMIN quedó algo del CDE, no la toca, salvo con --sacar-cde", () => {
+  probar({ hay: "500, 501" }, e => {
+    const r = e.correr("admin");
+    assert.equal(r.codigo, 1);
+    assert.match(r.dijo, /migraciones 500, 501/);
+    assert.deepEqual(escribio(r), []);
+    assert.doesNotMatch(r.registro, /pg_dump/);
+  });
+  probar({ hay: "500, 501" }, e => {
+    const r = e.correr("admin", "--sacar-cde");
+    assert.equal(r.codigo, 0, r.dijo);
+    assert.deepEqual(escribio(r), ["ADMIN"]);
+  });
+});
+
+test("con una conexión cruzada, de producción o que falta, no lee ni escribe nada", () => {
+  const malos = [
+    [{ cde: { DATABASE_URL: con(ADMIN_REF) } }, "cde"],
+    [{ cde: { DATABASE_URL: con(PROD_REF) } }, "cde"],
+    [{ cde: { DATABASE_URL: "" } }, "cde"],
+    [{ cde: { DATABASE_URL: con(CDE_REF).replace("clave", PROD_REF) } }, "cde"],
+    [{ admin: { DATABASE_URL_PRUEBAS: con(CDE_REF) } }, "admin"],
+    [{ admin: { DATABASE_URL_PRUEBAS: con(PROD_REF) } }, "admin"],
+    [{ admin: { DATABASE_URL_PRUEBAS: "" } }, "admin"],
+    [{ admin: { DATABASE_URL: con(ADMIN_REF) } }, "cde"],
+    [{ refCde: "" }, "cde"],
+    [{}, "cde", "--sacar-cde"],
+    [{}, "otra"],
+    [{}],
+  ];
+  for (const [op, ...args] of malos) {
+    probar(op, e => {
+      const r = e.correr(...args);
+      assert.equal(r.codigo, 1, JSON.stringify([op, args]));
+      assert.equal(r.registro, "", JSON.stringify([op, args]));
+    });
+  }
+});
+
+test("si la carga falla, no corre las migraciones del CDE y dice que quedó como estaba", () => probar({ falla: "carga" }, e => {
+  const r = e.correr("cde");
+  assert.equal(r.codigo, 1);
+  assert.match(r.dijo, /la base quedó como estaba/);
+  assert.doesNotMatch(r.registro, /npm/);
+}));
+
+test("los comandos: cada uno con su base, y migrar-pruebas no puede ir a producción", () => {
+  const s = JSON.parse(codigo("../package.json")).scripts;
+  assert.equal(s["refrescar-pruebas"], "bash scripts/refrescar-base.sh admin");
+  assert.equal(s["refrescar-cde"], "bash scripts/refrescar-base.sh cde");
+  assert.equal(s["migrar-pruebas"], "bash scripts/migrar-pruebas.sh");
+  const m = codigo("../scripts/migrar-pruebas.sh");
+  const seguro = m.indexOf('[[ "$URL" == *"postgres.$REF_ADMIN:"* && "$URL" != *"$REF_PRODUCCION"* ]]');
+  assert.ok(seguro > 0 && seguro < m.indexOf("exec node"));
+});

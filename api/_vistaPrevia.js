@@ -9,14 +9,17 @@
 // servidor se fija dónde está: Vercel dice si es una vista previa
 // (VERCEL_ENV), y la dirección de la base dice si es la de pruebas.
 
-export const PRODUCCION = "https://qxoincfvscvbqvoxamdi.supabase.co";
-// La base de pruebas, foreman-pruebas: una copia de los datos reales.
-export const PRUEBAS = "kmjvowggbuvukzskyopz";
+// Desde el 1/12/2026 hay dos bases de pruebas, la de ADMIN y la del CDE, las
+// dos copias de los datos reales: frena igual en cualquiera de las dos.
+
+import { PRODUCCION, esDePruebas } from "./_ambiente.js";
+
+export { PRODUCCION };
 
 export const MOTIVO = "Es una vista previa o la base de pruebas: no se manda nada de verdad.";
 
 /** ¿Hay que frenar todo lo que sale hacia afuera (correo, WhatsApp)? */
 export function noSaleNada(env = process.env) {
   if (env.VERCEL_ENV === "preview") return true;
-  return String(env.SUPABASE_URL || "").includes(PRUEBAS);
+  return esDePruebas(env.SUPABASE_URL);
 }
