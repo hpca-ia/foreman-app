@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, lazy, Suspense } from "react";
-import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Files, Settings, Lock, ExternalLink, MessageSquare } from "lucide-react";
+import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Files, Settings, Lock, ExternalLink, MessageSquare, Inbox } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga } from "./reglas";
 import { descargarArchivo } from "../../lib/archivos";
-import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, SIN_CDE } from "./datos";
+import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, recibidosEnEspera, SIN_CDE } from "./datos";
 import FichaDocumento, { EstadoDeRevision } from "./FichaDocumento";
 import FormularioRevision from "./FormularioRevision";
 
@@ -14,6 +14,7 @@ import FormularioRevision from "./FormularioRevision";
 const CargaEnLote = lazy(() => import("./CargaEnLote"));
 const AjustesDeDocumentos = lazy(() => import("./AjustesDeDocumentos"));
 const AccesosExternos = lazy(() => import("./AccesosExternos"));
+const Recibidos = lazy(() => import("./Recibidos"));
 
 // DOCUMENTOS: lo publicado de cada proyecto, con sus revisiones.
 //
@@ -49,6 +50,8 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   const [ajustes, setAjustes] = useState(false);
   const [externos, setExternos] = useState(false);
   const [comentados, setComentados] = useState({});
+  const [recibidos, setRecibidos] = useState(false);
+  const [enEspera, setEnEspera] = useState(0);
   const [busca, setBusca] = useState("");
   const [estado, setEstado] = useState("");
 
@@ -76,11 +79,12 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
     setDocumentos(d.documentos);
     setSigla(d.sigla);
     setAprobaciones(a);
-    const [minis, cuenta] = await Promise.all([enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)), cuentaDeComentarios(d.documentos.map(x => x.id))]);
+    const [minis, cuenta, esperan] = await Promise.all([enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)), cuentaDeComentarios(d.documentos.map(x => x.id)), recibidosEnEspera(leadId)]);
     setMiniaturas(minis);
     setComentados(cuenta);
+    setEnEspera(esperan);
   }, [leadId]);
-  useEffect(() => { setAbierto(null); setNuevo(false); setVarios(false); setExternos(false); setAviso(""); cargar(); }, [cargar]);
+  useEffect(() => { setAbierto(null); setNuevo(false); setVarios(false); setExternos(false); setRecibidos(false); setAviso(""); cargar(); }, [cargar]);
 
   // Los ajustes valen para toda la oficina: los cambia solo el Director.
   const esDirector = currentUser?.role === "owner";
@@ -154,6 +158,13 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
               onListo={async id => { setNuevo(false); await cargar(); setAbierto(id); }} />
           )}
 
+          {recibidos && (
+            <Suspense fallback={null}>
+              <Recibidos lead={lead} documentos={documentos} disciplinas={config.disciplinas} sigla={sigla} siglaPropuesta={siglaDe(lead.nombre)}
+                esquema={esquema} quien={currentUser} onCambio={cargar} onCerrar={() => setRecibidos(false)} />
+            </Suspense>
+          )}
+
           {externos && (
             <Suspense fallback={null}>
               <AccesosExternos lead={lead} documentos={documentos} disciplinas={config.disciplinas} quien={currentUser} onCerrar={() => setExternos(false)} />
@@ -173,6 +184,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
             {ORDEN_DE_ESTADOS.map(e => chip(e, ESTADOS[e].dice, cuenta[e]))}
             {editable && !nuevo && !varios && (
               <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                {!recibidos && !!enEspera && <Button variant="outline" size="md" onClick={() => setRecibidos(true)} style={{ borderColor: colors.warning, color: colors.warning }}><Inbox size={14} /> Recibidos · {enEspera}</Button>}
                 {!externos && <Button variant="outline" size="md" onClick={() => setExternos(true)}><ExternalLink size={14} /> Externos</Button>}
                 <Button variant="outline" size="md" onClick={() => setVarios(true)}><Files size={14} /> Subir varios</Button>
                 <Button variant="primary" size="md" onClick={() => setNuevo(true)}><Plus size={14} /> Documento nuevo</Button>

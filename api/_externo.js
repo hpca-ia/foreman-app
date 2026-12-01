@@ -14,6 +14,14 @@
 // POST { llave, que: "ver" }
 // POST { llave, que: "archivo", documentoId, cual: "original" | "pdf", bajar }
 // POST { llave, que: "comentar", documentoId, texto }
+// POST { llave, que: "subir-permiso", nombre, tamano }          → { ruta, token }
+// POST { llave, que: "subir-listo", ruta, documentoId?, titulo?, nota, nombre, tamano }
+//
+// SUBIR (migración 504). El archivo no pasa por acá —Vercel no deja recibir más
+// de 4,5 MB—: el servidor le da al externo un permiso de un solo uso para una
+// ruta que eligió el servidor, el navegador sube directo al depósito, y después
+// avisa que terminó. Recién ahí queda anotado en Recibidos, donde espera a que
+// alguien del equipo lo acepte.
 
 import { rest, deposito, configurado, SUPABASE_URL } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
@@ -50,9 +58,15 @@ export function revisionQueSale(documento, revisiones = []) {
  * Lo que ve el externo, armado. Sin red: para poder probarlo.
  * Ni rutas de archivo, ni huellas, ni quién subió qué, ni comentarios internos.
  */
-export function loQueVe({ acceso, proyecto, documentos = [], revisiones = [], archivos = [], disciplinas = [], comentarios = [], miniaturas = {} }) {
+export function loQueVe({ acceso, proyecto, documentos = [], revisiones = [], archivos = [], disciplinas = [], comentarios = [], miniaturas = {}, recibidos = [], topeMb = TOPE_DE_FABRICA_MB }) {
   const archivo = id => archivos.find(a => a.id === id) || null;
   return {
+    topeMb,
+    // Lo que subió y en qué quedó: esperando, aceptado o devuelto con su motivo.
+    subidos: recibidos.map(r => ({
+      id: r.id, documentoId: r.documento_id, de: documentos.find(d => d.id === r.documento_id)?.codigo || r.titulo || "Documento nuevo",
+      nombre: r.nombre, tamano: r.tamano, nota: r.nota || "", estado: r.estado, motivo: r.motivo || "", fecha: r.created_at,
+    })),
     quien: { nombre: acceso.nombre, empresa: acceso.empresa || "", vence_el: acceso.vence_el || null, puede_subir: !!acceso.puede_subir },
     proyecto: proyecto?.nombre || "",
     documentos: documentos.map(d => {
@@ -75,6 +89,21 @@ export function loQueVe({ acceso, proyecto, documentos = [], revisiones = [], ar
   };
 }
 
+const MB = 1024 * 1024;
+const TOPE_DE_FABRICA_MB = 50;
+// Cuánto puede tener esperando un mismo enlace: para que no llene el depósito.
+const RECIBIDOS_EN_ESPERA = 40;
+
+/** Dónde sube un externo: una carpeta propia de su enlace. La ruta la arma el servidor. */
+export function rutaDeRecibido(leadId, accesoId, nombre, ahora = Date.now()) {
+  const limpio = String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]/g, "_").replace(/^\.+/, "").slice(-80) || "archivo";
+  return `proyecto-${leadId}/documentos/recibidos/${accesoId}/${ahora}-${limpio}`;
+}
+
+/** ¿Esta ruta es de la carpeta de este enlace? Lo que avisa que subió tiene que ser suyo. */
+export const esRutaDeEsteAcceso = (ruta, acceso) =>
+  typeof ruta === "string" && !ruta.includes("..") && new RegExp(`^proyecto-${acceso.lead_id}/documentos/recibidos/${acceso.id}/\\d{10,}-[\\w.-]{1,80}$`).test(ruta);
+
 /** Enlaces temporales a archivos del depósito: { [ruta]: enlace }. */
 async function firmar(rutas, segundos) {
   const limpias = [...new Set(rutas.filter(Boolean))];
@@ -85,6 +114,11 @@ async function firmar(rutas, segundos) {
 }
 
 const enLista = ids => `in.(${ids.join(",")})`;
+
+async function topeDeLaOrganizacion() {
+  const [o] = await json(await rest("organizaciones?select=tope_archivo_mb&order=id&limit=1"));
+  return Number(o?.tope_archivo_mb) > 0 ? Number(o.tope_archivo_mb) : TOPE_DE_FABRICA_MB;
+}
 
 /** Todo lo de un acceso: sus documentos elegidos y lo que cuelga de ellos. */
 async function cargar(acceso) {
@@ -100,7 +134,8 @@ async function cargar(acceso) {
     docIds.length ? json(await rest(`documento_comentarios?documento_id=${enLista(docIds)}&interno=eq.false&select=id,documento_id,revision,texto,autor_nombre,acceso_id,interno,created_at`)) : [],
     json(await rest("documento_disciplinas?select=id,codigo,nombre")),
   ]);
-  return { proyecto: proyectos[0] || null, documentos, revisiones, comentarios, disciplinas };
+  const recibidos = await json(await rest(`documento_recibidos?acceso_id=eq.${acceso.id}&select=id,documento_id,titulo,nota,nombre,tamano,estado,motivo,created_at&order=created_at.desc&limit=60`));
+  return { proyecto: proyectos[0] || null, documentos, revisiones, comentarios, disciplinas, recibidos };
 }
 
 export default async function handler(req, res) {
@@ -128,7 +163,64 @@ export default async function handler(req, res) {
       anotar({ que: "abrio" }),
       rest(`documento_accesos?id=eq.${acceso.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ultima_apertura_at: new Date().toISOString() }) }),
     ]);
-    return res.status(200).json(loQueVe({ acceso, ...todo, archivos, miniaturas }));
+    return res.status(200).json(loQueVe({ acceso, ...todo, archivos, miniaturas, topeMb: await topeDeLaOrganizacion() }));
+  }
+
+  // ── Subir ──
+  if (que === "subir-permiso" || que === "subir-listo") {
+    if (!acceso.puede_subir) return res.status(403).json({ error: "Este enlace es solo para ver. Pedile a quien te lo mandó que te deje subir archivos." });
+    const topeMb = await topeDeLaOrganizacion();
+    const tamano = Number(req.body?.tamano) || 0;
+    const nombre = String(req.body?.nombre || "").trim().slice(0, 200);
+    if (!nombre || !(tamano > 0)) return res.status(400).json({ error: "Falta el archivo." });
+    if (tamano > topeMb * MB) return res.status(400).json({ error: `El archivo pesa ${(tamano / MB).toFixed(1).replace(".", ",")} MB y el tope es ${topeMb} MB.` });
+
+    if (que === "subir-permiso") {
+      if (todo.recibidos.filter(r => r.estado === "recibido").length >= RECIBIDOS_EN_ESPERA) {
+        return res.status(429).json({ error: "Ya subiste muchos archivos que todavía no se revisaron. Esperá a que el equipo los revise." });
+      }
+      const ruta = rutaDeRecibido(acceso.lead_id, acceso.id, nombre);
+      const r = await deposito(`object/upload/sign/${DEPOSITO}/${ruta.split("/").map(encodeURIComponent).join("/")}`, { method: "POST", body: "{}" });
+      const permiso = r.ok ? await r.json().catch(() => null) : null;
+      let token = "";
+      try { token = new URL(permiso?.url || "", "https://x").searchParams.get("token") || ""; } catch { /* sin permiso */ }
+      if (!token) return res.status(502).json({ error: "FOREMAN no pudo preparar la subida. Probá de nuevo." });
+      return res.status(200).json({ ruta, token });
+    }
+
+    // «subir-listo»: la ruta tiene que ser de su carpeta, y el archivo tiene que estar.
+    const ruta = req.body?.ruta;
+    if (!esRutaDeEsteAcceso(ruta, acceso)) return res.status(400).json({ error: "Ese archivo no es de este enlace." });
+    if (todo.recibidos.length && (await json(await rest(`documento_recibidos?storage_path=eq.${encodeURIComponent(ruta)}&select=id`))).length) {
+      return res.status(200).json({ ok: true });   // ya estaba anotado: se tocó dos veces
+    }
+    if (!Object.values(await firmar([ruta], 60))[0]) return res.status(400).json({ error: "El archivo no terminó de subir. Probá de nuevo." });
+    const documentoId = Number(req.body?.documentoId) || null;
+    const documento = documentoId ? todo.documentos.find(d => d.id === documentoId) : null;
+    if (documentoId && !documento) return res.status(404).json({ error: "Ese documento no está entre los que te compartieron." });
+    const titulo = documento ? null : String(req.body?.titulo || "").trim().slice(0, 200);
+    if (!documento && !titulo) return res.status(400).json({ error: "Falta decir qué es el archivo." });
+    const autor = [acceso.nombre, acceso.empresa].filter(Boolean).join(" · ");
+    const nota = String(req.body?.nota || "").trim().slice(0, 2000) || null;
+    const r = await rest("documento_recibidos", { method: "POST", headers: { Prefer: "return=representation" },
+      body: JSON.stringify({ lead_id: acceso.lead_id, acceso_id: acceso.id, de_nombre: autor, documento_id: documento?.id ?? null, titulo, nota, storage_path: ruta, nombre, tamano }) });
+    if (!r.ok) return res.status(502).json({ error: "El archivo subió, pero no se pudo anotar. Probá de nuevo." });
+    const [fila] = await r.json().catch(() => [{}]);
+    if (acceso.creado_por) {
+      const [quien] = await json(await rest(`usuarios?id=eq.${acceso.creado_por}&select=email,activo`));
+      if (quien?.email && quien.activo !== false) {
+        await enviarCorreo({
+          to: [String(quien.email).trim().toLowerCase()],
+          subject: `${todo.proyecto?.nombre || "Documentos"} · ${acceso.nombre} subió ${documento ? `una actualización de ${documento.codigo}` : "un documento"}`,
+          html: plantilla({ titulo: "Documentos · Recibidos", subtitulo: todo.proyecto?.nombre,
+            cuerpo: `<p style="margin:0 0 10px"><strong>${esc(autor)}</strong> subió <strong>${esc(nombre)}</strong>${documento ? ` como actualización de <strong>${esc(documento.codigo)}</strong> · ${esc(documento.titulo)}` : `: ${esc(titulo)}`}.</p>
+              ${nota ? `<div style="margin:0 0 12px;padding:10px 12px;background:#F9FAFB;border-radius:6px;white-space:pre-wrap">${esc(nota)}</div>` : ""}
+              <p style="margin:0;color:#6B7280;font-size:12.5px">Está en FOREMAN, en Documentos → Recibidos. No reemplaza nada hasta que alguien lo acepte.</p>`,
+            pie: "Correo automático de FOREMAN · HCA Studio." }),
+        }).catch(() => {});
+      }
+    }
+    return res.status(200).json({ ok: true, subido: { id: fila?.id, documentoId: documento?.id ?? null, de: documento?.codigo || titulo, nombre, tamano, nota: nota || "", estado: "recibido", motivo: "", fecha: fila?.created_at || new Date().toISOString() } });
   }
 
   // De acá en más todo es sobre UN documento, y tiene que ser de los suyos.

@@ -5,7 +5,7 @@ import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
 import { estadoDelAcceso, fechaEn, porDisciplina } from "./reglas";
-import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVencimiento, enlaceDelExterno } from "./datos";
+import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVencimiento, cambiarPuedeSubir, enlaceDelExterno } from "./datos";
 
 // LOS DE AFUERA: a quién se le dio un enlace en este proyecto, y qué ve.
 //
@@ -104,7 +104,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
         <Button variant="secondary" size="sm" onClick={onCerrar}>Cerrar</Button>
       </div>
       <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 11, lineHeight: 1.5 }}>
-        Consultores y contratistas entran con un enlace propio, sin cuenta. Ven solo los documentos que les elijas —la revisión vigente, cuando está compartida o aprobada—, los descargan y los comentan.
+        Consultores y contratistas entran con un enlace propio, sin cuenta. Ven solo los documentos que les elijas —la revisión vigente, cuando está compartida o aprobada—, los descargan y los comentan. Si los dejás, también suben archivos, que llegan a Recibidos.
       </div>
 
       {cargando && <div style={{ fontSize: 12, color: colors.muted, padding: "8px 0" }}>Cargando…</div>}
@@ -120,6 +120,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
                   {a.elegidos.length === 1 ? "Ve 1 documento" : `Ve ${a.elegidos.length} documentos`}
                   {a.ultima_apertura_at ? ` · lo abrió por última vez el ${fechaHora(a.ultima_apertura_at)}` : " · todavía no lo abrió"}
                   {a.descargas ? ` · ${a.descargas} ${a.descargas === 1 ? "descarga" : "descargas"}` : ""}
+                  {a.puede_subir ? " · puede subir archivos" : ""}
                 </div>
               </div>
               <Badge color={TONO[estado.tono]}>{estado.dice}</Badge>
@@ -134,6 +135,10 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
                   <label style={{ fontSize: 11, color: colors.inkSoft }}>Vale hasta
                     <input aria-label={`Vencimiento de ${a.nombre}`} type="date" defaultValue={a.vence_el || ""} disabled={ocupado}
                       onChange={e => hacer(() => cambiarVencimiento(a.id, e.target.value))} style={{ ...inputStyle, width: 150, display: "block", marginTop: 3, padding: "5px 8px" }} />
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 12, color: colors.ink, cursor: "pointer", paddingBottom: 6 }}>
+                    <input type="checkbox" aria-label={`${a.nombre} puede subir`} checked={!!a.puede_subir} disabled={ocupado} onChange={e => hacer(() => cambiarPuedeSubir(a.id, e.target.checked))} />
+                    Puede subir archivos
                   </label>
                   <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => cortar(a)} style={{ marginLeft: "auto" }}><Ban size={12} /> Cortar el enlace</Button>
                 </div>
@@ -155,15 +160,19 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
             <label style={{ width: 160 }}><span style={etiqueta}>Vale hasta</span>
               <input aria-label="Vencimiento" type="date" value={nuevo.venceEl} onChange={e => setNuevo(v => ({ ...v, venceEl: e.target.value }))} style={inputStyle} /></label>
           </div>
-          <span style={etiqueta}>¿Qué documentos ve?</span>
+          <span style={etiqueta}>¿Qué documentos ve? (puede ser ninguno, si el enlace es solo para que entregue)</span>
           {elegir(nuevo.documentoIds, ids => setNuevo(v => ({ ...v, documentoIds: ids })))}
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: colors.ink, cursor: "pointer", marginTop: 9 }}>
+            <input type="checkbox" aria-label="Puede subir archivos" checked={!!nuevo.puedeSubir} onChange={e => setNuevo(v => ({ ...v, puedeSubir: e.target.checked }))} />
+            Puede subir archivos: actualizaciones de lo que ve, o documentos nuevos. Llegan a Recibidos y no reemplazan nada hasta que alguien los acepte.
+          </label>
           <div style={{ display: "flex", gap: 6, marginTop: 9 }}>
             <Button variant="primary" size="md" disabled={ocupado || !nuevo.nombre.trim()} onClick={crear}>{ocupado ? "Creando…" : "Crear el enlace"}</Button>
             <Button variant="secondary" size="md" disabled={ocupado} onClick={() => setNuevo(null)}>Cancelar</Button>
           </div>
         </div>
       ) : (
-        <Button variant="outline" size="md" onClick={() => { setAviso(""); setNuevo({ nombre: "", empresa: "", email: "", venceEl: fechaEn(30), documentoIds: [] }); }}><Plus size={13} /> Darle acceso a un externo</Button>
+        <Button variant="outline" size="md" onClick={() => { setAviso(""); setNuevo({ nombre: "", empresa: "", email: "", venceEl: fechaEn(30), documentoIds: [], puedeSubir: false }); }}><Plus size={13} /> Darle acceso a un externo</Button>
       )}
 
       {aviso && <div role="alert" style={{ fontSize: 11.5, color: colors.warning, marginTop: 9, lineHeight: 1.5 }}>{aviso}</div>}

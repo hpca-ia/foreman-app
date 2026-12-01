@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
-import { Download, Eye, FileText, Box, Image as Foto, MessageSquare, Send } from "lucide-react";
+import { Download, Eye, FileText, Box, Image as Foto, MessageSquare, Send, Upload } from "lucide-react";
+import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
-import { ESTADOS, EMISIONES, pesoDice } from "./reglas";
+import { ESTADOS, EMISIONES, pesoDice, porQueNoEntra } from "./reglas";
 
 // LA PÁGINA DE ALGUIEN DE AFUERA: un consultor, un contratista.
 //
@@ -28,6 +29,13 @@ async function pedir(llave, cuerpo) {
   }
 }
 
+// En qué quedó lo que subió el externo.
+const SUBIDO = {
+  recibido: { dice: "Esperando revisión", color: colors.warning },
+  aceptado: { dice: "Aceptado", color: colors.success },
+  devuelto: { dice: "Devuelto", color: colors.danger },
+};
+
 const boton = { background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "7px 11px", fontSize: 12.5, fontWeight: 600, color: colors.ink, cursor: "pointer", fontFamily: colors.font, display: "inline-flex", alignItems: "center", gap: 6 };
 
 export default function PortalExterno({ token }) {
@@ -37,6 +45,10 @@ export default function PortalExterno({ token }) {
   const [abriendo, setAbriendo] = useState(null);
   const [textos, setTextos] = useState({});
   const [enviando, setEnviando] = useState(null);
+
+  // Subir: { [documentoId | "nuevo"]: { archivo, nota, titulo } } y cuál está subiendo.
+  const [subidas, setSubidas] = useState({});
+  const [subiendo, setSubiendo] = useState(null);
 
   const cargar = useCallback(async () => {
     const d = await pedir(token, { que: "ver" });
@@ -82,6 +94,62 @@ export default function PortalExterno({ token }) {
     setDatos(v => ({ ...v, documentos: v.documentos.map(x => (x.id === documento.id ? { ...x, comentarios: [...x.comentarios, d.comentario] } : x)) }));
   }
 
+  const ponerSubida = (clave, cambio) => setSubidas(v => ({ ...v, [clave]: cambio ? { nota: "", titulo: "", archivo: null, ...v[clave], ...cambio } : undefined }));
+
+  // Subir un archivo: una actualización de `documento`, o uno nuevo si no hay documento.
+  // El archivo va directo al depósito con un permiso de un solo uso que da el
+  // servidor; después se le avisa que terminó, y queda en Recibidos.
+  async function subir(documento) {
+    const clave = documento ? documento.id : "nuevo";
+    const s = subidas[clave];
+    if (!s?.archivo || subiendo) return;
+    const donde = documento || { id: "nuevo" };
+    if (!documento && !s.titulo.trim()) { avisar(donde, "Falta decir qué es el archivo."); return; }
+    const noEntra = porQueNoEntra(s.archivo, datos.topeMb);
+    if (noEntra) { avisar(donde, noEntra); return; }
+    avisar(donde, ""); setSubiendo(clave);
+    const comun = { nombre: s.archivo.name, tamano: s.archivo.size };
+    const permiso = await pedir(token, { que: "subir-permiso", ...comun });
+    if (permiso.error) { setSubiendo(null); avisar(donde, permiso.error); return; }
+    const { error } = await supabase.storage.from("task-files").uploadToSignedUrl(permiso.ruta, permiso.token, s.archivo);
+    if (error) { setSubiendo(null); avisar(donde, "El archivo no terminó de subir. Revisá la conexión y probá de nuevo."); return; }
+    const listo = await pedir(token, { que: "subir-listo", ruta: permiso.ruta, documentoId: documento?.id ?? null, titulo: s.titulo, nota: s.nota, ...comun });
+    setSubiendo(null);
+    if (listo.error) { avisar(donde, listo.error); return; }
+    ponerSubida(clave, null);
+    if (listo.subido) setDatos(v => ({ ...v, subidos: [listo.subido, ...(v.subidos || [])] }));
+    avisar(donde, "Listo, subió. El equipo lo revisa y te avisa: mientras tanto, la revisión vigente no cambia.");
+  }
+
+  // La cajita para elegir el archivo y escribir la nota.
+  const cajaDeSubida = (documento) => {
+    const clave = documento ? documento.id : "nuevo";
+    const s = subidas[clave];
+    if (!s) return null;
+    return (
+      <div className="caja-de-subida" style={{ background: colors.bg, borderRadius: 8, padding: 10, marginTop: 10 }}>
+        {!documento && (
+          <input aria-label="Qué es el archivo" value={s.titulo} onChange={e => ponerSubida(clave, { titulo: e.target.value })} placeholder="¿Qué es? «Memoria de cálculo», «Detalle de anclajes»…"
+            style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "8px 10px", fontSize: 13, fontFamily: colors.font, marginBottom: 7 }} />
+        )}
+        <label style={{ ...boton, width: "100%", boxSizing: "border-box", justifyContent: "center", borderStyle: "dashed", padding: "10px" }}>
+          <Upload size={14} /> {s.archivo ? `${s.archivo.name} · ${pesoDice(s.archivo.size)}` : "Elegir el archivo"}
+          <input aria-label={`Archivo para ${documento?.codigo || "un documento nuevo"}`} type="file" style={{ display: "none" }}
+            onChange={e => { const f = e.target.files?.[0] || null; e.target.value = ""; if (f) ponerSubida(clave, { archivo: f }); }} />
+        </label>
+        <textarea aria-label={`Nota para ${documento?.codigo || "un documento nuevo"}`} rows={2} value={s.nota} onChange={e => ponerSubida(clave, { nota: e.target.value })} maxLength={2000}
+          placeholder="¿Qué cambió o qué es? (opcional)" style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "8px 10px", fontSize: 13, fontFamily: colors.font, resize: "vertical", marginTop: 7 }} />
+        <div style={{ display: "flex", gap: 6, marginTop: 7, alignItems: "center", flexWrap: "wrap" }}>
+          <button style={{ ...boton, background: colors.brand, color: "#fff", border: "none", opacity: s.archivo && !subiendo ? 1 : 0.5 }} disabled={!s.archivo || !!subiendo} onClick={() => subir(documento)}>
+            <Upload size={13} /> {subiendo === clave ? "Subiendo…" : "Subir"}
+          </button>
+          <button style={boton} disabled={!!subiendo} onClick={() => ponerSubida(clave, null)}>Cancelar</button>
+          <span style={{ fontSize: 11, color: colors.muted }}>Hasta {datos.topeMb} MB. No reemplaza nada hasta que el equipo lo acepte.</span>
+        </div>
+      </div>
+    );
+  };
+
   const marco = hijo => (
     <div style={{ minHeight: "100vh", background: colors.bg, fontFamily: colors.font, padding: "22px 14px 50px" }}>
       <div style={{ maxWidth: 760, margin: "0 auto" }}>
@@ -103,7 +171,7 @@ export default function PortalExterno({ token }) {
       </div>
 
       {!datos.documentos.length && (
-        <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 22, fontSize: 13, color: colors.muted, textAlign: "center" }}>Todavía no te compartieron ningún documento.</div>
+        <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 22, fontSize: 13, color: colors.muted, textAlign: "center" }}>{datos.quien.puede_subir ? "Todavía no te compartieron ningún documento para ver. Podés subir los tuyos acá abajo." : "Todavía no te compartieron ningún documento."}</div>
       )}
 
       {datos.documentos.map(d => {
@@ -133,13 +201,19 @@ export default function PortalExterno({ token }) {
                       )}
                       <button style={boton} disabled={!!abriendo} onClick={() => abrir(d, "original", true)}><Download size={13} /> {abriendo === `${d.id}-original-b` ? "Descargando…" : r.tienePdf ? "Descargar el original" : "Descargar"}</button>
                       {r.tienePdf && <button style={boton} disabled={!!abriendo} onClick={() => abrir(d, "pdf", true)}><Download size={13} /> {abriendo === `${d.id}-pdf-b` ? "Descargando…" : "Descargar el PDF"}</button>}
+                      {datos.quien.puede_subir && !subidas[d.id] && <button style={boton} onClick={() => ponerSubida(d.id, {})}><Upload size={13} /> Subir una actualización</button>}
                     </div>
                   </>
                 ) : (
-                  <div style={{ fontSize: 12.5, color: colors.muted, marginTop: 7 }}>Todavía no tiene una revisión compartida.</div>
+                  <>
+                    <div style={{ fontSize: 12.5, color: colors.muted, marginTop: 7 }}>Todavía no tiene una revisión compartida.</div>
+                    {datos.quien.puede_subir && !subidas[d.id] && <button style={{ ...boton, marginTop: 8 }} onClick={() => ponerSubida(d.id, {})}><Upload size={13} /> Subir una actualización</button>}
+                  </>
                 )}
               </div>
             </div>
+
+            {cajaDeSubida(d)}
 
             {avisos[d.id] && <div role="alert" style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "8px 11px", marginTop: 10, lineHeight: 1.5 }}>{avisos[d.id]}</div>}
 
@@ -168,6 +242,29 @@ export default function PortalExterno({ token }) {
           </div>
         );
       })}
+
+      {datos.quien.puede_subir && (
+        <div className="subir-nuevo" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 12 }}>
+          <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink }}>¿Tenés otro documento para entregar?</div>
+          <div style={{ fontSize: 12, color: colors.muted, margin: "2px 0 9px", lineHeight: 1.5 }}>Subilo acá. El equipo lo recibe, lo revisa y le pone su código.</div>
+          {!subidas.nuevo && <button style={boton} onClick={() => ponerSubida("nuevo", {})}><Upload size={13} /> Subir un documento nuevo</button>}
+          {cajaDeSubida(null)}
+          {avisos.nuevo && <div role="alert" style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "8px 11px", marginTop: 10, lineHeight: 1.5 }}>{avisos.nuevo}</div>}
+        </div>
+      )}
+
+      {!!(datos.subidos || []).length && (
+        <div className="lo-que-subiste" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 12 }}>
+          <div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, marginBottom: 6 }}>LO QUE SUBISTE</div>
+          {datos.subidos.map(x => (
+            <div key={x.id} className="subido" style={{ padding: "7px 0", borderTop: `1px solid ${colors.neutralSoft}`, fontSize: 12.5, color: colors.ink, lineHeight: 1.5 }}>
+              <b>{x.de}</b> · {x.nombre}{x.tamano ? ` · ${pesoDice(x.tamano)}` : ""} · <span style={{ color: SUBIDO[x.estado]?.color, fontWeight: 600 }}>{SUBIDO[x.estado]?.dice || x.estado}</span>
+              <span style={{ color: colors.muted }}> · {fechaHora(x.fecha)}</span>
+              {x.estado === "devuelto" && x.motivo && <div style={{ color: colors.danger }}>Motivo: {x.motivo}</div>}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div style={{ fontSize: 11, color: colors.muted, marginTop: 18, lineHeight: 1.6 }}>
         Se muestra siempre la revisión vigente de cada documento. Lo que comentes lo ve el equipo del proyecto y quienes tengan acceso a ese mismo documento.

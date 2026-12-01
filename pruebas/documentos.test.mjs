@@ -630,3 +630,36 @@ test("restringir la carpeta restringe lo que tiene adentro, menos lo marcado dis
   assert.equal(mismosCargos(["arquitecto", "gerente"], ["gerente", "arquitecto", "owner"]), true);
   assert.equal(mismosCargos([], ["gerente"]), false);
 });
+
+test("el externo sube a una carpeta propia de su enlace, y solo se anota lo que está ahí", async () => {
+  const { rutaDeRecibido, esRutaDeEsteAcceso, loQueVe } = await import("../api/_externo.js");
+  const acceso = { id: 5, lead_id: 40, nombre: "Ing. Pérez" };
+  const ruta = rutaDeRecibido(40, 5, "Cimentación rev C.pdf", 1700000000000);
+  assert.equal(ruta, "proyecto-40/documentos/recibidos/5/1700000000000-Cimentacion_rev_C.pdf");
+  assert.equal(esRutaDeEsteAcceso(ruta, acceso), true);
+  assert.ok(!rutaDeRecibido(40, 5, "../../../otro.pdf", 1).includes("/.."));
+  for (const mala of [
+    "proyecto-40/documentos/recibidos/6/1700000000000-a.pdf",          // la carpeta de otro enlace
+    "proyecto-41/documentos/recibidos/5/1700000000000-a.pdf",          // otro proyecto
+    "proyecto-40/documentos/7/rev-B-1700000000000-planta.pdf",         // una revisión de verdad
+    "proyecto-40/documentos/recibidos/5/../../7/1700000000000-a.pdf",  // salirse de la carpeta
+    "proyecto-40/documentos/recibidos/5/1700000000000-a.pdf?x=1", "", null, 5,
+  ]) assert.equal(esRutaDeEsteAcceso(mala, acceso), false, String(mala));
+  // En su página ve lo que subió y en qué quedó, sin la ruta.
+  const ve = loQueVe({ acceso, proyecto: { nombre: "RES BG" }, documentos: [{ id: 8, codigo: "RBG-EST-101", titulo: "Cimentación" }],
+    recibidos: [{ id: 1, documento_id: 8, nombre: "cim-C.pdf", tamano: 10, estado: "devuelto", motivo: "Falta la firma", storage_path: "secreto", created_at: "x" },
+      { id: 2, documento_id: null, titulo: "Memoria de cálculo", nombre: "memoria.pdf", tamano: 20, estado: "recibido", created_at: "y" }] });
+  assert.deepEqual(ve.subidos.map(x => [x.de, x.estado, x.motivo]), [["RBG-EST-101", "devuelto", "Falta la firma"], ["Memoria de cálculo", "recibido", ""]]);
+  assert.ok(!JSON.stringify(ve).includes("secreto"));
+});
+
+test("la 504: lo que sube un externo lo anota solo el servidor, y devolver pide el motivo", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/504_lo_que_sube_el_externo.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /to anon|to public/);
+  assert.doesNotMatch(sql, /on public\.documento_recibidos for (insert|delete|all)/);
+  assert.match(sql, /check \(estado <> 'devuelto' or length\(trim\(coalesce\(motivo, ''\)\)\) > 0\)/);
+  assert.match(sql, /organizacion_id bigint not null default public\.organizacion_actual\(\)/);
+  const externo = readFileSync(new URL("../api/_externo.js", import.meta.url), "utf8");
+  assert.match(externo, /if \(!acceso\.puede_subir\) return res\.status\(403\)/);
+  assert.match(externo, /if \(!esRutaDeEsteAcceso\(ruta, acceso\)\) return res\.status\(400\)/);
+});

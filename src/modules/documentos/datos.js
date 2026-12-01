@@ -201,17 +201,19 @@ async function subirAlProyecto({ lead, documento, revision, archivo, quien, sufi
     subido_por: quien?.id ?? null, subido_nombre: quien?.name || null,
   }).select("id,storage_path").single();
   if (error) {
-    await supabase.storage.from(BUCKET).remove([ruta]);
+    if (!archivo.traido?.conservar) await supabase.storage.from(BUCKET).remove([ruta]);
     return { error: `«${archivo.name}» no se pudo guardar: ${error.message}` };
   }
   return { fila: data };
 }
 
 /** Deshace una subida que no llegó a ser revisión: la fila y el archivo. */
-async function deshacerSubida(fila) {
+async function deshacerSubida(fila, conservar = false) {
   if (!fila) return;
   await supabase.from("proyecto_archivos").delete().eq("id", fila.id);
-  await supabase.storage.from(BUCKET).remove([fila.storage_path]);
+  // Lo que subió un externo no se saca del depósito aunque no llegue a ser
+  // revisión: sigue esperando en Recibidos.
+  if (!conservar) await supabase.storage.from(BUCKET).remove([fila.storage_path]);
 }
 
 /**
@@ -233,7 +235,7 @@ export async function subirRevision({ lead, documento, revision, emision, archiv
   let vista = { fila: null };
   if (pdfParaVer) {
     vista = await subirAlProyecto({ lead, documento, revision: rev, archivo: pdfParaVer, quien, sufijo: "vista", ahora });
-    if (vista.error) { await deshacerSubida(principal.fila); return { error: vista.error }; }
+    if (vista.error) { await deshacerSubida(principal.fila, !!archivo.traido?.conservar); return { error: vista.error }; }
   }
   // La miniatura es una ayuda: si no sube, la revisión entra igual, sin ella.
   let rutaMini = null;
@@ -250,7 +252,7 @@ export async function subirRevision({ lead, documento, revision, emision, archiv
   });
   if (error) {
     await deshacerSubida(vista.fila);
-    await deshacerSubida(principal.fila);
+    await deshacerSubida(principal.fila, !!archivo.traido?.conservar);
     if (rutaMini) await supabase.storage.from(BUCKET).remove([rutaMini]);
     return { error: /documento_revisiones_documento_id_revision_key|duplicate/i.test(error.message) ? `Este documento ya tiene una revisión ${rev}.` : error.message };
   }
@@ -432,11 +434,11 @@ export async function cargarAccesos(leadId) {
 }
 
 /** Un enlace nuevo para alguien de afuera, con los documentos que va a ver. @returns { acceso } o { error } */
-export async function crearAcceso({ lead, nombre, empresa = "", email = "", venceEl = null, documentoIds = [], quien = null }) {
+export async function crearAcceso({ lead, nombre, empresa = "", email = "", venceEl = null, documentoIds = [], puedeSubir = false, quien = null }) {
   if (!String(nombre || "").trim()) return { error: "Falta el nombre de la persona." };
   const { data, error } = await supabase.from("documento_accesos").insert({
     lead_id: lead.id, nombre: String(nombre).trim(), empresa: String(empresa).trim() || null, email: String(email).trim() || null,
-    token: nuevaLlave(), vence_el: venceEl || null, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
+    token: nuevaLlave(), vence_el: venceEl || null, puede_subir: !!puedeSubir, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
   }).select().single();
   if (error) return { error: falta(error) ? "Falta correr la migración 503 del CDE." : error.message };
   if (documentoIds.length) {
@@ -502,4 +504,59 @@ export async function cuentaDeComentarios(documentoIds = []) {
   const cuenta = {};
   (data || []).forEach(c => { cuenta[c.documento_id] = (cuenta[c.documento_id] || 0) + 1; });
   return cuenta;
+}
+
+// ── Recibidos: lo que suben los externos (migración 504) ──
+
+/** Dejar, o no, que un externo suba archivos con su enlace. @returns null o el error */
+export async function cambiarPuedeSubir(accesoId, puede) {
+  const { error } = await supabase.from("documento_accesos").update({ puede_subir: !!puede }).eq("id", accesoId);
+  return error ? error.message : null;
+}
+
+/** Lo que subieron los externos a un proyecto, lo más nuevo primero. */
+export async function cargarRecibidos(leadId) {
+  const { data, error } = await supabase.from("documento_recibidos").select("*").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(120);
+  if (error) return { recibidos: [], sinTablas: falta(error), error: error.message };
+  return { recibidos: data || [] };
+}
+
+/** Cuántos esperan revisión, para el botón de la lista. */
+export async function recibidosEnEspera(leadId) {
+  const { count } = await supabase.from("documento_recibidos").select("id", { count: "exact", head: true }).eq("lead_id", leadId).eq("estado", "recibido");
+  return count || 0;
+}
+
+/** El archivo de un recibido, con la forma de uno elegido: ya está en el depósito y de ahí no se saca. */
+export const archivoDeRecibido = recibido => ({ name: recibido.nombre, size: recibido.tamano || 0, traido: { ruta: recibido.storage_path, huella: null, conservar: true } });
+
+/**
+ * Aceptar lo que subió un externo: entra como revisión nueva de su documento,
+ * o como documento nuevo si era una propuesta. Recién acá reemplaza a la
+ * vigente. Si la revisión no entra, el recibido sigue esperando.
+ *
+ * @param documento  el documento que actualiza, o null si es uno nuevo
+ * @returns { documentoId } o { error }
+ */
+export async function aceptarRecibido({ recibido, lead, documento = null, revision, emision, codigo, titulo, disciplinaId = null, miniatura = null, quien = null }) {
+  const archivo = archivoDeRecibido(recibido);
+  const nota = [`Recibido de ${recibido.de_nombre || "un externo"}.`, recibido.nota].filter(Boolean).join(" ");
+  const comun = { lead, revision, emision, archivo, miniatura, nota, quien };
+  const r = documento ? await subirRevision({ ...comun, documento }) : await crearDocumento({ ...comun, codigo, titulo, disciplinaId });
+  if (r.error) return { error: r.error };
+  const documentoId = documento?.id ?? r.documento.id;
+  const { error } = await supabase.from("documento_recibidos").update({
+    estado: "aceptado", documento_id: documentoId, revision_id: r.revision?.id ?? null,
+    resuelto_por: quien?.id ?? null, resuelto_nombre: quien?.name || null, resuelto_at: new Date().toISOString(),
+  }).eq("id", recibido.id);
+  return error ? { documentoId, error: `La revisión entró, pero el recibido no quedó marcado: ${error.message}` } : { documentoId };
+}
+
+/** Devolverlo con un motivo, que el externo lee en su enlace. @returns null o el error */
+export async function devolverRecibido(recibido, motivo, quien) {
+  if (!String(motivo || "").trim()) return "Falta el motivo: es lo que va a leer quien lo subió.";
+  const { error } = await supabase.from("documento_recibidos").update({
+    estado: "devuelto", motivo: String(motivo).trim(), resuelto_por: quien?.id ?? null, resuelto_nombre: quien?.name || null, resuelto_at: new Date().toISOString(),
+  }).eq("id", recibido.id).eq("estado", "recibido");
+  return error ? error.message : null;
 }
