@@ -47,11 +47,20 @@ export function porQueNoSirve(acceso, hoy = hoyEnEcuador()) {
 /** La llave tiene forma de llave: letras y números, larga. Lo demás ni se busca. */
 export const esLlave = t => typeof t === "string" && /^[a-f0-9]{40,80}$/.test(t);
 
-/** La revisión que se le muestra: la vigente, y solo si ya salió de la oficina. */
+/**
+ * La revisión que se le muestra: la última que salió de la oficina (compartida
+ * o aprobada). Si después se subió otra que todavía está «En curso», el
+ * externo sigue viendo la última compartida: lo que está en preparación no sale.
+ */
 export function revisionQueSale(documento, revisiones = []) {
-  const suyas = revisiones.filter(r => r.documento_id === documento.id);
-  const vigente = suyas.find(r => r.id === documento.revision_vigente_id) || suyas.find(r => !r.reemplazada_at) || null;
-  return vigente && SE_COMPARTE.includes(vigente.estado) ? vigente : null;
+  return revisiones.filter(r => r.documento_id === documento.id && SE_COMPARTE.includes(r.estado))
+    .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) || (b.id || 0) - (a.id || 0))[0] || null;
+}
+
+/** ¿Hay una revisión más nueva que la que ve, todavía sin compartir? */
+export function hayOtraEnPreparacion(documento, revisiones = [], laQueSale = null) {
+  const vigente = revisiones.find(r => r.documento_id === documento.id && r.id === documento.revision_vigente_id) || revisiones.find(r => r.documento_id === documento.id && !r.reemplazada_at);
+  return !!vigente && !!laQueSale && vigente.id !== laQueSale.id && vigente.estado === "en_curso";
 }
 
 /**
@@ -80,6 +89,7 @@ export function loQueVe({ acceso, proyecto, documentos = [], revisiones = [], ar
           archivo: original ? { nombre: original.nombre, tamano: original.tamano, tipo: original.tipo } : null,
           tienePdf: !!r.vista_archivo_id,
           miniatura: miniaturas[r.id] || null,
+          otraEnPreparacion: hayOtraEnPreparacion(d, revisiones, r),
         } : null,
         comentarios: comentarios.filter(c => c.documento_id === d.id && !c.interno)
           .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))

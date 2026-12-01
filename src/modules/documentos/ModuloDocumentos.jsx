@@ -167,7 +167,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
 
           {externos && (
             <Suspense fallback={null}>
-              <AccesosExternos lead={lead} documentos={documentos} disciplinas={config.disciplinas} quien={currentUser} onCerrar={() => setExternos(false)} />
+              <AccesosExternos lead={lead} documentos={documentos} disciplinas={config.disciplinas} quien={currentUser} onCambio={cargar} onCerrar={() => setExternos(false)} />
             </Suspense>
           )}
 

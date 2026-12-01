@@ -194,6 +194,7 @@ export default function PortalExterno({ token }) {
                       <b>Rev. {r.revision}</b> · <span style={{ color: TONO[estado?.tono] || colors.inkSoft, fontWeight: 600 }}>{estado?.dice || r.estado}</span> · {EMISIONES[r.emision]?.corto} · {fecha(r.fecha)}
                     </div>
                     {r.nota && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 3, lineHeight: 1.5 }}>{r.nota}</div>}
+                    {r.otraEnPreparacion && <div style={{ fontSize: 12, color: colors.warning, marginTop: 3 }}>Hay una revisión más nueva en preparación. Esta es la última que se compartió.</div>}
                     <div style={{ fontSize: 11, color: colors.muted, marginTop: 3 }}>{r.archivo?.nombre}{r.archivo?.tamano ? ` · ${pesoDice(r.archivo.tamano)}` : ""}</div>
                     <div style={{ display: "flex", gap: 6, marginTop: 9, flexWrap: "wrap" }}>
                       {(r.tienePdf || ["pdf", "imagen"].includes(r.archivo?.tipo)) && (
@@ -206,7 +207,7 @@ export default function PortalExterno({ token }) {
                   </>
                 ) : (
                   <>
-                    <div style={{ fontSize: 12.5, color: colors.muted, marginTop: 7 }}>Todavía no tiene una revisión compartida.</div>
+                    <div style={{ fontSize: 12.5, color: colors.muted, marginTop: 7, lineHeight: 1.5 }}>El archivo todavía no está disponible: el equipo del proyecto lo está preparando. Podés dejar un comentario acá abajo.</div>
                     {datos.quien.puede_subir && !subidas[d.id] && <button style={{ ...boton, marginTop: 8 }} onClick={() => ponerSubida(d.id, {})}><Upload size={13} /> Subir una actualización</button>}
                   </>
                 )}

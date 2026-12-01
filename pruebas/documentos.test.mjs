@@ -552,12 +552,18 @@ test("el externo ve solo lo elegido que ya salió de la oficina, y sus comentari
     { id: 8, codigo: "RBG-EST-101", titulo: "Cimentación", disciplina_id: 2, revision_vigente_id: 12 },
   ];
   const revisiones = [
-    { id: 11, documento_id: 8, revision: "A", estado: "aprobado", reemplazada_at: "x", archivo_id: 100 },
+    { id: 11, documento_id: 8, revision: "A", estado: "aprobado", reemplazada_at: "x", archivo_id: 100, created_at: "2026-11-20T10:00:00Z" },
     { id: 12, documento_id: 8, revision: "B", estado: "compartido", archivo_id: 101, vista_archivo_id: 102, vista_previa: "p/mini.jpg", nota: "Se bajó el nivel", created_at: "2026-12-01T10:00:00Z" },
     { id: 22, documento_id: 9, revision: "A", estado: "en_curso", archivo_id: 103 },
   ];
   assert.equal(revisionQueSale(documentos[1], revisiones).revision, "B");
   assert.equal(revisionQueSale(documentos[0], revisiones), null, "lo que está en curso no sale");
+  // Si después se sube una C que sigue en curso, el externo sigue viendo la B, y se le dice que viene otra.
+  const conC = [...revisiones.map(r => (r.id === 12 ? { ...r, reemplazada_at: "x" } : r)), { id: 13, documento_id: 8, revision: "C", estado: "en_curso", created_at: "2026-12-05T10:00:00Z" }];
+  assert.equal(revisionQueSale({ ...documentos[1], revision_vigente_id: 13 }, conC).revision, "B");
+  const { hayOtraEnPreparacion } = await import("../api/_externo.js");
+  assert.equal(hayOtraEnPreparacion({ ...documentos[1], revision_vigente_id: 13 }, conC, conC.find(r => r.id === 12)), true);
+  assert.equal(hayOtraEnPreparacion(documentos[1], revisiones, revisiones.find(r => r.id === 12)), false);
   const ve = loQueVe({
     acceso, proyecto: { nombre: "RES BG" }, documentos, revisiones, disciplinas: [{ id: 2, codigo: "EST", nombre: "Estructura" }],
     archivos: [{ id: 101, nombre: "cim.dwg", tamano: 500, tipo: "cad", storage_path: "proyecto-40/documentos/8/secreto.dwg" }],
@@ -662,4 +668,18 @@ test("la 504: lo que sube un externo lo anota solo el servidor, y devolver pide 
   const externo = readFileSync(new URL("../api/_externo.js", import.meta.url), "utf8");
   assert.match(externo, /if \(!acceso\.puede_subir\) return res\.status\(403\)/);
   assert.match(externo, /if \(!esRutaDeEsteAcceso\(ruta, acceso\)\) return res\.status\(400\)/);
+});
+
+test("elegirle un documento a un externo es compartírselo: lo que está en curso pasa a compartido", async () => {
+  const { porCompartir, yaSalio } = await import("../src/modules/documentos/reglas.js");
+  const rev = (id, estado) => ({ id, estado });
+  const documentos = [
+    { id: 1, vigente: rev(10, "en_curso"), revisiones: [rev(10, "en_curso")] },                       // nunca se compartió
+    { id: 2, vigente: rev(21, "en_curso"), revisiones: [rev(21, "en_curso"), rev(20, "compartido")] }, // ya ve la anterior
+    { id: 3, vigente: rev(30, "aprobado"), revisiones: [rev(30, "aprobado")] },
+    { id: 4, vigente: rev(40, "en_curso"), revisiones: [rev(40, "en_curso")] },                       // no se le eligió
+    { id: 5, vigente: null, revisiones: [] },
+  ];
+  assert.deepEqual(porCompartir(documentos, [1, 2, 3, 5]).map(r => r.id), [10]);
+  assert.deepEqual([yaSalio(rev(1, "compartido")), yaSalio(rev(1, "aprobado")), yaSalio(rev(1, "en_curso")), yaSalio(rev(1, "archivado")), yaSalio(null)], [true, true, false, false, false]);
 });

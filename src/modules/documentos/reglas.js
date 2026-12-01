@@ -328,6 +328,21 @@ export function estadoDelAcceso(acceso, hoy) {
   return { vale: true, dice: vence ? `Vale hasta el ${vence.split("-").reverse().join("/")}` : "Sin vencimiento", tono: "success" };
 }
 
+/** Los estados en que una revisión ya salió de la oficina: es lo que ve un externo. */
+export const yaSalio = revision => ["compartido", "aprobado"].includes(revision?.estado);
+
+/**
+ * De los documentos que se le eligen a un externo, las revisiones que hay que
+ * compartir para que los vea: la vigente «En curso» de los que todavía no
+ * tienen ninguna compartida. Elegirle un documento a alguien de afuera ES
+ * compartírselo (Hernán, 1/12/2026: «compartí un link y… no puede ver archivos»).
+ * Si el documento ya tiene una compartida, se le sigue mostrando esa: la que
+ * está en preparación no se toca.
+ */
+export function porCompartir(documentos = [], elegidos = []) {
+  return documentos.filter(d => elegidos.includes(d.id) && d.vigente?.estado === "en_curso" && !(d.revisiones || []).some(yaSalio)).map(d => d.vigente);
+}
+
 /** La fecha de acá a tantos días, «2026-12-31», para proponer el vencimiento. */
 export function fechaEn(dias, desde = new Date()) {
   const f = new Date(desde.getTime() + dias * 86400000);

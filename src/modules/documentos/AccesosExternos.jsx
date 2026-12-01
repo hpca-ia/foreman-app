@@ -4,8 +4,8 @@ import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
-import { estadoDelAcceso, fechaEn, porDisciplina } from "./reglas";
-import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVencimiento, cambiarPuedeSubir, enlaceDelExterno } from "./datos";
+import { estadoDelAcceso, fechaEn, porDisciplina, porCompartir, yaSalio } from "./reglas";
+import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVencimiento, cambiarPuedeSubir, enlaceDelExterno, cambiarEstado } from "./datos";
 
 // LOS DE AFUERA: a quién se le dio un enlace en este proyecto, y qué ve.
 //
@@ -21,7 +21,7 @@ const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginB
 const TONO = { success: colors.success, warning: colors.warning, muted: colors.muted };
 const fechaHora = f => (f ? new Date(f).toLocaleString("es-EC", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
-export default function AccesosExternos({ lead, documentos = [], disciplinas = [], quien, onCerrar }) {
+export default function AccesosExternos({ lead, documentos = [], disciplinas = [], quien, onCambio, onCerrar }) {
   const [accesos, setAccesos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [nuevo, setNuevo] = useState(null);
@@ -53,17 +53,28 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
     return true;
   }
 
+  // Elegirle un documento a un externo es compartírselo: las revisiones que
+  // estaban «En curso» pasan a «Compartido», y queda en la historia de cada una.
+  async function compartirLoElegido(ids) {
+    const pendientes = porCompartir(documentos, ids);
+    for (const r of pendientes) await cambiarEstado(r, "compartido", quien);
+    if (pendientes.length) await onCambio?.();
+  }
+
   async function crear() {
     if (ocupado) return;
     setOcupado(true); setAviso("");
     const r = await crearAcceso({ lead, ...nuevo, quien });
+    if (r.acceso) await compartirLoElegido(nuevo.documentoIds);
     setOcupado(false);
     if (r.error) setAviso(r.error);
     if (r.acceso) { setNuevo(null); await cargar(); abrir({ ...r.acceso, elegidos: r.acceso.elegidos || [] }); }
   }
 
   const abrir = a => { setAbierto(a.id); setMarcados(a.elegidos); };
-  const guardarElegidos = async a => { if (await hacer(() => elegirDocumentos(a.id, a.elegidos, marcados))) setAbierto(null); };
+  const guardarElegidos = async a => {
+    if (await hacer(async () => { const e = await elegirDocumentos(a.id, a.elegidos, marcados); if (!e) await compartirLoElegido(marcados); return e; })) setAbierto(null);
+  };
 
   async function copiar(a) {
     const enlace = enlaceDelExterno(a);
@@ -82,13 +93,15 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
             {g.disciplina ? `${g.disciplina.codigo} · ${g.disciplina.nombre.toUpperCase()}` : "SIN DISCIPLINA"}
           </div>
           {g.documentos.map(d => {
-            const sale = d.vigente && ["compartido", "aprobado"].includes(d.vigente.estado);
+            const sale = (d.revisiones || []).some(yaSalio);
+            const sinArchivo = !d.vigente;
             return (
               <label key={d.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 10px", fontSize: 12.5, color: colors.ink, cursor: "pointer" }}>
                 <input type="checkbox" aria-label={`Ve ${d.codigo}`} checked={lista.includes(d.id)} onChange={e => poner(e.target.checked ? [...lista, d.id] : lista.filter(x => x !== d.id))} />
                 <b style={{ color: colors.brand, fontSize: 11.5 }}>{d.codigo}</b>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.titulo}</span>
-                {!sale && <span style={{ fontSize: 10.5, color: colors.warning, whiteSpace: "nowrap" }}>todavía no la ve: falta compartirla</span>}
+                {!sale && !sinArchivo && lista.includes(d.id) && <span style={{ fontSize: 10.5, color: colors.brand, whiteSpace: "nowrap" }}>pasa a Compartido al guardar</span>}
+                {!sale && !sinArchivo && !lista.includes(d.id) && <span style={{ fontSize: 10.5, color: colors.muted, whiteSpace: "nowrap" }}>En curso</span>}
               </label>
             );
           })}
@@ -104,7 +117,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
         <Button variant="secondary" size="sm" onClick={onCerrar}>Cerrar</Button>
       </div>
       <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 11, lineHeight: 1.5 }}>
-        Consultores y contratistas entran con un enlace propio, sin cuenta. Ven solo los documentos que les elijas —la revisión vigente, cuando está compartida o aprobada—, los descargan y los comentan. Si los dejás, también suben archivos, que llegan a Recibidos.
+        Consultores y contratistas entran con un enlace propio, sin cuenta. Ven solo los documentos que les elijas, los descargan y los comentan. Al elegirle uno que está «En curso», pasa a «Compartido». Ven siempre la última revisión compartida. Si los dejás, también suben archivos, que llegan a Recibidos.
       </div>
 
       {cargando && <div style={{ fontSize: 12, color: colors.muted, padding: "8px 0" }}>Cargando…</div>}
