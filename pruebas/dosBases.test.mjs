@@ -19,7 +19,7 @@ const codigo = r => readFileSync(new URL(r, import.meta.url), "utf8");
 const raiz = fileURLToPath(new URL("..", import.meta.url));
 const ADMIN = "https://kmjvowggbuvukzskyopz.supabase.co";
 
-/** ambiente.js con un identificador inventado del CDE, como va a estar cuando exista. */
+/** ambiente.js con otro identificador del CDE: uno inventado, o ninguno. */
 const conCde = async (ref = "abcdefghijklmnopqrst") => {
   const c = codigo("../src/lib/ambiente.js").replace(/(cde: \{ nombre: "foreman-cde", ref: )"[a-z]*"/, `$1"${ref}"`);
   return { ref, url: `https://${ref}.supabase.co`, ...await import(`data:text/javascript,${encodeURIComponent(c)}`) };
@@ -32,8 +32,9 @@ test("la pantalla, el servidor y los comandos tienen los mismos identificadores"
   assert.equal(`https://${ref("REF_PRODUCCION")}.supabase.co`, PRODUCCION);
   assert.equal(ref("REF_ADMIN"), BASES.admin.ref);
   assert.equal(ref("REF_CDE"), BASES.cde.ref);
-  const refs = [ref("REF_PRODUCCION"), BASES.admin.ref, BASES.cde.ref].filter(Boolean);
-  assert.equal(new Set(refs).size, refs.length, "las tres son distintas");
+  const refs = [ref("REF_PRODUCCION"), BASES.admin.ref, BASES.cde.ref];
+  for (const r of refs) assert.match(r, /^[a-z]{20}$/);
+  assert.equal(new Set(refs).size, 3, "las tres son distintas");
 });
 
 test("la rama cde y sus hijas son del CDE; las demás, de ADMIN", () => {
@@ -71,11 +72,12 @@ test("si falta algo o está mal, se queda sin base: ni producción, ni la del ot
     assert.equal(b.llave, "");
     assert.ok(b.falta, "dice por qué");
   }
-  // Mientras foreman-cde no exista, el CDE no usa ninguna, aunque tenga llave.
-  if (!BASES.cde.ref) {
-    assert.equal(baseDeVistaPrevia({ rama: "cde", url: ADMIN, llave: "a", llaveCde: "b" }).url, SIN_BASE);
-    assert.equal(direccionDe("cde"), SIN_BASE);
-  }
+  // Sin identificador, el CDE no usa ninguna, aunque tenga llave.
+  const sinRef = await conCde("");
+  assert.equal(sinRef.baseDeVistaPrevia({ rama: "cde", url: ADMIN, llave: "a", llaveCde: "b" }).url, SIN_BASE);
+  assert.equal(sinRef.direccionDe("cde"), SIN_BASE);
+  // Con el de verdad, va a la suya.
+  assert.deepEqual(baseDeVistaPrevia({ rama: "cde", url: ADMIN, llave: "a", llaveCde: "b" }), { url: direccionDe("cde"), llave: "b" });
 });
 
 test("una base vacía no se confunde con ninguna, y el bloqueo de envíos cubre las dos", async () => {
@@ -88,7 +90,7 @@ test("una base vacía no se confunde con ninguna, y el bloqueo de envíos cubre 
   assert.equal(noSaleNada({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "cde" }), true);
   assert.equal(noSaleNada({ SUPABASE_URL: ADMIN }), true);
   assert.equal(noSaleNada({ SUPABASE_URL: PRODUCCION }), false);
-  if (BASES.cde.ref) assert.equal(noSaleNada({ SUPABASE_URL: direccionDe("cde") }), true);
+  assert.equal(noSaleNada({ SUPABASE_URL: direccionDe("cde") }), true);
   assert.match(codigo("../api/_vistaPrevia.js"), /return esDePruebas\(env\.SUPABASE_URL\)/);
 });
 
@@ -107,7 +109,9 @@ test("el servidor: la dirección y la llave salen juntas, y nadie más lee la ll
   assert.deepEqual(correr({ ...v, VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "pruebas" }), [ADMIN, "admin", true]);
   assert.deepEqual(correr({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "pruebas", SUPABASE_SECRET_KEY: "prod" }), [SIN_BASE, "", false]);
   assert.deepEqual(correr({ ...v, VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "cde" }), [SIN_BASE, "", false], "sin su llave, el CDE no usa la de ADMIN");
-  // Production, igual que siempre.
+  assert.deepEqual(correr({ ...v, SUPABASE_SECRET_KEY_CDE: "cde", VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "cde" }), [direccionDe("cde"), "cde", true]);
+  // Production, igual que siempre, aunque la llave del CDE estuviera ahí.
+  assert.deepEqual(correr({ VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main", SUPABASE_SECRET_KEY: "prod", SUPABASE_SECRET_KEY_CDE: "cde" }), [PRODUCCION, "prod", true]);
   assert.deepEqual(correr({ VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "main", SUPABASE_SECRET_KEY: "prod" }), [PRODUCCION, "prod", true]);
   assert.deepEqual(correr({ SUPABASE_SECRET_KEY: "x" }), [PRODUCCION, "x", true]);
 });
@@ -136,6 +140,10 @@ test("una vista previa sin su base no se arma, y dice qué falta; producción ni
   r = armar({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "cde-x", ...bien });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /«cde-x» va con la base foreman-cde/);
+  assert.match(r.stderr, /para el servidor, falta la llave de foreman-cde/);
+  r = armar({ VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "cde-x", ...bien, SUPABASE_SECRET_KEY_CDE: "s", REACT_APP_SUPABASE_KEY_CDE: "p" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /«cde-x» con la base foreman-cde/);
   for (const env of [{ VERCEL_ENV: "production" }, {}]) assert.equal(armar(env).status, 0);
 });
 

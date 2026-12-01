@@ -26,8 +26,7 @@ export const PRODUCCION = "https://qxoincfvscvbqvoxamdi.supabase.co";
 
 export const BASES = {
   admin: { nombre: "foreman-pruebas", ref: "kmjvowggbuvukzskyopz" },
-  // Vacío hasta que exista: mientras tanto, las ramas del CDE se quedan sin base.
-  cde: { nombre: "foreman-cde", ref: "" },
+  cde: { nombre: "foreman-cde", ref: "embwpnyrwpqrdlrawaup" },
 };
 
 /** No existe ni puede existir («.invalid» está reservado): ahí no llega nada. */
