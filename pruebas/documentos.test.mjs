@@ -274,3 +274,12 @@ test("cde-en-pruebas corre solo las migraciones del CDE y solo en la base de pru
   const migrar = leer("../scripts/migrar.mjs");
   assert.match(migrar, /--solo-pruebas"\) && !\/kmjvowggbuvukzskyopz\/\.test\(url\)/);
 });
+
+test("lo descargado lleva el código y la revisión adelante, sin repetir el código", async () => {
+  const { nombreDeDescarga } = await import("../src/modules/documentos/reglas.js");
+  assert.equal(nombreDeDescarga("RBG-ARQ-101", "B", "planta baja.pdf"), "RBG-ARQ-101 rev B - planta baja.pdf");
+  assert.equal(nombreDeDescarga("rbg-arq-101", "b", "RBG-ARQ-101_planta baja.dwg"), "RBG-ARQ-101 rev B - planta baja.dwg");
+  assert.equal(nombreDeDescarga("RBG-ARQ-101", "0", "RBG-ARQ-101.pdf"), "RBG-ARQ-101 rev 0.pdf");
+  assert.equal(nombreDeDescarga("", "", "memoria.docx"), "memoria.docx");
+  assert.equal(nombreDeDescarga("RBG-EST-101", "A", ""), "RBG-EST-101 rev A - archivo");
+});

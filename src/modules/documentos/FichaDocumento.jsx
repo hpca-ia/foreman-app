@@ -4,8 +4,8 @@ import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
-import { abrirArchivo } from "../../lib/archivos";
-import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido } from "./reglas";
+import { abrirArchivo, descargarArchivo } from "../../lib/archivos";
+import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga } from "./reglas";
 import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente } from "./datos";
 import FormularioRevision from "./FormularioRevision";
 
@@ -87,6 +87,9 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
   }
 
   const abrir = a => a && abrirArchivo(a.storage_path, { nombre: a.nombre });
+  // Lo descargado lleva el código y la revisión adelante: en la carpeta de quien
+  // lo baja se sigue sabiendo qué plano es y cuál de sus revisiones.
+  const descargar = (r, a) => a && descargarArchivo(a.storage_path, nombreDeDescarga(documento.codigo, r.revision, a.nombre));
 
   // Una función y no un componente: definido acá adentro, React lo desmontaría
   // en cada cambio y la miniatura parpadearía.
@@ -113,7 +116,8 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           {r.nota && <div style={{ fontSize: 12, color: colors.ink, marginTop: 5, lineHeight: 1.5 }}>{r.nota}</div>}
           <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
             <Button variant="outline" size="sm" onClick={() => abrir(r.vista || r.archivo)}><Eye size={12} /> Ver</Button>
-            {r.vista && <Button variant="outline" size="sm" onClick={() => abrirArchivo(r.archivo.storage_path, { nombre: r.archivo.nombre, aparte: true })}><Download size={12} /> Bajar el original</Button>}
+            {r.archivo && <Button variant="outline" size="sm" onClick={() => descargar(r, r.archivo)}><Download size={12} /> {r.vista ? "Descargar el original" : "Descargar"}</Button>}
+            {r.vista && <Button variant="outline" size="sm" onClick={() => descargar(r, r.vista)}><Download size={12} /> Descargar el PDF</Button>}
           </div>
           {esVigente && r.huella && (
             <div title="La huella del archivo (SHA-256): si alguien cambiara el archivo, la huella sería otra." style={{ fontSize: 10, color: colors.muted, marginTop: 7, fontFamily: "monospace" }}>

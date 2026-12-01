@@ -223,6 +223,29 @@ export function rutaDeRevision({ leadId, documentoId, revision, nombre, ahora = 
   return `proyecto-${leadId}/documentos/${documentoId}/rev-${rev}-${ahora}${sufijo ? `-${sufijo}` : ""}-${limpio}`;
 }
 
+/**
+ * Con qué nombre se descarga el archivo de una revisión: el código y la
+ * revisión adelante, y después el nombre con que se subió. Afuera de FOREMAN
+ * —en la carpeta de quien lo bajó, en un correo— se sigue sabiendo qué
+ * documento es y cuál de sus revisiones. Si el nombre ya empieza con el
+ * código, no se repite.
+ *
+ * nombreDeDescarga("RBG-ARQ-101", "B", "planta baja.pdf") → "RBG-ARQ-101 rev B - planta baja.pdf"
+ */
+export function nombreDeDescarga(codigo, revision, nombre) {
+  const c = codigoLimpio(codigo);
+  const r = revisionLimpia(revision);
+  let n = String(nombre || "").trim() || "archivo";
+  const adelante = [c, r && `rev ${r}`].filter(Boolean).join(" ");
+  if (c && n.toUpperCase().startsWith(c)) {
+    const resto = n.slice(c.length);
+    // El archivo se llamaba como el código y nada más: queda «RBG-ARQ-101 rev 0.pdf».
+    if (/^\.\w+$/.test(resto)) return `${adelante}${resto}`;
+    n = resto.replace(/^[\s_-]+/, "") || n;
+  }
+  return adelante ? `${adelante} - ${n}` : n;
+}
+
 // ── La lista ────────────────────────────────────────────────────────────────
 
 /**
