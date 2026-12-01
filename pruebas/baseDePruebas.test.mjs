@@ -28,12 +28,15 @@ test("la franja se pone antes de que arranque cualquier pantalla", () => {
 });
 
 test("la franja dice lo que es, no tapa los toques, cambia el título y no se pone dos veces", () => {
-  const { window } = new JSDOM("<!doctype html><title>FOREMAN</title><body><div id=root></div></body>");
+  const { window } = new JSDOM('<!doctype html><head><title>FOREMAN</title><meta name="apple-mobile-web-app-title" content="FOREMAN"><meta name="theme-color" content="#F7F7F5"></head><body><div id=root></div></body>');
   const f = ponerFranjaDePruebas(window.document);
   assert.equal(f.textContent, TEXTO_DE_PRUEBAS);
   assert.match(TEXTO_DE_PRUEBAS, /BASE DE PRUEBAS/);
   assert.equal(f.style.pointerEvents, "none");
   assert.equal(window.document.title, "PRUEBAS · FOREMAN");
+  // El acceso directo del iPad se llama PRUEBAS, con la barra naranja.
+  assert.equal(window.document.querySelector('meta[name="apple-mobile-web-app-title"]').content, "PRUEBAS");
+  assert.equal(window.document.querySelector('meta[name="theme-color"]').content, "#B45309");
   assert.equal(ponerFranjaDePruebas(window.document), null);
   assert.equal(window.document.querySelectorAll("#franja-de-pruebas").length, 1);
   assert.equal(window.document.title, "PRUEBAS · FOREMAN");

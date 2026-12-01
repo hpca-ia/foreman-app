@@ -27,5 +27,16 @@ export function ponerFranjaDePruebas(doc = typeof document !== "undefined" ? doc
   // Lo que había arriba de todo baja lo que mide la franja.
   doc.body.style.paddingTop = "21px";
   if (!/^PRUEBAS · /.test(doc.title)) doc.title = `PRUEBAS · ${doc.title}`;
+  // EL ACCESO DIRECTO DEL IPAD (Hernán, 30/11/2026: «voy a crear un acceso
+  // directo... ¿podría tener otro color?»). El iPad toma el nombre y el color
+  // de estas etiquetas al agregarlo a la pantalla de inicio: se llama PRUEBAS
+  // y la barra es naranja, para no confundirlo con el FOREMAN de verdad.
+  const meta = (nombre, valor) => {
+    let m = doc.querySelector(`meta[name="${nombre}"]`);
+    if (!m) { m = doc.createElement("meta"); m.setAttribute("name", nombre); doc.head.appendChild(m); }
+    m.setAttribute("content", valor);
+  };
+  meta("apple-mobile-web-app-title", "PRUEBAS");
+  meta("theme-color", "#B45309");
   return f;
 }
