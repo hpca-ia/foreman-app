@@ -1,12 +1,13 @@
-# LA RAMA «pruebas» ES SIEMPRE UNA COPIA EXACTA DE main.
+# EN CADA PUBLICACIÓN, LA RAMA «pruebas» VUELVE A QUEDAR IGUAL A main.
 #
 # Hernán, 30/11/2026: la versión de pruebas tiene una dirección fija en Vercel,
 # para el acceso directo del iPad, y esa dirección muestra la rama «pruebas»
 # sobre la base de pruebas (las variables de Preview). Cada vez que se publica
 # algo en main, esto la pone igual, sin que nadie tenga que acordarse.
 #
-# En la rama «pruebas» no se trabaja: lo que se escriba ahí se pisa en la
-# próxima publicación.
+# Entre una publicación y otra, ahí va el cambio que se está probando
+# (COMO-TRABAJAR.md, 1/12/2026). Ese cambio vive en su propia rama: lo que
+# esté solo en «pruebas» se pisa en la próxima publicación.
 name: Pruebas sigue a main
 on:
   push:
