@@ -1,0 +1,23 @@
+# LA RAMA «pruebas» ES SIEMPRE UNA COPIA EXACTA DE main.
+#
+# Hernán, 30/11/2026: la versión de pruebas tiene una dirección fija en Vercel,
+# para el acceso directo del iPad, y esa dirección muestra la rama «pruebas»
+# sobre la base de pruebas (las variables de Preview). Cada vez que se publica
+# algo en main, esto la pone igual, sin que nadie tenga que acordarse.
+#
+# En la rama «pruebas» no se trabaja: lo que se escriba ahí se pisa en la
+# próxima publicación.
+name: Pruebas sigue a main
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  seguir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git push --force origin HEAD:refs/heads/pruebas
