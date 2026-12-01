@@ -19,6 +19,7 @@ import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVenc
 
 const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginBottom: 4, display: "block" };
 const TONO = { success: colors.success, warning: colors.warning, muted: colors.muted };
+const enlace = { background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font };
 const fechaHora = f => (f ? new Date(f).toLocaleString("es-EC", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 export default function AccesosExternos({ lead, documentos = [], disciplinas = [], quien, onCambio, onCerrar }) {
@@ -85,12 +86,24 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
   const cortar = a => { if (window.confirm(`¿Cortar el enlace de ${a.nombre}? Deja de abrir en el acto. Para volver a darle acceso hay que crearle uno nuevo.`)) hacer(() => cortarAcceso(a.id)); };
 
   const elegir = (lista, poner) => (
-    <div className="elegir-documentos" style={{ border: `1px solid ${colors.border}`, borderRadius: 8, maxHeight: 260, overflow: "auto", background: "#fff" }}>
+    <div className="elegir-documentos" style={{ border: `1px solid ${colors.border}`, borderRadius: 8, maxHeight: 300, overflow: "auto", background: "#fff" }}>
       {!documentos.length && <div style={{ padding: 10, fontSize: 12, color: colors.muted }}>Este proyecto todavía no tiene documentos.</div>}
-      {grupos.map(g => (
+      {!!documentos.length && (
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "7px 10px", borderBottom: `1px solid ${colors.neutralSoft}`, position: "sticky", top: 0, background: "#fff", zIndex: 1 }}>
+          <span style={{ fontSize: 11.5, color: colors.inkSoft, flex: 1 }}>{lista.length} de {documentos.length} elegidos</span>
+          <button type="button" style={enlace} disabled={lista.length === documentos.length} onClick={() => poner(documentos.map(d => d.id))}>Seleccionar todo</button>
+          <button type="button" style={enlace} disabled={!lista.length} onClick={() => poner([])}>Ninguno</button>
+        </div>
+      )}
+      {grupos.map(g => {
+        const suyos = g.documentos.map(d => d.id);
+        const todos = suyos.every(id => lista.includes(id));
+        return (
         <div key={g.disciplina?.id || "sin"}>
-          <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, padding: "6px 10px 2px", background: colors.bg }}>
-            {g.disciplina ? `${g.disciplina.codigo} · ${g.disciplina.nombre.toUpperCase()}` : "SIN DISCIPLINA"}
+          <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, padding: "6px 10px 2px", background: colors.bg, display: "flex", alignItems: "center" }}>
+            <span style={{ flex: 1 }}>{g.disciplina ? `${g.disciplina.codigo} · ${g.disciplina.nombre.toUpperCase()}` : "SIN DISCIPLINA"}</span>
+            <button type="button" aria-label={`${todos ? "Quitar" : "Elegir"} todo ${g.disciplina?.codigo || "sin disciplina"}`} style={{ ...enlace, fontSize: 10.5, letterSpacing: 0 }}
+              onClick={() => poner(todos ? lista.filter(id => !suyos.includes(id)) : [...new Set([...lista, ...suyos])])}>{todos ? "Quitar estos" : "Elegir estos"}</button>
           </div>
           {g.documentos.map(d => {
             const sale = (d.revisiones || []).some(yaSalio);
@@ -106,7 +119,8 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
             );
           })}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 
