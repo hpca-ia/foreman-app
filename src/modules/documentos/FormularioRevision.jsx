@@ -7,7 +7,7 @@ import {
   EMISIONES, siguienteRevision, emisionQueSigue, revisionRepetida, revisionLimpia,
   proponerCodigo, codigoRepetido, codigoLimpio, siglaLimpia, claseDeArchivo, porQueNoEntra, pesoDice,
 } from "./reglas";
-import { crearDocumento, subirRevision, guardarSigla, traerDeLaNube, soltarLoTraido } from "./datos";
+import { crearDocumento, subirRevision, guardarSigla, traerDeLaNube, soltarLoTraido, avisarAlEquipo } from "./datos";
 import { miniaturaDe } from "./vistaPrevia";
 
 // SUBIR UN DOCUMENTO NUEVO, O UNA REVISIÓN NUEVA DE UNO QUE YA ESTÁ.
@@ -43,6 +43,7 @@ export default function FormularioRevision({ lead, documento = null, documentos 
   // Traerlo de la nube, pegando su enlace de compartir (Hernán, 1/12/2026).
   const [enlace, setEnlace] = useState("");
   const [trayendo, setTrayendo] = useState(false);
+  const [avisar, setAvisar] = useState(true);
   const archivoRef = useRef(null);
   const pdfRef = useRef(null);
 
@@ -79,6 +80,10 @@ export default function FormularioRevision({ lead, documento = null, documentos 
     const r = esNuevo
       ? await crearDocumento({ ...comun, codigo, titulo, disciplinaId: disciplina?.id ?? null })
       : await subirRevision({ ...comun, documento });
+    if (!r.error && avisar) {
+      await avisarAlEquipo(lead.id, [{ codigo: esNuevo ? codigoLimpio(codigo) : documento.codigo, titulo: esNuevo ? titulo.trim() : documento.titulo,
+        revision: revisionLimpia(revision), nota: nota.trim(), nueva: !esNuevo }]);
+    }
     setOcupado("");
     if (r.error) { setAviso(r.error); return; }
     onListo?.(esNuevo ? r.documento.id : documento.id);
@@ -193,6 +198,11 @@ export default function FormularioRevision({ lead, documento = null, documentos 
         <span style={etiqueta}>{yaTiene.length ? "¿Qué cambió en esta revisión?" : "Nota (opcional)"}</span>
         <textarea aria-label="Nota" value={nota} onChange={e => setNota(e.target.value)} rows={2}
           placeholder={yaTiene.length ? "Se movió el baño de servicio, se corrigieron las cotas del eje 3…" : ""} style={{ ...inputStyle, resize: "vertical" }} />
+      </label>
+
+      <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: colors.inkSoft, marginBottom: 9, cursor: "pointer" }}>
+        <input type="checkbox" aria-label="Avisar al equipo" checked={avisar} disabled={!!ocupado} onChange={e => setAvisar(e.target.checked)} />
+        Avisar por correo al equipo del proyecto
       </label>
 
       {(aviso || (falta && archivo)) && (

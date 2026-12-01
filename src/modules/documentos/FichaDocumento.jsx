@@ -37,7 +37,7 @@ const APROBACION = {
 };
 
 export default function FichaDocumento({ lead, documento, documentos = [], disciplinas = [], aprobaciones = [], miniaturas = {},
-  esquema, topeMb, sigla, editable, quien, onVolver, onCambio }) {
+  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, onVolver, onCambio }) {
   const [historia, setHistoria] = useState([]);
   const [subiendo, setSubiendo] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(null);
@@ -233,7 +233,12 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
       {/* Hernán, 1/12/2026: «que el equipo siempre vea solo la más actual, y a un
           lado las previas como referencia». Las anteriores están cerradas hasta
           que alguien las pide, y abiertas dicen que no son para trabajar. */}
-      {!!anteriores.length && (
+      {!!anteriores.length && !puedeVerAnteriores && (
+        <div className="revisiones-anteriores" style={{ marginBottom: 14, background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 12px", fontSize: 12, color: colors.inkSoft }}>
+          Este documento tuvo {anteriores.length === 1 ? "una revisión anterior" : `${anteriores.length} revisiones anteriores`}. Para trabajar se usa la vigente: la rev. {vigente?.revision}.
+        </div>
+      )}
+      {!!anteriores.length && puedeVerAnteriores && (
         <div className="revisiones-anteriores" style={{ marginBottom: 14 }}>
           <button onClick={() => setVerAnteriores(v => !v)} aria-expanded={verAnteriores}
             style={{ width: "100%", background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 12px", cursor: "pointer",

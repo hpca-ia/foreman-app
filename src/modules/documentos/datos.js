@@ -10,7 +10,7 @@
 import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
-import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia } from "./reglas";
+import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe } from "./reglas";
 
 const BUCKET = "task-files";
 const CARPETA = "Documentos";
@@ -25,6 +25,43 @@ export async function cargarConfiguracion() {
   ]);
   if (o.error || d.error) return { organizacion: null, disciplinas: [], sinTablas: falta(o.error || d.error), error: (o.error || d.error).message };
   return { organizacion: o.data?.[0] || null, disciplinas: d.data || [], sinTablas: false };
+}
+
+/** Cómo numera la oficina y cuánto puede pesar un archivo. @returns null o el error */
+export async function guardarOrganizacion(id, { revisiones, tope_archivo_mb }) {
+  const cambio = {};
+  if (revisiones) cambio.revisiones = esquemaDe({ revisiones });
+  if (tope_archivo_mb != null) {
+    const tope = Math.round(Number(tope_archivo_mb));
+    if (!(tope > 0)) return "El tope tiene que ser un número de MB mayor que cero.";
+    cambio.tope_archivo_mb = tope;
+  }
+  const { error } = await supabase.from("organizaciones").update(cambio).eq("id", id);
+  return error ? error.message : null;
+}
+
+/** Una disciplina nueva, al final de la lista. @returns null o el error */
+export async function agregarDisciplina({ codigo, nombre, orden }) {
+  const c = siglaLimpia(codigo).slice(0, 6);
+  if (c.length < 2) return "El código de la disciplina tiene que tener entre dos y seis letras.";
+  if (!String(nombre || "").trim()) return "Falta el nombre de la disciplina.";
+  const { error } = await supabase.from("documento_disciplinas").insert({ codigo: c, nombre: String(nombre).trim(), orden: orden || 0 });
+  if (error) return /duplicate|unique/i.test(error.message) ? `Ya hay una disciplina ${c}.` : error.message;
+  return null;
+}
+
+/**
+ * Cambiarle el nombre a una disciplina, o apagarla. Apagada deja de ofrecerse
+ * para los documentos nuevos; los que ya la tienen la conservan. El código no
+ * se cambia: está adentro del código de cada documento.
+ * @returns null o el error
+ */
+export async function corregirDisciplina(id, { nombre, activa }) {
+  const cambio = {};
+  if (nombre != null) { if (!String(nombre).trim()) return "Falta el nombre de la disciplina."; cambio.nombre = String(nombre).trim(); }
+  if (activa != null) cambio.activa = !!activa;
+  const { error } = await supabase.from("documento_disciplinas").update(cambio).eq("id", id);
+  return error ? error.message : null;
 }
 
 /**
@@ -199,6 +236,20 @@ export async function crearDocumento({ lead, codigo, titulo, disciplinaId = null
     return { error: r.error };
   }
   return { documento, revision: r.revision };
+}
+
+/**
+ * Le avisa por correo al equipo del proyecto qué se subió (api/_aviso-documento.js).
+ * Un correo por tanda, con todo adentro. Es una ayuda: si no sale, lo subido
+ * queda igual, y por eso acá no se devuelve ningún error.
+ *
+ * @param subidos  [{ codigo, titulo, revision, nota, nueva }] — `nueva`: es una revisión de un documento que ya estaba
+ */
+export async function avisarAlEquipo(leadId, subidos = []) {
+  if (!leadId || !subidos.length) return;
+  try {
+    await fetch("/api/aviso?de=documento", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ leadId, subidos }) });
+  } catch { /* sin conexión: lo subido ya quedó */ }
 }
 
 async function anotar(documentoId, fila, quien) {

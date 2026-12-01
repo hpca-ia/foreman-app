@@ -1,13 +1,18 @@
-import { useState, useEffect, useCallback } from "react";
-import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck } from "lucide-react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
+import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Files, Settings } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
-import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe } from "./reglas";
+import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga } from "./reglas";
+import { descargarArchivo } from "../../lib/archivos";
 import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, SIN_CDE } from "./datos";
 import FichaDocumento, { EstadoDeRevision } from "./FichaDocumento";
 import FormularioRevision from "./FormularioRevision";
+
+// Se cargan recién cuando se abren: son para de vez en cuando.
+const CargaEnLote = lazy(() => import("./CargaEnLote"));
+const AjustesDeDocumentos = lazy(() => import("./AjustesDeDocumentos"));
 
 // DOCUMENTOS: lo publicado de cada proyecto, con sus revisiones.
 //
@@ -27,7 +32,7 @@ const ICONO = { cad: Box, imagen: Foto };
 const fecha = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
 const esAprobado = l => l.resultado === "ganado" || !!l.obra_id || l.es_lead === false;
 
-export default function ModuloDocumentos({ currentUser, nivelProyecto = () => null }) {
+export default function ModuloDocumentos({ currentUser, nivelProyecto = () => null, puede = () => false }) {
   const [todos, setTodos] = useState([]);
   const [leadId, setLeadId] = useState("");
   const [config, setConfig] = useState({ organizacion: null, disciplinas: [], sinTablas: false });
@@ -39,6 +44,8 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   const [aviso, setAviso] = useState("");
   const [abierto, setAbierto] = useState(null);
   const [nuevo, setNuevo] = useState(false);
+  const [varios, setVarios] = useState(false);
+  const [ajustes, setAjustes] = useState(false);
   const [busca, setBusca] = useState("");
   const [estado, setEstado] = useState("");
 
@@ -68,8 +75,11 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
     setAprobaciones(a);
     setMiniaturas(await enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)));
   }, [leadId]);
-  useEffect(() => { setAbierto(null); setNuevo(false); setAviso(""); cargar(); }, [cargar]);
+  useEffect(() => { setAbierto(null); setNuevo(false); setVarios(false); setAviso(""); cargar(); }, [cargar]);
 
+  // Los ajustes valen para toda la oficina: los cambia solo el Director.
+  const esDirector = currentUser?.role === "owner";
+  const verAnteriores = esDirector || puede("cde.anteriores");
   const esquema = esquemaDe(config.organizacion);
   const topeMb = topeDe(config.organizacion);
   const elAbierto = documentos.find(d => d.id === abierto) || null;
@@ -101,7 +111,20 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
           <option value="">Elegí el proyecto…</option>
           {proyectos.map(l => <option key={l.id} value={l.id}>{l.nombre}{esAprobado(l) ? "" : " (lead)"}</option>)}
         </select>
+        {esDirector && config.organizacion && (
+          <button aria-label="Ajustes de Documentos" title="Ajustes de Documentos" onClick={() => setAjustes(v => !v)}
+            style={{ background: ajustes ? colors.brandSoft : "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: 8, cursor: "pointer", display: "flex", color: colors.inkSoft }}>
+            <Settings size={16} />
+          </button>
+        )}
       </div>
+
+      {ajustes && esDirector && (
+        <Suspense fallback={null}>
+          <AjustesDeDocumentos organizacion={config.organizacion} disciplinas={config.disciplinas}
+            onCambio={async () => setConfig(await cargarConfiguracion())} onCerrar={() => setAjustes(false)} />
+        </Suspense>
+      )}
 
       {aviso && <div role="status" style={{ fontSize: 12, color: colors.warning, marginBottom: 10, lineHeight: 1.5 }}>{aviso}</div>}
 
@@ -114,7 +137,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
 
       {lead && elAbierto && (
         <FichaDocumento lead={lead} documento={elAbierto} documentos={documentos} disciplinas={config.disciplinas} aprobaciones={aprobaciones}
-          miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser}
+          miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser} verAnteriores={verAnteriores}
           onVolver={() => setAbierto(null)} onCambio={cargar} />
       )}
 
@@ -126,11 +149,22 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
               onListo={async id => { setNuevo(false); await cargar(); setAbierto(id); }} />
           )}
 
+          {varios && (
+            <Suspense fallback={null}>
+              <CargaEnLote lead={lead} documentos={documentos} disciplinas={config.disciplinas} sigla={sigla} siglaPropuesta={siglaDe(lead.nombre)}
+                esquema={esquema} topeMb={topeMb} quien={currentUser} onCancelar={() => setVarios(false)}
+                onListo={async (subidos, { seguir }) => { await cargar(); if (!seguir) setVarios(false); }} />
+            </Suspense>
+          )}
+
           <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
             {chip("", "Vigentes", cuenta.total - cuenta.archivado)}
             {ORDEN_DE_ESTADOS.map(e => chip(e, ESTADOS[e].dice, cuenta[e]))}
-            {editable && !nuevo && (
-              <Button variant="primary" size="md" onClick={() => setNuevo(true)} style={{ marginLeft: "auto" }}><Plus size={14} /> Documento nuevo</Button>
+            {editable && !nuevo && !varios && (
+              <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                <Button variant="outline" size="md" onClick={() => setVarios(true)}><Files size={14} /> Subir varios</Button>
+                <Button variant="primary" size="md" onClick={() => setNuevo(true)}><Plus size={14} /> Documento nuevo</Button>
+              </span>
             )}
           </div>
 
@@ -139,7 +173,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
               style={{ ...inputStyle, background: "#fff", marginBottom: 10 }} />
           )}
 
-          {!documentos.length && !nuevo && (
+          {!documentos.length && !nuevo && !varios && (
             <div style={{ textAlign: "center", color: colors.muted, padding: "40px 16px", fontSize: 12.5, lineHeight: 1.6, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
               <FileText size={24} style={{ marginBottom: 6 }} />
               <div>Este proyecto todavía no tiene documentos.</div>
@@ -162,9 +196,10 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                   const Icono = ICONO[v?.archivo?.tipo] || FileText;
                   const delCliente = v ? aprobacionDe(aprobaciones, v) : null;
                   return (
-                    <button key={d.id} className="fila-documento" onClick={() => setAbierto(d.id)}
-                      style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", width: "100%", background: "none",
-                        border: "none", borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer", textAlign: "left", fontFamily: colors.font }}>
+                    <div key={d.id} style={{ display: "flex", alignItems: "center", borderTop: `1px solid ${colors.neutralSoft}` }}>
+                    <button className="fila-documento" onClick={() => setAbierto(d.id)}
+                      style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", flex: 1, minWidth: 0, background: "none",
+                        border: "none", cursor: "pointer", textAlign: "left", fontFamily: colors.font }}>
                       {v && miniaturas[v.id]
                         ? <img src={miniaturas[v.id]} alt="" style={{ width: 40, height: 40, objectFit: "cover", objectPosition: "top", borderRadius: 6, border: `1px solid ${colors.border}`, flexShrink: 0 }} />
                         : <div style={{ width: 40, height: 40, borderRadius: 6, background: colors.neutralSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icono size={16} color={colors.muted} /></div>}
@@ -185,6 +220,14 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                       {v && <span style={{ fontSize: 13, fontWeight: 700, color: colors.ink, minWidth: 44, textAlign: "right" }}>Rev. {v.revision}</span>}
                       {v && <EstadoDeRevision estado={v.estado} />}
                     </button>
+                    {v?.archivo && (
+                      <button className="descargar-vigente" aria-label={`Descargar ${d.codigo} rev. ${v.revision}`} title={`Descargar la rev. ${v.revision}`}
+                        onClick={() => descargarArchivo(v.archivo.storage_path, nombreDeDescarga(d.codigo, v.revision, v.archivo.nombre))}
+                        style={{ background: "none", border: "none", cursor: "pointer", color: colors.inkSoft, padding: "10px 12px 10px 4px", display: "flex" }}>
+                        <Download size={16} />
+                      </button>
+                    )}
+                    </div>
                   );
                 })}
               </div>

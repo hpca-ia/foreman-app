@@ -371,3 +371,95 @@ test("el nombre sale de lo que contesta el servicio, y no puede salirse de su ca
   assert.match(porQueNoEsArchivo({ estado: 403, tipo: "", servicio: "onedrive" }), /OneDrive no deja bajar/);
   assert.match(porQueNoEsArchivo({ estado: 404, tipo: "", servicio: "dropbox" }), /no existe/);
 });
+
+// ── Subir varios de una vez (src/modules/documentos/lote.js) ──
+
+const DISC = [{ id: 1, codigo: "ARQ" }, { id: 2, codigo: "EST" }, { id: 3, codigo: "ELE" }];
+
+test("del nombre del archivo se lee el código, la disciplina, la revisión y el título", async () => {
+  const { leerNombre } = await import("../src/modules/documentos/lote.js");
+  assert.deepEqual(leerNombre("RBG-ARQ-101 Planta baja rev B.pdf", DISC), { codigo: "RBG-ARQ-101", disciplina: "ARQ", revision: "B", titulo: "Planta baja" });
+  assert.deepEqual(leerNombre("rbg_est_204_Cimentación_Rev.02.dwg", DISC), { codigo: "RBG-EST-204", disciplina: "EST", revision: "02", titulo: "Cimentación" });
+  assert.deepEqual(leerNombre("EST_cimentacion.dwg", DISC), { codigo: "", disciplina: "EST", revision: "", titulo: "cimentacion" });
+  assert.deepEqual(leerNombre("planta alta.pdf", DISC), { codigo: "", disciplina: "", revision: "", titulo: "planta alta" });
+  // «ARQ» adentro de otra palabra no es la disciplina, y «revestimientos» no es una revisión.
+  assert.deepEqual(leerNombre("Marquesina y revestimientos.pdf", DISC), { codigo: "", disciplina: "", revision: "", titulo: "Marquesina y revestimientos" });
+  // Si el nombre es solo el código, el título es el nombre: no queda vacío.
+  assert.equal(leerNombre("RBG-ARQ-101.pdf", DISC).titulo, "RBG-ARQ-101");
+  assert.equal(leerNombre("RBG-ARQ-101.pdf", DISC).codigo, "RBG-ARQ-101");
+  // Una disciplina que la oficina no tiene no se inventa.
+  assert.equal(leerNombre("RBG-XYZ-101 algo.pdf", DISC).codigo, "");
+});
+
+test("el lote: lo que ya existe es su revisión siguiente, y a los nuevos no se les repite el código", async () => {
+  const { armarLote, cuentaDelLote } = await import("../src/modules/documentos/lote.js");
+  const documentos = [
+    { id: 7, codigo: "RBG-ARQ-101", titulo: "Planta baja", disciplina_id: 1, revisiones: [{ revision: "A", emision: "revision" }, { revision: "B", emision: "revision" }] },
+    { id: 8, codigo: "RBG-ARQ-102", titulo: "Planta alta", disciplina_id: 1, revisiones: [{ revision: "A", emision: "revision" }] },
+  ];
+  const archivos = ["RBG-ARQ-101 planta baja.pdf", "fachada norte.pdf", "fachada sur.pdf", "EST losa.pdf", "RBG-ELE-300 tableros rev C.pdf"].map(name => ({ name, size: 1000 }));
+  const filas = armarLote(archivos, { sigla: "RBG", disciplinas: DISC, documentos, emision: "revision", disciplinaPorDefecto: "ARQ" });
+  assert.deepEqual(filas.map(f => [f.tipo, f.codigo, f.revision, f.titulo, f.disciplina]), [
+    ["revision", "RBG-ARQ-101", "C", "Planta baja", "ARQ"],
+    ["nuevo", "RBG-ARQ-103", "A", "fachada norte", "ARQ"],
+    ["nuevo", "RBG-ARQ-104", "A", "fachada sur", "ARQ"],
+    ["nuevo", "RBG-EST-101", "A", "losa", "EST"],
+    ["nuevo", "RBG-ELE-300", "C", "tableros", "ELE"],
+  ]);
+  assert.equal(filas[0].documentoId, 7);
+  assert.equal(cuentaDelLote(filas), "4 documentos nuevos y 1 revisión");
+  // Emitido para construcción: los nuevos arrancan en 0.
+  assert.equal(armarLote([{ name: "x.pdf", size: 1 }], { sigla: "RBG", disciplinas: DISC, emision: "construccion" })[0].revision, "0");
+});
+
+test("una fila que no se puede guardar dice por qué, mirando a las demás", async () => {
+  const { porQueNoVa, corregirFila } = await import("../src/modules/documentos/lote.js");
+  const documentos = [{ id: 7, codigo: "RBG-ARQ-101", titulo: "Planta baja", disciplina_id: 1, revisiones: [{ revision: "A", emision: "revision" }] }];
+  const f = (clave, extra) => ({ clave, archivo: { name: `${clave}.pdf`, size: 1000 }, tipo: "nuevo", documentoId: null, disciplina: "ARQ", codigo: "RBG-ARQ-105", titulo: "Corte", revision: "A", ...extra });
+  const a = f("a"), b = f("b", { codigo: "rbg-arq-105" });
+  assert.equal(porQueNoVa(a, [a], documentos, 50), "");
+  assert.match(porQueNoVa(a, [a, b], documentos, 50), /está dos veces/);
+  assert.match(porQueNoVa(f("c", { titulo: " " }), [], documentos, 50), /Falta el título/);
+  assert.match(porQueNoVa(f("d", { codigo: "" }), [], documentos, 50), /Falta el código/);
+  assert.match(porQueNoVa(f("e", { revision: "" }), [], documentos, 50), /Falta la revisión/);
+  assert.match(porQueNoVa(f("g", { archivo: { name: "g.pdf", size: 60 * 1024 * 1024 } }), [], documentos, 50), /tope es 50 MB/);
+  const r = f("r", { tipo: "revision", documentoId: 7, codigo: "RBG-ARQ-101", revision: "A" });
+  assert.match(porQueNoVa(r, [r], documentos, 50), /ya tiene una revisión A/);
+  assert.equal(porQueNoVa({ ...r, revision: "B" }, [r], documentos, 50), "");
+  const r2 = { ...r, clave: "r2", revision: "C" };
+  assert.match(porQueNoVa({ ...r, revision: "B" }, [{ ...r, revision: "B" }, r2], documentos, 50), /una revisión por vez/);
+
+  // Escribir a mano el código de uno que ya está lo vuelve su revisión; cambiarlo de nuevo, lo devuelve a nuevo.
+  const pasa = corregirFila(a, { codigo: "RBG-ARQ-101" }, { documentos, disciplinas: DISC });
+  assert.deepEqual([pasa.tipo, pasa.documentoId, pasa.revision, pasa.titulo], ["revision", 7, "B", "Planta baja"]);
+  const vuelve = corregirFila(pasa, { codigo: "RBG-ARQ-109" }, { documentos, disciplinas: DISC });
+  assert.deepEqual([vuelve.tipo, vuelve.documentoId, vuelve.revision], ["nuevo", null, "A"]);
+  assert.equal(corregirFila(a, { titulo: "Corte A-A" }).titulo, "Corte A-A");
+});
+
+// ── El aviso al equipo (api/_aviso-documento.js) ──
+
+test("el aviso le llega a quien entra al proyecto y ve Documentos, y no a quien lo subió", async () => {
+  const { quienesSeEnteran, resumenDeLoSubido } = await import("../api/_aviso-documento.js");
+  const usuarios = [
+    { id: 1, nombre: "Hernán", email: "director@x.ec", rol: "owner", activo: true },
+    { id: 2, nombre: "Ana", email: "ana@x.ec", rol: "arquitecto", activo: true },
+    { id: 3, nombre: "Luis", email: "luis@x.ec", rol: "residente", activo: true },
+    { id: 4, nombre: "Eva", email: "eva@x.ec", rol: "arquitecto", activo: true },
+    { id: 5, nombre: "Sin correo", email: "", rol: "arquitecto", activo: true },
+    { id: 6, nombre: "Se fue", email: "sefue@x.ec", rol: "arquitecto", activo: false },
+    { id: 7, nombre: "Otro proyecto", email: "otro@x.ec", rol: "arquitecto", activo: true },
+  ];
+  const con = { lead: { id: 40, created_by: 2, responsable_id: 4 }, accesos: [3, 5, 6].map(usuario_id => ({ usuario_id })), usuarios,
+    permisosRol: [{ rol: "arquitecto", activo: true }], permisosUsuario: [{ usuario_id: 3, activo: true }] };
+  // Ana lo subió: no se le avisa a ella. El Director siempre; Luis por su permiso propio; Eva por el de su rol.
+  assert.deepEqual(quienesSeEnteran({ ...con, autorId: 2 }).map(u => u.nombre), ["Hernán", "Luis", "Eva"]);
+  // El permiso de la persona manda sobre el de su rol.
+  assert.deepEqual(quienesSeEnteran({ ...con, permisosUsuario: [{ usuario_id: 4, activo: false }], autorId: 1 }).map(u => u.nombre), ["Ana"]);
+  // Sin ningún permiso prendido, solo el Director.
+  assert.deepEqual(quienesSeEnteran({ ...con, permisosRol: [], permisosUsuario: [], autorId: 2 }).map(u => u.nombre), ["Hernán"]);
+
+  assert.equal(resumenDeLoSubido([{ codigo: "RBG-ARQ-101", revision: "C", nueva: true }]), "RBG-ARQ-101 tiene una revisión nueva: la C");
+  assert.equal(resumenDeLoSubido([{ codigo: "RBG-ARQ-109", revision: "A" }]), "Documento nuevo: RBG-ARQ-109");
+  assert.equal(resumenDeLoSubido([{ codigo: "a" }, { codigo: "b" }, { codigo: "c", nueva: true }]), "2 documentos nuevos y 1 revisión nueva");
+});
