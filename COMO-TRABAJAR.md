@@ -9,24 +9,31 @@
 
 - **Un chat, una carpeta.** El chat de CDE se abre siempre en `foreman-cde`, y los de ADMIN en `foreman-app`. Así nunca se pisan.
 - Las dos carpetas son el mismo proyecto. Git las mantiene conectadas: lo que se guarda en una, la otra lo puede traer.
+- **En la barra de la izquierda de la app los dos chats aparecen juntos, debajo de «foreman-app».** Es porque son el mismo proyecto; no quiere decir que compartan la carpeta. Para estar seguro, preguntale al chat: «¿en qué carpeta estás?».
 - **Abrir el chat de CDE:** en la app de Claude, pestaña **Code**, empezá una sesión nueva. En el selector de carpeta elegí `foreman-cde`: Inicio → `code` → `foreman-cde`.
 
 ## El recorrido de un cambio
 
 1. **Rama.** Claude hace el cambio en una rama aparte. En ADMIN, una rama corta que sale de `main`; en CDE, la rama `cde`.
-2. **Vista previa.** Claude sube la rama a GitHub y Vercel arma una vista previa con su enlace. Claude te pasa el enlace.
-3. **Revisás.** Abrís el enlace en el iPad.
+2. **PRUEBAS.** Claude refresca los datos, aplica en la base de pruebas lo que el cambio necesite, lo manda a **PRUEBAS** (foreman-pruebas.vercel.app) y te dice qué mirar.
+3. **Probás.** Abrís PRUEBAS, en la Mac o en el iPad. Tus datos reales no se tocan. Si algo está mal, Claude lo corrige y lo vuelve a mandar.
 4. **Aprobás.** Le decís a Claude **«publicá»**. Recién ahí el cambio pasa a `main` y queda en FOREMAN de verdad (foreman-app-ebon.vercel.app).
 5. **CDE se pone al día.** En la carpeta de CDE se corre `npm run traer-admin`: trae a `cde` lo aprobado en ADMIN.
 
 Sin tu «publicá», nada llega a `main`.
+
+### Qué pasa por PRUEBAS
+- **Todo lo que cambie pantallas, cuentas o datos pasa siempre por PRUEBAS** antes de que Claude pida el «publicá» (Hernán, 1/12/2026). Lo que no cambia nada de eso, como esta hoja, no hace falta.
+- **Si es urgente**, decile «publicá directo».
+- **Hay un solo PRUEBAS para ADMIN y CDE: se prueba un cambio por vez.** El que se manda reemplaza al anterior.
+- **Cada vez que se publica algo, PRUEBAS vuelve a quedar igual al FOREMAN de verdad.** Un cambio a medio probar no se pierde, porque está en su rama, pero hay que volver a mandarlo.
 
 ### Para abrir una vista previa
 - Hay que tener abierta la sesión de **Vercel en Safari**. Las vistas previas están protegidas: piden entrar con la cuenta de Vercel. La app del ícono de inicio no sirve para esto.
 - Adentro se entra a FOREMAN con el PIN de siempre.
 - **La vista previa trabaja sobre la base de pruebas**, foreman-pruebas: arriba de todo aparece la franja naranja **«BASE DE PRUEBAS»** y la pestaña dice «PRUEBAS · FOREMAN». Ahí se puede tocar todo; nada llega a los datos reales, y no sale ningún correo ni WhatsApp.
 - **Si no ves la franja, estás en el FOREMAN de verdad.**
-- **La versión de pruebas tiene una dirección fija**, para el acceso directo del iPad (que se llama «PRUEBAS»). Muestra siempre lo último que se publicó, sobre la base de pruebas: la rama `pruebas` se copia sola de `main` en cada publicación. En esa rama no se trabaja.
+- **La versión de pruebas tiene una dirección fija**, para el acceso directo del iPad (que se llama «PRUEBAS»). Muestra la rama `pruebas`, sobre la base de pruebas: el cambio que se está probando o, si no hay ninguno, lo último publicado. En cada publicación esa rama vuelve a quedar igual a `main`, así que nunca se guarda trabajo solo ahí.
 
 ## La base de pruebas
 
@@ -34,6 +41,15 @@ Sin tu «publicá», nada llega a `main`.
 - **No es un espejo: es una foto.** Se refresca con `npm run refrescar-pruebas`, en la carpeta de ADMIN, o pidiéndole a Claude «refrescá la base de pruebas». Tarda unos 7 minutos, y lo que se haya hecho en pruebas se pierde: la copia vuelve a ser igual a lo real.
 - **Claude la refresca antes de pasar cada vista previa**, para probar con los datos de ese momento.
 - El proyecto de Supabase es gratis. Si pasa una semana sin usarse, Supabase lo pausa; se reactiva con un botón desde su panel.
+
+## Para los chats de Claude: cómo mandar un cambio a PRUEBAS
+
+1. El cambio va en un commit de su rama, ya verificado, y la rama tiene lo último de `main`.
+2. **Mirar si PRUEBAS está ocupado:** `git fetch origin main pruebas`. Si `origin/pruebas` no es igual a `origin/main`, hay otro cambio en prueba. Preguntarle a Hernán antes de reemplazarlo.
+3. **Refrescar los datos:** `npm run refrescar-pruebas`. Siempre antes de las migraciones, porque el refresco las borra.
+4. **Si hay una migración nueva**, correrla en la base de pruebas. Antes de escribir, comprobar que la dirección sea la de foreman-pruebas (`kmjvowggbuvukzskyopz`). **En la carpeta de ADMIN, `npm run migrar -- --dale` escribe en producción.**
+5. **Mandarlo:** `git push --force origin HEAD:refs/heads/pruebas`. El `--force` es solo para esa rama, nunca para `main`.
+6. **Esperar a que Vercel termine** y decirle a Hernán, en pocas líneas, qué cambió y qué tiene que mirar. El número que sale al lado de FOREMAN («BETA · …») tiene que ser el del commit enviado.
 
 ## Cada cuánto traer lo de ADMIN a CDE
 
@@ -49,7 +65,7 @@ Mientras más seguido, menos choques.
 - Nunca se suben a GitHub: git las ignora.
 - En ADMIN, `.env.local` tiene la conexión a la base de **producción**. La usa el comando de migraciones.
 - En CDE, `.env.local` tiene la conexión a la base de **pruebas**, nunca la de producción.
-- Las migraciones de la base se corren solo desde ADMIN.
+- **Las migraciones se corren primero en la base de pruebas**, para probar el cambio. En **producción** se corren solo desde ADMIN, cuando el cambio ya se probó y Hernán lo pide.
 
 ## Si algo sale mal
 
