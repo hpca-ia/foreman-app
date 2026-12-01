@@ -34,6 +34,18 @@ TEST="$(grep '^DATABASE_URL=' "$CDE/.env.local" | cut -d= -f2-)"
 [[ "$TEST" == *kmjvowggbuvukzskyopz* ]] || { echo "El destino no es la base de pruebas. No hago nada."; exit 1; }
 [[ "$TEST" != *qxoincfvscvbqvoxamdi* ]] || { echo "El destino apunta a producción. No hago nada."; exit 1; }
 
+# EL TRABAJO DEL CDE NO SE TOCA (Hernán, 1/12/2026). Sus migraciones van desde
+# la 500, y este refresco vacía la base entera: las borraría con sus datos. Si
+# hay alguna que producción todavía no tiene, no se hace nada. Se mira acá, para
+# no esperar, y otra vez adentro de la transacción, porque la copia tarda y el
+# chat de CDE puede correr una mientras tanto (ese día casi pasa).
+DEL_CDE="version::text ~ '^[0-9]+$' and version::numeric >= 500"
+PUBLICADAS="$("$P/psql" "$PROD" -Atc "set default_transaction_read_only = on; select coalesce(string_agg(version::text, ','), '') from public.foreman_migraciones where $DEL_CDE" | tail -1)"
+[[ "$PUBLICADAS" =~ ^[0-9,]*$ ]] || { echo "No entendí qué migraciones del CDE tiene producción. No hago nada."; exit 1; }
+SIN_PUBLICAR="from public.foreman_migraciones where $DEL_CDE and version::text <> all (string_to_array('$PUBLICADAS', ','))"
+HAY="$("$P/psql" "$TEST" -v ON_ERROR_STOP=1 -Atc "select coalesce(string_agg(version::text, ', ' order by version::text), 'ninguna') $SIN_PUBLICAR")"
+[[ "$HAY" == "ninguna" ]] || { echo "En la base de pruebas hay trabajo del CDE sin publicar (migraciones $HAY). No hago nada: el refresco lo borraría."; exit 1; }
+
 TMP="$(mktemp -d)"
 INICIO=$(date +%s)
 TODO="$TMP/refrescar.sql"
@@ -42,6 +54,15 @@ trap 'rm -rf "$TMP"' EXIT
 
 echo "1) Leyendo producción (solo lectura)…"
 {
+  cat <<SQL
+do \$\$ declare hay text; begin
+  lock table public.foreman_migraciones in access exclusive mode;
+  select string_agg(version::text, ', ' order by version::text) into hay $SIN_PUBLICAR;
+  if hay is not null then
+    raise exception 'El CDE corrió migraciones mientras se copiaba (%). No se tocó nada.', hay;
+  end if;
+end \$\$;
+SQL
   # Vaciar public en pruebas: tablas, secuencias y funciones. El esquema, sus
   # permisos y los depósitos de archivos quedan.
   cat <<'SQL'

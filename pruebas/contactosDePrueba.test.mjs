@@ -29,6 +29,17 @@ test("sin el archivo del reemplazo no se copia nada", () => {
   assert.match(sh, /grep -q 'CONTACTOS total'/);
 });
 
+test("con trabajo del CDE sin publicar no se refresca: se mira antes de copiar y otra vez antes de vaciar", () => {
+  const antes = sh.indexOf('[[ "$HAY" == "ninguna" ]] ||');
+  const copia = sh.indexOf('"$P/pg_dump" "$PROD"');
+  const adentro = sh.indexOf("lock table public.foreman_migraciones in access exclusive mode");
+  const vaciar = sh.indexOf("drop table if exists");
+  assert.ok(antes > 0 && antes < copia, "antes de leer producción");
+  assert.ok(adentro > 0 && adentro < vaciar && vaciar < copia, "lo primero de la transacción, antes de vaciar");
+  assert.equal((sh.match(/\$SIN_PUBLICAR/g) || []).length, 2, "las dos veces, la misma regla");
+  assert.match(sh, /version::numeric >= 500/);
+});
+
 test("si entra algo nuevo en producción mientras copia, lo dice y termina bien", () => {
   const desde = sh.indexOf('if [[ "$A" == "$B" ]]; then');
   const tramo = sh.slice(desde);
