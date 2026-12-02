@@ -15,6 +15,8 @@ import { cargarComentarios, comentar } from "./datos";
 // Arriba dice quiénes de afuera lo están viendo, para saber quién va a leer
 // lo que se escriba.
 
+// Lo escribió un externo: tiene su enlace, o lo tuvo y se borró (queda sin autor del equipo).
+const esExterno = c => !!c.acceso_id || !c.autor_id;
 const fechaHora = f => (f ? new Date(f).toLocaleString("es-EC", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
 export default function Comentarios({ documento, quien, onCambio }) {
@@ -59,10 +61,10 @@ export default function Comentarios({ documento, quien, onCambio }) {
           </div>
         )}
         {comentarios.map(c => (
-          <div key={c.id} className="comentario" style={{ background: c.interno ? colors.warningSoft : c.acceso_id ? colors.brandSoft : colors.bg, borderRadius: 8, padding: "7px 10px", marginBottom: 6 }}>
+          <div key={c.id} className="comentario" style={{ background: c.interno ? colors.warningSoft : esExterno(c) ? colors.brandSoft : colors.bg, borderRadius: 8, padding: "7px 10px", marginBottom: 6 }}>
             <div style={{ fontSize: 11, color: colors.inkSoft, marginBottom: 2, display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
-              <b>{c.autor_nombre || (c.acceso_id ? "Externo" : "Equipo")}</b>
-              {c.acceso_id ? <span>· externo</span> : null}
+              <b>{c.autor_nombre || (esExterno(c) ? "Externo" : "Equipo")}</b>
+              {esExterno(c) ? <span>· externo</span> : null}
               {c.interno ? <span style={{ color: colors.warning, display: "inline-flex", alignItems: "center", gap: 3 }}><Lock size={10} /> solo para el equipo</span> : null}
               {c.revision ? <span>· sobre la rev. {c.revision}</span> : null}
               <span>· {fechaHora(c.created_at)}</span>

@@ -568,9 +568,9 @@ test("el externo ve solo lo elegido que ya salió de la oficina, y sus comentari
     acceso, proyecto: { nombre: "RES BG" }, documentos, revisiones, disciplinas: [{ id: 2, codigo: "EST", nombre: "Estructura" }],
     archivos: [{ id: 101, nombre: "cim.dwg", tamano: 500, tipo: "cad", storage_path: "proyecto-40/documentos/8/secreto.dwg" }],
     comentarios: [
-      { id: 2, documento_id: 8, texto: "Listo", autor_nombre: "Ana", created_at: "2026-12-02T10:00:00Z" },
+      { id: 2, documento_id: 8, texto: "Listo", autor_id: 2, autor_nombre: "Ana", created_at: "2026-12-02T10:00:00Z" },
       { id: 1, documento_id: 8, texto: "Revisar eje 3", acceso_id: 5, autor_nombre: "Ing. Pérez · Estructuras SA", revision: "B", created_at: "2026-12-01T12:00:00Z" },
-      { id: 3, documento_id: 8, texto: "Ojo: cobra caro", autor_nombre: "Hernán", interno: true, created_at: "2026-12-02T11:00:00Z" },
+      { id: 3, documento_id: 8, texto: "Ojo: cobra caro", autor_id: 1, autor_nombre: "Hernán", interno: true, created_at: "2026-12-02T11:00:00Z" },
       { id: 4, documento_id: 8, texto: "Coincido", acceso_id: 6, autor_nombre: "Arq. Ruiz", created_at: "2026-12-02T12:00:00Z" },
     ],
     miniaturas: { 12: "https://firmado" },
@@ -604,7 +604,7 @@ test("el enlace de alguien de afuera: vale, venció o se cortó; y qué cambia a
   const { estadoDelAcceso, cambioDeElegidos, fechaEn } = await import("../src/modules/documentos/reglas.js");
   assert.deepEqual(estadoDelAcceso({ vence_el: "2026-12-31" }, "2026-12-31"), { vale: true, dice: "Vale hasta el 31/12/2026", tono: "success" });
   assert.deepEqual(estadoDelAcceso({ vence_el: "2026-12-31" }, "2027-01-01"), { vale: false, dice: "Venció el 31/12/2026", tono: "warning" });
-  assert.equal(estadoDelAcceso({ vence_el: "2030-01-01", cortado_at: "x" }, "2026-12-01").dice, "Cortado");
+  assert.equal(estadoDelAcceso({ vence_el: "2030-01-01", cortado_at: "x" }, "2026-12-01").dice, "Desactivado");
   assert.equal(estadoDelAcceso({ vence_el: null }, "2026-12-01").dice, "Sin vencimiento");
   assert.deepEqual(cambioDeElegidos([1, 2, 3], [2, 3, 4]), { agregar: [4], sacar: [1] });
   assert.deepEqual(cambioDeElegidos([], []), { agregar: [], sacar: [] });

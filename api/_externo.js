@@ -93,7 +93,7 @@ export function loQueVe({ acceso, proyecto, documentos = [], revisiones = [], ar
         } : null,
         comentarios: comentarios.filter(c => c.documento_id === d.id && !c.interno)
           .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
-          .map(c => ({ id: c.id, texto: c.texto, autor: c.autor_nombre || (c.acceso_id ? "Externo" : "Equipo"), deAfuera: !!c.acceso_id, mio: c.acceso_id === acceso.id, revision: c.revision || "", fecha: c.created_at })),
+          .map(c => ({ id: c.id, texto: c.texto, autor: c.autor_nombre || (c.acceso_id ? "Externo" : "Equipo"), deAfuera: !!c.acceso_id || !c.autor_id, mio: c.acceso_id === acceso.id, revision: c.revision || "", fecha: c.created_at })),
       };
     }).sort((a, b) => a.codigo.localeCompare(b.codigo)),
   };
@@ -165,7 +165,7 @@ async function cargar(acceso) {
   const documentos = documentosDelAcceso(acceso, delProyecto, items.map(i => i.documento_id), todas);
   const docIds = documentos.map(d => d.id);
   const revisiones = todas.filter(r => docIds.includes(r.documento_id));
-  const comentarios = docIds.length ? await json(await rest(`documento_comentarios?documento_id=${enLista(docIds)}&interno=eq.false&select=id,documento_id,revision,texto,autor_nombre,acceso_id,interno,created_at`)) : [];
+  const comentarios = docIds.length ? await json(await rest(`documento_comentarios?documento_id=${enLista(docIds)}&interno=eq.false&select=id,documento_id,revision,texto,autor_id,autor_nombre,acceso_id,interno,created_at`)) : [];
   const recibidos = await json(await rest(`documento_recibidos?acceso_id=eq.${acceso.id}&select=id,documento_id,titulo,nota,nombre,tamano,estado,motivo,created_at&order=created_at.desc&limit=60`));
   return { proyecto: proyectos[0] || null, documentos, revisiones, comentarios, disciplinas, recibidos };
 }

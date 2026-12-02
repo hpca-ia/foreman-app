@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback } from "react";
-import { Plus, Copy, Check, Ban } from "lucide-react";
+import { Plus, Copy, Check, Ban, Power, Trash2 } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
 import { estadoDelAcceso, fechaEn, porDisciplina, porCompartir, yaSalio, alcanceDice, cargosLimpios } from "./reglas";
-import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVencimiento, cambiarPuedeSubir, cambiarAlcance, enlaceDelExterno, cambiarEstado } from "./datos";
+import { cargarAccesos, crearAcceso, elegirDocumentos, activarAcceso, borrarAcceso, cambiarVencimiento, cambiarPuedeSubir, cambiarAlcance, enlaceDelExterno, cambiarEstado } from "./datos";
 
 // LOS DE AFUERA: a quién se le dio un enlace en este proyecto, y qué ve.
 //
@@ -15,7 +15,8 @@ import { cargarAccesos, crearAcceso, elegirDocumentos, cortarAcceso, cambiarVenc
 // documentos uno por uno. Ve la revisión vigente de cada uno, y recién cuando
 // está compartida o aprobada.
 //
-// El enlace se corta, no se borra: queda quién tuvo acceso a qué.
+// El enlace se desactiva y se vuelve a activar —es el mismo—, o se borra del
+// todo. Lo que el externo comentó y subió queda en los documentos.
 
 const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginBottom: 4, display: "block" };
 const TONO = { success: colors.success, warning: colors.warning, muted: colors.muted };
@@ -92,7 +93,13 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
     catch { window.prompt("Copiá el enlace:", enlace); }
   }
 
-  const cortar = a => { if (window.confirm(`¿Cortar el enlace de ${a.nombre}? Deja de abrir en el acto. Para volver a darle acceso hay que crearle uno nuevo.`)) hacer(() => cortarAcceso(a.id)); };
+  // Desactivar no pregunta: se vuelve a activar con un toque y el enlace es el mismo.
+  const activar = (a, activo) => hacer(() => activarAcceso(a.id, activo));
+  // Borrar sí pregunta: el enlace deja de existir y no se recupera.
+  const borrar = async a => {
+    if (!window.confirm(`¿Borrar a ${a.nombre}? Su enlace deja de existir y no se puede recuperar. Lo que comentó y lo que subió queda en los documentos. Si solo querés que no entre por ahora, usá «Desactivar».`)) return;
+    if (await hacer(() => borrarAcceso(a.id))) setAbierto(null);
+  };
 
   const opcion = (activo, dice, alTocar) => (
     <button type="button" aria-pressed={activo} onClick={alTocar}
@@ -189,7 +196,8 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
               </div>
               <Badge color={TONO[estado.tono]}>{estado.dice}</Badge>
               {estado.vale && <Button variant="outline" size="sm" onClick={() => copiar(a)}>{copiado === a.id ? <><Check size={12} /> Copiado</> : <><Copy size={12} /> Copiar el enlace</>}</Button>}
-              {!a.cortado_at && <Button variant="outline" size="sm" onClick={() => (abierto === a.id ? setAbierto(null) : abrir(a))}>{abierto === a.id ? "Cerrar" : "Editar"}</Button>}
+              {a.cortado_at && <Button variant="outline" size="sm" disabled={ocupado} onClick={() => activar(a, true)}><Power size={12} /> Activar</Button>}
+              <Button variant="outline" size="sm" onClick={() => (abierto === a.id ? setAbierto(null) : abrir(a))}>{abierto === a.id ? "Cerrar" : "Editar"}</Button>
             </div>
             {abierto === a.id && (
               <div style={{ marginTop: 9 }}>
@@ -204,7 +212,12 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
                     <input type="checkbox" aria-label={`${a.nombre} puede subir`} checked={!!a.puede_subir} disabled={ocupado} onChange={e => hacer(() => cambiarPuedeSubir(a.id, e.target.checked))} />
                     Puede subir archivos
                   </label>
-                  <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => cortar(a)} style={{ marginLeft: "auto" }}><Ban size={12} /> Cortar el enlace</Button>
+                  <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                    {a.cortado_at
+                      ? <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => activar(a, true)}><Power size={12} /> Activar</Button>
+                      : <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => activar(a, false)}><Ban size={12} /> Desactivar</Button>}
+                    <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => borrar(a)}><Trash2 size={12} /> Borrar</Button>
+                  </span>
                 </div>
               </div>
             )}

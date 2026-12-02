@@ -322,7 +322,7 @@ export function sinLosRestringidos(archivos = [], idsQueVe = []) {
  * @returns { vale, dice, tono }
  */
 export function estadoDelAcceso(acceso, hoy) {
-  if (acceso?.cortado_at) return { vale: false, dice: "Cortado", tono: "muted" };
+  if (acceso?.cortado_at) return { vale: false, dice: "Desactivado", tono: "muted" };
   const vence = texto(acceso?.vence_el).slice(0, 10);
   if (vence && vence < hoy) return { vale: false, dice: `Venció el ${vence.split("-").reverse().join("/")}`, tono: "warning" };
   return { vale: true, dice: vence ? `Vale hasta el ${vence.split("-").reverse().join("/")}` : "Sin vencimiento", tono: "success" };

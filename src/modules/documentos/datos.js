@@ -462,9 +462,24 @@ export async function elegirDocumentos(accesoId, antes = [], ahora = []) {
   return null;
 }
 
-/** Cortar el enlace: deja de abrir en el acto. No se borra: queda quién tuvo acceso a qué. @returns null o el error */
-export async function cortarAcceso(accesoId) {
-  const { error } = await supabase.from("documento_accesos").update({ cortado_at: new Date().toISOString() }).eq("id", accesoId);
+/**
+ * Desactivar o volver a activar el enlace de un externo. Desactivado deja de
+ * abrir en el acto; activado vuelve a servir el MISMO enlace, sin mandarle otro.
+ * @returns null o el error
+ */
+export async function activarAcceso(accesoId, activo) {
+  const { error } = await supabase.from("documento_accesos").update({ cortado_at: activo ? null : new Date().toISOString() }).eq("id", accesoId);
+  return error ? error.message : null;
+}
+
+/**
+ * Borrar a un externo: su enlace deja de existir, y con él lo que tenía
+ * elegido y el registro de cuándo abrió. Lo que comentó y lo que subió queda,
+ * con su nombre: eso es del documento, no del enlace.
+ * @returns null o el error
+ */
+export async function borrarAcceso(accesoId) {
+  const { error } = await supabase.from("documento_accesos").delete().eq("id", accesoId);
   return error ? error.message : null;
 }
 
