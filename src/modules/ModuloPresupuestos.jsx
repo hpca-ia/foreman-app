@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
+import CalculadoraFlotante from "./presupuestos/CalculadoraFlotante";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
 import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
@@ -2964,6 +2965,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
         </div>
       )}
       </>}
+      {/* LA CALCULADORA, en todo el módulo y fuera de lo que se bloquea: en un
+          presupuesto aprobado no se edita nada, pero las cuentas se hacen
+          igual. Sube un poco mientras está la barra de los rubros marcados,
+          para no quedar una encima de la otra. */}
+      <CalculadoraFlotante subir={moviendo.length>0}/>
     </div>
   );
 }
