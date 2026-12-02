@@ -71,6 +71,21 @@ export function alFijarElPrecio(item) {
 }
 
 /**
+ * UN RUBRO QUE SE TRAE DE OTRO PRESUPUESTO LLEGA CON EL PRECIO FIJADO
+ * (Hernán, 2/12/2026: «Con el precio fijado»). El mismo precio final, ese
+ * precio como base y Util% en 0. El % que tenía allá no viaja: de ahí venían
+ * los porcentajes «arrastrados», y acá el que manda es el precio.
+ *
+ * Sin precio no hay qué fijar: llega como estaba.
+ * @returns { precio_unitario, precio_base, utilidad_pct }
+ */
+export function alCopiarElRubro(rubro) {
+  const precio = r2(rubro?.precio_unitario);
+  if (precio > 0) return { precio_unitario: precio, precio_base: precio, utilidad_pct: 0 };
+  return { precio_unitario: precio, precio_base: r2(rubro?.precio_base ?? precio), utilidad_pct: n(rubro?.utilidad_pct) };
+}
+
+/**
  * Los rubros de un presupuesto que se pueden fijar, en su orden, y los que
  * tienen un % pero se dejan como están, con el porqué.
  */

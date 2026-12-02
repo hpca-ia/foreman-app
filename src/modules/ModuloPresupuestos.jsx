@@ -3,7 +3,7 @@ import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } fr
 import { useAvisoAbajo } from "../components/AvisoAbajo";
 import CalculadoraFlotante from "./presupuestos/CalculadoraFlotante";
 import FijarPrecios from "./presupuestos/FijarPrecios";
-import { alCambiarElPrecio, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
+import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
 import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
@@ -1131,12 +1131,14 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // mano, rubro por rubro. Ahora se arrastran —o se traen con un botón— un
   // rubro, varios o un capítulo entero, con sus cantidades, precios y notas.
   // Es una COPIA: el otro presupuesto no se toca.
+  //
+  // LLEGAN CON EL PRECIO FIJADO (Hernán, 2/12/2026): el mismo precio final,
+  // ese precio como base y Util% en 0. Antes traían la base y el % del otro
+  // presupuesto, y poner Util% en 0 acá los devolvía a un precio viejo.
   const filaCopiada = (r, capitulo, orden) => ({
     presupuesto_id: presupuestoActivo.id, capitulo, rubro_id: r.rubro_id ?? null,
     descripcion: r.descripcion, unidad: r.unidad || "", cantidad: Number(r.cantidad) || 0,
-    precio_unitario: centavos(r.precio_unitario),
-    precio_base: centavos(r.precio_base ?? r.precio_unitario),
-    utilidad_pct: Number(r.utilidad_pct) || 0,
+    ...alCopiarElRubro(r),
     total: centavos((Number(r.cantidad) || 0) * centavos(r.precio_unitario)),
     orden,
     ...(r.nota ? { nota: r.nota } : {}),

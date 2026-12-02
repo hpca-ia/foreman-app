@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { alCambiarElPrecio, alFijarElPrecio, paraFijar, baseEsCosto, margenSobre } from "../src/modules/presupuestos/precioYUtilidad.js";
+import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, paraFijar, baseEsCosto, margenSobre } from "../src/modules/presupuestos/precioYUtilidad.js";
 import { compararConElPresupuesto, eleccionesDeEntrada, planDeLaVersion } from "../src/modules/presupuestos/versionesDelExcel.js";
 
 // EL PRECIO, LA BASE Y LA UTILIDAD (Hernán, 2/12/2026: los rubros «vienen con
@@ -114,6 +114,29 @@ test("la pantalla usa la regla, y ya no anota la diferencia de precio como utili
   assert.doesNotMatch(ventana, /window\.confirm|confirm\(/);
   // No viene ninguno marcado: cuál es ajuste lo sabe quien armó el presupuesto.
   assert.match(ventana, /useState\(\[\]\)/);
+});
+
+test("un rubro traído de otro presupuesto llega con el precio fijado (Hernán, 2/12/2026)", () => {
+  // Los de su captura: el precio final viaja, el % del otro presupuesto no.
+  assert.deepEqual(alCopiarElRubro(lavamanos), { precio_unitario: 35, precio_base: 35, utilidad_pct: 0 });
+  assert.deepEqual(alCopiarElRubro(inodoro), { precio_unitario: 39.48, precio_base: 39.48, utilidad_pct: 0 });
+  // Ya copiado, encerar no lo mueve y no hay nada que fijar.
+  for (const r of [lavamanos, inodoro]) {
+    const copia = { ...r, ...alCopiarElRubro(r) };
+    assert.equal(alEncerar(copia), r.precio_unitario);
+    assert.equal(alFijarElPrecio(copia), null);
+  }
+  // Uno sin base, y uno que ya estaba fijo: igual.
+  assert.deepEqual(alCopiarElRubro({ precio_base: null, utilidad_pct: 0, precio_unitario: "12.5" }), { precio_unitario: 12.5, precio_base: 12.5, utilidad_pct: 0 });
+  assert.deepEqual(alCopiarElRubro({ precio_base: 20, utilidad_pct: 0, precio_unitario: 20 }), { precio_unitario: 20, precio_base: 20, utilidad_pct: 0 });
+  // Sin precio no hay qué fijar: llega como estaba.
+  assert.deepEqual(alCopiarElRubro({ precio_base: 40, utilidad_pct: -100, precio_unitario: 0 }), { precio_unitario: 0, precio_base: 40, utilidad_pct: -100 });
+  assert.deepEqual(alCopiarElRubro({}), { precio_unitario: 0, precio_base: 0, utilidad_pct: 0 });
+  // La pantalla copia con esta regla, y no con la base y el % del otro presupuesto.
+  const armar = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
+  const copia = armar.slice(armar.indexOf("const filaCopiada"), armar.indexOf("async function traerRubros"));
+  assert.match(copia, /\.\.\.alCopiarElRubro\(r\)/);
+  assert.doesNotMatch(copia, /utilidad_pct:|precio_base:/);
 });
 
 test("actualizar desde Excel con el precio final: tampoco crea utilidad", () => {
