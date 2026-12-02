@@ -158,7 +158,8 @@ test("la pantalla lleva los marcados al capítulo desde su título y desde la ba
   // Desde la barra el destino es un capítulo o uno de sus subcapítulos.
   assert.match(s, /await llevarRubrosAlCapitulo\(ms,capDestino,subDestino\)/);
   // Y desde el título de un subcapítulo, adentro de la tabla.
-  assert.match(s, /className="mover-al-subcapitulo" onClick=\{async\(\)=>\{ const ms=moviendo; setMoviendo\(\[\]\); await llevarRubrosAlCapitulo\(ms,cap\.nombre,f\.nombre\); \}\}/);
+  assert.match(s, /className="mover-al-subcapitulo" onClick=\{async\(\)=>\{ const ms=moviendo, copia=copiando; setMoviendo\(\[\]\);/);
+  assert.match(s, /else await llevarRubrosAlCapitulo\(ms,cap\.nombre,f\.nombre\); \}\}/);
   // «acá», sobre una fila, sigue como estaba.
   assert.match(s, /await moverRubrosJuntoA\(ms,item\)/);
 });

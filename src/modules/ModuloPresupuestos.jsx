@@ -6,6 +6,7 @@ import TraerDeOtro from "./presupuestos/TraerDeOtro";
 import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { subDe, subcapitulosDe, partesDelCapitulo, juntosPorSubcapitulo, mismoGrupo, conSubcapitulos, porQueNoEseNombre, subcapituloCorrido } from "./presupuestos/subcapitulos";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
+import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, sinElRecien } from "./presupuestos/duplicarRubro";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
 import ElegirProyecto from "../components/ElegirProyecto";
@@ -768,6 +769,37 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const [destinoDeMarcados, setDestinoDeMarcados] = useState("");
   const [avisoAbajo, avisarAbajo] = useAvisoAbajo();
 
+  // CON LOS MARCADOS SE MUEVE O SE DUPLICA (Hernán, 2/12/2026: «duplicar un
+  // rubro pero que no se vaya al final: duplicar y asignar dónde va», y «abajo
+  // al pie la opción de duplicar o mover»). Se elige en la barra de abajo; los
+  // mismos destinos —«acá» en una fila, el título de un capítulo, la lista de
+  // la barra— reciben los rubros o sus copias. Sin nada marcado vuelve a
+  // «mover»: que quedara en «duplicar» de la vez anterior copiaría sin querer.
+  const [copiando, setCopiando] = useState(false);
+  useEffect(() => { if (!moviendo.length) setCopiando(false); }, [moviendo.length]);
+
+  // LO RECIÉN AGREGADO, MOVIDO O DUPLICADO QUEDA MARCADO (Hernán, 2/12/2026:
+  // «rubro nuevo que se ingresa o se mueve que quede marcado, porque es
+  // difícil encontrarlo»). La fila queda pintada, con su etiqueta, hasta la
+  // próxima vez que se agrega, se mueve o se duplica algo, o hasta que se toca
+  // la etiqueta. No se guarda: es de esta pantalla y de este momento.
+  const [recien, setRecien] = useState({});
+  // Lleva la pantalla hasta un rubro. Si ya se ve, no la mueve: que la lista
+  // salte debajo del dedo es peor que no encontrarlo.
+  const irAlRubro = (id, siempre = false) => setTimeout(() => {
+    const fila = document.getElementById(`rubro-${id}`);
+    if (!fila) return;
+    const r = fila.getBoundingClientRect();
+    const alto = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (siempre || r.top < 90 || r.bottom > alto - 130) fila.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, 120);
+  function marcarRecien(ids, tipo, { ir = true } = {}) {
+    const lista = (ids || []).filter(id => id != null);
+    if (!lista.length) return;
+    setRecien(recienDe(lista, tipo));
+    if (ir) irAlRubro(lista[0]);
+  }
+
   // Un lugar para arriba o para abajo, entre los que se ven con él: los
   // sueltos del capítulo, los de su subcapítulo o los extras. Cambia de lugar
   // con su vecino de pantalla, no con uno de otro grupo.
@@ -780,6 +812,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const a = ids.indexOf(suyos[k]), b = ids.indexOf(suyos[j]);
     [ids[a], ids[b]] = [ids[b], ids[a]];
     await guardarOrden(numerar(capitulosActivos, items, { [item.capitulo]: ids }));
+    // Con las flechas el rubro queda a un lugar: se marca, pero la pantalla no se mueve.
+    marcarRecien([item.id], "movido", { ir: false });
   }
 
   /**
@@ -841,7 +875,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // movimiento.
     const enOrden = conCapitulo.filter(i => movidos.has(i.id)).sort((a, b) => a.orden - b.orden).map(i => i.id);
     ids.splice(j, 0, ...enOrden);
-    await guardarOrden(numerar(capitulosActivos, conCapitulo, { [capDestino]: ids }));
+    const guardado = await guardarOrden(numerar(capitulosActivos, conCapitulo, { [capDestino]: ids }));
+    if (guardado) marcarRecien(enOrden, "movido");
   }
 
   /**
@@ -878,7 +913,85 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // Se dice a dónde fueron: el capítulo de destino casi nunca está a la vista.
     const n = conCapitulo.filter(i => van.has(i.id)).length;
     const donde = sub ? `«${sub}», en ${destino}` : `«${destino}»`;
-    if (guardado) avisarAbajo(n === 1 ? `1 rubro pasó a ${donde}.` : `${n} rubros pasaron a ${donde}.`);
+    if (!guardado) return;
+    // Quedan marcados allá, y el aviso lleva hasta ellos: desde la barra de
+    // abajo se sigue marcando donde uno está, así que la pantalla no se mueve sola.
+    const primero = fila.find(id => van.has(id));
+    marcarRecien(fila.filter(id => van.has(id)), "movido", { ir: false });
+    avisarAbajo(n === 1 ? `1 rubro pasó a ${donde}.` : `${n} rubros pasaron a ${donde}.`, () => irAlRubro(primero, true), "Ver");
+  }
+
+  /**
+   * DUPLICAR RUBROS de este presupuesto (Hernán, 2/12/2026: «copiar un rubro
+   * ya existente inmediatamente abajo» y «duplicar y asignar dónde va»).
+   *
+   * @param marcados los rubros a copiar
+   * @param lugar    { debajoDe: rubro } la copia justo debajo de ese ·
+   *                 { encimaDe: rubro } las copias donde se tocó, como al mover ·
+   *                 { capitulo: nombre, sub?: nombre } al final de ese capítulo
+   *                 o, con `sub`, al final de ese subcapítulo
+   *
+   * CON SUBCAPÍTULOS la copia queda en el de la fila que se tocó —o en el de
+   * su original, si va justo debajo—; al título de un subcapítulo, en ese; y
+   * al título del capítulo, suelta. No arrastra el subcapítulo del original a
+   * otro lado: iría a parar lejos de donde se la puso.
+   *
+   * Las copias se escriben al final del capítulo y enseguida se guarda el
+   * orden con ellas en su lugar: si eso segundo fallara, quedan al final y se
+   * avisa, pero no se pierde nada. Los originales no se tocan.
+   */
+  async function duplicarRubros(marcados, lugar = {}) {
+    if (!presupuestoActivo) return;
+    const base = itemsRef.current;
+    const pedidos = new Set((marcados || []).map(m => m.id));
+    const originales = base.filter(i => pedidos.has(i.id)).sort((a, b) => a.orden - b.orden);
+    const ancla = lugar.debajoDe || lugar.encimaDe || null;
+    const capitulo = ancla ? ancla.capitulo : lugar.capitulo;
+    const cap = capitulosActivos.find(c => c.nombre === capitulo);
+    if (!originales.length || !cap) return;
+    const delCap = base.filter(i => i.capitulo === capitulo).sort((a, b) => a.orden - b.orden);
+    const desde = lugarDelRubroNuevo(delCap);
+    const sub = ancla ? subDe(base.find(i => i.id === ancla.id) || ancla) : String(lugar.sub || "").trim();
+    let filas = originales.map((r, k) => ({
+      ...copiaDelRubro(r, { presupuestoId: presupuestoActivo.id, capitulo, orden: cap.orden * 1000 + desde + k }),
+      ...(sub ? { subcapitulo: sub } : {}) }));
+    let { data, error } = await supabase.from("presupuesto_items").insert(filas).select();
+    // Sin las columnas de nota, de extra o de etapa, entran sin eso.
+    if (error && /column|schema cache/i.test(error.message)) {
+      filas = filas.map(({ nota: _n, extra: _e, etapa: _t, ...x }) => x);
+      ({ data, error } = await supabase.from("presupuesto_items").insert(filas).select());
+    }
+    if (error) { alert((sub && avisoDeSubcapitulos(error)) || "No se pudo duplicar: " + error.message); return; }
+    const copias = [...(data || [])].sort((a, b) => a.orden - b.orden);
+    if (!copias.length) return;
+    const idsCopias = copias.map(c => c.id);
+    // La lista se vuelve a leer: mientras se escribían las copias pudo cambiar
+    // una casilla, y armar el orden con la lista de antes pisaría ese cambio.
+    const sonCopias = new Set(idsCopias);
+    const ahora = itemsRef.current.filter(i => !sonCopias.has(i.id));
+    const conCopias = [...ahora, ...copias];
+    const filaDelCap = ahora.filter(i => i.capitulo === capitulo).sort((a, b) => a.orden - b.orden).map(i => i.id);
+    const enSuLugar = filaConCopias(filaDelCap, idsCopias,
+      lugar.debajoDe ? { debajoDe: ancla.id } : lugar.encimaDe ? { encimaDe: ancla.id } : {});
+    const ordenados = numerar(capitulosActivos, conCopias, { [capitulo]: enSuLugar });
+    itemsRef.current = ordenados;
+    await guardarOrden(ordenados);
+    recalcTotales(ordenados);
+    marcarRecien(idsCopias, "copia");
+    avisarAbajo(avisoDeCopias(originales, lugar.debajoDe ? { debajoDe: true } : { capitulo, subcapitulo: sub }), () => deshacerCopias(idsCopias));
+  }
+
+  /** «Deshacer» del aviso de duplicar: se van las copias recién hechas, y nada más. */
+  async function deshacerCopias(ids) {
+    const { error } = await supabase.from("presupuesto_items").delete().in("id", ids);
+    if (error) { alert("No se pudieron quitar las copias: " + error.message); return; }
+    const fuera = new Set(ids);
+    const quedan = itemsRef.current.filter(i => !fuera.has(i.id));
+    itemsRef.current = quedan;
+    setItems(quedan);
+    setMoviendo(ms => ms.filter(x => !fuera.has(x.id)));
+    setRecien({});
+    recalcTotales(quedan);
   }
 
   // ── LOS SUBCAPÍTULOS DE UN CAPÍTULO (Hernán, 2/12/2026) ──
@@ -1147,6 +1260,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     recalcTotales(ni);
     // Con subcapítulos, cada uno junto: los que llegan quedan al final del suyo.
     if (subcapitulosDe(caps.find(c => c.nombre === capitulo), ni.filter(i => i.capitulo === capitulo)).length) await guardarOrden(numerar(caps, ni));
+    marcarRecien((data || []).map(d => d.id), "nuevo");
   }
 
   /**
@@ -1173,7 +1287,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // Entra AL FINAL de su capítulo, en el orden en que se agregan (Hernán,
     // 1/12/2026: igual que los capítulos). Entraba primero, y cargar una lista
     // de a uno la dejaba al revés. Los que ya estaban no se mueven; a otro
-    // lugar se lo lleva con ⇕ y «acá».
+    // lugar se lo lleva marcándolo con su casilla y tocando «acá».
     const delCap = items.filter(i=>i.capitulo===capitulo);
     const orden = capOrden * 1000 + lugarDelRubroNuevo(delCap);
     const { data, error: eIns } = await supabase.from("presupuesto_items").insert({
@@ -1206,6 +1320,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       // En un capítulo con subcapítulos la fila se vuelve a guardar: el nuevo
       // queda al final de su grupo, no al final del capítulo.
       if (subsDelCapitulo(capitulo, ni).length) await guardarOrden(numerar(capitulosActivos, ni));
+      // Entra al final de su capítulo, que puede no estar a la vista.
+      marcarRecien([data.id], "nuevo");
     }
     setModalRubro(null); setBusquedaRubro("");
     setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});
@@ -1258,7 +1374,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       alert(/column|schema cache/i.test(error.message)
         ? "Para pasar rubros a extras falta correr en Supabase la migración 122 (extras del capítulo)."
         : "No se pudo cambiar: " + error.message);
+      return;
     }
+    // Pasan a la zona de extras del capítulo, o vuelven de ella: cambian de lugar.
+    marcarRecien(ids, "movido", { ir: false });
   }
 
   /**
@@ -1279,7 +1398,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   /**
    * Poner los rubros marcados en una etapa, o sacarles la que tenían.
    *
-   * Aprovecha la misma selección que mover de capítulo: se marcan con ⇕ y se
+   * Aprovecha la misma selección que mover de capítulo: se marcan con su casilla y se
    * etiquetan de una. Etiquetar de a uno en un presupuesto de ciento sesenta
    * renglones es lo que hace que una función así no se use nunca.
    *
@@ -2306,7 +2425,19 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                 <div role="status" style={{pointerEvents:"auto",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",justifyContent:"center",maxWidth:"100%",
                   background:"#fff",border:"1.5px solid var(--brand)",borderRadius:12,padding:"9px 12px",boxShadow:"0 10px 30px rgba(15,23,42,.22)",fontSize:12.5,color:"var(--ink)"}}>
                   <strong>{moviendo.length===1?"1 rubro marcado":`${moviendo.length} rubros marcados`}</strong>
-                  <span style={{color:"var(--ink-soft)"}}>Llevar a</span>
+                  {/* QUÉ SE HACE CON ELLOS: moverlos o duplicarlos. Va acá, al
+                      pie, que es lo único que está siempre a la vista. */}
+                  <span className="mover-o-duplicar" role="group" aria-label="Qué hacer con los rubros marcados"
+                    style={{display:"inline-flex",border:"1.5px solid var(--brand)",borderRadius:8,overflow:"hidden"}}>
+                    {[[false,"Mover","modo-mover"],[true,"Duplicar","modo-duplicar"]].map(([vale,dice,clase])=>(
+                      <button key={clase} className={clase} aria-pressed={copiando===vale} onClick={()=>setCopiando(vale)}
+                        style={{background:copiando===vale?"var(--brand)":"#fff",color:copiando===vale?"#fff":"var(--brand)",border:"none",
+                          padding:"6px 12px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"var(--font)"}}>
+                        {dice}
+                      </button>
+                    ))}
+                  </span>
+                  <span style={{color:"var(--ink-soft)"}}>{copiando?"Copiar a":"Llevar a"}</span>
                   <select className="destino-de-marcados" value={destino} onChange={e=>setDestinoDeMarcados(e.target.value)}
                     style={{...iS,width:"auto",maxWidth:"min(320px, 70vw)",padding:"6px 9px",fontSize:12.5}}>
                     <option value="">Elegí el capítulo…</option>
@@ -2318,10 +2449,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     ))}
                   </select>
                   <button className="llevar-marcados" disabled={!destino}
-                    onClick={async()=>{ const ms=moviendo; setMoviendo([]); setDestinoDeMarcados(""); await llevarRubrosAlCapitulo(ms,capDestino,subDestino); }}
+                    onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]); setDestinoDeMarcados("");
+                      if(copia) await duplicarRubros(ms,{capitulo:capDestino,sub:subDestino}); else await llevarRubrosAlCapitulo(ms,capDestino,subDestino); }}
                     style={{background:destino?"var(--brand)":"var(--neutral-soft)",border:"none",borderRadius:8,padding:"7px 14px",
                       color:destino?"#fff":"var(--muted)",fontSize:12.5,fontWeight:700,cursor:destino?"pointer":"default",fontFamily:"var(--font)"}}>
-                    Mover
+                    {copiando?"Duplicar ahí":"Mover ahí"}
                   </button>
                   <button onClick={()=>setMoviendo([])} style={{background:"none",border:"none",color:"var(--muted)",cursor:"pointer",fontFamily:"inherit",fontSize:12}}>cancelar</button>
                 </div>
@@ -2456,17 +2588,22 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                         <button className="marcar-capitulo" onClick={()=>marcarVarios(capItems,!todos)}
                           title={todos?"Sacar de la selección los rubros de este capítulo":"Marcar todos los rubros de este capítulo, para moverlos juntos"}
                           style={{background:todos?"var(--brand)":"#fff",border:"1px solid var(--brand)",borderRadius:6,padding:"2px 8px",color:todos?"#fff":"var(--brand)",fontSize:11,cursor:"pointer",fontWeight:600,fontFamily:"inherit"}}>
-                          {todos?"⇕ Desmarcar":"⇕ Marcar todos"}
+                          <span aria-hidden="true" style={{display:"inline-block",width:9,height:9,boxSizing:"border-box",borderRadius:2,marginRight:5,verticalAlign:"-1px",
+                            border:`1.5px solid ${todos?"#fff":"var(--brand)"}`,background:todos?"#fff":"transparent"}}/>
+                          {todos?"Desmarcar":"Marcar todos"}
                         </button>
                       );
                     })()}
                     {/* LOS MARCADOS, A ESTE CAPÍTULO. Está en la cabeza y no en
                         una fila, así que sirve también en un capítulo vacío. */}
                     {moviendo.length>0&&(
-                      <button className="mover-aca" onClick={async()=>{ const ms=moviendo; setMoviendo([]); await llevarRubrosAlCapitulo(ms,cap.nombre); }}
-                        title={moviendo.length===1?"Poner el rubro marcado al final de este capítulo":`Poner los ${moviendo.length} rubros marcados al final de este capítulo`}
+                      <button className="mover-aca" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
+                          if(copia) await duplicarRubros(ms,{capitulo:cap.nombre}); else await llevarRubrosAlCapitulo(ms,cap.nombre); }}
+                        title={copiando
+                          ? (moviendo.length===1?"Poner una copia del rubro marcado al final de este capítulo":`Poner una copia de los ${moviendo.length} rubros marcados al final de este capítulo`)
+                          : (moviendo.length===1?"Poner el rubro marcado al final de este capítulo":`Poner los ${moviendo.length} rubros marcados al final de este capítulo`)}
                         style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:700,fontFamily:"inherit"}}>
-                        ⇣ Mover acá ({moviendo.length})
+                        {copiando?`Duplicar acá (${moviendo.length})`:`⇣ Mover acá (${moviendo.length})`}
                       </button>
                     )}
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"bd"});setBusquedaRubro("");cargarBase();fetchCapitulosDB();}} style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:500}}>+ BD</button>
@@ -2530,10 +2667,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     <div style={{fontSize:11.5,color:"var(--brand)",background:"var(--brand-soft)",borderRadius:7,
                       padding:"6px 10px",marginBottom:6,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                       <span>
-                        Moviendo <strong>{moviendo.length===1
+                        {copiando?"Duplicando":"Moviendo"} <strong>{moviendo.length===1
                           ? moviendo[0].descripcion?.slice(0,50)
-                          : `${moviendo.length} rubros`}</strong>. Tocá <strong>acá</strong> en la fila donde van, o{" "}
-                        <strong>Mover acá</strong> en el título del capítulo o de un subcapítulo —puede ser otro, y puede estar vacío—.
+                          : `${moviendo.length} rubros`}</strong>. Tocá <strong>acá</strong> en la fila donde {copiando?(moviendo.length===1?"va la copia":"van las copias"):"van"}, o{" "}
+                        <strong>{copiando?"Duplicar acá":"Mover acá"}</strong> en el título del capítulo o de un subcapítulo —puede ser otro, y puede estar vacío—.
+                        {" "}Abajo, al pie, se elige si se mueven o se duplican.
                       </span>
                       <button onClick={()=>setMoviendo([])} style={{background:"none",border:"none",color:"var(--muted)",
                         cursor:"pointer",fontFamily:"inherit",fontSize:11}}>cancelar</button>
@@ -2542,7 +2680,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
                   {/* PONER LOS MARCADOS EN UNA ETAPA.
                       Aprovecha la misma selección que mover: se marcan los
-                      rubros con ⇕ y se les pone etapa de una. Etiquetarlos de a
+                      rubros con su casilla y se les pone etapa de una. Etiquetarlos de a
                       uno en un presupuesto de ciento sesenta renglones es lo
                       que hace que nadie use la función. */}
                   {moviendo.length > 0 && (
@@ -2595,7 +2733,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                           pide 109, y se montaba sobre la descripción. Medido
                           en el navegador con el peor caso, no estimado. */}
                       <col style={{width:134}}/><col/><col style={{width:64}}/><col style={{width:104}}/>
-                      <col style={{width:96}}/><col style={{width:70}}/><col style={{width:112}}/><col style={{width:118}}/><col style={{width:34}}/>
+                      <col style={{width:96}}/><col style={{width:70}}/><col style={{width:112}}/><col style={{width:118}}/><col style={{width:74}}/>
                     </colgroup>
                     <thead><tr style={{background:"var(--bg)"}}>
                       {[["N°","left"],["Descripción","left"],["Unidad","left"],["Cantidad","right"],["P.Base","right"],["Util%","right"],["P.Final","right"],["Total","right"],["",""]].map(([h,al])=>(
@@ -2629,10 +2767,13 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                 style={{flex:"1 1 200px",minWidth:0,fontSize:12.5,fontWeight:700,color:"var(--brand)",background:"transparent",border:"none",borderBottom:"1.5px dashed var(--border)",outline:"none",fontFamily:"var(--font)"}}/>
                               {f.rubros===0&&<span style={{fontSize:11,color:"var(--muted)"}}>sin rubros</span>}
                               {moviendo.length>0&&(
-                                <button className="mover-al-subcapitulo" onClick={async()=>{ const ms=moviendo; setMoviendo([]); await llevarRubrosAlCapitulo(ms,cap.nombre,f.nombre); }}
-                                  title={moviendo.length===1?"Poner el rubro marcado al final de este subcapítulo":`Poner los ${moviendo.length} rubros marcados al final de este subcapítulo`}
+                                <button className="mover-al-subcapitulo" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
+                                    if(copia) await duplicarRubros(ms,{capitulo:cap.nombre,sub:f.nombre}); else await llevarRubrosAlCapitulo(ms,cap.nombre,f.nombre); }}
+                                  title={copiando
+                                    ? (moviendo.length===1?"Poner una copia del rubro marcado al final de este subcapítulo":`Poner una copia de los ${moviendo.length} rubros marcados al final de este subcapítulo`)
+                                    : (moviendo.length===1?"Poner el rubro marcado al final de este subcapítulo":`Poner los ${moviendo.length} rubros marcados al final de este subcapítulo`)}
                                   style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:700,fontFamily:"inherit"}}>
-                                  ⇣ Mover acá ({moviendo.length})
+                                  {copiando?`Duplicar acá (${moviendo.length})`:`⇣ Mover acá (${moviendo.length})`}
                                 </button>
                               )}
                               <button className="rubro-al-subcapitulo" onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"bd",subcapitulo:f.nombre});setBusquedaRubro("");cargarBase();fetchCapitulosDB();}}
@@ -2663,9 +2804,13 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                             <td/>
                           </tr>
                         )}
-                        <tr style={{borderBottom:"1px solid var(--neutral-soft)",
-                          background: marcado(item.id) ? "var(--brand-soft)" : undefined}}>
-                          <td style={{padding:"5px 6px",color:"var(--muted)",fontSize:11,whiteSpace:"nowrap",fontWeight:500,overflow:"hidden"}}>
+                        <tr id={`rubro-${item.id}`} className={recien[item.id]?"rubro-recien":undefined} data-recien={recien[item.id]||undefined}
+                          style={{borderBottom:"1px solid var(--neutral-soft)",
+                          // Marcado para mover o duplicar, en verde; recién
+                          // agregado, movido o duplicado, en ámbar.
+                          background: marcado(item.id) ? "var(--brand-soft)" : recien[item.id] ? "var(--warning-soft)" : undefined}}>
+                          <td style={{padding:"5px 6px",color:"var(--muted)",fontSize:11,whiteSpace:"nowrap",fontWeight:500,overflow:"hidden",
+                            boxShadow:recien[item.id]?"inset 4px 0 0 var(--warning)":undefined}}>
                             <div style={{display:"flex",alignItems:"center",gap:3,minWidth:0}}>
                               <div style={{display:"flex",flexDirection:"column",flexShrink:0}}>
                                 {/* Hasta el borde de su grupo: los sueltos, su subcapítulo o los extras. */}
@@ -2675,26 +2820,38 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                   style={{background:"none",border:"none",padding:"0 2px",lineHeight:1,fontSize:9,cursor:f.ultimo?"default":"pointer",color:f.ultimo?"var(--border)":"var(--muted)"}}>▼</button>
                               </div>
                               {/* MARCAR Y SOLTAR, Y SE PUEDEN MARCAR VARIOS.
-                                  El ⇕ está SIEMPRE: antes, apenas se marcaba
-                                  uno, las demás filas cambiaban el ⇕ por "acá"
+                                  La casilla está SIEMPRE: antes, apenas se marcaba
+                                  uno, las demás filas la cambiaban por "acá"
                                   y ya no había cómo marcar un segundo. Por eso
                                   solo dejaba mover de a uno.
                                   Ahora marcar y soltar son dos cosas distintas
-                                  y conviven: el ⇕ suma o saca de la selección,
+                                  y conviven: la casilla suma o saca de la selección,
                                   y "acá" —que solo aparece mientras hay algo
                                   marcado— es el destino. */}
-                              <button onClick={()=>marcar(item)}
-                                title={marcado(item.id)?"Sacarlo de la selección":"Marcarlo para moverlo. Podés marcar varios, de cualquier capítulo."}
-                                style={{background:marcado(item.id)?"var(--brand)":"none",
-                                  // Gris de borde era casi invisible, y un
-                                  // control que no se ve es un control que no
-                                  // existe: parte de por qué parecía que solo
-                                  // se podía marcar uno.
-                                  color:marcado(item.id)?"#fff":"var(--muted)",border:"none",borderRadius:5,
-                                  padding:"1px 4px",fontSize:10,cursor:"pointer",fontFamily:"inherit",lineHeight:1.2,flexShrink:0}}>⇕</button>
-                              {moviendo.length > 0 && !marcado(item.id) && (
-                                <button onClick={async()=>{ const ms=moviendo; setMoviendo([]); await moverRubrosJuntoA(ms,item); }}
-                                  title={moviendo.length===1
+                              {/* UN CUADRADO, COMO UNA CASILLA (Hernán,
+                                  2/12/2026: «que sea de un cuadrado tipo
+                                  checkbox sin check»). Vacío, sin marcar;
+                                  lleno, marcado. Sin el ✓ adentro: al lado
+                                  está el ✓ de «listo», y dos se confunden. */}
+                              <button className="marcar-rubro" onClick={()=>marcar(item)} aria-pressed={marcado(item.id)}
+                                aria-label={marcado(item.id)?"Sacarlo de la selección":"Marcar el rubro"}
+                                title={marcado(item.id)?"Sacarlo de la selección":"Marcarlo para moverlo o duplicarlo. Podés marcar varios, de cualquier capítulo."}
+                                // El cuadrado mide 15. Alrededor lleva 3 más
+                                // que no se ven y también se tocan: con el
+                                // dedo, en el iPad, uno de 15 solo se erra.
+                                style={{background:"none",border:"none",padding:3,margin:-3,flexShrink:0,cursor:"pointer",display:"inline-flex",lineHeight:0}}>
+                                <span aria-hidden="true" style={{display:"block",width:15,height:15,boxSizing:"border-box",borderRadius:3,
+                                  border:`1.5px solid ${marcado(item.id)?"var(--brand)":"var(--ink-soft)"}`,
+                                  background:marcado(item.id)?"var(--brand)":"#fff"}}/>
+                              </button>
+                              {/* Al duplicar, «acá» está también en las filas
+                                  marcadas: la copia puede ir junto a su original. */}
+                              {moviendo.length > 0 && (copiando || !marcado(item.id)) && (
+                                <button className="soltar-aca" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
+                                    if(copia) await duplicarRubros(ms,{encimaDe:item}); else await moverRubrosJuntoA(ms,item); }}
+                                  title={copiando
+                                    ? (moviendo.length===1 ? `Poner una copia de «${moviendo[0].descripcion?.slice(0,40)}» acá` : `Poner una copia de los ${moviendo.length} marcados acá`)
+                                    : moviendo.length===1
                                     ? `Poner «${moviendo[0].descripcion?.slice(0,40)}» acá`
                                     : `Poner los ${moviendo.length} marcados acá`}
                                   style={{background:"var(--brand)",color:"#fff",border:"none",borderRadius:5,
@@ -2744,6 +2901,17 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                     border:item.etapa?"none":"1px dashed var(--border)"}}>
                                   {etiquetaDeEtapa(item.etapa)||"sin"}
                                 </span>
+                              )}
+                              {/* RECIÉN LLEGADO: nuevo, movido o copia. Se le
+                                  saca tocándola; si no, se va sola con lo
+                                  próximo que se agregue o se mueva. */}
+                              {recien[item.id]&&(
+                                <button className="recien-llegado" onClick={()=>setRecien(r=>sinElRecien(r,item.id))}
+                                  title="Lo último que se agregó, se movió o se duplicó. Tocá para sacarle la marca."
+                                  style={{flexShrink:0,marginTop:1,fontSize:9.5,fontWeight:700,letterSpacing:.3,padding:"1px 6px",borderRadius:5,lineHeight:1.5,
+                                    color:"#fff",background:"var(--warning)",border:"none",cursor:"pointer",fontFamily:"var(--font)"}}>
+                                  {ETIQUETA_DE_RECIEN[recien[item.id]]}
+                                </button>
                               )}
                               <div style={{flex:1,minWidth:0}}>
                             <CampoTexto valor={item.descripcion} multilinea titulo="Toca para editar la descripción"
@@ -2844,8 +3012,19 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                               style={{width:"100%",boxSizing:"border-box",background:enCero.includes("precio")?"var(--danger-soft)":"var(--bg)",border:`1px solid ${enCero.includes("precio")?"var(--danger-border)":"var(--border)"}`,borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right"}}/>
                           </td>
                           <td style={{padding:"5px 8px",fontWeight:600,color:"var(--ink)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(item.total)}</td>
-                          <td style={{padding:"5px 4px",textAlign:"center"}}>
-                            <button onClick={()=>eliminarItem(item.id)} style={{background:"none",border:"none",color:"var(--danger)",cursor:"pointer",fontSize:14,padding:0}}>✕</button>
+                          <td style={{padding:"5px 4px",textAlign:"center",whiteSpace:"nowrap"}}>
+                            {/* DUPLICAR: la copia queda justo debajo (Hernán,
+                                2/12/2026). Para ponerla en otro lado, se marca
+                                el rubro y se elige «Duplicar» al pie.
+                                Va SEPARADO del ✕: el ✕ borra sin preguntar, y
+                                dos botones chicos pegados, con el dedo, son
+                                un rubro borrado por querer copiarlo. */}
+                            <button className="duplicar-rubro" onClick={()=>duplicarRubros([item],{debajoDe:item})}
+                              title="Duplicar este rubro: la copia queda justo debajo" aria-label="Duplicar este rubro"
+                              style={{background:"none",border:"none",color:"var(--ink-soft)",cursor:"pointer",padding:"4px 5px",marginRight:12,verticalAlign:"middle",display:"inline-flex"}}>
+                              <Copy size={14}/>
+                            </button>
+                            <button onClick={()=>eliminarItem(item.id)} style={{background:"none",border:"none",color:"var(--danger)",cursor:"pointer",fontSize:14,padding:0,verticalAlign:"middle"}}>✕</button>
                           </td>
                         </tr>
                         </Fragment>
@@ -2973,7 +3152,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   {subtotalesPorEtapa(items).some(e=>e.sinEtapa)&&(
                     <div style={{fontSize:10.5,color:"var(--muted)",marginTop:4,lineHeight:1.45}}>
                       Lo que está <strong>{SIN_ETAPA.toLowerCase()}</strong> todavía no se asignó a ninguna.
-                      Marcá los rubros con ⇕ y ponelos en una.
+                      Marcá los rubros con su casilla y ponelos en una.
                     </div>
                   )}
                 </div>
