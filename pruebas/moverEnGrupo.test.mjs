@@ -157,3 +157,42 @@ test("la pantalla lleva los marcados al capítulo desde su título y desde la ba
   // «acá», sobre una fila, sigue como estaba.
   assert.match(s, /await moverRubrosJuntoA\(ms,item\)/);
 });
+
+// BORRAR UN CAPÍTULO ENTERO, CON SUS RUBROS (Hernán, 1/12/2026: «borrar un
+// capítulo entero sin tener que borrar los rubros antes… con un botón de
+// confirmación»).
+import { sinElCapitulo } from "../src/modules/presupuestos/moverEnGrupo.js";
+
+test("al borrar un capítulo se van sus rubros y solo los suyos, y los demás capítulos quedan numerados sin hueco", () => {
+  const caps = [{ nombre: "VIEJO A", orden: 1 }, { nombre: "CON RUBROS", orden: 2 }, { nombre: "VIEJO B", orden: 3 }];
+  const r = sinElCapitulo(caps, R, "VIEJO A");
+  assert.deepEqual(r.seBorran, [1, 2, 3]);
+  assert.deepEqual(r.capitulos, [{ nombre: "CON RUBROS", orden: 1 }, { nombre: "VIEJO B", orden: 2 }]);
+  assert.deepEqual(r.rubros.map(i => i.id), [4, 5, 6, 7]);
+  assert.deepEqual(r.rubros, R.filter(i => i.capitulo !== "VIEJO A"), "los que quedan no se tocan");
+  assert.equal(caps.length, 3, "no cambia la lista que recibe");
+});
+
+test("un capítulo vacío, o uno que no existe, no borra ningún rubro", () => {
+  const caps = [{ nombre: "VACÍO", orden: 1 }, { nombre: "VIEJO B", orden: 2 }];
+  assert.deepEqual(sinElCapitulo(caps, R, "VACÍO").seBorran, []);
+  assert.deepEqual(sinElCapitulo(caps, R, "VACÍO").capitulos, [{ nombre: "VIEJO B", orden: 1 }]);
+  const nada = sinElCapitulo(caps, R, "NO ESTÁ");
+  assert.deepEqual([nada.seBorran, nada.capitulos.length, nada.rubros.length], [[], 2, R.length]);
+});
+
+test("un capítulo con rubros no se borra sin el botón de confirmar", () => {
+  const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
+  // El ✕ de un capítulo con rubros solo abre el aviso; vacío, se borra como siempre.
+  assert.match(s, /onClick=\{\(\)=>todosDelCap\.length\?setCapPorBorrar\(p=>p===cap\.nombre\?null:cap\.nombre\):eliminarCapitulo\(cap\.nombre\)\}/);
+  // Borrar con rubros se llama desde un solo lugar: el botón «Sí, borrar el capítulo».
+  const llamadas = s.match(/borrarCapituloEntero\(/g) || [];
+  assert.equal(llamadas.length, 2, "la función y un solo botón que la llama");
+  assert.match(s, /className="si-borrar-capitulo" onClick=\{\(\)=>borrarCapituloEntero\(cap\.nombre\)\}/);
+  // Y no con la ventana del navegador, que en el iPad se confirma sin leer.
+  const desde = s.indexOf("async function borrarCapituloEntero"), hasta = s.indexOf("async function moverCapitulo");
+  assert.ok(desde > 0 && hasta > desde);
+  assert.doesNotMatch(s.slice(desde, hasta), /window\.confirm/);
+  // El aviso cuenta todos los rubros del capítulo, no solo los que deja ver una búsqueda.
+  assert.match(s, /capPorBorrar===cap\.nombre&&todosDelCap\.length>0/);
+});

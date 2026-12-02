@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
-import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
+import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
@@ -855,6 +855,46 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     setCapitulosActivos(updated);
     await guardarOrden(numerar(updated, items));
     await guardarCapitulos(updated);
+  }
+
+  // El capítulo con rubros que se pidió borrar y espera su confirmación. Uno
+  // por vez: el aviso sale adentro de ese capítulo, con el botón para confirmar.
+  const [capPorBorrar, setCapPorBorrar] = useState(null);
+
+  /**
+   * Borrar un capítulo ENTERO, con sus rubros (Hernán, 1/12/2026: «borrar un
+   * capítulo entero sin tener que borrar los rubros antes… con un botón de
+   * confirmación»). Había que borrar los rubros de a uno para poder borrar el
+   * capítulo.
+   *
+   * Solo se llama desde el botón de confirmar: borrar treinta rubros con un
+   * toque equivocado no tiene vuelta. Se borran los rubros que se ven en ese
+   * momento; si la base no los borra todos, el capítulo se queda con los que
+   * siguen ahí y se dice.
+   */
+  async function borrarCapituloEntero(nombre) {
+    setCapPorBorrar(null);
+    const { seBorran, capitulos: quedanCaps, rubros: quedan } = sinElCapitulo(capitulosActivos, itemsRef.current, nombre);
+    if (seBorran.length) {
+      const { data, error } = await supabase.from("presupuesto_items").delete().in("id", seBorran).select("id");
+      if (error) { alert("No se pudo borrar el capítulo: " + error.message); return; }
+      const idos = new Set((data || []).map(r => r.id));
+      setMoviendo(ms => ms.filter(x => !idos.has(x.id)));
+      if (idos.size < seBorran.length) {
+        const siguen = itemsRef.current.filter(i => !idos.has(i.id));
+        itemsRef.current = siguen; setItems(siguen); await recalcTotales(siguen);
+        alert(`No se pudieron borrar todos los rubros de "${nombre}": quedan ${seBorran.length - idos.size}. El capítulo no se borró.`);
+        return;
+      }
+    }
+    setCapitulosActivos(quedanCaps);
+    // Los capítulos de abajo suben un lugar, y sus rubros con ellos.
+    const renumerados = numerar(quedanCaps, quedan);
+    await guardarOrden(renumerados);
+    await guardarCapitulos(quedanCaps);
+    await recalcTotales(renumerados);
+    const n = seBorran.length;
+    avisarAbajo(n === 0 ? `Se borró «${nombre}».` : `Se borró «${nombre}» con ${n === 1 ? "su rubro" : `sus ${n} rubros`}.`);
   }
 
   async function moverCapitulo(nombre, direccion) {
@@ -2257,9 +2297,33 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     )}
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"bd"});setBusquedaRubro("");cargarBase();fetchCapitulosDB();}} style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:500}}>+ BD</button>
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"manual"});setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});}} style={{background:"var(--neutral-soft)",border:"1px solid var(--border)",borderRadius:6,padding:"3px 10px",color:"var(--ink-soft)",fontSize:11,cursor:"pointer"}}>+ Manual</button>
-                    <button onClick={()=>eliminarCapitulo(cap.nombre)} style={{background:"none",border:"none",color:"var(--danger)",fontSize:14,cursor:"pointer",padding:"0 2px"}}>✕</button>
+                    <button className="borrar-capitulo" title={todosDelCap.length?"Borrar el capítulo con sus rubros (pide confirmación)":"Borrar el capítulo"}
+                      onClick={()=>todosDelCap.length?setCapPorBorrar(p=>p===cap.nombre?null:cap.nombre):eliminarCapitulo(cap.nombre)}
+                      style={{background:"none",border:"none",color:"var(--danger)",fontSize:14,cursor:"pointer",padding:"0 2px"}}>✕</button>
                   </div>
                 </div>
+                {/* BORRAR EL CAPÍTULO ENTERO, CON CONFIRMACIÓN. El ✕ de un
+                    capítulo con rubros no borra: abre este aviso, acá mismo,
+                    con cuántos rubros se van y cuánto suman. Se cuentan TODOS
+                    los del capítulo, también los que una búsqueda esconde. */}
+                {capPorBorrar===cap.nombre&&todosDelCap.length>0&&(
+                  <div className="confirmar-borrar-capitulo" role="alert"
+                    style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",padding:"10px 14px",background:"var(--danger-soft)",
+                      borderTop:"1px solid var(--danger-border)",borderBottom:"1px solid var(--danger-border)",fontSize:12.5,color:"var(--ink)"}}>
+                    <span style={{flex:"1 1 280px",lineHeight:1.5}}>
+                      ¿Borrar el capítulo <strong>{cap.nombre}</strong> con {todosDelCap.length===1?<strong>su rubro</strong>:<>sus <strong>{todosDelCap.length} rubros</strong></>}
+                      {capTotal>0&&<> (${fmt(capTotal)})</>}? No se puede deshacer.
+                    </span>
+                    <button className="si-borrar-capitulo" onClick={()=>borrarCapituloEntero(cap.nombre)}
+                      style={{background:"var(--danger)",border:"none",borderRadius:8,padding:"7px 14px",color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"var(--font)"}}>
+                      Sí, borrar el capítulo
+                    </button>
+                    <button className="no-borrar-capitulo" onClick={()=>setCapPorBorrar(null)}
+                      style={{background:"#fff",border:"1px solid var(--border)",borderRadius:8,padding:"7px 14px",color:"var(--ink-soft)",fontSize:12.5,fontWeight:600,cursor:"pointer",fontFamily:"var(--font)"}}>
+                      No, dejarlo
+                    </button>
+                  </div>
+                )}
                 {capItems.length>0&&(
                   <div className="pres-tabla">
                   {/* Qué está pasando, mientras pasa. Un modo invisible —en el
