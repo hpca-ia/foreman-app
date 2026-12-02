@@ -100,6 +100,26 @@ export function alFinalDelCapitulo(rubros, marcados, destino) {
   };
 }
 
+// ── BORRAR UN CAPÍTULO ENTERO ──
+
+/**
+ * Lo que pasa al borrar un capítulo con todo lo suyo (Hernán, 1/12/2026:
+ * «borrar un capítulo entero sin tener que borrar los rubros antes… con un
+ * botón de confirmación»). La confirmación la pide la pantalla; acá está la
+ * cuenta, sin base de datos.
+ *
+ * Devuelve `seBorran`, los ids de los rubros de ese capítulo; `capitulos`,
+ * los que quedan, en su orden y numerados 1, 2, 3… sin hueco; y `rubros`, los
+ * de los demás capítulos, sin tocar ninguno.
+ */
+export function sinElCapitulo(capitulos, rubros, nombre) {
+  return {
+    seBorran: rubros.filter(i => i.capitulo === nombre).map(i => i.id),
+    capitulos: capitulos.filter(c => c.nombre !== nombre).map((c, i) => ({ ...c, orden: i + 1 })),
+    rubros: rubros.filter(i => i.capitulo !== nombre),
+  };
+}
+
 // ── LAS HOJAS DEL EXCEL, COMO BLOQUES ──
 //
 // Un presupuesto que vino de un libro de varias hojas se trabaja igual que el
