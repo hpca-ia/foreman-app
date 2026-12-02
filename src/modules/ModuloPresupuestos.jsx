@@ -7,7 +7,7 @@ import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, marge
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
 import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
-import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, sinElRecien } from "./presupuestos/duplicarRubro";
+import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, elToqueSacaLaMarca } from "./presupuestos/duplicarRubro";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
 import ElegirProyecto from "../components/ElegirProyecto";
@@ -807,10 +807,24 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
   // LO RECIÉN AGREGADO, MOVIDO O DUPLICADO QUEDA MARCADO (Hernán, 2/12/2026:
   // «rubro nuevo que se ingresa o se mueve que quede marcado, porque es
-  // difícil encontrarlo»). La fila queda pintada, con su etiqueta, hasta la
-  // próxima vez que se agrega, se mueve o se duplica algo, o hasta que se toca
-  // la etiqueta. No se guarda: es de esta pantalla y de este momento.
+  // difícil encontrarlo»). La fila queda pintada, con su etiqueta. No se
+  // guarda: es de esta pantalla y de este momento.
   const [recien, setRecien] = useState({});
+  // LA MARCA SE VA CON EL SIGUIENTE TOQUE (Hernán, 2/12/2026: «ya se copió, se
+  // movió… se queda marcada: desmarcar después del siguiente clic»). Quedaba
+  // hasta lo próximo que se agregara o se moviera, y seguía pintada cuando ya
+  // se estaba en otra cosa. Vale cualquier toque en la pantalla, menos el
+  // botón del aviso de abajo: «Ver» lleva hasta el rubro, y llegar a una fila
+  // sin su marca no sirve. Deslizar la lista no es un toque: se puede ir a
+  // buscarlo y sigue marcado.
+  // Se empieza a escuchar un instante después de marcar, para que no la saque
+  // el mismo toque que la puso.
+  useEffect(() => {
+    if (!Object.keys(recien).length) return undefined;
+    const quitar = e => { if (elToqueSacaLaMarca(e.target)) setRecien({}); };
+    const reloj = setTimeout(() => document.addEventListener("click", quitar, true), 0);
+    return () => { clearTimeout(reloj); document.removeEventListener("click", quitar, true); };
+  }, [recien]);
   // Lleva la pantalla hasta un rubro. Si ya se ve, no la mueve: que la lista
   // salte debajo del dedo es peor que no encontrarlo.
   const irAlRubro = (id, siempre = false) => setTimeout(() => {
@@ -2703,16 +2717,16 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                   {etiquetaDeEtapa(item.etapa)||"sin"}
                                 </span>
                               )}
-                              {/* RECIÉN LLEGADO: nuevo, movido o copia. Se le
-                                  saca tocándola; si no, se va sola con lo
-                                  próximo que se agregue o se mueva. */}
+                              {/* RECIÉN LLEGADO: nuevo, movido o copia. La
+                                  marca se va con el siguiente toque en
+                                  cualquier lado de la pantalla. */}
                               {recien[item.id]&&(
-                                <button className="recien-llegado" onClick={()=>setRecien(r=>sinElRecien(r,item.id))}
-                                  title="Lo último que se agregó, se movió o se duplicó. Tocá para sacarle la marca."
+                                <span className="recien-llegado"
+                                  title="Lo último que se agregó, se movió o se duplicó. La marca se va con el siguiente toque."
                                   style={{flexShrink:0,marginTop:1,fontSize:9.5,fontWeight:700,letterSpacing:.3,padding:"1px 6px",borderRadius:5,lineHeight:1.5,
-                                    color:"#fff",background:"var(--warning)",border:"none",cursor:"pointer",fontFamily:"var(--font)"}}>
+                                    color:"#fff",background:"var(--warning)",fontFamily:"var(--font)"}}>
                                   {ETIQUETA_DE_RECIEN[recien[item.id]]}
-                                </button>
+                                </span>
                               )}
                               <div style={{flex:1,minWidth:0}}>
                             <CampoTexto valor={item.descripcion} multilinea titulo="Toca para editar la descripción"
