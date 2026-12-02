@@ -8,6 +8,7 @@ import { listarLogos, subirLogo, borrarLogo, logoParaPDF } from "../../lib/logos
 import { money } from "../../lib/exportar";
 import { FORMATOS, PLANTILLAS, NOTAS_COTIZAR, estructura, noCotizados, totalesDe, versionDe, pdfPresupuesto, excelPresupuesto } from "./documentoPresupuesto";
 import { leerCatalogo, guardarNota, retirarNota, leerPredeterminados, guardarPredeterminados, guardarEleccion } from "./datosExportacion";
+import { segundoLogo, alElegirElPrimero } from "./logosDelMembrete";
 import NotasExportacion from "./NotasExportacion";
 import { compararVersiones, renglonesDeCambios, PROMPT_MEMORIA } from "./compararVersiones";
 import { supabase } from "../../lib/supabase";
@@ -39,6 +40,10 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
   const [formato, setFormato] = useState(DE_FABRICA.formato);
   const [logos, setLogos] = useState([]);
   const [logoSel, setLogoSel] = useState(DE_FABRICA.logo);
+  // EL SEGUNDO LOGO, el de una colaboración (Hernán, 2/12/2026). "" es que no
+  // hay. Es de este presupuesto y de ningún otro: no va con lo predeterminado
+  // de la oficina, porque la colaboración es de una obra.
+  const [logo2Sel, setLogo2Sel] = useState("");
   const [titulo, setTitulo] = useState(FORMATOS.detallado.titulo);
   const [tituloTocado, setTituloTocado] = useState(false);
   const [validez, setValidez] = useState(DE_FABRICA.validez);
@@ -89,6 +94,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const archivoRef = useRef(null);
+  const archivo2Ref = useRef(null);
   // El nombre del proyecto, para el pie de cada hoja: el presupuesto solo
   // guarda de cuál es.
   const [proyectoNombre, setProyectoNombre] = useState("");
@@ -116,6 +122,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
       setMembrete([0, 1, 2].map(i => (e.membrete || [])[i] || ""));
       setAceptacion(e.aceptacion !== false);
       const propia = presupuesto.exportacion || {};
+      setLogo2Sel(typeof propia.logo2 === "string" ? propia.logo2 : "");
       setMarcadas(Array.isArray(propia.notas) ? propia.notas : cat.notas.filter(x => x.marcada && x.activa !== false).map(x => x.id));
       setTextos(propia.textos || {});
       if (propia.particulares != null) setParticulares(propia.particulares);
@@ -138,6 +145,14 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
   }, [presupuesto.id]);
 
   const logo = logoSel === "ninguno" ? null : logos.find(l => l.id === logoSel) || logos[0] || null;
+  const logo2 = segundoLogo(logo2Sel, logo, logos);
+  // Los que salen en el documento, en orden. «Sin logo» arriba y uno elegido
+  // de segundo es un logo solo: sale donde va siempre.
+  const [logoA = null, logoB = null] = [logo, logo2].filter(Boolean);
+  function elegirPrimero(id) {
+    const n = alElegirElPrimero(id, { primero: logo?.id || "ninguno", segundo: logo2?.id || "" });
+    setLogoSel(n.primero); setLogo2Sel(n.segundo);
+  }
   const { version } = versionDe(presupuesto.nombre);
 
   function elegirFormato(f) {
@@ -187,6 +202,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     plantilla, formato, logo: logoSel, titulo: tituloTocado ? titulo : null, validez, conIva, membrete, firma, aceptacion,
     notas: marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera,
     carta, conCarta, desdeId,
+    ...(logo2Sel ? { logo2: logo2Sel } : {}),
     ...(notasCliente != null ? { notasCliente, origenNotas } : {}),
     ...(conResumen != null ? { conResumen } : {}),
   });
@@ -225,9 +241,9 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line
-  }, [cargado, plantilla, formato, logoSel, titulo, tituloTocado, validez, conIva, membrete, firma, aceptacion, marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera, carta, conCarta, desdeId, notasCliente, origenNotas, conResumen]);
+  }, [cargado, plantilla, formato, logoSel, logo2Sel, titulo, tituloTocado, validez, conIva, membrete, firma, aceptacion, marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera, carta, conCarta, desdeId, notasCliente, origenNotas, conResumen]);
 
-  async function nuevoLogo(e) {
+  async function nuevoLogo(e, cual = "primero") {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
@@ -238,7 +254,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     setSubiendo(false);
     if (r.error) { setError(r.error); return; }
     setLogos(await listarLogos());
-    setLogoSel(r.id);
+    if (cual === "segundo") setLogo2Sel(r.id); else setLogoSel(r.id);
   }
 
   async function quitarLogo(l) {
@@ -246,6 +262,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     const e = await borrarLogo(l.ruta);
     if (e) { setError(e.message); return; }
     if (logoSel === l.id) setLogoSel("empresa");
+    if (logo2Sel === l.id) setLogo2Sel("");
     setLogos(await listarLogos());
   }
 
@@ -331,12 +348,21 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     return `${(base || "Presupuesto").replace(/[^\w\sáéíóúñÁÉÍÓÚÑ-]/g, "").trim()} - ${FORMATOS[formato].label} v${version}.${ext}`;
   };
 
+  // Los logos listos para el documento. Si uno no carga, el documento sale
+  // con lo que haya antes que no salir, y se dice cuál faltó.
+  async function imagenesDeLosLogos(documento) {
+    const [imagen, imagen2] = await Promise.all([logoA, logoB].map(l => (l ? logoParaPDF(l.url) : null)));
+    if (!logoB) { if (logoA && !imagen) setError(`El logo no cargó: el ${documento} salió sin logo.`); }
+    else if (!imagen && !imagen2) setError(`Los logos no cargaron: el ${documento} salió sin logo.`);
+    else if (!imagen) setError(`El primer logo no cargó: el ${documento} salió solo con el segundo.`);
+    else if (!imagen2) setError(`El segundo logo no cargó: el ${documento} salió solo con el primero.`);
+    return { logo: imagen, logo2: imagen2 };
+  }
+
   async function bajarPDF() {
     setGenerando("pdf"); setError("");
     try {
-      const imagen = logo ? await logoParaPDF(logo.url) : null;
-      if (logo && !imagen) setError("El logo no cargó: el PDF salió sin logo.");
-      const doc = await pdfPresupuesto({ ...opciones, logo: imagen });
+      const doc = await pdfPresupuesto({ ...opciones, ...(await imagenesDeLosLogos("PDF")) });
       doc.save(nombreArchivo("pdf"));
       recordarEleccion();
     } catch (e) {
@@ -347,9 +373,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
   async function bajarExcel() {
     setGenerando("excel"); setError("");
     try {
-      const imagen = logo ? await logoParaPDF(logo.url) : null;
-      if (logo && !imagen) setError("El logo no cargó: el Excel salió sin logo.");
-      const blob = await excelPresupuesto({ ...opciones, logo: imagen });
+      const blob = await excelPresupuesto({ ...opciones, ...(await imagenesDeLosLogos("Excel")) });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url; a.download = nombreArchivo("xlsx"); a.click();
@@ -418,7 +442,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))", gap: 6 }}>
               {logos.map(l => (
                 <div key={l.id} style={{ position: "relative" }}>
-                  <button onClick={() => setLogoSel(l.id)} title={l.nombre}
+                  <button className="primer-logo" onClick={() => elegirPrimero(l.id)} title={l.nombre}
                     style={{ width: "100%", height: 62, cursor: "pointer", borderRadius: colors.radiusMd, padding: 6, background: "#fff",
                       border: `1.5px solid ${logo?.id === l.id ? colors.ink : colors.border}`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
                     <img src={l.url} alt={l.nombre} style={{ maxWidth: "100%", maxHeight: 30, objectFit: "contain" }} />
@@ -444,6 +468,37 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
                 {subiendo ? <Loader2 size={14} /> : <Plus size={14} />} {subiendo ? "Subiendo…" : "Subir otro"}
               </button>
               <input ref={archivoRef} type="file" accept="image/*" onChange={nuevoLogo} style={{ display: "none" }} />
+            </div>
+          </div>
+
+          <div>
+            <div style={etiqueta}>SEGUNDO LOGO <span style={{ fontWeight: 400 }}>· opcional, para una colaboración</span></div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(104px, 1fr))", gap: 6 }}>
+              <button className="sin-segundo-logo" onClick={() => setLogo2Sel("")}
+                style={{ height: 62, cursor: "pointer", borderRadius: colors.radiusMd, fontFamily: colors.font, fontSize: 11, color: colors.inkSoft, background: colors.surface,
+                  border: `1.5px solid ${!logo2 ? colors.ink : colors.border}` }}>
+                Ninguno
+              </button>
+              {logos.filter(l => l.id !== logo?.id).map(l => (
+                <div key={l.id} style={{ position: "relative" }}>
+                  <button className="segundo-logo" onClick={() => setLogo2Sel(l.id)} title={l.nombre}
+                    style={{ width: "100%", height: 62, cursor: "pointer", borderRadius: colors.radiusMd, padding: 6, background: "#fff",
+                      border: `1.5px solid ${logo2?.id === l.id ? colors.ink : colors.border}`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 4 }}>
+                    <img src={l.url} alt={l.nombre} style={{ maxWidth: "100%", maxHeight: 30, objectFit: "contain" }} />
+                    <span style={{ fontSize: 9, color: colors.muted, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{l.nombre}</span>
+                  </button>
+                  {logo2?.id === l.id && <span style={{ position: "absolute", top: 4, left: 4, background: colors.ink, color: "#fff", borderRadius: 10, width: 16, height: 16, display: "flex", alignItems: "center", justifyContent: "center" }}><Check size={10} /></span>}
+                </div>
+              ))}
+              <button className="subir-segundo-logo" onClick={() => archivo2Ref.current?.click()} disabled={subiendo}
+                style={{ height: 62, cursor: "pointer", borderRadius: colors.radiusMd, fontFamily: colors.font, fontSize: 11, color: colors.inkSoft, background: colors.surface,
+                  border: `1.5px dashed ${colors.border}`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3 }}>
+                {subiendo ? <Loader2 size={14} /> : <Plus size={14} />} {subiendo ? "Subiendo…" : "Subir otro"}
+              </button>
+              <input ref={archivo2Ref} type="file" accept="image/*" onChange={e => nuevoLogo(e, "segundo")} style={{ display: "none" }} />
+            </div>
+            <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 6, lineHeight: 1.4 }}>
+              Va al lado del primero, en el PDF y en el Excel. Vale solo para este presupuesto.
             </div>
           </div>
 
@@ -691,7 +746,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
           </div>
         </div>
 
-        <Vista presupuesto={presupuesto} capitulos={capitulos} items={items} formato={formato} plantilla={plantilla} logo={logo}
+        <Vista presupuesto={presupuesto} capitulos={capitulos} items={items} formato={formato} plantilla={plantilla} logo={logoA} logo2={logoB}
           empresa={empresa} titulo={titulo} validez={validez} conIva={conIva} notas={notas} firma={firma} aceptacion={aceptacion} membrete={membrete}
           resumen={resumen && formato !== "cotizar" && formato !== "capitulos"} />
       </div>
@@ -718,7 +773,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
 }
 
 /** Cómo va a salir la primera hoja, con los colores de la plantilla. */
-function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, empresa, titulo, validez, conIva, notas, firma, aceptacion, membrete = [], resumen = false }) {
+function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 = null, empresa, titulo, validez, conIva, notas, firma, aceptacion, membrete = [], resumen = false }) {
   const lineasMembrete = membrete.map(x => String(x || "").trim()).filter(Boolean);
   const t = PLANTILLAS[plantilla] || PLANTILLAS.clasica;
   const caps = estructura({ capitulos, items });
@@ -744,7 +799,13 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, empres
       <div style={{ fontSize: 10, color: colors.muted, fontWeight: 600, letterSpacing: 0.4, marginBottom: 8 }}>ASÍ VA A SALIR · {t.label.toUpperCase()}</div>
       <div style={{ background: "#fff", boxShadow: "0 2px 10px rgba(0,0,0,0.08)", borderRadius: 2, padding: "16px 16px 12px", fontFamily: "Helvetica, Arial, sans-serif", color: rgb(t.texto), minHeight: 420 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-          {logo ? <img src={logo.url} alt="" style={{ maxWidth: 92, maxHeight: 32, objectFit: "contain" }} /> : <div style={{ height: 20 }} />}
+          {logo && logo2 ? (
+            <div className="vista-dos-logos" style={{ display: "flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+              <img src={logo.url} alt="" style={{ maxWidth: 85, maxHeight: 30, objectFit: "contain", minWidth: 0 }} />
+              <div style={{ width: 1, alignSelf: "stretch", background: rgb(t.linea), flexShrink: 0 }} />
+              <img src={logo2.url} alt="" style={{ maxWidth: 85, maxHeight: 30, objectFit: "contain", minWidth: 0 }} />
+            </div>
+          ) : logo ? <img src={logo.url} alt="" style={{ maxWidth: 92, maxHeight: 32, objectFit: "contain" }} /> : <div style={{ height: 20 }} />}
           {lineasMembrete.length > 0 && (
             <div style={{ marginLeft: "auto", textAlign: "right" }}>
               <div style={{ fontSize: 8.5, fontWeight: 700, fontFamily: fTitulo, color: rgb(t.primario) }}>{lineasMembrete[0]}</div>

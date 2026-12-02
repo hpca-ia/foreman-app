@@ -33,6 +33,7 @@ import { medible } from "../../lib/textoDelPdf.js";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios";
 import { subtotalesPorEtapa, tieneEtapas, SIN_ETAPA } from "./etapas";
 import { etiquetaUnidad } from "../../lib/unidades";
+import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
 // La estructura vive aparte porque es lo único de este archivo que se puede
 // probar sin un navegador: acá adentro hay jsPDF y ExcelJS, que no corren en
 // una prueba. Y había que poder probarla —se le escaparon la etapa y la nota
@@ -202,8 +203,9 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
  * @param notas  textos de las notas y condiciones, en orden
  * @param firma  { nombre, cargo }: quién firma, escrito a mano
  * @param aceptacion  espacio para que firme el cliente
+ * @param logo2  el logo de una colaboración: va al lado del primero
  */
-export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = "detallado", plantilla = "minimalista", logo, empresa = {},
+export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
   titulo, validez, conIva = true, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], carta = "", resumen = false, proyecto = "" }) {
   await cargarPDF();
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
@@ -231,10 +233,25 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
 
   // ── Membrete: logo a la izquierda, la empresa a la derecha ──
   let altoLogo = 0;
-  if (logo) {
-    const esc = Math.min(140 / logo.width, 50 / logo.height);
-    doc.addImage(logo.dataUrl, "PNG", M, 40, logo.width * esc, logo.height * esc);
-    altoLogo = logo.height * esc;
+  if (logo && logo2) {
+    // DOS LOGOS, por una colaboración: uno al lado del otro, con una raya fina
+    // en el medio. Cada uno del tamaño del logo solo; se achican los dos por
+    // igual únicamente si el texto del membrete no les deja lugar.
+    doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(10.5);
+    const anchoNombre = nombreEmpresa ? doc.getTextWidth(nombreEmpresa) : 0;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5);
+    const anchoTexto = Math.max(anchoNombre, ...lineasMembrete.slice(1).map(l => doc.getTextWidth(l)));
+    const lugar = dosLogosEnElPdf([logo, logo2], { izquierda: M, arriba: 40, ancho: W - 2 * M, anchoTexto });
+    [logo, logo2].forEach((l, k) => { const p = lugar.piezas[k]; doc.addImage(l.dataUrl, "PNG", p.x, p.y, p.w, p.h); });
+    doc.setDrawColor(...t.linea); doc.setLineWidth(0.6);
+    doc.line(lugar.raya.x, lugar.raya.desde, lugar.raya.x, lugar.raya.hasta);
+    altoLogo = lugar.alto;
+  } else if (logo || logo2) {
+    // Uno solo, sea cual sea: sale como siempre.
+    const uno = logo || logo2;
+    const esc = Math.min(140 / uno.width, 50 / uno.height);
+    doc.addImage(uno.dataUrl, "PNG", M, 40, uno.width * esc, uno.height * esc);
+    altoLogo = uno.height * esc;
   }
   if (nombreEmpresa) {
     doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(10.5); doc.setTextColor(...t.primario);
@@ -673,7 +690,7 @@ const argb = c => "FF" + c.map(v => v.toString(16).padStart(2, "0")).join("").to
  *
  * ExcelJS se carga recién al exportar: pesa, y el resto de la app no lo usa.
  */
-export async function excelPresupuesto({ presupuesto, capitulos, items, formato = "detallado", plantilla = "minimalista", logo, empresa = {},
+export async function excelPresupuesto({ presupuesto, capitulos, items, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
   titulo, validez, conIva = true, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], resumen = false, proyecto = "" }) {
   const ExcelJS = (await import("exceljs")).default;
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
@@ -708,10 +725,17 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   const linea = (c, style = "thin") => ({ style, color: { argb: c } });
 
   // ── Membrete ──
-  if (logo) {
-    const id = wb.addImage({ base64: logo.dataUrl, extension: "png" });
-    const esc = Math.min(190 / logo.width, 60 / logo.height);
-    ws.addImage(id, { tl: { col: 0.15, row: 0.4 }, ext: { width: logo.width * esc, height: logo.height * esc } });
+  if (logo && logo2) {
+    // Dos logos: el primero donde va siempre y el segundo al lado.
+    dosLogosEnElExcel([logo, logo2]).forEach((lugar, k) => {
+      const id = wb.addImage({ base64: [logo, logo2][k].dataUrl, extension: "png" });
+      ws.addImage(id, lugar);
+    });
+  } else if (logo || logo2) {
+    const uno = logo || logo2;
+    const id = wb.addImage({ base64: uno.dataUrl, extension: "png" });
+    const esc = Math.min(190 / uno.width, 60 / uno.height);
+    ws.addImage(id, { tl: { col: 0.15, row: 0.4 }, ext: { width: uno.width * esc, height: uno.height * esc } });
   }
   lineasMembrete.slice(0, 5).forEach((txt, i) => {
     ws.mergeCells(i + 1, 3, i + 1, 6);
