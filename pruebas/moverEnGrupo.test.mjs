@@ -38,6 +38,52 @@ test("no se pierde ni se duplica ninguno", () => {
   assert.deepEqual([...r].sort(), [...L].sort());
 });
 
+// UN CAPÍTULO NUEVO ENTRA AL FINAL (Hernán, 1/12/2026: «el que agrego primero
+// debe quedar primero en la lista, el segundo segundo»).
+import { conCapituloNuevo, lugarDelRubroNuevo } from "../src/modules/presupuestos/moverEnGrupo.js";
+import { readFileSync } from "node:fs";
+
+test("los capítulos agregados de a uno quedan en el orden en que se agregaron", () => {
+  let lista = [];
+  for (const n of ["PRELIMINARES", "ESTRUCTURA", "ACABADOS"]) lista = conCapituloNuevo(lista, n);
+  assert.deepEqual(lista, [{ nombre: "PRELIMINARES", orden: 1 }, { nombre: "ESTRUCTURA", orden: 2 }, { nombre: "ACABADOS", orden: 3 }]);
+});
+
+test("en un presupuesto que ya tiene capítulos, el nuevo va al final y los demás no se mueven", () => {
+  // Con huecos en la numeración (1, 8, 9), como quedaban los viejos: se endereza.
+  const antes = [{ nombre: "A", orden: 1 }, { nombre: "B", orden: 8 }, { nombre: "C", orden: 9 }];
+  const r = conCapituloNuevo(conCapituloNuevo(antes, "X"), "Y");
+  assert.deepEqual(r.map(c => c.nombre), ["A", "B", "C", "X", "Y"]);
+  assert.deepEqual(r.map(c => c.orden), [1, 2, 3, 4, 5]);
+  assert.deepEqual(antes.map(c => c.orden), [1, 8, 9], "no cambia la lista que recibe");
+});
+
+test("la pantalla agrega el capítulo con esa regla, y no arriba", () => {
+  const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
+  assert.match(s, /const reordenados = conCapituloNuevo\(capitulosActivos, trimmed\);/);
+  assert.doesNotMatch(s, /\[\{ nombre:trimmed \}, \.\.\.capitulosActivos\]/);
+});
+
+// UN RUBRO NUEVO ENTRA AL FINAL DE SU CAPÍTULO (Hernán, 1/12/2026: igual que
+// los capítulos, en el orden en que se agregan).
+test("los rubros agregados de a uno quedan en el orden en que se agregaron", () => {
+  const cap = 3, rubros = [];
+  for (const d of ["Replanteo", "Excavación", "Relleno"]) rubros.push({ descripcion: d, orden: cap * 1000 + lugarDelRubroNuevo(rubros) });
+  assert.deepEqual(rubros.map(r => r.orden), [3000, 3001, 3002]);
+});
+
+test("un rubro nuevo va después del último, aunque haya huecos o el orden venga como texto", () => {
+  assert.equal(lugarDelRubroNuevo([]), 0);
+  assert.equal(lugarDelRubroNuevo([{ orden: 2000 }, { orden: "2007" }, { orden: 2003 }]), 8);
+  assert.equal(lugarDelRubroNuevo([{ orden: null }]), 1);
+});
+
+test("la pantalla agrega el rubro al final y ya no corre a los demás", () => {
+  const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
+  assert.match(s, /const orden = capOrden \* 1000 \+ lugarDelRubroNuevo\(delCap\);/);
+  assert.doesNotMatch(s, /const corridos/);
+});
+
 // LAS HOJAS COMO BLOQUES: un capítulo se mueve dentro de su hoja y las hojas
 // se mueven enteras.
 import { juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja } from "../src/modules/presupuestos/moverEnGrupo.js";

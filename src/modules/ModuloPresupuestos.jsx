@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
-import { correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
+import { conCapituloNuevo, lugarDelRubroNuevo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
@@ -787,21 +787,16 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   }
 
   /**
-   * Un capítulo nuevo entra ARRIBA, no al final.
-   *
-   * Casi nunca se agrega un capítulo que va último: se agrega uno que iba en el
-   * medio y alguien olvidó. Puesto al final, acomodarlo en un presupuesto de
-   * diecinueve capítulos son dieciocho clics en la flechita. Puesto arriba,
-   * está a la vista y bajarlo a su sitio son unos pocos.
+   * Un capítulo nuevo entra AL FINAL, en el orden en que se agregan (Hernán,
+   * 1/12/2026). Entraba arriba, y cargar una lista de a uno la dejaba al
+   * revés. Queda justo encima del cuadro «Agregar capítulo», a la vista; a
+   * otro lugar se lo lleva con las flechas o desde el resumen.
    */
   async function agregarCapitulo(nombre) {
     const trimmed = nombre.trim();
     if (!trimmed || capitulosActivos.find(c=>c.nombre===trimmed)) return;
-    // Se vuelve a numerar la lista entera desde 1. Sumarle uno al orden de
-    // cada uno dejaba huecos: con dos capítulos agregados quedaban numerados
-    // 1, 3, 4, 5 —cada agregado corría los de abajo pero nadie ocupaba el
-    // lugar que se liberaba arriba—.
-    const reordenados = [{ nombre:trimmed }, ...capitulosActivos].map((c,i)=>({ ...c, orden:i+1 }));
+    // Se vuelve a numerar la lista entera desde 1, sin huecos.
+    const reordenados = conCapituloNuevo(capitulosActivos, trimmed);
     setCapitulosActivos(reordenados);
     // Los rubros llevan su capítulo codificado en el orden: si el capítulo se
     // mueve y ellos no, quedan en otro lado.
@@ -957,14 +952,12 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   async function agregarItem(capitulo, rubro) {
     if (!presupuestoActivo) return;
     const capOrden = capitulosActivos.find(c=>c.nombre===capitulo)?.orden || 1;
-    // Entra PRIMERO en su capítulo: el rubro que se agrega casi nunca va
-    // último, va en algún lado del medio, y subirlo desde el final de un
-    // capítulo de treinta rubros son treinta clics. Arriba queda a la vista
-    // —recién agregado, con el precio por revisar— y bajarlo es más corto.
+    // Entra AL FINAL de su capítulo, en el orden en que se agregan (Hernán,
+    // 1/12/2026: igual que los capítulos). Entraba primero, y cargar una lista
+    // de a uno la dejaba al revés. Los que ya estaban no se mueven; a otro
+    // lugar se lo lleva con ⇕ y «acá».
     const delCap = items.filter(i=>i.capitulo===capitulo);
-    const orden = capOrden * 1000;
-    // Los que ya estaban corren un lugar para hacerle sitio.
-    const corridos = delCap.map(i=>({ ...i, orden: capOrden * 1000 + ((Number(i.orden)||0) % 1000) + 1 }));
+    const orden = capOrden * 1000 + lugarDelRubroNuevo(delCap);
     const { data, error: eIns } = await supabase.from("presupuesto_items").insert({
       presupuesto_id:presupuestoActivo.id,
       capitulo, rubro_id:rubro.id||null,
@@ -987,13 +980,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       return;
     }
     if (data) {
-      const ni = items.map(i => corridos.find(c=>c.id===i.id) || i).concat(data);
+      const ni = items.concat(data);
       setItems(ni); recalcTotales(ni);
-      // El corrimiento se guarda; si no, al recargar vuelven a pisarse.
-      if (corridos.length) {
-        await Promise.all(corridos.map(c =>
-          supabase.from("presupuesto_items").update({ orden: c.orden }).eq("id", c.id)));
-      }
     }
     setModalRubro(null); setBusquedaRubro("");
     setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});

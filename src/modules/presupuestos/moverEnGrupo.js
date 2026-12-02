@@ -48,6 +48,31 @@ export function llevarMarcados(nombres, marcados, destino) {
   return [...resto.slice(0, k < 0 ? resto.length : k), ...bloque, ...resto.slice(k < 0 ? resto.length : k)];
 }
 
+// ── UN CAPÍTULO NUEVO ──
+
+/**
+ * Entra AL FINAL: los capítulos quedan en el orden en que se agregan.
+ *
+ * Hernán, 1/12/2026: «cuando agrego capítulos de manera manual, uno a uno, el
+ * que agrego primero debe quedar primero en la lista, el segundo segundo».
+ * Entraba arriba de todos, y al cargar la lista de un cliente quedaba al
+ * revés: el primero, último. Los que ya estaban no se mueven, y la lista sale
+ * numerada 1, 2, 3… sin huecos.
+ */
+export const conCapituloNuevo = (capitulos, nombre) =>
+  [...capitulos, { nombre }].map((c, i) => ({ ...c, orden: i + 1 }));
+
+// ── UN RUBRO NUEVO ──
+
+/**
+ * El lugar de un rubro nuevo dentro de su capítulo: AL FINAL, después del
+ * último. Igual que los capítulos (Hernán, 1/12/2026): entraba primero, y una
+ * lista de rubros cargada de a uno quedaba al revés. Los que ya estaban no se
+ * mueven. El orden de un rubro es capítulo × 1000 + lugar; acá sale el lugar.
+ */
+export const lugarDelRubroNuevo = rubrosDelCapitulo =>
+  (rubrosDelCapitulo.length ? Math.max(...rubrosDelCapitulo.map(i => (Number(i.orden) || 0) % 1000)) + 1 : 0);
+
 // ── LAS HOJAS DEL EXCEL, COMO BLOQUES ──
 //
 // Un presupuesto que vino de un libro de varias hojas se trabaja igual que el
