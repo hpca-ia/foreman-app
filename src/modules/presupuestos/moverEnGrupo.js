@@ -73,6 +73,33 @@ export const conCapituloNuevo = (capitulos, nombre) =>
 export const lugarDelRubroNuevo = rubrosDelCapitulo =>
   (rubrosDelCapitulo.length ? Math.max(...rubrosDelCapitulo.map(i => (Number(i.orden) || 0) % 1000)) + 1 : 0);
 
+// ── LLEVAR RUBROS A UN CAPÍTULO ──
+
+/**
+ * Los rubros marcados —varios, y de cualquier capítulo— entran AL FINAL del
+ * capítulo de destino, todos de una (Hernán, 1/12/2026: «seleccionar rubros de
+ * otros capítulos para mover a otros capítulos… varias selecciones, no de una
+ * en una»). Sirve con un capítulo vacío, que es el caso de los capítulos de un
+ * cliente recién agregados: no tienen ninguna fila sobre la que soltar.
+ *
+ * Los que ya estaban en el destino no se mueven. Los que llegan quedan
+ * después, en el orden que tenían en el presupuesto (capítulo por capítulo,
+ * de arriba abajo), no en el orden en que se marcaron.
+ *
+ * Devuelve `cambian`, los ids que cambian de capítulo, y `fila`, los ids del
+ * capítulo de destino ya en su orden nuevo.
+ */
+export function alFinalDelCapitulo(rubros, marcados, destino) {
+  const van = new Set(marcados);
+  const enOrden = (a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0);
+  const llegan = rubros.filter(i => van.has(i.id)).sort(enOrden);
+  const estaban = rubros.filter(i => i.capitulo === destino && !van.has(i.id)).sort(enOrden);
+  return {
+    cambian: llegan.filter(i => i.capitulo !== destino).map(i => i.id),
+    fila: [...estaban, ...llegan].map(i => i.id),
+  };
+}
+
 // ── LAS HOJAS DEL EXCEL, COMO BLOQUES ──
 //
 // Un presupuesto que vino de un libro de varias hojas se trabaja igual que el
