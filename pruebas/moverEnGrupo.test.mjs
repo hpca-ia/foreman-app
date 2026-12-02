@@ -40,7 +40,7 @@ test("no se pierde ni se duplica ninguno", () => {
 
 // UN CAPÍTULO NUEVO ENTRA AL FINAL (Hernán, 1/12/2026: «el que agrego primero
 // debe quedar primero en la lista, el segundo segundo»).
-import { conCapituloNuevo } from "../src/modules/presupuestos/moverEnGrupo.js";
+import { conCapituloNuevo, lugarDelRubroNuevo } from "../src/modules/presupuestos/moverEnGrupo.js";
 import { readFileSync } from "node:fs";
 
 test("los capítulos agregados de a uno quedan en el orden en que se agregaron", () => {
@@ -62,6 +62,26 @@ test("la pantalla agrega el capítulo con esa regla, y no arriba", () => {
   const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
   assert.match(s, /const reordenados = conCapituloNuevo\(capitulosActivos, trimmed\);/);
   assert.doesNotMatch(s, /\[\{ nombre:trimmed \}, \.\.\.capitulosActivos\]/);
+});
+
+// UN RUBRO NUEVO ENTRA AL FINAL DE SU CAPÍTULO (Hernán, 1/12/2026: igual que
+// los capítulos, en el orden en que se agregan).
+test("los rubros agregados de a uno quedan en el orden en que se agregaron", () => {
+  const cap = 3, rubros = [];
+  for (const d of ["Replanteo", "Excavación", "Relleno"]) rubros.push({ descripcion: d, orden: cap * 1000 + lugarDelRubroNuevo(rubros) });
+  assert.deepEqual(rubros.map(r => r.orden), [3000, 3001, 3002]);
+});
+
+test("un rubro nuevo va después del último, aunque haya huecos o el orden venga como texto", () => {
+  assert.equal(lugarDelRubroNuevo([]), 0);
+  assert.equal(lugarDelRubroNuevo([{ orden: 2000 }, { orden: "2007" }, { orden: 2003 }]), 8);
+  assert.equal(lugarDelRubroNuevo([{ orden: null }]), 1);
+});
+
+test("la pantalla agrega el rubro al final y ya no corre a los demás", () => {
+  const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
+  assert.match(s, /const orden = capOrden \* 1000 \+ lugarDelRubroNuevo\(delCap\);/);
+  assert.doesNotMatch(s, /const corridos/);
 });
 
 // LAS HOJAS COMO BLOQUES: un capítulo se mueve dentro de su hoja y las hojas
