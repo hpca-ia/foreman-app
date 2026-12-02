@@ -7,6 +7,7 @@ import { loadFromStorage } from "../../lib/storage";
 import { listarLogos, subirLogo, borrarLogo, logoParaPDF } from "../../lib/logos";
 import { money } from "../../lib/exportar";
 import { FORMATOS, PLANTILLAS, NOTAS_COTIZAR, estructura, noCotizados, totalesDe, versionDe, pdfPresupuesto, excelPresupuesto } from "./documentoPresupuesto";
+import { renglonesDe } from "./estructura.js";
 import { leerCatalogo, guardarNota, retirarNota, leerPredeterminados, guardarPredeterminados, guardarEleccion } from "./datosExportacion";
 import NotasExportacion from "./NotasExportacion";
 import { compararVersiones, renglonesDeCambios, PROMPT_MEMORIA } from "./compararVersiones";
@@ -731,7 +732,15 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, empres
   caps.slice(0, 2).forEach(c => {
     if (formato === "capitulos") { filas.push({ cap: false, n: c.numero, d: c.nombre, t: money(c.subtotal) }); return; }
     filas.push({ cap: true, n: c.numero, d: c.nombre.toUpperCase(), t: conPrecio ? money(c.subtotal) : "" });
-    c.rubros.slice(0, 3).forEach(r => filas.push({ cap: false, n: r.numero, d: r.descripcion, u: r.unidad, c: r.cantidad, pu: conPrecio ? money(r.precio_unitario) : "", t: conPrecio ? money(r.total) : "" }));
+    // Los tres primeros rubros, con el título de su subcapítulo si lo tienen.
+    let vistos = 0;
+    renglonesDe(c).forEach(x => {
+      if (vistos >= 3 || x.tipo === "extras") return;
+      if (x.tipo === "sub") { filas.push({ sub: true, n: x.numero, d: x.nombre, t: conPrecio ? money(x.subtotal) : "" }); return; }
+      const r = x.r;
+      vistos++;
+      filas.push({ cap: false, n: r.numero, d: r.descripcion, u: r.unidad, c: r.cantidad, pu: conPrecio ? money(r.precio_unitario) : "", t: conPrecio ? money(r.total) : "" });
+    });
   });
   const celda = { padding: "3px 4px", borderBottom: `1px solid ${rgb(t.linea)}`, fontSize: 7, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   const cab = { ...celda, background: t.cabeceraFondo ? rgb(t.cabeceraFondo) : "transparent", color: rgb(t.cabeceraTexto), fontWeight: 700,
@@ -810,7 +819,7 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, empres
         <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
           <thead>
             <tr>
-              <th style={{ ...cab, width: 22, textAlign: "left" }}>N°</th>
+              <th style={{ ...cab, width: caps.some(c => c.subcapitulos?.length) ? 30 : 22, textAlign: "left" }}>N°</th>
               <th style={{ ...cab, textAlign: "left" }}>{formato === "capitulos" ? "Capítulo" : "Descripción"}</th>
               {formato !== "capitulos" && <th style={{ ...cab, width: 24 }}>Und</th>}
               {formato !== "capitulos" && <th style={{ ...cab, width: 30, textAlign: "right" }}>Cant</th>}
@@ -820,7 +829,8 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, empres
           </thead>
           <tbody>
             {filas.map((f, i) => {
-              const est = f.cap ? { background: t.capFondo ? rgb(t.capFondo) : "transparent", color: rgb(t.capTexto), fontWeight: 700, borderTop: t.capFondo ? undefined : `1px solid ${rgb(t.primario)}` } : null;
+              const est = f.cap ? { background: t.capFondo ? rgb(t.capFondo) : "transparent", color: rgb(t.capTexto), fontWeight: 700, borderTop: t.capFondo ? undefined : `1px solid ${rgb(t.primario)}` }
+                : f.sub ? { color: rgb(t.capTexto), fontWeight: 700 } : null;
               return (
                 <tr key={i} style={est}>
                   <td style={celda}>{f.n}</td>

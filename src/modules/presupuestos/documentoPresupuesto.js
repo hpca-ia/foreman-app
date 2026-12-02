@@ -38,7 +38,7 @@ import { etiquetaUnidad } from "../../lib/unidades";
 // una prueba. Y había que poder probarla —se le escaparon la etapa y la nota
 // de cada rubro, y el PDF salió con la columna ETAPA en blanco sin que nada
 // avisara—.
-import { estructura, noCotizados, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./estructura.js";
+import { estructura, renglonesDe, noCotizados, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./estructura.js";
 
 // El nombre del capítulo sin la hoja adelante, para mostrarlo debajo de su hoja.
 const sinHoja = (nombre, hojas) => (hojas && bloqueDe(nombre) ? nombre.slice(nombre.indexOf(SEPARADOR_BLOQUE) + SEPARADOR_BLOQUE.length) : nombre);
@@ -146,7 +146,7 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
       : { columnas: ["N°", "Capítulo", "Total"], filas: caps.map(c => [c.numero, c.nombre, money(c.subtotal)]), deCapitulo: [] };
   }
   const conPrecio = formato !== "cotizar";
-  const filas = [], deCapitulo = [], deExtras = [], deNoCotiza = [];
+  const filas = [], deCapitulo = [], deExtras = [], deNoCotiza = [], deSubcapitulo = [];
   // LA ETAPA, PEGADA AL RUBRO. Un presupuesto por etapas que no dice cuál es
   // la de cada renglón obliga a quien lo lee a creerle al subtotal sin poder
   // comprobarlo — y lo primero que hace un cliente con una cotización por
@@ -168,11 +168,20 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
     deCapitulo.push(filas.length);
     // Con extras, el capítulo dice lo pedido y los extras dicen lo suyo.
     filas.push(fila(c.numero, sinHoja(c.nombre, hojas).toUpperCase(), "", "", "", conPrecio ? money(c.hayExtras ? c.subtotalBase : c.subtotal) : "", ""));
-    c.rubros.forEach((r, k) => {
-      if (r.extra && !c.rubros[k - 1]?.extra) {
+    renglonesDe(c).forEach(x => {
+      if (x.tipo === "extras") {
         deExtras.push(filas.length);
         filas.push(fila("", "EXTRAS", "", "", "", conPrecio ? money(c.subtotalExtras) : "", ""));
+        return;
       }
+      // EL SUBCAPÍTULO (Hernán, 2/12/2026): su número, su nombre y lo que
+      // suma, antes de sus rubros. El capítulo ya lo tiene sumado.
+      if (x.tipo === "sub") {
+        deSubcapitulo.push(filas.length);
+        filas.push(fila(x.numero, x.nombre, "", "", "", conPrecio ? money(x.subtotal) : "", ""));
+        return;
+      }
+      const r = x.r;
       // NO COTIZA: el renglón queda en su lugar, sin precio. Su porqué va al
       // pie, así que la nota no se repite acá.
       if (r.noCotiza) {
@@ -194,7 +203,7 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
     columnas: conEtapas
       ? ["N°", "Descripción", "Etapa", "Unidad", "Cantidad", "P. unitario", "Total"]
       : ["N°", "Descripción", "Unidad", "Cantidad", "P. unitario", "Total"],
-    filas, deCapitulo, deExtras, deNoCotiza, deHoja, deSubHoja,
+    filas, deCapitulo, deExtras, deNoCotiza, deHoja, deSubHoja, deSubcapitulo,
   };
 }
 
@@ -450,14 +459,17 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   // CON LA COLUMNA DE ETAPA, TODO SE CORRE UNO. La descripción es la única que
   // se estira; las demás tienen su ancho porque son números y una columna de
   // números que baila se lee mal.
+  // Con subcapítulos el número tiene tres partes (12.10.12) y en 36 se parte
+  // en dos renglones: la columna se ensancha, y la descripción cede ese lugar.
+  const anchoN = caps.some(c => c.subcapitulos?.length) ? 46 : 36;
   const anchos = soloCaps
     ? (conEtapas
       ? { 0: { cellWidth: 36 }, 2: { cellWidth: 58, halign: "center" }, 3: { cellWidth: 100, halign: "right" } }
       : { 0: { cellWidth: 36 }, 2: { cellWidth: 100, halign: "right" } })
     : (conEtapas
-      ? { 0: { cellWidth: 36 }, 2: { cellWidth: 52, halign: "center" }, 3: { cellWidth: 44, halign: "center" },
+      ? { 0: { cellWidth: anchoN }, 2: { cellWidth: 52, halign: "center" }, 3: { cellWidth: 44, halign: "center" },
           4: { cellWidth: 56, halign: "right" }, 5: { cellWidth: 62, halign: "right" }, 6: { cellWidth: 72, halign: "right" } }
-      : { 0: { cellWidth: 36 }, 2: { cellWidth: 44, halign: "center" }, 3: { cellWidth: 56, halign: "right" },
+      : { 0: { cellWidth: anchoN }, 2: { cellWidth: 44, halign: "center" }, 3: { cellWidth: 56, halign: "right" },
           4: { cellWidth: 66, halign: "right" }, 5: { cellWidth: 76, halign: "right" } });
   autoTable(doc, {
     startY: y, head: [tb.columnas], body: tb.filas, margin: { left: M, right: M, bottom: 56 },
@@ -501,6 +513,15 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
         }
       }
       if (d.section === "body" && tb.deExtras?.includes(d.row.index)) {
+        d.cell.styles.fontStyle = "bold";
+        d.cell.styles.textColor = t.capTexto;
+        d.cell.styles.fillColor = false;
+        d.cell.styles.lineWidth = { top: 0.4, bottom: 0.4 };
+        d.cell.styles.lineColor = t.primario;
+      }
+      // El título de un subcapítulo: en negrita y sin el fondo del capítulo,
+      // igual que el de los extras, para que se lea como parte de él.
+      if (d.section === "body" && tb.deSubcapitulo?.includes(d.row.index)) {
         d.cell.styles.fontStyle = "bold";
         d.cell.styles.textColor = t.capTexto;
         d.cell.styles.fillColor = false;
@@ -823,15 +844,27 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     // tienen su fila con su propia suma, y contarlos en las dos duplicaría.
     const nBase = c.rubros.filter(r => !r.extra).length;
     const rubroIni = fila + 1, rubroFin = fila + (c.hayExtras ? nBase : c.rubros.length);
+    // CON SUBCAPÍTULOS (Hernán, 2/12/2026) cada uno tiene su fila con su suma,
+    // y el capítulo suma sus rubros sueltos más las celdas de sus
+    // subcapítulos: un rango de corrido contaría dos veces lo de cada uno.
+    const renglones = renglonesDe(c);
+    const conSubs = !soloCapitulos && (c.subcapitulos || []).length > 0;
+    const nSueltos = c.rubros.filter(r => !r.extra && !r.subcapitulo).length;
+    const formulaConSubs = [
+      nSueltos ? `SUM(F${filaCap + 1}:F${filaCap + nSueltos})` : null,
+      ...renglones.map((x, i) => (x.tipo === "sub" ? `F${filaCap + 1 + i}` : null)),
+    ].filter(Boolean).join("+");
     ws.getCell(fila, 1).value = c.numero;
     ws.getCell(fila, 2).value = soloCapitulos ? c.nombre : sinHoja(c.nombre, hojasDoc).toUpperCase();
     if (soloCapitulos) {
       ws.mergeCells(fila, 2, fila, 5);
       ws.getCell(fila, 6).value = c.subtotal;
     } else {
-      ws.getCell(fila, 6).value = nBase || !c.hayExtras
-        ? { formula: `SUM(F${rubroIni}:F${rubroFin})`, result: cotizar ? 0 : (c.hayExtras ? c.subtotalBase : c.subtotal) }
-        : 0;
+      ws.getCell(fila, 6).value = conSubs
+        ? { formula: formulaConSubs, result: cotizar ? 0 : c.subtotalBase }
+        : nBase || !c.hayExtras
+          ? { formula: `SUM(F${rubroIni}:F${rubroFin})`, result: cotizar ? 0 : (c.hayExtras ? c.subtotalBase : c.subtotal) }
+          : 0;
     }
     for (let k = 1; k <= 6; k++) {
       const x = ws.getCell(fila, k);
@@ -851,10 +884,28 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     fila++;
     if (soloCapitulos) return;
 
-    c.rubros.forEach((r, k) => {
+    renglones.forEach(ren => {
+      // El título de un subcapítulo, con la suma de sus rubros, que vienen
+      // debajo. No entra en el subtotal general: el capítulo ya lo suma.
+      if (ren.tipo === "sub") {
+        ws.getCell(fila, 1).value = ren.numero;
+        ws.getCell(fila, 2).value = ren.nombre;
+        ws.getCell(fila, 6).value = ren.rubros
+          ? { formula: `SUM(F${fila + 1}:F${fila + ren.rubros})`, result: cotizar ? 0 : ren.subtotal }
+          : 0;
+        for (let j = 1; j <= 6; j++) {
+          const y = ws.getCell(fila, j);
+          y.font = fuente({ bold: true, color: { argb: argb(t.capTexto) } });
+          y.border = { top: linea(LINEA), bottom: linea(LINEA) };
+        }
+        ws.getCell(fila, 6).numFmt = "#,##0.00";
+        ws.getCell(fila, 6).alignment = { horizontal: "right" };
+        fila++;
+        return;
+      }
       // El subtítulo de los extras, con la suma de los que vienen debajo.
-      if (r.extra && !c.rubros[k - 1]?.extra) {
-        const desde = fila + 1, hasta = fila + (c.rubros.length - k);
+      if (ren.tipo === "extras") {
+        const desde = fila + 1, hasta = fila + ren.rubros;
         ws.getCell(fila, 2).value = "EXTRAS";
         ws.getCell(fila, 6).value = { formula: `SUM(F${desde}:F${hasta})`, result: cotizar ? 0 : c.subtotalExtras };
         for (let j = 1; j <= 6; j++) {
@@ -868,7 +919,9 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
         celdasDeCap.get(c.nombre)?.push(`F${fila}`);
         celdasExtras.push(`F${fila}`);
         fila++;
+        return;
       }
+      const r = ren.r;
       // NO COTIZA: en su lugar, sin precio, y el texto donde iría el total
       // (la suma del capítulo no cuenta un texto).
       const valores = r.noCotiza

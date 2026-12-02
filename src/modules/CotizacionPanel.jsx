@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { totalesPresupuesto } from "./presupuestos/honorarios";
 import { planDeLlenado } from "./presupuestos/llenarBase";
+import { divisionDe, hojaDe, seccionDe } from "./presupuestos/cotizacionDividida";
 
 // La cotización de un proveedor, antes de meterla al presupuesto: a qué
 // capítulo va, con cuánta utilidad, y si sus precios quedan en la base de
@@ -15,6 +16,12 @@ import { planDeLlenado } from "./presupuestos/llenarBase";
 // cotización. Si no cuadra, falta un rubro o se leyó mal un precio, y eso hay
 // que verlo acá —con la cotización en la mano— y no cuando el presupuesto ya
 // salió al cliente.
+//
+// CON SUS CAPÍTULOS Y SUBCAPÍTULOS (Hernán, 2/12/2026: «no las leyó como
+// subcapítulos… están en dos hojas y no las divide»). Si la cotización viene
+// dividida —en hojas, en secciones, o en las dos—, acá se ve cómo, y se elige:
+// con su división, cada hoja a un capítulo del presupuesto y cada sección a un
+// subcapítulo, o toda junta en un capítulo, como siempre.
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(v * 100) / 100;
@@ -53,6 +60,22 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
   const [modo, setModo] = useState(() => (lectura.rubros.some(r => r.base_id != null) ? "llenar" : "capitulo"));
   const llenar = modo === "llenar" && base.length > 0;
   const [agregarSueltos, setAgregarSueltos] = useState(false);
+
+  // ── Cómo viene dividida, y a dónde va cada hoja ──
+  // Se cuenta sobre los rubros que quedan: si se quita el último de una
+  // sección, esa sección deja de existir.
+  const division = divisionDe(rubros);
+  const [entrada, setEntrada] = useState("dividida");
+  const dividida = !llenar && division.hay && entrada === "dividida";
+  // De cada hoja: un capítulo que ya está (`existente`) o el nombre de uno nuevo.
+  const [destinos, setDestinos] = useState({});
+  const nombrePorDefecto = h => (division.hojas.length > 1
+    ? h.nombre || result.proveedor || "COTIZACIÓN PROVEEDOR"
+    : result.proveedor || h.nombre || "COTIZACIÓN PROVEEDOR");
+  const destinoDe = h => destinos[h.nombre] ?? { existente: "", nuevo: nombrePorDefecto(h) };
+  const ponerDestino = (h, cambio) => setDestinos(d => ({ ...d, [h.nombre]: { ...destinoDe(h), ...cambio } }));
+  const capituloDe = h => { const d = destinoDe(h); return d.existente || String(d.nuevo || "").trim(); };
+  const capitulosDeEntrada = [...new Set(division.hojas.map(capituloDe).filter(Boolean))];
 
   const final = r => r.precio_unitario_final ?? n(r.precio_unitario) * (1 + n(r.utilidad_pct) / 100);
 
@@ -121,7 +144,8 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
   const repetido = id => plan.repetidos.includes(id);
   const totalSueltos = r2(plan.sueltos.reduce((s, r) => s + n(r.cantidad || 1) * final(r), 0));
   const entra = llenar ? r2(plan.entra + (agregarSueltos ? totalSueltos : 0)) : conUtilidad;
-  const haceFaltaCapitulo = !llenar || (agregarSueltos && plan.sueltos.length > 0);
+  // Entrando dividida, cada hoja dice su capítulo más abajo: este no hace falta.
+  const haceFaltaCapitulo = !dividida && (!llenar || (agregarSueltos && plan.sueltos.length > 0));
 
   // ── Cómo queda el presupuesto ──
   const totalCon = sub => totalesPresupuesto(sub, presupuesto || {}).total;
@@ -133,6 +157,7 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
   const bloqueo = lectura.dos && !precioElegido ? "Elige qué precio tomar: PVP o con descuento"
     : faltaProveedor ? "Escribe quién cotiza para guardarlo en la base"
     : haceFaltaCapitulo && sinCapitulo ? "Ponle nombre al capítulo"
+    : dividida && division.hojas.some(h => !capituloDe(h)) ? "Ponle nombre al capítulo de cada hoja"
     : falta ? "Revisa la diferencia del total para continuar"
     : !rubros.length ? "No quedan rubros para importar"
     : llenar && plan.repetidos.length ? "Dos renglones apuntan al mismo rubro del presupuesto: deja uno"
@@ -192,6 +217,42 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
         </div>
       )}
 
+      {!llenar && division.hay && (
+        <div className="division-de-la-cotizacion" style={{ background: "#fff", border: "1.5px solid var(--border)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: "var(--ink)", marginBottom: 8 }}>Esta cotización viene dividida. ¿Cómo entra?</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8 }}>
+            {[["dividida", "Con sus subcapítulos", division.hojas.length > 1 ? "Cada hoja a un capítulo y cada sección a un subcapítulo" : "Cada sección entra como un subcapítulo de su capítulo"],
+              ["junta", "Todo junto", "Todos los rubros en un solo capítulo, sin subcapítulos"]].map(([id, label, ayuda]) => (
+              <button key={id} className={`entra-${id}`} onClick={() => setEntrada(id)}
+                style={{ textAlign: "left", cursor: "pointer", fontFamily: "var(--font)", borderRadius: 8, padding: "8px 10px",
+                  border: `1.5px solid ${entrada === id ? "var(--ink)" : "var(--border)"}`, background: entrada === id ? "var(--neutral-soft)" : "#fff" }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>{label}</div>
+                <div style={{ fontSize: 11, color: "var(--muted)" }}>{ayuda}</div>
+              </button>
+            ))}
+          </div>
+          {dividida && division.hojas.map(h => {
+            const d = destinoDe(h);
+            return (
+              <div key={h.nombre} className="destino-de-la-hoja" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "8px 0 0", marginTop: 8, borderTop: "1px solid var(--neutral-soft)" }}>
+                <span style={{ flex: "1 1 240px", minWidth: 0, fontSize: 12, color: "var(--ink)", overflowWrap: "anywhere" }}>
+                  {h.nombre ? <>Hoja <strong>{h.nombre}</strong></> : <strong>{division.hojas.length > 1 ? "Sin hoja" : "La cotización"}</strong>}
+                  <span style={{ color: "var(--muted)" }}> · {h.secciones.length === 1 ? "1 sección" : `${h.secciones.length} secciones`} · {h.rubros === 1 ? "1 rubro" : `${h.rubros} rubros`}
+                    {h.sueltos > 0 && h.secciones.length > 0 ? ` (${h.sueltos} sin sección: ${h.sueltos === 1 ? "queda suelto" : "quedan sueltos"} en el capítulo)` : ""}</span>
+                </span>
+                <span style={{ fontSize: 11, color: "var(--ink-soft)" }}>va al capítulo</span>
+                <select value={d.existente} onChange={e => ponerDestino(h, { existente: e.target.value })} style={{ ...iS, maxWidth: 240 }}>
+                  <option value="">Capítulo nuevo…</option>
+                  {capitulosActivos.map(c => <option key={c.nombre} value={c.nombre}>{c.orden}. {c.nombre}</option>)}
+                </select>
+                {!d.existente && <input value={d.nuevo} onChange={e => ponerDestino(h, { nuevo: e.target.value })} placeholder="Nombre del capítulo nuevo"
+                  style={{ ...iS, flex: "1 1 180px", minWidth: 0, borderColor: String(d.nuevo || "").trim() ? undefined : "var(--warning-border)" }} />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, marginBottom: 12 }}>
         {haceFaltaCapitulo && <div>
           <label style={{ fontSize: 11, color: "var(--ink-soft)", display: "block", marginBottom: 3 }}>{llenar ? "A qué capítulo van los que no están" : "A qué capítulo va"}</label>
@@ -222,7 +283,13 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
           <tbody>
             {rubros.map((r, i) => { const b = llenar && r.base_id != null ? baseDe.get(r.base_id) : null; const c = b && !repetido(b.id) ? cambioDe.get(b.id) : null; return (
               <tr key={i} style={{ borderBottom: "1px solid var(--success-soft)" }}>
-                <td style={{ padding: "4px 8px", color: "var(--ink)", overflowWrap: "anywhere" }}>{r.descripcion}</td>
+                <td style={{ padding: "4px 8px", color: "var(--ink)", overflowWrap: "anywhere" }}>
+                  {r.descripcion}
+                  {/* De qué hoja y sección lo leyó NOVA: es a donde va a entrar. */}
+                  {division.hay && (hojaDe(r) || seccionDe(r)) && (
+                    <div className="de-donde-sale" style={{ fontSize: 10, color: "var(--muted)", marginTop: 1 }}>{[hojaDe(r), seccionDe(r)].filter(Boolean).join(" › ")}</div>
+                  )}
+                </td>
                 {llenar && (
                   <td style={{ padding: "4px 6px" }}>
                     <select value={r.base_id ?? ""} onChange={e => cambiar(i, "base_id", base.find(x => String(x.id) === e.target.value)?.id ?? null)}
@@ -314,9 +381,13 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
 
       <div style={{ display: "flex", gap: 8 }}>
         <button onClick={onCancelar} style={{ flex: 1, background: "#fff", border: "1px solid var(--border)", borderRadius: 8, padding: 10, color: "var(--ink-soft)", fontSize: 12, cursor: "pointer" }}>Cancelar</button>
-        <button onClick={() => onImportar(rubros, capNombre, utilidadGlobal, guardarBD, proveedor.trim(), clienteNombre, fecha, llenar ? { cambios: plan.cambios, sueltos: agregarSueltos ? plan.sueltos : [] } : null)} disabled={!!bloqueo}
+        <button className="aplicar-la-cotizacion" onClick={() => onImportar(rubros, capNombre, utilidadGlobal, guardarBD, proveedor.trim(), clienteNombre, fecha,
+          llenar ? { cambios: plan.cambios, sueltos: agregarSueltos ? plan.sueltos : [] } : null,
+          dividida ? { destinos: Object.fromEntries(division.hojas.map(h => [h.nombre, capituloDe(h)])) } : null)} disabled={!!bloqueo}
           style={{ flex: 2, background: bloqueo ? "var(--neutral-soft)" : "var(--success)", border: "none", borderRadius: 8, padding: 10, color: bloqueo ? "var(--muted)" : "#fff", fontSize: 13, fontWeight: 600, cursor: bloqueo ? "default" : "pointer" }}>
-          {bloqueo || (llenar ? `✓ Llenar ${plan.cambios.length} ${plan.cambios.length === 1 ? "rubro" : "rubros"} del presupuesto · $${fmt(entra)}` : `✓ Aplicar ${rubros.length} rubros ${destino ? `a ${destino}` : "al presupuesto"} · $${fmt(conUtilidad)}`)}
+          {bloqueo || (llenar ? `✓ Llenar ${plan.cambios.length} ${plan.cambios.length === 1 ? "rubro" : "rubros"} del presupuesto · $${fmt(entra)}`
+            : dividida ? `✓ Aplicar ${rubros.length} rubros en ${capitulosDeEntrada.length === 1 ? "1 capítulo" : `${capitulosDeEntrada.length} capítulos`}, con sus subcapítulos · $${fmt(conUtilidad)}`
+            : `✓ Aplicar ${rubros.length} rubros ${destino ? `a ${destino}` : "al presupuesto"} · $${fmt(conUtilidad)}`)}
         </button>
       </div>
     </div>

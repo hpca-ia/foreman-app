@@ -342,3 +342,47 @@ test("LO QUE SE SACÓ DE LA COMPARACIÓN NO LE LLEGA AL CLIENTE: ve las ofertas 
   assert.equal(adentro.empresas[1].total, 5500);
   assert.equal(adentro.capitulos[1].comparativa.filas.length, 3);
 });
+
+// Hernán, 2/12/2026: «siempre en presupuestos hay capítulos y subcapítulos
+// antes de los rubros». El cliente los ve igual que la oficina.
+test("CON SUBCAPÍTULOS, el cliente ve cada uno con lo que suma y los rubros con su número de tres partes", () => {
+  const capitulos = [{ nombre: "ELECTRICA", orden: 1, subcapitulos: ["TABLEROS", "ILUMINACION"] }];
+  const items = [
+    { id: 1, capitulo: "ELECTRICA", orden: 1000, descripcion: "Transporte", unidad: "glb", cantidad: 1, precio_base: 80, utilidad_pct: 25, precio_unitario: 100, total: 100 },
+    { id: 2, capitulo: "ELECTRICA", orden: 1001, descripcion: "Tablero general", unidad: "u", cantidad: 2, precio_base: 400, utilidad_pct: 25, precio_unitario: 500, total: 1000, subcapitulo: "TABLEROS" },
+    { id: 3, capitulo: "ELECTRICA", orden: 1002, descripcion: "Luminaria", unidad: "u", cantidad: 10, precio_base: 40, utilidad_pct: 25, precio_unitario: 50, total: 500, subcapitulo: "ILUMINACION" },
+    { id: 4, capitulo: "ELECTRICA", orden: 1003, descripcion: "Breaker", unidad: "u", cantidad: 4, precio_base: 20, utilidad_pct: 25, precio_unitario: 25, total: 100, subcapitulo: "TABLEROS" },
+  ];
+  const f = fotoParaElCliente({ presupuesto: { id: 9, nombre: "Oficinas" }, capitulos, items, cotizaciones: [], elegidos: {} });
+  const [cap] = f.capitulos;
+  assert.deepEqual(cap.rubros.map(r => [r.numero, r.descripcion, r.subcapitulo || ""]), [
+    ["1.1", "Transporte", ""], ["1.2.1", "Tablero general", "TABLEROS"], ["1.2.2", "Breaker", "TABLEROS"], ["1.3.1", "Luminaria", "ILUMINACION"]]);
+  assert.deepEqual(cap.subcapitulos, [{ numero: "1.2", nombre: "TABLEROS", total: 1100 }, { numero: "1.3", nombre: "ILUMINACION", total: 500 }]);
+  assert.equal(cap.total, 1700);
+  // A costo, lo que suma cada subcapítulo es lo que se ve: el costo.
+  const costo = fotoParaElCliente({ presupuesto: { id: 9, nombre: "Oficinas" }, capitulos, items, cotizaciones: [], elegidos: {}, modo: "costo" });
+  assert.deepEqual(costo.capitulos[0].subcapitulos.map(s => s.total), [880, 400]);
+  assert.equal(costo.capitulos[0].total, 1360);
+  // Y por el enlace viajan igual, y nada más que eso.
+  const mandada = fotoParaMandar(f).capitulos[0];
+  assert.deepEqual(mandada.subcapitulos, cap.subcapitulos);
+  assert.deepEqual(mandada.rubros.map(r => r.subcapitulo || ""), ["", "TABLEROS", "TABLEROS", "ILUMINACION"]);
+  assert.deepEqual(Object.keys(mandada.subcapitulos[0]), ["numero", "nombre", "total"]);
+  // La pantalla del cliente abre cada subcapítulo con su título.
+  const pieza = codigoDe("../src/portal/PresupuestoCompartido.jsx");
+  assert.match(pieza, /className="subcapitulo-del-presupuesto"/);
+});
+
+test("SIN SUBCAPÍTULOS, la foto queda igual a la que ya se compartió: ni un campo de más", () => {
+  const f = foto({ modo: "costo" });
+  for (const c of f.capitulos) {
+    assert.equal("subcapitulos" in c, false);
+    for (const r of c.rubros) assert.equal("subcapitulo" in r, false);
+  }
+  for (const c of fotoParaMandar(f).capitulos) {
+    assert.equal("subcapitulos" in c, false);
+    for (const r of c.rubros) assert.equal("subcapitulo" in r, false);
+  }
+  // Por eso no pide «compartir de nuevo» a quien ya compartió.
+  assert.equal(mismaFoto(f, JSON.parse(JSON.stringify(f))), true);
+});

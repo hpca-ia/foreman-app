@@ -7,6 +7,7 @@
 // documento no existe.
 
 import { etiquetaUnidad } from "../../lib/unidades.js";
+import { subDe, subcapitulosDe, partesDelCapitulo } from "./subcapitulos.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(v * 100) / 100;
@@ -32,7 +33,17 @@ export function motivoNoCotiza(nota) {
   return m;
 }
 
-/** Capítulos con sus rubros, numerados como en pantalla (1, 1.1, 1.2…) y sin capítulos vacíos. */
+/**
+ * Capítulos con sus rubros, numerados como en pantalla (1, 1.1, 1.2…) y sin
+ * capítulos vacíos.
+ *
+ * CON SUBCAPÍTULOS (Hernán, 2/12/2026) la cuenta es 4 / 4.1 / 4.1.1: los
+ * rubros salen en el orden en que se ven —los sueltos, cada subcapítulo con
+ * los suyos, y los extras al final—, cada uno dice de qué subcapítulo es, y el
+ * capítulo trae `subcapitulos` con lo que suma cada uno. Un subcapítulo sin
+ * rubros no sale, igual que un capítulo vacío. La cuenta es la de
+ * subcapitulos.js, la misma de la pantalla.
+ */
 export function estructura({ capitulos = [], items = [] }) {
   const orden = [...capitulos].sort((a, b) => a.orden - b.orden).map(c => c.nombre);
   // Un rubro cuyo capítulo no está en la lista no se pierde: va al final.
@@ -42,11 +53,19 @@ export function estructura({ capitulos = [], items = [] }) {
   orden.forEach(nombre => {
     // Los extras van al final del capítulo, debajo de lo pedido, y suman
     // aparte: el capítulo dice cuánto es cada cosa.
-    const delCap = items.filter(i => (i.capitulo || "") === nombre).sort((a, b) => n(a.orden) - n(b.orden));
+    const delCap = items.filter(i => (i.capitulo || "") === nombre);
     if (!delCap.length) return;
-    const suyos = [...delCap.filter(i => !i.extra), ...delCap.filter(i => i.extra)];
     const suma = l => r2(l.reduce((s, i) => s + n(i.total), 0));
     const num = salida.length + 1;
+    const cap = capitulos.find(c => c.nombre === nombre) || { nombre };
+    // Sin los subcapítulos que no tienen rubros: en el documento no existen,
+    // y no se llevan un número. Un extra no cuenta: va con los extras.
+    const conRubros = new Set(delCap.filter(i => !i.extra).map(subDe));
+    const partes = partesDelCapitulo(num, { ...cap, subcapitulos: subcapitulosDe(cap, delCap).filter(s => conRubros.has(s)) },
+      delCap.map(i => (i.extra && subDe(i) ? { ...i, subcapitulo: null } : i)));
+    // El número va con el renglón, no con el id: hay rubros que llegan sin id.
+    const enFila = partes.filas.filter(f => f.tipo === "rubro");
+    const suyos = enFila.map(f => f.item);
     salida.push({
       numero: String(num),
       nombre: nombre || "OTROS",
@@ -54,8 +73,10 @@ export function estructura({ capitulos = [], items = [] }) {
       subtotalBase: suma(suyos.filter(i => !i.extra)),
       subtotalExtras: suma(suyos.filter(i => i.extra)),
       hayExtras: suyos.some(i => i.extra),
-      rubros: suyos.map((i, k) => ({
-        numero: `${num}.${k + 1}`, descripcion: i.descripcion || "", unidad: etiquetaUnidad(i.unidad),
+      subcapitulos: partes.subcapitulos.filter(s => s.rubros > 0).map(s => ({ numero: s.numero, nombre: s.nombre, subtotal: s.subtotal })),
+      rubros: enFila.map(({ item: i, numero }) => ({
+        numero, subcapitulo: i.extra ? "" : subDe(i),
+        descripcion: i.descripcion || "", unidad: etiquetaUnidad(i.unidad),
         cantidad: n(i.cantidad), precio_unitario: n(i.precio_unitario), total: n(i.total),
         // LA ETAPA Y LA NOTA VIAJAN CON EL RUBRO.
         //
@@ -78,6 +99,31 @@ export function estructura({ capitulos = [], items = [] }) {
         noCotiza: esNoCotiza(i),
       })),
     });
+  });
+  return salida;
+}
+
+/**
+ * Los renglones de un capítulo de `estructura()`, en el orden en que se
+ * imprimen: antes del primer rubro de cada subcapítulo va su título con lo que
+ * suma, y antes del primer extra, el de los extras. Lo usan el PDF, el Excel y
+ * la vista previa, para que los tres pongan los títulos en el mismo lugar.
+ *
+ * @returns [{ tipo: "sub", numero, nombre, subtotal, rubros } | { tipo: "extras", subtotal, rubros } | { tipo: "rubro", r }]
+ *          `rubros` es cuántos renglones de rubro vienen debajo de ese título.
+ */
+export function renglonesDe(c) {
+  const salida = [];
+  (c.rubros || []).forEach((r, k) => {
+    const antes = c.rubros[k - 1];
+    if (r.extra && !antes?.extra) {
+      salida.push({ tipo: "extras", subtotal: c.subtotalExtras, rubros: c.rubros.filter(x => x.extra).length });
+    } else if (!r.extra && r.subcapitulo && r.subcapitulo !== antes?.subcapitulo) {
+      const s = (c.subcapitulos || []).find(x => x.nombre === r.subcapitulo);
+      salida.push({ tipo: "sub", numero: s?.numero || "", nombre: r.subcapitulo, subtotal: s?.subtotal ?? 0,
+        rubros: c.rubros.filter(x => !x.extra && x.subcapitulo === r.subcapitulo).length });
+    }
+    salida.push({ tipo: "rubro", r });
   });
   return salida;
 }

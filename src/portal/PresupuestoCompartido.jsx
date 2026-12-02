@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { colors } from "../theme/colors";
 
 // EL PRESUPUESTO Y LA COMPARATIVA, COMO LOS VE EL CLIENTE EN SU ENLACE.
@@ -150,8 +150,21 @@ function Capitulo({ c, empresas }) {
       {abierto && (
         <div className="rubros-del-capitulo" style={{ marginTop: 8 }}>
           {cuadro && <div style={{ fontSize: 11.5, fontWeight: 700, color: colors.inkSoft }}>Como queda en el presupuesto</div>}
-          {c.rubros.map(r => (
-            <div key={r.numero} className="rubro-del-presupuesto" style={{ padding: "6px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
+          {c.rubros.map((r, k) => {
+            // EL SUBCAPÍTULO abre con su título y lo que suma, antes de su primer
+            // rubro; los suyos van un paso adentro, para que se vea dónde termina.
+            const sub = r.subcapitulo || "";
+            const abre = sub && sub !== (c.rubros[k - 1]?.subcapitulo || "");
+            const s = abre ? (c.subcapitulos || []).find(x => x.nombre === sub) : null;
+            return (
+            <Fragment key={r.numero}>
+            {abre && (
+              <div className="subcapitulo-del-presupuesto" style={{ display: "flex", gap: 8, alignItems: "baseline", padding: "8px 0 4px", borderTop: `1px solid ${colors.neutralSoft}`, fontSize: 12.5, fontWeight: 700, color: colors.inkSoft }}>
+                <div style={{ flex: 1, lineHeight: 1.4, overflowWrap: "anywhere" }}><span style={{ color: colors.muted }}>{s?.numero}</span> {sub}</div>
+                {s && <div style={{ whiteSpace: "nowrap" }}>${plata(s.total)}</div>}
+              </div>
+            )}
+            <div className="rubro-del-presupuesto" style={{ padding: sub ? "6px 0 6px 10px" : "6px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
               <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
                 <div style={{ flex: 1, fontSize: 12.5, color: colors.ink, lineHeight: 1.4, overflowWrap: "anywhere" }}>
                   <span style={{ color: colors.muted }}>{r.numero}</span> {r.descripcion}
@@ -165,7 +178,9 @@ function Capitulo({ c, empresas }) {
                 </div>
               )}
             </div>
-          ))}
+            </Fragment>
+            );
+          })}
         </div>
       )}
     </div>

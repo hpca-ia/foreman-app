@@ -147,13 +147,18 @@ test("al llevar rubros a un capítulo no se pierde ni se duplica ninguno", () =>
 
 test("la pantalla lleva los marcados al capítulo desde su título y desde la barra de abajo", () => {
   const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
-  assert.match(s, /const \{ cambian, fila \} = alFinalDelCapitulo\(items, ids, destino\);/);
+  // La fila del destino sale de la misma cuenta. Quiénes cambian lo decide la
+  // pantalla: desde el 2/12/2026 también cambia el que pasa de subcapítulo.
+  assert.match(s, /const \{ fila \} = alFinalDelCapitulo\(items, ids, destino\);/);
   // En el título de cada capítulo, también de uno vacío: fuera de la tabla de rubros.
   const titulo = s.indexOf('className="mover-aca"'), tabla = s.indexOf('<div className="pres-tabla">');
   assert.ok(titulo > 0 && titulo < tabla, "«Mover acá» va en la cabeza del capítulo, antes de la tabla");
   assert.match(s, /await llevarRubrosAlCapitulo\(ms,cap\.nombre\)/);
   assert.match(s, /className="barra-de-marcados"/);
-  assert.match(s, /await llevarRubrosAlCapitulo\(ms,destino\)/);
+  // Desde la barra el destino es un capítulo o uno de sus subcapítulos.
+  assert.match(s, /await llevarRubrosAlCapitulo\(ms,capDestino,subDestino\)/);
+  // Y desde el título de un subcapítulo, adentro de la tabla.
+  assert.match(s, /className="mover-al-subcapitulo" onClick=\{async\(\)=>\{ const ms=moviendo; setMoviendo\(\[\]\); await llevarRubrosAlCapitulo\(ms,cap\.nombre,f\.nombre\); \}\}/);
   // «acá», sobre una fila, sigue como estaba.
   assert.match(s, /await moverRubrosJuntoA\(ms,item\)/);
 });

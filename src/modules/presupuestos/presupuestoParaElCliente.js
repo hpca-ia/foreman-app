@@ -103,7 +103,8 @@ export function elegidosSinUtilidad({ capitulos = [], items = [], cotizaciones =
  *   v, modo, conComparativa, presupuesto: { id, nombre },
  *   empresas: [{ id, proveedor, version, total }],
  *   capitulos: [{ numero, nombre, total,
- *     rubros: [{ numero, descripcion, unidad, cantidad, unitario, total, noCotiza, deQuien }],
+ *     rubros: [{ numero, descripcion, unidad, cantidad, unitario, total, noCotiza, deQuien, subcapitulo? }],
+ *     subcapitulos?: [{ numero, nombre, total }],   (solo si el capítulo los tiene)
  *     comparativa: null | { empresas: [{ id, total, faltan, estimado, elegidas }],
  *       filas: [{ descripcion, unidad, cantidad, elegida, ofertas: [{ id, cantidad, unitario, total, estimado }] }] } }],
  *   totales: { subtotal, honorarios: [{ nombre, monto }], honorarios_monto, iva_pct, iva, total },
@@ -141,8 +142,16 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
         unitario: noCotiza ? 0 : unitario, total: noCotiza ? 0 : r2(n(item.cantidad) * unitario), noCotiza,
         // Sin la comparativa no viaja ningún nombre de empresa.
         deQuien: conComparativa ? texto(item.cotizacion_proveedor) || null : null,
+        // Solo si lo tiene: la foto de un presupuesto sin subcapítulos queda
+        // igual, letra por letra, a la que ya se compartió.
+        ...(r.subcapitulo ? { subcapitulo: r.subcapitulo } : {}),
       };
     });
+    // Los subcapítulos, con lo que suma cada uno de lo que el cliente ve.
+    const subcapitulos = (cap.subcapitulos || []).map(s => ({
+      numero: s.numero, nombre: s.nombre,
+      total: r2(rubros.filter(r => r.subcapitulo === s.nombre).reduce((t, r) => t + r.total, 0)),
+    }));
     const g = conComparativa ? matriz.grupos.find(x => x.capitulo === cap.nombre) : null;
     const factor = !conUtilidad ? 1 : delCapitulo(cap.nombre);
     // Con utilidad y sin nada elegido en el capítulo no hay con qué sumarla: la comparativa no viaja.
@@ -169,7 +178,8 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
       })),
       filas,
     };
-    return { numero: cap.numero, nombre: cap.nombre, total: r2(rubros.reduce((t, r) => t + r.total, 0)), rubros, comparativa };
+    return { numero: cap.numero, nombre: cap.nombre, total: r2(rubros.reduce((t, r) => t + r.total, 0)), rubros, comparativa,
+      ...(subcapitulos.length ? { subcapitulos } : {}) };
   });
 
   const subtotal = r2(caps.reduce((t, c) => t + c.total, 0));
