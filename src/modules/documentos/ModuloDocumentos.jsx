@@ -4,7 +4,7 @@ import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
-import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga, sinNada } from "./reglas";
+import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga, sinNada, aprobacionesDe } from "./reglas";
 import { descargarArchivo } from "../../lib/archivos";
 import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, recibidosEnEspera, SIN_CDE } from "./datos";
 import FichaDocumento, { EstadoDeRevision } from "./FichaDocumento";
@@ -88,6 +88,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   // Los ajustes valen para toda la oficina: los cambia solo el Director.
   const esDirector = currentUser?.role === "owner";
   const verAnteriores = esDirector || puede("cde.anteriores");
+  const puedeAprobar = esDirector || puede("cde.aprobar");
   const enPanel = !!panel && panel !== "ajustes";
   const esquema = esquemaDe(config.organizacion);
   const topeMb = topeDe(config.organizacion);
@@ -146,7 +147,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
 
       {lead && elAbierto && (
         <FichaDocumento lead={lead} documento={elAbierto} documentos={documentos} disciplinas={config.disciplinas} aprobaciones={aprobaciones}
-          miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser} verAnteriores={verAnteriores}
+          miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser} verAnteriores={verAnteriores} puedeAprobar={puedeAprobar}
           onVolver={() => setAbierto(null)} onCambio={cargar} />
       )}
 
@@ -242,6 +243,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                         <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.titulo}</div>
                         <div style={{ fontSize: 10.5, color: colors.muted }}>
                           {v ? `${EMISIONES[v.emision]?.corto} · ${v.subida_nombre || "—"} · ${fecha(v.created_at)}` : "Sin revisión"}
+                          {aprobacionesDe(v).map(f => ` · ${f.dice.toLowerCase()}`).join("")}
                           {d.revisiones.filter(r => !r.anulada_at).length > 1 ? ` · ${d.revisiones.filter(r => !r.anulada_at).length} revisiones` : ""}
                         </div>
                       </div>

@@ -777,3 +777,31 @@ test("al externo no se le muestra una revisión anulada: vuelve a ver la anterio
   assert.equal(revisionQueSale({ id: 8 }, revisiones).revision, "A");
   assert.equal(revisionQueSale({ id: 8 }, [revisiones[1]]), null);
 });
+
+// ── Quién aprobó (migración 507) ──
+
+test("cada aprobación deja su firma: la de adentro y la del cliente, por separado", async () => {
+  const { aprobacionesDe, pasosPara, movimientoDice } = await import("../src/modules/documentos/reglas.js");
+  assert.deepEqual(aprobacionesDe({ estado: "aprobado" }), [], "una aprobada de antes no tiene firma: no se inventa");
+  assert.deepEqual(aprobacionesDe({ aprobada_at: "2026-12-02T10:00:00Z", aprobada_nombre: "Hernán" }).map(f => [f.quien, f.dice]), [["interna", "Aprobada por Hernán"]]);
+  assert.deepEqual(aprobacionesDe({ cliente_aprobo_at: "2026-12-03T10:00:00Z" }).map(f => f.dice), ["Aprobada por el cliente"]);
+  // Las dos, en el orden en que pasaron.
+  assert.deepEqual(aprobacionesDe({ cliente_aprobo_at: "2026-12-01T10:00:00Z", aprobada_at: "2026-12-02T10:00:00Z", aprobada_nombre: "Hernán" }).map(f => f.quien), ["cliente", "interna"]);
+  // Sin el permiso, el paso de aprobar no está; los demás sí.
+  const con = pasosPara("compartido", true).map(p => p.a), sin = pasosPara("compartido", false).map(p => p.a);
+  assert.ok(con.includes("aprobado"));
+  assert.deepEqual(sin, con.filter(a => a !== "aprobado"));
+  assert.equal(movimientoDice({ que: "cliente", revision: "B" }), "El cliente aprobó la revisión B");
+});
+
+test("la 507: aprobar pide el permiso en la base, y la respuesta del cliente nunca se frena por Documentos", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/507_quien_aprobo.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.match(sql, /if current_user = 'authenticated' and not public\.cde_puede_aprobar\(\) then\s+raise exception/);
+  assert.match(sql, /select public\.cde_cargo\(\) = 'owner'/);
+  assert.match(sql, /exception when others then\s+null;/, "si lo de Documentos falla, lo del cliente se guarda igual");
+  assert.match(sql, /after insert or update of respuesta on public\.aprobaciones_cliente/);
+  assert.match(sql, /x\.anulada_at is null and x\.reemplazada_at is null/);
+  const permisos = readFileSync(new URL("../src/lib/permisos.js", import.meta.url), "utf8");
+  assert.match(permisos, /id: "cde\.aprobar"/);
+  assert.doesNotMatch(permisos, /"cde\.aprobar": true/, "apagado de fábrica: aprueba solo el Director");
+});

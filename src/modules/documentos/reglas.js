@@ -380,6 +380,25 @@ export function cambioDeElegidos(antes = [], ahora = []) {
   return { agregar: [...b].filter(x => !a.has(x)), sacar: [...a].filter(x => !b.has(x)) };
 }
 
+// ── Quién aprobó ────────────────────────────────────────────────────────────
+//
+// Hernán, 1/12/2026: «lo puedo aprobar yo como director, o también un cliente».
+// Son dos aprobaciones y cada una deja su firma (migración 507).
+
+/**
+ * Las firmas de una revisión: [{ quien: "interna" | "cliente", dice, cuando }].
+ * Una aprobada de antes de la 507 no tiene ninguna: no se inventa.
+ */
+export function aprobacionesDe(revision) {
+  const lista = [];
+  if (revision?.aprobada_at) lista.push({ quien: "interna", dice: `Aprobada por ${texto(revision.aprobada_nombre) || "el equipo"}`, cuando: revision.aprobada_at });
+  if (revision?.cliente_aprobo_at) lista.push({ quien: "cliente", dice: "Aprobada por el cliente", cuando: revision.cliente_aprobo_at });
+  return lista.sort((a, b) => String(a.cuando).localeCompare(String(b.cuando)));
+}
+
+/** Los pasos que esta persona puede dar desde un estado: aprobar, solo con su permiso. */
+export const pasosPara = (estado, puedeAprobar) => pasosDesde(estado).filter(p => p.a !== "aprobado" || puedeAprobar);
+
 // ── Anular ──────────────────────────────────────────────────────────────────
 //
 // Hernán, 1/12/2026: «¿qué pasa si un residente sube mal un plano? ¿lo borra?».
@@ -460,6 +479,7 @@ export function movimientoDice(m) {
   if (m?.que === "creado") return `Creó el documento con la revisión ${texto(m.a) || rev}`;
   if (m?.que === "revision") return `Subió la revisión ${texto(m.a) || rev}${m.de ? `, que reemplaza a la ${texto(m.de)}` : ""}`;
   if (m?.que === "estado") return `Pasó${conRev} de ${estadoDice(m.de)} a ${estadoDice(m.a)}`;
+  if (m?.que === "cliente") return `El cliente aprobó${conRev}`;
   if (m?.que === "anulada") return `Anuló la revisión ${rev || texto(m.de)}${m.a ? `: la vigente vuelve a ser la ${texto(m.a)}` : ": el documento quedó sin revisión"}`;
   if (m?.que === "aprobacion") return `Le pidió al cliente que apruebe${conRev}`;
   if (m?.que === "datos") return texto(m.detalle) || "Corrigió los datos del documento";

@@ -55,6 +55,11 @@ export const GRUPOS_PERMISOS = [
       // Hernán, 1/12/2026: «que el equipo siempre vea solo la más actual, y a un
       // lado las previas como referencia». Prendido para la oficina y apagado
       // para la obra: con un plano reemplazado no se construye.
+      // Hernán, 1/12/2026: «lo puedo aprobar yo como director, o también un
+      // cliente». Apagado para todos los cargos: de fábrica aprueba solo el
+      // Director, y él se lo prende a quien quiera. La base también lo comprueba
+      // (migración 507).
+      { id: "cde.aprobar", label: "Documentos: aprobar revisiones", nota: "Marcar una revisión como aprobada, con su nombre. Sin esto, la aprueba solo el Director (o el cliente, desde su enlace)" },
       { id: "cde.anteriores", label: "Documentos: revisiones anteriores", nota: "Abrir y descargar las revisiones que ya fueron reemplazadas. Sin esto se ve solo la vigente" },
       { id: "ajustes.ver", label: "Ajustes", nota: "Usuarios, proyectos y datos de la empresa" },
     ],

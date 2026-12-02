@@ -5,7 +5,7 @@ import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
 import { abrirArchivo, descargarArchivo } from "../../lib/archivos";
-import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice, porQueNoAnula } from "./reglas";
+import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice, porQueNoAnula, aprobacionesDe, pasosPara } from "./reglas";
 import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
 import Comentarios from "./Comentarios";
 import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente, anularRevision } from "./datos";
@@ -39,7 +39,7 @@ const APROBACION = {
 };
 
 export default function FichaDocumento({ lead, documento, documentos = [], disciplinas = [], aprobaciones = [], miniaturas = {},
-  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, onVolver, onCambio }) {
+  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, onVolver, onCambio }) {
   const [historia, setHistoria] = useState([]);
   const [subiendo, setSubiendo] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(null);
@@ -130,6 +130,11 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
             {r.archivo?.nombre || "Archivo"}{r.archivo?.tamano ? ` · ${pesoDice(r.archivo.tamano)}` : ""} · {r.subida_nombre || "—"} · {fecha(r.created_at)}
           </div>
           {r.nota && <div style={{ fontSize: 12, color: colors.ink, marginTop: 5, lineHeight: 1.5 }}>{r.nota}</div>}
+          {aprobacionesDe(r).map(f => (
+            <div key={f.quien} className="firma" style={{ fontSize: 12, color: colors.success, marginTop: 4, display: "flex", alignItems: "center", gap: 5 }}>
+              <UserCheck size={12} /> <b>{f.dice}</b> · {fecha(f.cuando)}
+            </div>
+          ))}
           {r.anulada_at && <div className="motivo-de-anulacion" style={{ fontSize: 12, color: colors.danger, marginTop: 5, lineHeight: 1.5 }}>Anulada por {r.anulada_nombre || "—"} el {fecha(r.anulada_at)}: {r.anulada_motivo}</div>}
           <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
             <Button variant="outline" size="sm" onClick={() => abrir(r.vista || r.archivo)}><Eye size={12} /> Ver</Button>
@@ -213,18 +218,18 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
                 {delCliente.cuando ? ` el ${fecha(delCliente.cuando)}` : delCliente.pedida_at ? ` · se le pidió el ${fecha(delCliente.pedida_at)}` : ""}
                 {delCliente.estado === "pendiente" && delCliente.vence_el ? ` · tiene hasta el ${fecha(`${delCliente.vence_el}T12:00:00`)}` : ""}
                 {delCliente.nota && <div style={{ color: colors.ink }}>«{delCliente.nota}»</div>}
-                {delCliente.estado === "aprobado" && vigente.estado === "compartido" && (
-                  <div style={{ color: colors.inkSoft }}>Podés marcarla como aprobada acá abajo.</div>
-                )}
               </div>
             </div>
           )}
 
           {editable && (
             <div style={{ display: "flex", gap: 6, marginTop: 12, paddingTop: 11, borderTop: `1px solid ${colors.neutralSoft}`, flexWrap: "wrap" }}>
-              {pasosDesde(vigente.estado).map(p => (
+              {pasosPara(vigente.estado, puedeAprobar).map(p => (
                 <Button key={p.a} size="sm" disabled={ocupado} variant={p.a === "archivado" ? "secondary" : p.a === "en_curso" ? "outline" : "primary"} onClick={() => pasar(vigente, p)}>{p.dice}</Button>
               ))}
+              {!puedeAprobar && pasosDesde(vigente.estado).some(p => p.a === "aprobado") && (
+                <span className="quien-aprueba" style={{ fontSize: 11.5, color: colors.muted, alignSelf: "center" }}>La aprueba el Director, o el cliente desde su enlace.</span>
+              )}
               {["en_curso", "compartido"].includes(vigente.estado) && (!delCliente || ["observado", "retirado"].includes(delCliente.estado)) && (
                 <Button size="sm" variant="outline" disabled={ocupado} onClick={() => { setAviso(""); setPidiendo({ hasta: "", descripcion: "" }); }}><UserCheck size={12} /> Pedirle al cliente que la apruebe</Button>
               )}

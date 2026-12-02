@@ -309,8 +309,11 @@ async function anotar(documentoId, fila, quien) {
 export async function cambiarEstado(revision, a, quien) {
   if (!puedePasar(revision.estado, a)) return `Una revisión ${estadoDice(revision.estado).toLowerCase()} no puede pasar a ${estadoDice(a)}.`;
   const { data, error } = await supabase.from("documento_revisiones")
-    .update({ estado: a, estado_at: new Date().toISOString() }).eq("id", revision.id).eq("estado", revision.estado).select("id");
-  if (error) return error.message;
+    // Al aprobar queda la firma de quien aprueba (migración 507). Si la revisión
+    // ya la aprobó el cliente, esta se suma: son dos firmas distintas.
+    .update({ estado: a, estado_at: new Date().toISOString(), ...(a === "aprobado" ? { aprobada_por: quien?.id ?? null, aprobada_nombre: quien?.name || null, aprobada_at: new Date().toISOString() } : {}) })
+    .eq("id", revision.id).eq("estado", revision.estado).select("id");
+  if (error) return /permiso de aprobar/i.test(error.message) ? "No tenés el permiso de aprobar revisiones. La aprueba el Director." : error.message;
   if (!(data || []).length) return "Otra persona ya cambió el estado de esta revisión. Volvé a abrir el documento.";
   await anotar(revision.documento_id, { revision_id: revision.id, revision: revision.revision, que: "estado", de: revision.estado, a }, quien);
   return null;
