@@ -111,3 +111,49 @@ test("una hoja se mueve entera, con sus capítulos en su orden", () => {
   assert.deepEqual(moverHoja(H, "CUIDADOR", -1), ["CUIDADOR · D", "CUIDADOR · E", "CASA · A", "CASA · B", "CASA · C", "EXTERIOR · F"]);
   assert.deepEqual(moverHoja(H, "EXTERIOR", 1), H);
 });
+
+// LLEVAR VARIOS RUBROS A UN CAPÍTULO, DE UNA (Hernán, 1/12/2026: «seleccionar
+// rubros de otros capítulos para mover a otros capítulos… varias selecciones,
+// no de una en una»). El destino puede estar vacío.
+import { alFinalDelCapitulo } from "../src/modules/presupuestos/moverEnGrupo.js";
+
+const R = [
+  { id: 1, capitulo: "VIEJO A", orden: 14000 }, { id: 2, capitulo: "VIEJO A", orden: 14001 }, { id: 3, capitulo: "VIEJO A", orden: 14002 },
+  { id: 4, capitulo: "VIEJO B", orden: 15000 }, { id: 5, capitulo: "VIEJO B", orden: 15001 },
+  { id: 6, capitulo: "CON RUBROS", orden: 2000 }, { id: 7, capitulo: "CON RUBROS", orden: 2001 },
+];
+
+test("rubros de dos capítulos entran juntos a uno vacío, en el orden que tenían", () => {
+  // Marcados en otro orden: no importa cuál se tocó primero.
+  assert.deepEqual(alFinalDelCapitulo(R, [5, 1, 3], "DEL CLIENTE"), { cambian: [1, 3, 5], fila: [1, 3, 5] });
+});
+
+test("en un capítulo con rubros entran al final, y los que estaban no se mueven", () => {
+  assert.deepEqual(alFinalDelCapitulo(R, [4, 2], "CON RUBROS"), { cambian: [2, 4], fila: [6, 7, 2, 4] });
+});
+
+test("un marcado que ya era de ese capítulo pasa al final sin cambiar de capítulo", () => {
+  assert.deepEqual(alFinalDelCapitulo(R, [6, 4], "CON RUBROS"), { cambian: [4], fila: [7, 6, 4] });
+});
+
+test("al llevar rubros a un capítulo no se pierde ni se duplica ninguno", () => {
+  const { fila } = alFinalDelCapitulo(R, [1, 2, 3, 4, 5, 6, 7], "CON RUBROS");
+  assert.deepEqual([...fila].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7]);
+  // Uno que ya no existe (lo borró otro mientras estaba marcado) no entra ni rompe.
+  assert.deepEqual(alFinalDelCapitulo(R, [1, 99], "DEL CLIENTE"), { cambian: [1], fila: [1] });
+  // Y el orden puede venir como texto.
+  assert.deepEqual(alFinalDelCapitulo([{ id: 1, capitulo: "A", orden: "10" }, { id: 2, capitulo: "A", orden: "9" }], [1, 2], "B").fila, [2, 1]);
+});
+
+test("la pantalla lleva los marcados al capítulo desde su título y desde la barra de abajo", () => {
+  const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
+  assert.match(s, /const \{ cambian, fila \} = alFinalDelCapitulo\(items, ids, destino\);/);
+  // En el título de cada capítulo, también de uno vacío: fuera de la tabla de rubros.
+  const titulo = s.indexOf('className="mover-aca"'), tabla = s.indexOf('<div className="pres-tabla">');
+  assert.ok(titulo > 0 && titulo < tabla, "«Mover acá» va en la cabeza del capítulo, antes de la tabla");
+  assert.match(s, /await llevarRubrosAlCapitulo\(ms,cap\.nombre\)/);
+  assert.match(s, /className="barra-de-marcados"/);
+  assert.match(s, /await llevarRubrosAlCapitulo\(ms,destino\)/);
+  // «acá», sobre una fila, sigue como estaba.
+  assert.match(s, /await moverRubrosJuntoA\(ms,item\)/);
+});

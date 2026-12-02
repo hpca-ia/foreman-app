@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
+import { useAvisoAbajo } from "../components/AvisoAbajo";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
-import { conCapituloNuevo, lugarDelRubroNuevo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
+import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
@@ -721,6 +722,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const res = await Promise.all(cambios.map(i => supabase.from("presupuesto_items").update({ orden: i.orden }).eq("id", i.id)));
     const fallo = res.find(r => r.error);
     if (fallo) alert("No se pudo guardar el orden: " + fallo.error.message);
+    return !fallo;
   }
   // Los rubros marcados para mover. Varios, y de cualquier capítulo: casi
   // nunca se mueve uno solo —un presupuesto importado trae cinco rubros de
@@ -733,6 +735,18 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const marcado = id => moviendo.some(x => x.id === id);
   const marcar = item => setMoviendo(ms =>
     ms.some(x => x.id === item.id) ? ms.filter(x => x.id !== item.id) : [...ms, item]);
+  // Un capítulo entero, de un toque: se suman todos sus rubros a la selección,
+  // o se sacan. Lo que ya estaba marcado en otros capítulos no se toca.
+  const marcarVarios = (lista, poner) => setMoviendo(ms => {
+    const suyos = new Set(lista.map(i => i.id));
+    const otros = ms.filter(x => !suyos.has(x.id));
+    return poner ? [...otros, ...lista] : otros;
+  });
+  // El capítulo elegido en la barra de abajo para llevar los marcados. Vuelve
+  // a quedar sin elegir después de cada movida: uno que quedara puesto manda
+  // el grupo siguiente al capítulo anterior con un solo toque.
+  const [destinoDeMarcados, setDestinoDeMarcados] = useState("");
+  const [avisoAbajo, avisarAbajo] = useAvisoAbajo();
 
   async function moverRubro(item, direccion) {
     const ids = items.filter(i => i.capitulo === item.capitulo).sort((a, b) => a.orden - b.orden).map(i => i.id);
@@ -784,6 +798,34 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const enOrden = conCapitulo.filter(i => movidos.has(i.id)).sort((a, b) => a.orden - b.orden).map(i => i.id);
     ids.splice(j, 0, ...enOrden);
     await guardarOrden(numerar(capitulosActivos, conCapitulo, { [capDestino]: ids }));
+  }
+
+  /**
+   * Llevar los rubros marcados a un capítulo, todos de una (Hernán, 1/12/2026:
+   * «seleccionar rubros de otros capítulos para mover a otros capítulos…
+   * varias selecciones, no de una en una»).
+   *
+   * Con «acá» hay que tocar una fila del capítulo de destino, y un capítulo
+   * vacío no tiene filas: los capítulos del formato de un cliente, recién
+   * agregados, no se podían llenar con los rubros que ya estaban. Acá el
+   * destino es el capítulo, no una fila: entran al final, en el orden que
+   * tenían, y los que ya estaban ahí no se mueven.
+   */
+  async function llevarRubrosAlCapitulo(marcados, destino) {
+    const ids = (marcados || []).map(m => m.id);
+    if (!ids.length || !capitulosActivos.some(c => c.nombre === destino)) return;
+    const { cambian, fila } = alFinalDelCapitulo(items, ids, destino);
+    if (cambian.length) {
+      const { error } = await supabase.from("presupuesto_items")
+        .update({ capitulo: destino }).in("id", cambian);
+      if (error) { alert("No se pudo mover de capítulo: " + error.message); return; }
+    }
+    const van = new Set(ids);
+    const conCapitulo = items.map(i => (van.has(i.id) ? { ...i, capitulo: destino } : i));
+    const guardado = await guardarOrden(numerar(capitulosActivos, conCapitulo, { [destino]: fila }));
+    // Se dice a dónde fueron: el capítulo de destino casi nunca está a la vista.
+    const n = conCapitulo.filter(i => van.has(i.id)).length;
+    if (guardado) avisarAbajo(n === 1 ? `1 rubro pasó a «${destino}».` : `${n} rubros pasaron a «${destino}».`);
   }
 
   /**
@@ -2051,6 +2093,37 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               onSoltarCapitulo={(p,despuesDe)=>traerCapitulo(p.nombre,p.rubros,despuesDe)}/>
           )}
 
+          {/* LOS MARCADOS, SIEMPRE A LA VISTA. En un presupuesto de ciento
+              setenta rubros el capítulo de destino queda a varias pantallas
+              del de origen: ir, soltar y volver por cada grupo no se hace.
+              Acá se elige el capítulo de una lista y se sigue marcando donde
+              uno está. */}
+          {moviendo.length>0&&(()=>{
+            const destino=capitulosActivos.some(c=>c.nombre===destinoDeMarcados)?destinoDeMarcados:"";
+            return(
+              <div className="barra-de-marcados" style={{position:"fixed",left:0,right:0,zIndex:240,display:"flex",justifyContent:"center",padding:"0 12px",pointerEvents:"none"}}>
+                <div role="status" style={{pointerEvents:"auto",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",justifyContent:"center",maxWidth:"100%",
+                  background:"#fff",border:"1.5px solid var(--brand)",borderRadius:12,padding:"9px 12px",boxShadow:"0 10px 30px rgba(15,23,42,.22)",fontSize:12.5,color:"var(--ink)"}}>
+                  <strong>{moviendo.length===1?"1 rubro marcado":`${moviendo.length} rubros marcados`}</strong>
+                  <span style={{color:"var(--ink-soft)"}}>Llevar a</span>
+                  <select className="destino-de-marcados" value={destino} onChange={e=>setDestinoDeMarcados(e.target.value)}
+                    style={{...iS,width:"auto",maxWidth:"min(320px, 70vw)",padding:"6px 9px",fontSize:12.5}}>
+                    <option value="">Elegí el capítulo…</option>
+                    {capitulosActivos.map(c=><option key={c.nombre} value={c.nombre}>{c.orden}. {c.nombre}</option>)}
+                  </select>
+                  <button className="llevar-marcados" disabled={!destino}
+                    onClick={async()=>{ const ms=moviendo; setMoviendo([]); setDestinoDeMarcados(""); await llevarRubrosAlCapitulo(ms,destino); }}
+                    style={{background:destino?"var(--brand)":"var(--neutral-soft)",border:"none",borderRadius:8,padding:"7px 14px",
+                      color:destino?"#fff":"var(--muted)",fontSize:12.5,fontWeight:700,cursor:destino?"pointer":"default",fontFamily:"var(--font)"}}>
+                    Mover
+                  </button>
+                  <button onClick={()=>setMoviendo([])} style={{background:"none",border:"none",color:"var(--muted)",cursor:"pointer",fontFamily:"inherit",fontSize:12}}>cancelar</button>
+                </div>
+              </div>
+            );
+          })()}
+          {avisoAbajo}
+
           {capitulosActivos.map((cap,capIdx)=>{
             // LA HOJA DEL EXCEL, como una sección del presupuesto: su banda va
             // antes de su primer capítulo, con lo que suma y para moverla entera.
@@ -2160,6 +2233,28 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                         onKeyDown={e=>{if(e.key==="Enter")aplicarUtilidadCapitulo(cap.nombre,Number(e.target.value));}}
                         onBlur={e=>{if(e.target.value)aplicarUtilidadCapitulo(cap.nombre,Number(e.target.value));}}/>
                     </div>
+                    {/* MARCAR EL CAPÍTULO ENTERO. Pasar un capítulo viejo a uno
+                        nuevo eran tantos toques como rubros tuviera. Buscando,
+                        marca solo los que se ven. */}
+                    {capItems.length>0&&(()=>{
+                      const todos=capItems.every(i=>marcado(i.id));
+                      return(
+                        <button className="marcar-capitulo" onClick={()=>marcarVarios(capItems,!todos)}
+                          title={todos?"Sacar de la selección los rubros de este capítulo":"Marcar todos los rubros de este capítulo, para moverlos juntos"}
+                          style={{background:todos?"var(--brand)":"#fff",border:"1px solid var(--brand)",borderRadius:6,padding:"2px 8px",color:todos?"#fff":"var(--brand)",fontSize:11,cursor:"pointer",fontWeight:600,fontFamily:"inherit"}}>
+                          {todos?"⇕ Desmarcar":"⇕ Marcar todos"}
+                        </button>
+                      );
+                    })()}
+                    {/* LOS MARCADOS, A ESTE CAPÍTULO. Está en la cabeza y no en
+                        una fila, así que sirve también en un capítulo vacío. */}
+                    {moviendo.length>0&&(
+                      <button className="mover-aca" onClick={async()=>{ const ms=moviendo; setMoviendo([]); await llevarRubrosAlCapitulo(ms,cap.nombre); }}
+                        title={moviendo.length===1?"Poner el rubro marcado al final de este capítulo":`Poner los ${moviendo.length} rubros marcados al final de este capítulo`}
+                        style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:700,fontFamily:"inherit"}}>
+                        ⇣ Mover acá ({moviendo.length})
+                      </button>
+                    )}
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"bd"});setBusquedaRubro("");cargarBase();fetchCapitulosDB();}} style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:500}}>+ BD</button>
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"manual"});setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});}} style={{background:"var(--neutral-soft)",border:"1px solid var(--border)",borderRadius:6,padding:"3px 10px",color:"var(--ink-soft)",fontSize:11,cursor:"pointer"}}>+ Manual</button>
                     <button onClick={()=>eliminarCapitulo(cap.nombre)} style={{background:"none",border:"none",color:"var(--danger)",fontSize:14,cursor:"pointer",padding:"0 2px"}}>✕</button>
@@ -2179,8 +2274,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                       <span>
                         Moviendo <strong>{moviendo.length===1
                           ? moviendo[0].descripcion?.slice(0,50)
-                          : `${moviendo.length} rubros`}</strong>. Tocá <strong>acá</strong> en la fila donde van —
-                        puede ser de otro capítulo.
+                          : `${moviendo.length} rubros`}</strong>. Tocá <strong>acá</strong> en la fila donde van, o{" "}
+                        <strong>Mover acá</strong> en el título del capítulo —puede ser otro, y puede estar vacío—.
                       </span>
                       <button onClick={()=>setMoviendo([])} style={{background:"none",border:"none",color:"var(--muted)",
                         cursor:"pointer",fontFamily:"inherit",fontSize:11}}>cancelar</button>

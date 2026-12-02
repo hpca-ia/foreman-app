@@ -290,3 +290,10 @@ input[type="number"]::-webkit-inner-spin-button,
 @media (hover: none) {
   .tubo-flechas { opacity: 1; }
 }
+
+/* Presupuesto: la barra de los rubros marcados para mover. Abajo y siempre a
+   la vista; en el teléfono, arriba de la barra de módulos. */
+.barra-de-marcados { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 768px) {
+  .barra-de-marcados { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+}
