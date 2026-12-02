@@ -1,14 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
-import { ChevronLeft, Download, Upload, Eye, Pencil, History, FileText, Box, Image as Foto, UserCheck, Lock } from "lucide-react";
+import { ChevronLeft, Download, Upload, Eye, Pencil, History, FileText, Box, Image as Foto, UserCheck, Lock, Ban } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
 import { abrirArchivo, descargarArchivo } from "../../lib/archivos";
-import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice } from "./reglas";
+import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice, porQueNoAnula } from "./reglas";
 import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
 import Comentarios from "./Comentarios";
-import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente } from "./datos";
+import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente, anularRevision } from "./datos";
 import FormularioRevision from "./FormularioRevision";
 
 // UN DOCUMENTO, CON TODA SU HISTORIA.
@@ -47,9 +47,11 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
   const [verAnteriores, setVerAnteriores] = useState(false);
+  // Anular la vigente, subida por error: { motivo } mientras se escribe por qué.
+  const [anulando, setAnulando] = useState(null);
 
   const documentoId = documento.id;
-  useEffect(() => { setVerAnteriores(false); }, [documentoId]);
+  useEffect(() => { setVerAnteriores(false); setAnulando(null); }, [documentoId]);
   const leerHistoria = useCallback(async () => { setHistoria(await cargarHistoria(documentoId)); }, [documentoId]);
   useEffect(() => { leerHistoria(); }, [leerHistoria, documento.updated_at, documento.revisiones.length, documento.vigente?.estado]);
 
@@ -67,6 +69,16 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
     const e = await cambiarEstado(revision, paso.a, quien);
     setOcupado(false);
     if (e) setAviso(e);
+    await onCambio?.();
+  }
+
+  async function anular() {
+    if (ocupado || !anulando?.motivo.trim()) return;
+    setOcupado(true); setAviso("");
+    const e = await anularRevision(vigente, anulando.motivo, quien);
+    setOcupado(false);
+    if (e) { setAviso(e); return; }
+    setAnulando(null);
     await onCambio?.();
   }
 
@@ -109,15 +121,16 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
             </div>)}
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
-            <span style={{ fontSize: esVigente ? 15 : 13, fontWeight: 700, color: colors.ink }}>Rev. {r.revision}</span>
-            <EstadoDeRevision estado={r.estado} />
+            <span style={{ fontSize: esVigente ? 15 : 13, fontWeight: 700, color: colors.ink, textDecoration: r.anulada_at ? "line-through" : "none" }}>Rev. {r.revision}</span>
+            {r.anulada_at ? <Badge color={colors.danger}>Anulada</Badge> : <EstadoDeRevision estado={r.estado} />}
             <span style={{ fontSize: 11, color: colors.muted }}>{EMISIONES[r.emision]?.corto}</span>
-            {!esVigente && <Badge color={colors.muted}>Reemplazada{r.reemplazada_at ? ` el ${fecha(r.reemplazada_at)}` : ""}</Badge>}
+            {!esVigente && !r.anulada_at && <Badge color={colors.muted}>Reemplazada{r.reemplazada_at ? ` el ${fecha(r.reemplazada_at)}` : ""}</Badge>}
           </div>
           <div style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 3 }}>
             {r.archivo?.nombre || "Archivo"}{r.archivo?.tamano ? ` · ${pesoDice(r.archivo.tamano)}` : ""} · {r.subida_nombre || "—"} · {fecha(r.created_at)}
           </div>
           {r.nota && <div style={{ fontSize: 12, color: colors.ink, marginTop: 5, lineHeight: 1.5 }}>{r.nota}</div>}
+          {r.anulada_at && <div className="motivo-de-anulacion" style={{ fontSize: 12, color: colors.danger, marginTop: 5, lineHeight: 1.5 }}>Anulada por {r.anulada_nombre || "—"} el {fecha(r.anulada_at)}: {r.anulada_motivo}</div>}
           <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
             <Button variant="outline" size="sm" onClick={() => abrir(r.vista || r.archivo)}><Eye size={12} /> Ver</Button>
             {r.archivo && <Button variant="outline" size="sm" onClick={() => descargar(r, r.archivo)}><Download size={12} /> {r.vista ? "Descargar el original" : "Descargar"}</Button>}
@@ -180,6 +193,13 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           onListo={async () => { setSubiendo(false); await onCambio?.(); }} />
       )}
 
+      {!vigente && !subiendo && (
+        <div className="sin-vigente" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 14, fontSize: 12.5, color: colors.inkSoft, lineHeight: 1.5 }}>
+          Este documento no tiene ninguna revisión vigente: {documento.revisiones.length ? "las que tenía se anularon" : "todavía no se le subió ninguna"}.
+          {editable && <div style={{ marginTop: 9 }}><Button size="sm" variant="outline" onClick={() => { setAviso(""); setSubiendo(true); }}><Upload size={12} /> Subir una revisión</Button></div>}
+        </div>
+      )}
+
       {vigente && (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 14 }}>
           <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, marginBottom: 9 }}>LA REVISIÓN VIGENTE</div>
@@ -208,7 +228,26 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
               {["en_curso", "compartido"].includes(vigente.estado) && (!delCliente || ["observado", "retirado"].includes(delCliente.estado)) && (
                 <Button size="sm" variant="outline" disabled={ocupado} onClick={() => { setAviso(""); setPidiendo({ hasta: "", descripcion: "" }); }}><UserCheck size={12} /> Pedirle al cliente que la apruebe</Button>
               )}
-              <Button size="sm" variant="outline" disabled={ocupado || subiendo} onClick={() => { setAviso(""); setSubiendo(true); }} style={{ marginLeft: "auto" }}><Upload size={12} /> Subir una revisión nueva</Button>
+              <span style={{ marginLeft: "auto", display: "flex", gap: 6 }}>
+                {!porQueNoAnula(vigente, { esVigente: true, editable, cargo: quien?.role }) && !anulando && (
+                  <Button size="sm" variant="secondary" disabled={ocupado} onClick={() => { setAviso(""); setAnulando({ motivo: "" }); }}><Ban size={12} /> Anular</Button>
+                )}
+                <Button size="sm" variant="outline" disabled={ocupado || subiendo} onClick={() => { setAviso(""); setSubiendo(true); }}><Upload size={12} /> Subir una revisión nueva</Button>
+              </span>
+            </div>
+          )}
+
+          {anulando && (
+            <div className="anular-revision" style={{ background: colors.dangerSoft, borderRadius: 8, padding: 11, marginTop: 11 }}>
+              <div style={{ fontSize: 12, color: colors.ink, lineHeight: 1.5, marginBottom: 7 }}>
+                <b>Anular la revisión {vigente.revision}</b>, subida por error. {anteriores.some(r => !r.anulada_at) ? "La anterior vuelve a ser la vigente." : "El documento queda sin revisión, y sale de la lista."} No se borra: queda acá, tachada, con el motivo.
+              </div>
+              <textarea aria-label="Motivo de la anulación" rows={2} value={anulando.motivo} onChange={e => setAnulando({ motivo: e.target.value })}
+                placeholder="Subí el plano de otra obra, era un borrador…" style={{ ...inputStyle, resize: "vertical", marginBottom: 7 }} />
+              <div style={{ display: "flex", gap: 6 }}>
+                <Button variant="primary" size="sm" disabled={ocupado || !anulando.motivo.trim()} onClick={anular}>{ocupado ? "Anulando…" : `Anular la revisión ${vigente.revision}`}</Button>
+                <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => setAnulando(null)}>Cancelar</Button>
+              </div>
             </div>
           )}
 
@@ -240,7 +279,7 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           que alguien las pide, y abiertas dicen que no son para trabajar. */}
       {!!anteriores.length && !puedeVerAnteriores && (
         <div className="revisiones-anteriores" style={{ marginBottom: 14, background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 12px", fontSize: 12, color: colors.inkSoft }}>
-          Este documento tuvo {anteriores.length === 1 ? "una revisión anterior" : `${anteriores.length} revisiones anteriores`}. Para trabajar se usa la vigente: la rev. {vigente?.revision}.
+          Este documento tuvo {anteriores.length === 1 ? "una revisión anterior" : `${anteriores.length} revisiones anteriores`}. {vigente ? `Para trabajar se usa la vigente: la rev. ${vigente.revision}.` : ""}
         </div>
       )}
       {!!anteriores.length && puedeVerAnteriores && (
@@ -255,7 +294,7 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           {verAnteriores && (
             <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden", marginTop: 6, opacity: 0.92 }}>
               <div role="note" style={{ fontSize: 11.5, color: colors.warning, background: colors.warningSoft, padding: "7px 12px", lineHeight: 1.5 }}>
-                Estas revisiones ya fueron reemplazadas. Para trabajar se usa la vigente: la rev. {vigente?.revision}.
+                Estas revisiones ya fueron reemplazadas o anuladas.{vigente ? ` Para trabajar se usa la vigente: la rev. ${vigente.revision}.` : ""}
               </div>
               {anteriores.map(r => renglon(r))}
             </div>

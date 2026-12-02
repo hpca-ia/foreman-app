@@ -4,7 +4,7 @@ import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
-import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga } from "./reglas";
+import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga, sinNada } from "./reglas";
 import { descargarArchivo } from "../../lib/archivos";
 import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, recibidosEnEspera, SIN_CDE } from "./datos";
 import FichaDocumento, { EstadoDeRevision } from "./FichaDocumento";
@@ -242,7 +242,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                         <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.titulo}</div>
                         <div style={{ fontSize: 10.5, color: colors.muted }}>
                           {v ? `${EMISIONES[v.emision]?.corto} · ${v.subida_nombre || "—"} · ${fecha(v.created_at)}` : "Sin revisión"}
-                          {d.revisiones.length > 1 ? ` · ${d.revisiones.length} revisiones` : ""}
+                          {d.revisiones.filter(r => !r.anulada_at).length > 1 ? ` · ${d.revisiones.filter(r => !r.anulada_at).length} revisiones` : ""}
                         </div>
                       </div>
                       {delCliente && ["pendiente", "aprobado", "observado"].includes(delCliente.estado) && (
@@ -258,6 +258,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                       )}
                       {v && <span style={{ fontSize: 13, fontWeight: 700, color: colors.ink, minWidth: 44, textAlign: "right" }}>Rev. {v.revision}</span>}
                       {v && <EstadoDeRevision estado={v.estado} />}
+                      {sinNada(d) && <span className="anulado" style={{ fontSize: 11, fontWeight: 600, color: colors.danger }}>Anulado</span>}
                     </button>
                     {v?.archivo && (
                       <button className="descargar-vigente" aria-label={`Descargar ${d.codigo} rev. ${v.revision}`} title={`Descargar la rev. ${v.revision}`}

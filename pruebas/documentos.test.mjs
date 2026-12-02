@@ -716,3 +716,64 @@ test("el externo que ve todo: entra lo nuevo, pero no lo restringido ni lo que n
   assert.equal(alcanceDice({ elegidos: [1] }, disc), "Ve 1 documento");
   assert.equal(alcanceDice({ elegidos: [] }, disc), "No ve ningún documento");
 });
+
+// ── Anular una revisión subida por error (migración 506) ──
+
+test("una anulada libera su letra y no cuenta para nada de lo que se propone", async () => {
+  const { siguienteRevision, revisionRepetida, emisionQueSigue, yaSalio, movimientoDice } = await import("../src/modules/documentos/reglas.js");
+  const revisiones = [
+    { revision: "A", emision: "revision", estado: "aprobado" },
+    { revision: "B", emision: "revision", estado: "compartido", anulada_at: "2026-12-01T10:00:00Z" },
+    { revision: "0", emision: "construccion", estado: "en_curso", anulada_at: "2026-12-01T11:00:00Z" },
+  ];
+  assert.equal(siguienteRevision(revisiones, "revision"), "B");
+  assert.equal(revisionRepetida(revisiones, "B"), false);
+  assert.equal(revisionRepetida(revisiones, "A"), true);
+  // La emitida para construcción se anuló: el documento sigue en revisión.
+  assert.equal(emisionQueSigue(revisiones), "revision");
+  assert.equal(siguienteRevision(revisiones, "construccion"), "0");
+  assert.equal(yaSalio(revisiones[1]), false, "una anulada no la ve ningún externo");
+  assert.equal(movimientoDice({ que: "anulada", revision: "B", de: "B", a: "A" }), "Anuló la revisión B: la vigente vuelve a ser la A");
+  assert.equal(movimientoDice({ que: "anulada", revision: "A", de: "A", a: null }), "Anuló la revisión A: el documento quedó sin revisión");
+});
+
+test("quién anula: en curso, quien edita el proyecto; si ya salió de la oficina, solo el Director", async () => {
+  const { porQueNoAnula, sinNada, filtrar, cuentaPorEstado } = await import("../src/modules/documentos/reglas.js");
+  const con = (estado, cargo, extra = {}) => porQueNoAnula({ estado }, { esVigente: true, editable: true, cargo, ...extra });
+  assert.equal(con("en_curso", "residente"), "");
+  assert.match(con("compartido", "residente"), /solo el Director/);
+  assert.match(con("aprobado", "gerente"), /solo el Director/);
+  assert.equal(con("aprobado", "owner"), "");
+  assert.match(con("en_curso", "residente", { editable: false }), /No podés cambiar/);
+  assert.match(con("en_curso", "owner", { esVigente: false }), /Solo se anula la revisión vigente/);
+  assert.match(porQueNoAnula({ estado: "en_curso", anulada_at: "x" }, { esVigente: true, editable: true, cargo: "owner" }), /Ya está anulada/);
+  // El documento al que se le anuló todo sale de la lista y se cuenta con lo archivado.
+  const anulado = { codigo: "X-1", titulo: "Error", vigente: null, revisiones: [{ anulada_at: "x" }] };
+  const vivo = { codigo: "X-2", titulo: "Bien", vigente: { estado: "en_curso" }, revisiones: [{ estado: "en_curso" }] };
+  const vacio = { codigo: "X-3", titulo: "Recién creado", vigente: null, revisiones: [] };
+  assert.deepEqual([sinNada(anulado), sinNada(vivo), sinNada(vacio)], [true, false, false]);
+  assert.deepEqual(filtrar([anulado, vivo]).map(d => d.codigo), ["X-2"]);
+  assert.deepEqual(filtrar([anulado, vivo], { estado: "archivado" }).map(d => d.codigo), ["X-1"]);
+  assert.equal(cuentaPorEstado([anulado, vivo]).archivado, 1);
+});
+
+test("la 506: anular lo hace la base de una vez, pide motivo y cuida lo que ya salió de la oficina", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/506_anular_una_revision.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.match(sql, /where id = esta\.documento_id for update/);
+  assert.match(sql, /if esta\.estado <> 'en_curso' and public\.cde_cargo\(\) <> 'owner' then/);
+  assert.match(sql, /if length\(trim\(coalesce\(p_motivo, ''\)\)\) = 0 then/);
+  assert.match(sql, /on public\.documento_revisiones \(documento_id, revision\) where anulada_at is null/);
+  assert.doesNotMatch(sql, /security definer/i, "corre con el permiso de quien llama: la regla por cargo sigue valiendo");
+  assert.doesNotMatch(sql, /delete from/i, "anular no borra nada");
+  assert.match(sql, /revoke all on function public\.documento_anular_revision\(bigint, text, bigint, text\) from public, anon;/);
+});
+
+test("al externo no se le muestra una revisión anulada: vuelve a ver la anterior compartida", async () => {
+  const { revisionQueSale } = await import("../api/_externo.js");
+  const revisiones = [
+    { id: 1, documento_id: 8, revision: "A", estado: "compartido", created_at: "2026-12-01T10:00:00Z" },
+    { id: 2, documento_id: 8, revision: "B", estado: "compartido", anulada_at: "2026-12-03T10:00:00Z", created_at: "2026-12-02T10:00:00Z" },
+  ];
+  assert.equal(revisionQueSale({ id: 8 }, revisiones).revision, "A");
+  assert.equal(revisionQueSale({ id: 8 }, [revisiones[1]]), null);
+});

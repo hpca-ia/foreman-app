@@ -317,6 +317,20 @@ export async function cambiarEstado(revision, a, quien) {
 }
 
 /**
+ * Anular la revisión vigente, subida por error (migración 506). La anterior
+ * vuelve a ser la vigente; la anulada queda con su motivo y su archivo.
+ * @returns null o el error
+ */
+export async function anularRevision(revision, motivo, quien) {
+  if (!String(motivo || "").trim()) return "Falta el motivo.";
+  const { error } = await supabase.rpc("documento_anular_revision", {
+    p_revision_id: revision.id, p_motivo: String(motivo).trim(), p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null,
+  });
+  if (!error) return null;
+  return /function .*does not exist|schema cache/i.test(error.message) ? "Falta correr la migración 506 del CDE." : error.message;
+}
+
+/**
  * Corregir el código, el título o la disciplina. Queda en la historia qué
  * decía antes.
  * @returns null o el error

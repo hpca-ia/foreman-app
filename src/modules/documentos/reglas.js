@@ -88,7 +88,8 @@ export function letrasDeNumero(n) {
  */
 export function siguienteRevision(revisiones = [], emision = "revision", esquema = ESQUEMA_DE_FABRICA) {
   const como = esquema?.[emision] || ESQUEMA_DE_FABRICA[emision] || "letras";
-  const suyas = (Array.isArray(revisiones) ? revisiones : []).filter(r => r && (r.emision || "revision") === emision).map(r => texto(r.revision));
+  // Una anulada libera su letra: no cuenta.
+  const suyas = (Array.isArray(revisiones) ? revisiones : []).filter(r => r && !r.anulada_at && (r.emision || "revision") === emision).map(r => texto(r.revision));
   if (como === "numeros") {
     const usados = suyas.filter(r => /^\d+$/.test(r)).map(Number);
     return String(usados.length ? Math.max(...usados) + 1 : 0);
@@ -102,7 +103,7 @@ export function siguienteRevision(revisiones = [], emision = "revision", esquema
  * emitió para construcción, sigue en construcción. No se vuelve a letras solo.
  */
 export function emisionQueSigue(revisiones = []) {
-  return (Array.isArray(revisiones) ? revisiones : []).some(r => r?.emision === "construccion") ? "construccion" : "revision";
+  return (Array.isArray(revisiones) ? revisiones : []).some(r => r?.emision === "construccion" && !r.anulada_at) ? "construccion" : "revision";
 }
 
 /** Cómo se guarda una revisión escrita a mano: sin espacios y en mayúsculas. */
@@ -111,7 +112,7 @@ export const revisionLimpia = t => texto(t).toUpperCase().replace(/\s+/g, "");
 /** ¿Ese documento ya tiene una revisión que se llama así? */
 export function revisionRepetida(revisiones = [], revision) {
   const r = revisionLimpia(revision);
-  return !!r && (Array.isArray(revisiones) ? revisiones : []).some(x => revisionLimpia(x?.revision) === r);
+  return !!r && (Array.isArray(revisiones) ? revisiones : []).some(x => !x?.anulada_at && revisionLimpia(x?.revision) === r);
 }
 
 /** La vigente: la que nadie reemplazó. Si hay más de una sin reemplazar, la última. */
@@ -329,7 +330,7 @@ export function estadoDelAcceso(acceso, hoy) {
 }
 
 /** Los estados en que una revisión ya salió de la oficina: es lo que ve un externo. */
-export const yaSalio = revision => ["compartido", "aprobado"].includes(revision?.estado);
+export const yaSalio = revision => !revision?.anulada_at && ["compartido", "aprobado"].includes(revision?.estado);
 
 /**
  * De los documentos que se le eligen a un externo, las revisiones que hay que
@@ -379,6 +380,29 @@ export function cambioDeElegidos(antes = [], ahora = []) {
   return { agregar: [...b].filter(x => !a.has(x)), sacar: [...a].filter(x => !b.has(x)) };
 }
 
+// ── Anular ──────────────────────────────────────────────────────────────────
+//
+// Hernán, 1/12/2026: «¿qué pasa si un residente sube mal un plano? ¿lo borra?».
+// No se borra: se anula (migración 506). La anterior vuelve a ser la vigente,
+// la anulada queda a la vista con su motivo, y su letra queda libre.
+
+/** ¿El documento se quedó sin ninguna revisión viva? (se le anuló todo) */
+export const sinNada = d => !d?.vigente && (d?.revisiones || []).length > 0 && d.revisiones.every(r => r.anulada_at);
+
+/**
+ * ¿Esta persona puede anular esta revisión? Solo la vigente. En curso, quien
+ * puede editar el proyecto; si ya salió de la oficina, solo el Director. La
+ * base aplica la misma regla.
+ * @returns "" si puede, o por qué no
+ */
+export function porQueNoAnula(revision, { esVigente = false, editable = false, cargo = "" } = {}) {
+  if (!revision || revision.anulada_at) return "Ya está anulada.";
+  if (!esVigente) return "Solo se anula la revisión vigente.";
+  if (!editable) return "No podés cambiar los documentos de este proyecto.";
+  if (revision.estado !== "en_curso" && cargo !== "owner") return "Ya salió de la oficina: solo el Director puede anularla.";
+  return "";
+}
+
 // ── La lista ────────────────────────────────────────────────────────────────
 
 /**
@@ -409,7 +433,8 @@ export function porDisciplina(documentos = [], disciplinas = []) {
 export function filtrar(documentos = [], { texto: q = "", estado = "" } = {}) {
   const busca = sinTildes(q).toLowerCase();
   return (Array.isArray(documentos) ? documentos : []).filter(d => {
-    const suyo = d?.vigente?.estado || "en_curso";
+    // El documento al que se le anuló todo no tiene vigente: va con lo archivado.
+    const suyo = sinNada(d) ? "archivado" : d?.vigente?.estado || "en_curso";
     if (estado ? suyo !== estado : suyo === "archivado") return false;
     return !busca || sinTildes(`${d.codigo} ${d.titulo}`).toLowerCase().includes(busca);
   });
@@ -419,7 +444,7 @@ export function filtrar(documentos = [], { texto: q = "", estado = "" } = {}) {
 export function cuentaPorEstado(documentos = []) {
   const c = { en_curso: 0, compartido: 0, aprobado: 0, archivado: 0, total: 0 };
   for (const d of Array.isArray(documentos) ? documentos : []) {
-    const e = d?.vigente?.estado;
+    const e = sinNada(d) ? "archivado" : d?.vigente?.estado;
     if (e in c) c[e]++;
     c.total++;
   }
@@ -435,6 +460,7 @@ export function movimientoDice(m) {
   if (m?.que === "creado") return `Creó el documento con la revisión ${texto(m.a) || rev}`;
   if (m?.que === "revision") return `Subió la revisión ${texto(m.a) || rev}${m.de ? `, que reemplaza a la ${texto(m.de)}` : ""}`;
   if (m?.que === "estado") return `Pasó${conRev} de ${estadoDice(m.de)} a ${estadoDice(m.a)}`;
+  if (m?.que === "anulada") return `Anuló la revisión ${rev || texto(m.de)}${m.a ? `: la vigente vuelve a ser la ${texto(m.a)}` : ": el documento quedó sin revisión"}`;
   if (m?.que === "aprobacion") return `Le pidió al cliente que apruebe${conRev}`;
   if (m?.que === "datos") return texto(m.detalle) || "Corrigió los datos del documento";
   return texto(m?.detalle) || "—";

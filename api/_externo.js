@@ -53,7 +53,7 @@ export const esLlave = t => typeof t === "string" && /^[a-f0-9]{40,80}$/.test(t)
  * externo sigue viendo la última compartida: lo que está en preparación no sale.
  */
 export function revisionQueSale(documento, revisiones = []) {
-  return revisiones.filter(r => r.documento_id === documento.id && SE_COMPARTE.includes(r.estado))
+  return revisiones.filter(r => r.documento_id === documento.id && !r.anulada_at && SE_COMPARTE.includes(r.estado))
     .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")) || (b.id || 0) - (a.id || 0))[0] || null;
 }
 
@@ -161,7 +161,7 @@ async function cargar(acceso) {
     json(await rest("documento_disciplinas?select=id,codigo,nombre")),
   ]);
   const todosLosIds = delProyecto.map(d => d.id);
-  const todas = todosLosIds.length ? await json(await rest(`documento_revisiones?documento_id=${enLista(todosLosIds)}&select=id,documento_id,revision,emision,estado,archivo_id,vista_archivo_id,vista_previa,nota,reemplazada_at,created_at`)) : [];
+  const todas = todosLosIds.length ? await json(await rest(`documento_revisiones?documento_id=${enLista(todosLosIds)}&select=id,documento_id,revision,emision,estado,archivo_id,vista_archivo_id,vista_previa,nota,reemplazada_at,anulada_at,created_at`)) : [];
   const documentos = documentosDelAcceso(acceso, delProyecto, items.map(i => i.documento_id), todas);
   const docIds = documentos.map(d => d.id);
   const revisiones = todas.filter(r => docIds.includes(r.documento_id));
