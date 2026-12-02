@@ -22,6 +22,7 @@ import CotizacionPanel from "./CotizacionPanel";
 import MatrizCotizaciones from "./presupuestos/MatrizCotizaciones";
 import ActualizarDesdeExcel from "./presupuestos/ActualizarDesdeExcel";
 import { rubrosDeLaBase, pedidoDeEmparejar, emparejar } from "./presupuestos/llenarBase";
+import { libroComoTexto, noEntraElTexto, NO_SON_RUBROS, leerEnPartes, avisoDeIncompleta } from "./presupuestos/leerCotizacionEntera";
 import ExportarPresupuesto from "./presupuestos/ExportarPresupuesto";
 import ImportarObra from "./controlObra/ImportarObra";
 import PreciosDeRubro from "./presupuestos/PreciosDeRubro";
@@ -80,6 +81,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const [busquedaLista, setBusquedaLista] = useState("");
   const [baseRubros, setBaseRubros] = useState(null);
   const [uploadingCotizacion, setUploadingCotizacion] = useState(false);
+  // Por dónde va la lectura de una cotización larga, que se lee por partes.
+  const [pasoCotizacion, setPasoCotizacion] = useState("");
   const [cotizacionResult, setCotizacionResult] = useState(null);
   const [uploadingBD, setUploadingBD] = useState(false);
   const [bdResult, setBdResult] = useState(null);
@@ -1251,7 +1254,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
   async function leerCotizacion(e) {
     const file=e.target.files[0]; if(!file) return;
-    setUploadingCotizacion(true); setCotizacionResult(null);
+    setUploadingCotizacion(true); setPasoCotizacion(""); setCotizacionResult(null);
     // La proforma se guarda tal como llegó, aunque después se aplique o no.
     if (presupuestoActivo) guardarOriginal(presupuestoActivo.id, file, "cotizacion", currentUser).then(g => { if (g.archivo) setArchivosVersion(v => v + 1); });
     // Los totales escritos en la cotización vienen aparte: son la prueba de que
@@ -1263,65 +1266,44 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // cada renglón de la cotización: así el precio puede ir a su rubro en vez
     // de a un capítulo aparte.
     const base = presupuestoActivo ? rubrosDeLaBase({ capitulos: capitulosActivos, items: itemsRef.current }) : [];
-    const pedido = prompt + pedidoDeEmparejar(base);
+    const pedido = prompt + NO_SON_RUBROS + pedidoDeEmparejar(base);
     try {
-      const base64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file);});
-      let msgContent;
-      if (file.type.startsWith("image/")) {
-        msgContent=[{type:"image",source:{type:"base64",media_type:file.type,data:base64}},{type:"text",text:pedido}];
-      } else if (file.type==="application/pdf") {
-        msgContent=[{type:"document",source:{type:"base64",media_type:"application/pdf",data:base64}},{type:"text",text:pedido}];
-      } else if (file.name.match(/\.(xlsx|xls|csv)$/i)) {
-        const XLSX = await import("xlsx");
-        const arrayBuffer = await file.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, {type:"array"});
-        let csvText = "";
-        for (const sheetName of workbook.SheetNames) {
-          const sheet = workbook.Sheets[sheetName];
-          csvText += XLSX.utils.sheet_to_csv(sheet);
-        }
-        msgContent=[{type:"text",text:"Excel:\n\n"+csvText.slice(0,15000)+"\n\n"+pedido}];
+      // EL PAPEL VA ENTERO, Y SE LEE HASTA EL FINAL (Hernán, 2/12/2026, con una
+      // cotización de noventa rubros en tres hojas). El Excel se cortaba a
+      // 15.000 letras sin avisar y la respuesta de NOVA, si no entraba en su
+      // techo, llegaba como un JSON a medio escribir que no se podía leer. La
+      // lectura por partes está en presupuestos/leerCotizacionEntera.js.
+      let papel;
+      if (file.type.startsWith("image/")||file.type==="application/pdf") {
+        const base64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file);});
+        papel=file.type==="application/pdf"
+          ? {type:"document",source:{type:"base64",media_type:"application/pdf",data:base64}}
+          : {type:"image",source:{type:"base64",media_type:file.type,data:base64}};
       } else {
-        const text=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsText(file);});
-        msgContent=[{type:"text",text:"Archivo:\n\n"+text.slice(0,8000)+"\n\n"+pedido}];
-      }
-      const res=await fetch("/api/nova",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({model:CONTRATO,max_tokens:8000,messages:[{role:"user",content:msgContent}]})});
-      const data=await res.json();
-      console.log("NOVA response:", JSON.stringify(data).slice(0,500));
-      if(data.error){setCotizacionResult({error:"Error API: "+JSON.stringify(data.error)});setUploadingCotizacion(false);e.target.value="";return;}
-      const rawText=(textoDeNova(data)||"").trim();
-      console.log("NOVA text:", rawText.slice(0,300));
-      if(!rawText){setCotizacionResult({error:"NOVA no devolvió respuesta. Intenta con una imagen más clara."});setUploadingCotizacion(false);e.target.value="";return;}
-      // Parse JSON robustly
-      let parsed=null;
-      try {
-        // Remove markdown fences
-        let clean=rawText.replace(/```json|```/g,"").trim();
-        // Try direct parse
-        try { parsed=JSON.parse(clean); } catch {
-          // Find JSON object in text
-          const start=clean.indexOf("{");
-          const end=clean.lastIndexOf("}");
-          if(start>=0&&end>start) {
-            try { parsed=JSON.parse(clean.slice(start,end+1)); } catch {}
-          }
-        }
-      } catch(pe) { console.error("Parse error:",pe); }
-      
-      if(!parsed||!parsed.rubros||parsed.rubros.length===0){
-        // Try to build from partial response
-        if(parsed&&parsed.rubros) {
-          setCotizacionResult({error:"NOVA extrajo 0 rubros del archivo."});
+        let texto;
+        if (file.name.match(/\.(xlsx|xls|csv)$/i)) {
+          const XLSX = await import("xlsx");
+          texto="Excel (cada hoja con su nombre):\n\n"+libroComoTexto(XLSX, XLSX.read(await file.arrayBuffer(), {type:"array"}));
         } else {
-          setCotizacionResult({error:"Error parseando respuesta de NOVA: "+rawText.slice(0,300)});
+          texto="Archivo:\n\n"+await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsText(file);});
         }
-      } else {
-        // Filter valid rubros
-        parsed.rubros = emparejar(parsed.rubros.filter(r=>r.descripcion&&r.descripcion.trim()), base);
-        setCotizacionResult(parsed);
+        const noEntra=noEntraElTexto(texto);
+        if (noEntra) { setCotizacionResult({error:noEntra}); setUploadingCotizacion(false); e.target.value=""; return; }
+        papel={type:"text",text:texto};
       }
-    } catch(err) { setCotizacionResult({error:"Error: "+err.message}); }
+      const r=await leerEnPartes({
+        modelo:CONTRATO, maxTokens:8000, onPaso:setPasoCotizacion,
+        contenidoPara:sigue=>[papel,{type:"text",text:pedido+sigue}],
+        // Los rubros de la BASE que ya emparejó no se repiten en lo que falta.
+        usados:rs=>({de:"de la BASE",numeros:rs.map(x=>x.base).filter(x=>x!=null)}),
+      });
+      if (r.error) setCotizacionResult({error:r.error});
+      else {
+        const rubros=emparejar((r.leido.rubros||[]).filter(x=>x&&String(x.descripcion??"").trim()), base);
+        if (!rubros.length) setCotizacionResult({error:"NOVA no encontró rubros en ese archivo. Probá con una imagen más clara o con el PDF original."});
+        else setCotizacionResult({...r.leido,rubros,...(r.incompleta?{aviso:avisoDeIncompleta(rubros.length)}:{})});
+      }
+    } catch(err) { setCotizacionResult({error:"No se pudo leer la cotización: "+(err?.message||err)}); }
     setUploadingCotizacion(false); e.target.value="";
   }
 
@@ -1775,8 +1757,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       )}
       {!showAdminBD&&!(comparando&&presupuestoActivo)&&<>
       {/* COTIZACIÓN LEÍDA */}
-      {uploadingCotizacion&&<div style={{background:"var(--brand-soft)",border:"1.5px solid var(--border)",borderRadius:10,padding:12,marginBottom:12,fontSize:13,color:"var(--brand)"}}>🤖 NOVA leyendo cotización...</div>}
+      {uploadingCotizacion&&<div style={{background:"var(--brand-soft)",border:"1.5px solid var(--border)",borderRadius:10,padding:12,marginBottom:12,fontSize:13,color:"var(--brand)"}}>🤖 NOVA leyendo cotización...{pasoCotizacion&&<div className="paso-de-la-cotizacion" style={{marginTop:4,fontSize:12}}>{pasoCotizacion}</div>}</div>}
       {cotizacionResult?.error&&<div style={{background:"var(--danger-soft)",border:"1.5px solid var(--danger-border)",borderRadius:10,padding:12,marginBottom:12,fontSize:12,color:"var(--danger)"}}>{cotizacionResult.error} <button onClick={()=>setCotizacionResult(null)} style={{background:"none",border:"none",color:"var(--danger)",cursor:"pointer",fontSize:14,marginLeft:8}}>×</button></div>}
+      {cotizacionResult&&!cotizacionResult.error&&cotizacionResult.aviso&&<div className="cotizacion-incompleta" style={{background:"var(--danger-soft)",border:"1.5px solid var(--danger-border)",borderRadius:10,padding:12,marginBottom:12,fontSize:13,fontWeight:600,color:"var(--danger)"}}>{cotizacionResult.aviso}</div>}
       {cotizacionResult&&!cotizacionResult.error&&(
         <CotizacionPanel
           result={cotizacionResult}

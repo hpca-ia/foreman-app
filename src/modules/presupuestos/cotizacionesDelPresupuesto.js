@@ -1,6 +1,7 @@
 import { supabase } from "../../lib/supabase";
-import { CONTRATO, textoDeNova } from "../../lib/modelos";
-import { PEDIDO_DE_LECTURA, pedidoDeUbicar, jsonDeLaRespuesta, cotizacionDeLaLectura } from "./emparejarCotizacion.js";
+import { CONTRATO } from "../../lib/modelos";
+import { PEDIDO_DE_LECTURA, pedidoDeUbicar, cotizacionDeLaLectura } from "./emparejarCotizacion.js";
+import { libroComoTexto, noEntraElTexto, NO_SON_RUBROS, leerEnPartes } from "./leerCotizacionEntera.js";
 
 // LAS COTIZACIONES DE UN PRESUPUESTO, GUARDADAS PARA COMPARARLAS.
 //
@@ -72,50 +73,59 @@ export async function borrarCotizacion(id) {
   return error ? error.message : null;
 }
 
-/** El archivo, como se le manda a NOVA: imagen, PDF, o la planilla pasada a texto. */
-async function comoMensaje(file, pedido) {
+/**
+ * El papel, como se le manda a NOVA: la imagen, el PDF, o la planilla pasada a
+ * texto ENTERA, cada hoja con su nombre. Se cortaba a 15.000 letras sin avisar
+ * (2/12/2026: a una cotización de tres hojas le quedaban 43 renglones afuera).
+ *
+ * @returns { papel } o { error } si es más texto del que se puede leer de una vez.
+ */
+async function papelDe(file) {
   const enBase64 = () => new Promise((res, rej) => {
     const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(file);
   });
   if ((file.type || "").startsWith("image/")) {
-    return [{ type: "image", source: { type: "base64", media_type: file.type, data: await enBase64() } }, { type: "text", text: pedido }];
+    return { papel: { type: "image", source: { type: "base64", media_type: file.type, data: await enBase64() } } };
   }
   if (file.type === "application/pdf") {
-    return [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: await enBase64() } }, { type: "text", text: pedido }];
+    return { papel: { type: "document", source: { type: "base64", media_type: "application/pdf", data: await enBase64() } } };
   }
+  let texto;
   if (/\.(xlsx|xls|csv)$/i.test(file.name || "")) {
     const XLSX = await import("xlsx");
-    const libro = XLSX.read(await file.arrayBuffer(), { type: "array" });
-    const texto = libro.SheetNames.map(h => XLSX.utils.sheet_to_csv(libro.Sheets[h])).join("\n");
-    return [{ type: "text", text: `Excel:\n\n${texto.slice(0, 15000)}\n\n${pedido}` }];
+    texto = "Excel (cada hoja con su nombre):\n\n" + libroComoTexto(XLSX, XLSX.read(await file.arrayBuffer(), { type: "array" }));
+  } else {
+    texto = "Archivo:\n\n" + await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsText(file); });
   }
-  const texto = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsText(file); });
-  return [{ type: "text", text: `Archivo:\n\n${texto.slice(0, 8000)}\n\n${pedido}` }];
+  const noEntra = noEntraElTexto(texto);
+  return noEntra ? { error: noEntra } : { papel: { type: "text", text: texto } };
 }
 
 /**
  * NOVA lee la cotización y dice a qué capítulo va cada renglón y en qué fila
- * de la comparación cae, contra lo que ya cotizaron otras empresas.
+ * de la comparación cae, contra lo que ya cotizaron otras empresas. Una
+ * cotización larga se lee por partes, hasta el final.
  *
- * @param donde  { capitulos: capitulosParaUbicar(), filas: filasParaUbicar() }
- * @returns { proveedor, renglones, totales } o { error }
+ * @param donde   { capitulos: capitulosParaUbicar(), filas: filasParaUbicar() }
+ * @param onPaso  (texto) => void: por dónde va la lectura
+ * @returns { proveedor, renglones, totales, incompleta? } o { error }
  */
-export async function leerCotizacionDeArchivo(file, donde = {}) {
+export async function leerCotizacionDeArchivo(file, donde = {}, onPaso) {
   try {
-    const content = await comoMensaje(file, PEDIDO_DE_LECTURA + pedidoDeUbicar(donde));
-    const res = await fetch("/api/nova", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: CONTRATO, max_tokens: 16000, messages: [{ role: "user", content }] }),
+    const { papel, error } = await papelDe(file);
+    if (error) return { error };
+    const pedido = PEDIDO_DE_LECTURA + NO_SON_RUBROS + pedidoDeUbicar(donde);
+    const r = await leerEnPartes({
+      modelo: CONTRATO, maxTokens: 16000, onPaso,
+      contenidoPara: sigue => [papel, { type: "text", text: pedido + sigue }],
+      // Una FILA de la comparación no se repite en dos renglones.
+      usados: rs => ({ de: "de FILA", numeros: rs.flatMap(x => (Array.isArray(x.filas) ? x.filas : x.filas == null ? [] : [x.filas])) }),
     });
-    const data = await res.json().catch(() => null);
-    if (!data) return { error: res.status === 413 ? "El archivo pesa demasiado para mandarlo. Probá con menos páginas o con una foto."
-      : `El servidor se cortó leyendo el archivo (${res.status}).` };
-    if (data.error) return { error: "NOVA no pudo leerla: " + (data.error?.message || JSON.stringify(data.error)) };
-    const leido = jsonDeLaRespuesta(textoDeNova(data));
-    if (!leido?.rubros?.length) return { error: "NOVA no encontró rubros en ese archivo. Probá con una imagen más clara o con el PDF original." };
-    const cot = cotizacionDeLaLectura(leido, donde);
+    if (r.error) return { error: r.error };
+    if (!r.leido.rubros.length) return { error: "NOVA no encontró rubros en ese archivo. Probá con una imagen más clara o con el PDF original." };
+    const cot = cotizacionDeLaLectura(r.leido, donde);
     if (!cot.renglones.length) return { error: "NOVA no encontró rubros en ese archivo." };
-    return cot;
+    return r.incompleta ? { ...cot, incompleta: true } : cot;
   } catch (e) {
     return { error: "No se pudo leer la cotización: " + (e?.message || e) };
   }
