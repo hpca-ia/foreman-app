@@ -33,6 +33,7 @@
 // mientras el Excel lo traiga igual.
 
 import { normalizarUnidad, etiquetaUnidad } from "../../lib/unidades.js";
+import { alCambiarElPrecio } from "./precioYUtilidad.js";
 
 /** El capítulo de los cargos del pie (imprevistos, honorarios), el mismo de «Desde Excel». */
 export const CAP_CARGOS = "HONORARIOS Y CARGOS";
@@ -220,11 +221,13 @@ function precioYTotal(item, cantidad, precio, trae) {
     const pu = r2(precio * (1 + u / 100));
     return { precio_base: r2(precio), precio_unitario: pu, total: r2(cantidad * pu) };
   }
-  const baseAntes = n(item?.precio_base);
   const pu = r2(precio);
-  // Como al escribir el precio final a mano: la base queda y la utilidad sale de las dos.
-  if (baseAntes > 0) return { precio_unitario: pu, utilidad_pct: Math.round((pu / baseAntes - 1) * 10000) / 100, total: r2(cantidad * pu) };
-  return { precio_unitario: pu, total: r2(cantidad * pu) };
+  // Si el precio no cambió (cambió solo la cantidad), ni la base ni la utilidad
+  // se tocan. Y un rubro sin base sigue sin base: el Excel no dice cuánto cuesta.
+  if (pu === r2(item?.precio_unitario) || !(n(item?.precio_base) > 0)) return { precio_unitario: pu, total: r2(cantidad * pu) };
+  // Como al escribir el precio final a mano: es un ajuste de precio, no una
+  // utilidad (precioYUtilidad.js). La base se mueve con el precio.
+  return { ...alCambiarElPrecio(item, pu), total: r2(cantidad * pu) };
 }
 
 /** Cuánto suman los rubros, antes y con lo elegido. */

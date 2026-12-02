@@ -74,11 +74,15 @@ export function avisoDeCopias(originales, lugar = {}) {
 //
 // Hernán, 2/12/2026: «rubro nuevo que se ingresa o se mueve que quede marcado,
 // porque es difícil encontrarlo». La fila queda pintada y con una etiqueta
-// hasta la próxima vez que se agrega, se mueve o se duplica algo, o hasta que
-// se toca la etiqueta.
+// hasta el siguiente toque en la pantalla («se queda marcada: desmarcar
+// después del siguiente clic»).
 export const ETIQUETA_DE_RECIEN = { nuevo: "NUEVO", movido: "MOVIDO", copia: "COPIA" };
 
 /** { id → tipo } con los rubros que acaban de entrar o de cambiar de lugar. Reemplaza a los de antes. */
 export const recienDe = (ids, tipo) => Object.fromEntries((ids || []).filter(id => id != null).map(id => [id, ETIQUETA_DE_RECIEN[tipo] ? tipo : "movido"]));
-/** Sin uno: se le sacó la marca. */
-export const sinElRecien = (recien, id) => Object.fromEntries(Object.entries(recien || {}).filter(([k]) => String(k) !== String(id)));
+/**
+ * ¿Este toque saca la marca? Cualquiera, menos uno en el aviso de abajo: su
+ * botón «Ver» lleva hasta el rubro marcado, y tiene que llegar con la marca.
+ * @param destino el elemento que se tocó
+ */
+export const elToqueSacaLaMarca = destino => !destino?.closest?.(".aviso-abajo");

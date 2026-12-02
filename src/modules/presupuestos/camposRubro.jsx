@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { UNIDADES, normalizarUnidad, etiquetaUnidad } from "../../lib/unidades";
+import { alCambiarElPrecio } from "./precioYUtilidad";
 
 // Los campos con que se edita un rubro, ahí mismo en la tabla. Los usan Armar
 // y Revisar, para que un rubro se edite igual en los dos lados.
@@ -83,15 +84,14 @@ export function CampoNumero({ valor, onGuardar, decimales = 2, style }) {
   );
 }
 
-// Lo que cambia al poner un precio final: la base no se mueve —es la
-// referencia—, la utilidad dice cuánto se apartó. Un rubro que nunca tuvo base
-// toma como base el precio que ya tenía, o el primero que se le pone.
+// Lo que cambia al poner un precio final a mano: es un ajuste de precio, no
+// una utilidad (Hernán, 2/12/2026). La base se mueve con el precio y Util%
+// queda como estaba; solo sobre el costo de una cotización la diferencia es
+// margen. La regla está en precioYUtilidad.js, la misma que usa Armar.
 export function camposDePrecio(item, v) {
-  const antes = centavos(item.precio_unitario);
   v = centavos(v);
-  if (v === antes) return null;
-  const base = Number(item.precio_base) > 0 ? Number(item.precio_base) : antes > 0 ? antes : v;
-  return { precio_unitario: v, precio_base: base, utilidad_pct: base > 0 ? Math.round((v / base - 1) * 10000) / 100 : 0 };
+  if (v === centavos(item.precio_unitario)) return null;
+  return alCambiarElPrecio(item, v);
 }
 
 // Y al poner la utilidad: el precio final sale de la base.

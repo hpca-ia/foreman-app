@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, sinElRecien } from "../src/modules/presupuestos/duplicarRubro.js";
+import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, elToqueSacaLaMarca } from "../src/modules/presupuestos/duplicarRubro.js";
 
 const codigoDe = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
 const DONDE = { presupuestoId: 7, capitulo: "CARPINTERIA", orden: 3004 };
@@ -72,12 +72,16 @@ test("el aviso dice qué se duplicó y dónde quedó", () => {
   assert.ok(avisoDeCopias([{ descripcion: "x".repeat(200) }], { debajoDe: true }).length < 100);
 });
 
-test("lo recién agregado, movido o duplicado: una marca por rubro, que reemplaza a las de antes y se saca de a una", () => {
+test("lo recién agregado, movido o duplicado: una marca por rubro, que reemplaza a las de antes y se va con el siguiente toque", () => {
   assert.deepEqual(recienDe([5, 6], "copia"), { 5: "copia", 6: "copia" });
   assert.deepEqual(recienDe([5, null, undefined], "nuevo"), { 5: "nuevo" });
   assert.deepEqual(recienDe([], "movido"), {});
-  assert.deepEqual(sinElRecien({ 5: "copia", 6: "copia" }, 5), { 6: "copia" });
-  assert.deepEqual(sinElRecien({ 5: "copia" }, "5"), {});
+  // Cualquier toque la saca, menos el del aviso de abajo (su «Ver» lleva hasta el rubro).
+  const enElAviso = { closest: s => (s === ".aviso-abajo" ? {} : null) }, enOtroLado = { closest: () => null };
+  assert.equal(elToqueSacaLaMarca(enOtroLado), true);
+  assert.equal(elToqueSacaLaMarca(enElAviso), false);
+  assert.equal(elToqueSacaLaMarca(null), true);
+  assert.equal(elToqueSacaLaMarca({}), true);   // un nodo sin «closest» (el documento)
   assert.deepEqual(Object.keys(ETIQUETA_DE_RECIEN), ["nuevo", "movido", "copia"]);
 });
 
@@ -115,7 +119,13 @@ test("la pantalla: una casilla cuadrada para marcar, «Mover» o «Duplicar» al
 test("la pantalla: lo que se agrega, se mueve o se duplica queda marcado, y la fila se puede ir a buscar", () => {
   const s = codigoDe("../src/modules/ModuloPresupuestos.jsx");
   assert.match(s, /<tr id=\{`rubro-\$\{item\.id\}`\} className=\{recien\[item\.id\]\?"rubro-recien":undefined\}/);
-  assert.match(s, /className="recien-llegado" onClick=\{\(\)=>setRecien\(r=>sinElRecien\(r,item\.id\)\)\}/);
+  assert.match(s, /<span className="recien-llegado"/);
+  // LA MARCA SE VA CON EL SIGUIENTE TOQUE (Hernán, 2/12/2026): se escucha el
+  // toque en toda la pantalla, y recién un instante después de marcar.
+  assert.match(s, /const quitar = e => \{ if \(elToqueSacaLaMarca\(e\.target\)\) setRecien\(\{\}\); \};/);
+  assert.match(s, /const reloj = setTimeout\(\(\) => document\.addEventListener\("click", quitar, true\), 0\);/);
+  assert.match(s, /return \(\) => \{ clearTimeout\(reloj\); document\.removeEventListener\("click", quitar, true\); \};\n  \}, \[recien\]\);/);
+  assert.doesNotMatch(s, /sinElRecien/);
   assert.match(s, /marcarRecien\(\[data\.id\], "nuevo"\);/);                       // agregar de la base o a mano
   assert.match(s, /marcarRecien\(\(data \|\| \[\]\)\.map\(d => d\.id\), "nuevo"\);/);   // traer de otro presupuesto
   assert.match(s, /if \(guardado\) marcarRecien\(enOrden, "movido"\);/);             // «acá»

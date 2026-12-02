@@ -2,11 +2,13 @@ import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
 import CalculadoraFlotante from "./presupuestos/CalculadoraFlotante";
+import FijarPrecios from "./presupuestos/FijarPrecios";
+import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
 import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { subDe, subcapitulosDe, partesDelCapitulo, juntosPorSubcapitulo, mismoGrupo, conSubcapitulos, porQueNoEseNombre, subcapituloCorrido } from "./presupuestos/subcapitulos";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
-import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, sinElRecien } from "./presupuestos/duplicarRubro";
+import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, elToqueSacaLaMarca } from "./presupuestos/duplicarRubro";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
 import ElegirProyecto from "../components/ElegirProyecto";
@@ -80,6 +82,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // recién guardada tiene que aparecer).
   const [eligiendoPrecio, setEligiendoPrecio] = useState(null);
   const [pasarABase, setPasarABase] = useState(false);
+  // La ventana de «Fijar precios»: los rubros con un Util% que es un ajuste.
+  const [fijando, setFijando] = useState(false);
+  // El precio que tenía cada rubro al entrar a su casilla, para saber al
+  // salir si de verdad se lo cambió.
+  const precioAlEntrar = useRef({});
   // Armar: capítulos y rubros en su orden. Revisar: la misma información en
   // una tabla que se ordena por precio, cantidad o total, con alertas y NOVA.
   const [modoDetalle, setModoDetalle] = useState("armar");
@@ -310,6 +317,45 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
   // Un precio elegido de la base de rubros reemplaza el precio base: la
   // utilidad del rubro se conserva y el precio final se recalcula con ella.
+  /**
+   * FIJAR EL PRECIO de los rubros elegidos (Hernán, 2/12/2026: el Util% que
+   * traen de otros presupuestos «no es una utilidad, es un ajuste de precio»).
+   * El precio final queda igual, pasa a ser la base, y Util% queda en 0. No
+   * cambia ningún total, así que no hay nada que recalcular.
+   *
+   * Se puede deshacer unos segundos: la base vieja se pierde al fijar, y es
+   * el único dato de este cambio que no vuelve solo.
+   * @returns true si se guardó todo
+   */
+  async function fijarPrecios(ids) {
+    const elegidos = new Set(ids);
+    const antes = new Map(), despues = new Map();
+    for (const i of itemsRef.current) {
+      const c = elegidos.has(i.id) ? alFijarElPrecio(i) : null;
+      if (!c) continue;
+      antes.set(i.id, { precio_base: i.precio_base ?? null, utilidad_pct: i.utilidad_pct ?? 0 });
+      despues.set(i.id, c);
+    }
+    if (!despues.size) return true;
+    const guardar = async campos => {
+      const lista = [...campos.keys()];
+      const res = await Promise.all(lista.map(id => supabase.from("presupuesto_items").update(campos.get(id)).eq("id", id)));
+      const hechos = new Set(lista.filter((id, k) => !res[k].error));
+      const quedan = itemsRef.current.map(i => (hechos.has(i.id) ? { ...i, ...campos.get(i.id) } : i));
+      itemsRef.current = quedan; setItems(quedan);
+      return { hechos, fallo: res.find(r => r.error) };
+    };
+    const { hechos, fallo } = await guardar(despues);
+    if (fallo) { alert(`No se pudieron fijar todos los precios (quedaron ${hechos.size} de ${despues.size}): ${fallo.error.message}`); return false; }
+    const n = hechos.size;
+    avisarAbajo(n === 1 ? "Se fijó el precio de 1 rubro. El total no cambió." : `Se fijó el precio de ${n} rubros. El total no cambió.`, async () => {
+      const vuelta = await guardar(new Map([...hechos].map(id => [id, antes.get(id)])));
+      if (vuelta.fallo) alert("No se pudo deshacer del todo: " + vuelta.fallo.error.message);
+      else avisarAbajo("Quedó como estaba.");
+    });
+    return true;
+  }
+
   async function aplicarPreciosBase(cambios) {
     const porId = new Map(cambios.map(c => [c.id, Number(c.precio_base)]));
     const nuevos = items.map(i => {
@@ -780,10 +826,24 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
   // LO RECIÉN AGREGADO, MOVIDO O DUPLICADO QUEDA MARCADO (Hernán, 2/12/2026:
   // «rubro nuevo que se ingresa o se mueve que quede marcado, porque es
-  // difícil encontrarlo»). La fila queda pintada, con su etiqueta, hasta la
-  // próxima vez que se agrega, se mueve o se duplica algo, o hasta que se toca
-  // la etiqueta. No se guarda: es de esta pantalla y de este momento.
+  // difícil encontrarlo»). La fila queda pintada, con su etiqueta. No se
+  // guarda: es de esta pantalla y de este momento.
   const [recien, setRecien] = useState({});
+  // LA MARCA SE VA CON EL SIGUIENTE TOQUE (Hernán, 2/12/2026: «ya se copió, se
+  // movió… se queda marcada: desmarcar después del siguiente clic»). Quedaba
+  // hasta lo próximo que se agregara o se moviera, y seguía pintada cuando ya
+  // se estaba en otra cosa. Vale cualquier toque en la pantalla, menos el
+  // botón del aviso de abajo: «Ver» lleva hasta el rubro, y llegar a una fila
+  // sin su marca no sirve. Deslizar la lista no es un toque: se puede ir a
+  // buscarlo y sigue marcado.
+  // Se empieza a escuchar un instante después de marcar, para que no la saque
+  // el mismo toque que la puso.
+  useEffect(() => {
+    if (!Object.keys(recien).length) return undefined;
+    const quitar = e => { if (elToqueSacaLaMarca(e.target)) setRecien({}); };
+    const reloj = setTimeout(() => document.addEventListener("click", quitar, true), 0);
+    return () => { clearTimeout(reloj); document.removeEventListener("click", quitar, true); };
+  }, [recien]);
   // Lleva la pantalla hasta un rubro. Si ya se ve, no la mueve: que la lista
   // salte debajo del dedo es peor que no encontrarlo.
   const irAlRubro = (id, siempre = false) => setTimeout(() => {
@@ -1223,15 +1283,18 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // mano, rubro por rubro. Ahora se arrastran —o se traen con un botón— un
   // rubro, varios o un capítulo entero, con sus cantidades, precios y notas.
   // Es una COPIA: el otro presupuesto no se toca.
+  //
+  // LLEGAN CON EL PRECIO FIJADO (Hernán, 2/12/2026): el mismo precio final,
+  // ese precio como base y Util% en 0. Antes traían la base y el % del otro
+  // presupuesto, y poner Util% en 0 acá los devolvía a un precio viejo.
+  //
   // Un capítulo que se trae entero llega con sus subcapítulos (`conSub`); los
   // rubros traídos de a uno entran sueltos al capítulo donde se sueltan.
   const filaCopiada = (r, capitulo, orden, conSub = false) => ({
     ...(conSub && subDe(r) ? { subcapitulo: subDe(r) } : {}),
     presupuesto_id: presupuestoActivo.id, capitulo, rubro_id: r.rubro_id ?? null,
     descripcion: r.descripcion, unidad: r.unidad || "", cantidad: Number(r.cantidad) || 0,
-    precio_unitario: centavos(r.precio_unitario),
-    precio_base: centavos(r.precio_base ?? r.precio_unitario),
-    utilidad_pct: Number(r.utilidad_pct) || 0,
+    ...alCopiarElRubro(r),
     total: centavos((Number(r.cantidad) || 0) * centavos(r.precio_unitario)),
     orden,
     ...(r.nota ? { nota: r.nota } : {}),
@@ -2019,6 +2082,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             {!bloqueado&&puedeEditar&&!comparando&&presupuestoActivo&&<button className="abrir-actualizar-desde-excel" onClick={()=>setActualizandoExcel(true)}
               title="Subir una versión nueva del Excel: FOREMAN muestra qué cambia, qué entra y qué ya no viene, y elegís qué se acepta"
               style={{background:"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Actualizar desde Excel</button>}
+            {/* FIJAR PRECIOS. Solo está cuando hay algún rubro para fijar. */}
+            {!bloqueado&&puedeEditar&&!comparando&&presupuestoActivo&&paraFijar(items).seFijan.length>0&&<button className="abrir-fijar-precios" onClick={()=>setFijando(true)}
+              title="Rubros con un Util% que es un ajuste de precio y no una utilidad: el precio queda, pasa a ser la base, y Util% queda en 0"
+              style={{background:"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Fijar precios</button>}
             {puedeEditar&&<button onClick={()=>setPasarABase(true)} disabled={items.length===0}
               title={presupuestoActivo?.en_base_at?`Pasado a la base el ${new Date(presupuestoActivo.en_base_at).toLocaleDateString("es-EC")}`:"Cuando lo des por bueno: sus precios entran a la base de rubros"}
               style={{background:"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>
@@ -2031,6 +2098,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       </div>
 
       {showAdminBD&&puedeBD&&<AdminBD onVolver={()=>setShowAdminBD(false)} currentUser={currentUser}/>}
+      {fijando&&presupuestoActivo&&<FijarPrecios items={items} capitulos={capitulosActivos} onCerrar={()=>setFijando(false)} onFijar={fijarPrecios}/>}
       {pasarABase&&presupuestoActivo&&<PasarABase presupuesto={presupuestoActivo} items={items} onCerrar={()=>setPasarABase(false)}
         onHecho={t=>{setPresupuestoActivo(p=>({...p,en_base_at:t}));setPresupuestos(ps=>ps.map(p=>p.id===presupuestoActivo.id?{...p,en_base_at:t}:p));}}/>}
       {eligiendoPrecio&&<PreciosDeRubro item={items.find(i=>i.id===eligiendoPrecio.id)||eligiendoPrecio} base={baseRubros}
@@ -2902,16 +2970,16 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                   {etiquetaDeEtapa(item.etapa)||"sin"}
                                 </span>
                               )}
-                              {/* RECIÉN LLEGADO: nuevo, movido o copia. Se le
-                                  saca tocándola; si no, se va sola con lo
-                                  próximo que se agregue o se mueva. */}
+                              {/* RECIÉN LLEGADO: nuevo, movido o copia. La
+                                  marca se va con el siguiente toque en
+                                  cualquier lado de la pantalla. */}
                               {recien[item.id]&&(
-                                <button className="recien-llegado" onClick={()=>setRecien(r=>sinElRecien(r,item.id))}
-                                  title="Lo último que se agregó, se movió o se duplicó. Tocá para sacarle la marca."
+                                <span className="recien-llegado"
+                                  title="Lo último que se agregó, se movió o se duplicó. La marca se va con el siguiente toque."
                                   style={{flexShrink:0,marginTop:1,fontSize:9.5,fontWeight:700,letterSpacing:.3,padding:"1px 6px",borderRadius:5,lineHeight:1.5,
-                                    color:"#fff",background:"var(--warning)",border:"none",cursor:"pointer",fontFamily:"var(--font)"}}>
+                                    color:"#fff",background:"var(--warning)",fontFamily:"var(--font)"}}>
                                   {ETIQUETA_DE_RECIEN[recien[item.id]]}
-                                </button>
+                                </span>
                               )}
                               <div style={{flex:1,minWidth:0}}>
                             <CampoTexto valor={item.descripcion} multilinea titulo="Toca para editar la descripción"
@@ -2988,26 +3056,30 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                               style={{width:"100%",boxSizing:"border-box",background:"var(--brand-soft)",border:"1px solid var(--border)",borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right"}}/>
                           </td>
                           <td style={{padding:"5px 8px"}}>
+                            {/* CAMBIAR EL PRECIO A MANO ES UN AJUSTE, NO UNA UTILIDAD
+                                (Hernán, 2/12/2026; la regla está en precioYUtilidad.js).
+                                Antes, el precio viejo quedaba de base y la diferencia
+                                se anotaba en Util%: de ahí salían los «342 %» que
+                                después viajaban a otros presupuestos. Ahora la base se
+                                mueve con el precio y Util% queda como estaba. Solo
+                                sobre el costo de una cotización la diferencia es
+                                margen, y ahí se ve mientras se escribe. */}
                             <CampoPrecio valor={item.precio_unitario}
-                              onFoco={()=>{
-                                // La primera vez que se toca el precio de un rubro que ya tiene
-                                // precio, ese precio queda como base: desde ahí se mide la variación.
-                                if(!(Number(item.precio_base)>0)&&Number(item.precio_unitario)>0) actualizarItemMulti(item.id,{precio_base:Number(item.precio_unitario)});
-                              }}
+                              onFoco={()=>{ precioAlEntrar.current[item.id]=centavos(item.precio_unitario); }}
                               onCambio={v=>{
                                 const base=Number(item.precio_base);
-                                // Con base, la utilidad muestra cuánto se apartó el precio final.
-                                // Sin base (rubro que todavía no tenía precio), el primero que se
-                                // escribe es la base.
-                                if(base>0) actualizarItemMulti(item.id,{precio_unitario:v,utilidad_pct:Math.round((Number(v)/base-1)*10000)/100});
+                                if(baseEsCosto(item)&&base>0) actualizarItemMulti(item.id,{precio_unitario:v,utilidad_pct:margenSobre(v,base)});
                                 else actualizarItemMulti(item.id,{precio_unitario:v});
                               }}
                               onSalir={v=>{
-                                // Se fija al salir, no tecla por tecla: si no, el "5" de "50"
-                                // quedaba como base.
-                                const base=Number(item.precio_base);
-                                if(!(base>0)&&v>0) actualizarItemMulti(item.id,{precio_unitario:v,precio_base:v,utilidad_pct:0});
-                                else if(v!==Number(item.precio_unitario)) actualizarItemMulti(item.id,{precio_unitario:v,...(base>0?{utilidad_pct:Math.round((v/base-1)*10000)/100}:{})});
+                                // La base se acomoda al salir, no tecla por tecla: si no, el
+                                // "5" de "50" quedaba como base. Y solo si el precio cambió:
+                                // entrar y salir de la casilla no toca nada.
+                                const antes=precioAlEntrar.current[item.id];
+                                delete precioAlEntrar.current[item.id];
+                                const actual=itemsRef.current.find(i=>i.id===item.id)||item;
+                                if(antes!==undefined&&v!==antes) actualizarItemMulti(item.id,alCambiarElPrecio(actual,v));
+                                else if(v!==Number(actual.precio_unitario)) actualizarItemMulti(item.id,baseEsCosto(actual)&&Number(actual.precio_base)>0?alCambiarElPrecio(actual,v):{precio_unitario:v});
                               }}
                               style={{width:"100%",boxSizing:"border-box",background:enCero.includes("precio")?"var(--danger-soft)":"var(--bg)",border:`1px solid ${enCero.includes("precio")?"var(--danger-border)":"var(--border)"}`,borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right"}}/>
                           </td>
