@@ -8,14 +8,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const DURA = 4500;
 
-/** @returns [elemento, avisar(texto, deshacer?)] */
+/**
+ * @returns [elemento, avisar(texto, deshacer?, etiqueta?)]
+ *          `etiqueta` es lo que dice el botón: «Deshacer», o por ejemplo «Ver»
+ *          cuando lo que se ofrece es ir a donde quedó lo que se movió.
+ */
 export function useAvisoAbajo() {
-  const [aviso, setAviso] = useState(null);   // { texto, deshacer, n }
+  const [aviso, setAviso] = useState(null);   // { texto, deshacer, etiqueta, n }
   const reloj = useRef(null);
   useEffect(() => () => clearTimeout(reloj.current), []);
-  const avisar = useCallback((texto, deshacer = null) => {
+  const avisar = useCallback((texto, deshacer = null, etiqueta = "Deshacer") => {
     clearTimeout(reloj.current);
-    setAviso(a => ({ texto, deshacer, n: (a?.n || 0) + 1 }));
+    setAviso(a => ({ texto, deshacer, etiqueta, n: (a?.n || 0) + 1 }));
     reloj.current = setTimeout(() => setAviso(null), DURA);
   }, []);
   const elemento = aviso ? (
@@ -27,7 +31,7 @@ export function useAvisoAbajo() {
       {aviso.deshacer && (
         <button className="deshacer" onClick={() => { const d = aviso.deshacer; setAviso(null); clearTimeout(reloj.current); d(); }}
           style={{ background: "none", border: "none", color: "#9FE0D3", fontWeight: 700, fontSize: 13, cursor: "pointer", fontFamily: "inherit", padding: 0 }}>
-          Deshacer
+          {aviso.etiqueta || "Deshacer"}
         </button>
       )}
     </div>
