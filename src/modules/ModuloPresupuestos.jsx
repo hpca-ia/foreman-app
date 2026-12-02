@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
-import { correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
+import { conCapituloNuevo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
@@ -787,21 +787,16 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   }
 
   /**
-   * Un capítulo nuevo entra ARRIBA, no al final.
-   *
-   * Casi nunca se agrega un capítulo que va último: se agrega uno que iba en el
-   * medio y alguien olvidó. Puesto al final, acomodarlo en un presupuesto de
-   * diecinueve capítulos son dieciocho clics en la flechita. Puesto arriba,
-   * está a la vista y bajarlo a su sitio son unos pocos.
+   * Un capítulo nuevo entra AL FINAL, en el orden en que se agregan (Hernán,
+   * 1/12/2026). Entraba arriba, y cargar una lista de a uno la dejaba al
+   * revés. Queda justo encima del cuadro «Agregar capítulo», a la vista; a
+   * otro lugar se lo lleva con las flechas o desde el resumen.
    */
   async function agregarCapitulo(nombre) {
     const trimmed = nombre.trim();
     if (!trimmed || capitulosActivos.find(c=>c.nombre===trimmed)) return;
-    // Se vuelve a numerar la lista entera desde 1. Sumarle uno al orden de
-    // cada uno dejaba huecos: con dos capítulos agregados quedaban numerados
-    // 1, 3, 4, 5 —cada agregado corría los de abajo pero nadie ocupaba el
-    // lugar que se liberaba arriba—.
-    const reordenados = [{ nombre:trimmed }, ...capitulosActivos].map((c,i)=>({ ...c, orden:i+1 }));
+    // Se vuelve a numerar la lista entera desde 1, sin huecos.
+    const reordenados = conCapituloNuevo(capitulosActivos, trimmed);
     setCapitulosActivos(reordenados);
     // Los rubros llevan su capítulo codificado en el orden: si el capítulo se
     // mueve y ellos no, quedan en otro lado.
