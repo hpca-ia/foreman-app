@@ -4,6 +4,8 @@ import { mostrarPdf } from "../../lib/abrirPdf";
 import { logoParaPDF } from "../../lib/logos";
 import { logoEmpresa } from "../../lib/marca";
 import { medible, partirTexto, tandasDeRenglones } from "../../lib/textoDelPdf.js";
+import { montoDelVisto } from "./montoDelVisto.js";
+import { anticipoDe, anticipoEnPalabras } from "./anticipo.js";
 
 // La solicitud de compra en una hoja: lo que se lee para decidir.
 //
@@ -102,15 +104,25 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
 
   // EL MONTO, OTRA VEZ Y APARTE. Es el número sobre el que se decide, y en una
   // lista de datos se pierde entre los otros seis.
-  if (solicitud.monto_estimado) {
+  const seAprueba = montoDelVisto(solicitud, adjuntos);
+  if (seAprueba) {
     y += 2;
     doc.setFillColor(244, 247, 246); doc.setDrawColor(207, 224, 220);
     doc.roundedRect(M, y, ANCHO - M * 2, 14, 2, 2, "FD");
     doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...GRIS);
-    doc.text("LO QUE SE APRUEBA", M + 5, y + 6);
+    doc.text(seAprueba.de === "estimado" ? "ESTIMADO DE QUIEN PIDE" : "LO QUE SE APRUEBA", M + 5, y + 6);
     doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(...TINTA);
-    doc.text(plata(solicitud.monto_estimado), ANCHO - M - 5, y + 9.5, { align: "right" });
+    doc.text(plata(seAprueba.monto), ANCHO - M - 5, y + 9.5, { align: "right" });
     y += 20;
+  }
+  // Y CUÁNTO DE ESO SE PAGA AL COMPRAR, si es un anticipo (migración 209).
+  const anticipo = anticipoDe(solicitud, seAprueba?.monto ?? null);
+  if (anticipo) {
+    // Sin el recuadro de arriba —no hay un monto cierto— la línea necesita su lugar.
+    if (!seAprueba) y += 5;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...TINTA);
+    doc.text(`Al comprar se paga un anticipo: ${anticipoEnPalabras(anticipo)}. El saldo se paga después.`, M, y - 3);
+    y += 4;
   }
 
   if (adjuntos.length) {

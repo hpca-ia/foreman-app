@@ -29,22 +29,30 @@ test("sin el archivo del reemplazo no se copia nada", () => {
   assert.match(sh, /grep -q 'CONTACTOS total'/);
 });
 
-test("con trabajo del CDE sin publicar no se refresca: se mira antes de copiar y otra vez antes de vaciar", () => {
-  const antes = sh.indexOf('[[ "$HAY" == "ninguna" ]] ||');
+// Hernán, 3/12/2026: «foreman-pruebas queda solo para ADMIN… Quita de la hoja
+// la regla… de que el refresco se niega por las migraciones del CDE». El CDE
+// tiene su base; la de ADMIN queda igual a producción y no pregunta nada.
+test("el refresco ya no se niega por las migraciones del CDE, ni pregunta por ellas", () => {
+  assert.doesNotMatch(sh, /SIN_PUBLICAR|CUIDAR_CDE|sacar-cde|version::numeric >= 500/);
+  assert.doesNotMatch(sh, /lock table public\.foreman_migraciones/);
+});
+
+test("deja anotado de cuándo son los datos, adentro de la misma transacción, y --cuando solo lo lee", () => {
+  const leido = sh.indexOf(`LEIDO="$(date`);
   const copia = sh.indexOf('"$P/pg_dump" "$PROD"');
-  const adentro = sh.indexOf("lock table public.foreman_migraciones in access exclusive mode");
-  const vaciar = sh.indexOf("drop table if exists");
-  assert.ok(antes > 0 && antes < copia, "antes de leer producción");
-  assert.ok(adentro > 0 && adentro < vaciar && vaciar < copia, "lo primero de la transacción, antes de vaciar");
-  assert.equal((sh.match(/\$SIN_PUBLICAR/g) || []).length, 2, "las dos veces, la misma regla");
-  assert.match(sh, /if \[\[ "\$CUIDAR_CDE" == "si" \]\]; then cat <<SQL/);
-  assert.match(sh, /version::numeric >= 500/);
+  const anota = sh.indexOf("comment on table public.foreman_migraciones is 'REFRESCO $LEIDO';");
+  const carga = sh.indexOf('--single-transaction -q -f "$TODO"');
+  assert.ok(leido > 0 && leido < copia, "la hora es la de cuando se leyó producción");
+  assert.ok(anota > copia && anota < carga, "va en el mismo archivo que la copia");
+  const cuando = sh.indexOf('if [[ "$OPCION" == "--cuando" ]]; then');
+  const sale = sh.indexOf("exit 0", cuando);
+  assert.ok(cuando > 0 && sale > cuando && sale < sh.indexOf('TMP="$(mktemp -d)"'), "termina antes de leer producción o de escribir");
 });
 
 test("si entra algo nuevo en producción mientras copia, lo dice y termina bien", () => {
   const desde = sh.indexOf('if [[ "$A" == "$B" ]]; then');
   const tramo = sh.slice(desde);
-  const correr = (a, b) => spawnSync("bash", ["-c", `set -euo pipefail; CUAL=admin; NOMBRE=x; A='${a}'; B='${b}'; FILAS=1; INICIO=0; ${tramo}`], { encoding: "utf8" });
+  const correr = (a, b) => spawnSync("bash", ["-c", `set -euo pipefail; CUAL=admin; NOMBRE=x; LEIDO=hoy; A='${a}'; B='${b}'; FILAS=1; INICIO=0; ${tramo}`], { encoding: "utf8" });
   const distinto = correr("leads=12,obras=3,tasks=5", "leads=11,obras=2,tasks=5");
   assert.equal(distinto.status, 0, distinto.stderr);
   assert.match(distinto.stdout, /producción: obras=3/);

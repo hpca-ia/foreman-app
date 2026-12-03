@@ -48,6 +48,78 @@ export function llevarMarcados(nombres, marcados, destino) {
   return [...resto.slice(0, k < 0 ? resto.length : k), ...bloque, ...resto.slice(k < 0 ? resto.length : k)];
 }
 
+// ── UN CAPÍTULO NUEVO ──
+
+/**
+ * Entra AL FINAL: los capítulos quedan en el orden en que se agregan.
+ *
+ * Hernán, 1/12/2026: «cuando agrego capítulos de manera manual, uno a uno, el
+ * que agrego primero debe quedar primero en la lista, el segundo segundo».
+ * Entraba arriba de todos, y al cargar la lista de un cliente quedaba al
+ * revés: el primero, último. Los que ya estaban no se mueven, y la lista sale
+ * numerada 1, 2, 3… sin huecos.
+ */
+export const conCapituloNuevo = (capitulos, nombre) =>
+  [...capitulos, { nombre }].map((c, i) => ({ ...c, orden: i + 1 }));
+
+// ── UN RUBRO NUEVO ──
+
+/**
+ * El lugar de un rubro nuevo dentro de su capítulo: AL FINAL, después del
+ * último. Igual que los capítulos (Hernán, 1/12/2026): entraba primero, y una
+ * lista de rubros cargada de a uno quedaba al revés. Los que ya estaban no se
+ * mueven. El orden de un rubro es capítulo × 1000 + lugar; acá sale el lugar.
+ */
+export const lugarDelRubroNuevo = rubrosDelCapitulo =>
+  (rubrosDelCapitulo.length ? Math.max(...rubrosDelCapitulo.map(i => (Number(i.orden) || 0) % 1000)) + 1 : 0);
+
+// ── LLEVAR RUBROS A UN CAPÍTULO ──
+
+/**
+ * Los rubros marcados —varios, y de cualquier capítulo— entran AL FINAL del
+ * capítulo de destino, todos de una (Hernán, 1/12/2026: «seleccionar rubros de
+ * otros capítulos para mover a otros capítulos… varias selecciones, no de una
+ * en una»). Sirve con un capítulo vacío, que es el caso de los capítulos de un
+ * cliente recién agregados: no tienen ninguna fila sobre la que soltar.
+ *
+ * Los que ya estaban en el destino no se mueven. Los que llegan quedan
+ * después, en el orden que tenían en el presupuesto (capítulo por capítulo,
+ * de arriba abajo), no en el orden en que se marcaron.
+ *
+ * Devuelve `cambian`, los ids que cambian de capítulo, y `fila`, los ids del
+ * capítulo de destino ya en su orden nuevo.
+ */
+export function alFinalDelCapitulo(rubros, marcados, destino) {
+  const van = new Set(marcados);
+  const enOrden = (a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0);
+  const llegan = rubros.filter(i => van.has(i.id)).sort(enOrden);
+  const estaban = rubros.filter(i => i.capitulo === destino && !van.has(i.id)).sort(enOrden);
+  return {
+    cambian: llegan.filter(i => i.capitulo !== destino).map(i => i.id),
+    fila: [...estaban, ...llegan].map(i => i.id),
+  };
+}
+
+// ── BORRAR UN CAPÍTULO ENTERO ──
+
+/**
+ * Lo que pasa al borrar un capítulo con todo lo suyo (Hernán, 1/12/2026:
+ * «borrar un capítulo entero sin tener que borrar los rubros antes… con un
+ * botón de confirmación»). La confirmación la pide la pantalla; acá está la
+ * cuenta, sin base de datos.
+ *
+ * Devuelve `seBorran`, los ids de los rubros de ese capítulo; `capitulos`,
+ * los que quedan, en su orden y numerados 1, 2, 3… sin hueco; y `rubros`, los
+ * de los demás capítulos, sin tocar ninguno.
+ */
+export function sinElCapitulo(capitulos, rubros, nombre) {
+  return {
+    seBorran: rubros.filter(i => i.capitulo === nombre).map(i => i.id),
+    capitulos: capitulos.filter(c => c.nombre !== nombre).map((c, i) => ({ ...c, orden: i + 1 })),
+    rubros: rubros.filter(i => i.capitulo !== nombre),
+  };
+}
+
 // ── LAS HOJAS DEL EXCEL, COMO BLOQUES ──
 //
 // Un presupuesto que vino de un libro de varias hojas se trabaja igual que el

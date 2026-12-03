@@ -547,7 +547,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
     // pedido que puede ser el de esta factura y no es seguro cuál, no se
     // guarda hasta que alguien diga cuál es, o que no es de ninguno.
     if (delPedido.falta) {
-      setError("Hay un pedido de Compras que puede ser el de esta factura. Elegilo arriba, o marcá que es un documento suelto.");
+      setError("Hay un pedido de Órdenes de compra que puede ser el de esta factura. Elegilo arriba, o marcá que es un documento suelto.");
       return;
     }
     // Al guardar se revisa otra vez, con lo escrito ahora: la revisión del
@@ -985,7 +985,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       {!form.archivo_url && papelesCompra.length > 0 && (
         <div style={{ background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: 12, marginBottom: 14 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: colors.ink, marginBottom: 6 }}>
-            Esta factura entró desde Compras y allá tiene {papelesCompra.length === 1 ? "un papel" : `${papelesCompra.length} papeles`}. ¿Cuál es el documento?
+            Esta factura entró desde Órdenes de compra y allá tiene {papelesCompra.length === 1 ? "un papel" : `${papelesCompra.length} papeles`}. ¿Cuál es el documento?
           </div>
           <div style={{ display: "grid", gap: 5 }}>
             {papelesCompra.map(a => (

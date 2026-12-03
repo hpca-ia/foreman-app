@@ -290,3 +290,25 @@ input[type="number"]::-webkit-inner-spin-button,
 @media (hover: none) {
   .tubo-flechas { opacity: 1; }
 }
+
+/* Presupuesto: la barra de los rubros marcados para mover. Abajo y siempre a
+   la vista; en el teléfono, arriba de la barra de módulos. */
+.barra-de-marcados { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 768px) {
+  .barra-de-marcados { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Presupuesto: la calculadora flotante. Abajo a la derecha; en el teléfono,
+   arriba de la barra de módulos. Con la barra de los rubros marcados a la
+   vista sube, para no taparse entre las dos. */
+.calculadora-flotante { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.calculadora-flotante.calculadora-subida { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 768px) {
+  .calculadora-flotante { right: 12px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  .calculadora-flotante.calculadora-subida { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+}
+/* En el teléfono la barra de los marcados no entra en un renglón y ocupa dos. */
+@media (max-width: 700px) {
+  .calculadora-flotante.calculadora-subida { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
+}
+@media print { .calculadora-flotante { display: none; } }

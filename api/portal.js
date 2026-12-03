@@ -9,6 +9,8 @@ import { listaDelCliente, loDelCliente, respuestaDelCliente, correoDeLaRespuesta
 import { paraElCliente as sinReaperturas } from "./_reaperturaDelLibro.js";
 import { presupuestosDelCliente, respuestaDelPresupuesto, correoDeLaRespuestaDelPresupuesto } from "./_presupuestoCompartido.js";
 import { conAviso } from "./_errores.js";
+import { vistoVigente } from "./_vistoVigente.js";
+import { anticipoDe, notaDelAnticipo } from "./_anticipo.js";
 
 // El portal del cliente. Única puerta, y no tiene login.
 //
@@ -686,11 +688,14 @@ async function aprobacionDeTarea(token) {
 async function tareaParaAprobar(req, res, tarea) {
   const compra = tarea.compra_id
     ? (await json(await rest(`compras_solicitudes?id=eq.${tarea.compra_id}&select=*`)))[0] || null : null;
-  const [quien, lead, historial, adjuntos] = await Promise.all([
+  // LOS RENGLONES de cada cotización (migración 208), para verlos antes de
+  // decidir. Sin la 208 la consulta vuelve vacía y la página sale como antes.
+  const [quien, lead, historial, adjuntos, renglones] = await Promise.all([
     tarea.assignee_id ? json(await rest(`usuarios?id=eq.${tarea.assignee_id}&select=nombre,rol`)) : [],
     compra?.lead_id ? json(await rest(`leads?id=eq.${compra.lead_id}&select=nombre`)) : [],
     compra ? json(await rest(`compras_historial?solicitud_id=eq.${compra.id}&select=estado_nuevo,usuario_nombre,comentario,created_at&order=created_at`)) : [],
-    compra ? json(await rest(`compras_adjuntos?solicitud_id=eq.${compra.id}&select=id,nombre,tipo,storage_path&order=created_at`)) : [],
+    compra ? json(await rest(`compras_adjuntos?solicitud_id=eq.${compra.id}&select=id,nombre,tipo,storage_path,proveedor,monto&order=created_at`)) : [],
+    compra ? json(await rest(`compras_items?solicitud_id=eq.${compra.id}&select=id,adjunto_id,orden,descripcion,cantidad,unidad,unitario,monto,aprobado&order=adjunto_id,orden`)) : [],
   ]);
 
   // Los respaldos, con enlace temporal: la proforma se mira antes de aprobar,
@@ -708,6 +713,10 @@ async function tareaParaAprobar(req, res, tarea) {
     yo: { nombre: quien?.[0]?.nombre || null, rol: quien?.[0]?.rol || null },
     historial: (historial || []).filter(h => h.comentario),
     adjuntos: (adjuntos || []).map(a => ({ ...a, url: urls[a.storage_path] || null })),
+    renglones: Array.isArray(renglones) ? renglones : [],
+    // ¿El pedido sigue esperando ESTE visto? Si ya se decidió en FOREMAN, o hay
+    // un pedido de visto más nuevo, la página lo dice y no ofrece los botones.
+    vigente: vistoVigente(compra, tarea),
   });
 }
 
@@ -726,6 +735,14 @@ async function decidirAprobacion(req, res, tarea) {
   if (!aprueba && !limpio) return res.status(400).json({ error: "Para devolverla hay que decir qué falta." });
   if (["aprobada", "devuelta"].includes(tarea.aprobacion_estado)) {
     return res.status(200).json({ ok: true, ya: tarea.aprobacion_estado });
+  }
+
+  // LA LLAVE VALE MIENTRAS EL PEDIDO SIGA ESPERANDO ESTE VISTO (_vistoVigente.js).
+  // Se mira antes de escribir nada: ni la tarea ni el pedido se tocan.
+  let compra = null;
+  if (tarea.compra_id && !tarea.orden_cambio_id) {
+    compra = (await json(await rest(`compras_solicitudes?id=eq.${tarea.compra_id}&select=*`)))[0] || null;
+    if (!vistoVigente(compra, tarea)) return res.status(200).json({ ok: true, ya: "en_foreman", estado: compra.estado });
   }
 
   const quien = tarea.assignee_id
@@ -776,14 +793,17 @@ async function decidirAprobacion(req, res, tarea) {
   if (!tarea.compra_id) return res.status(200).json({ ok: true });
 
   // ── LA COMPRA AVANZA ──────────────────────────────────────────────────────
-  const compras = await json(await rest(`compras_solicitudes?id=eq.${tarea.compra_id}&select=*`));
-  const compra = compras?.[0];
   if (!compra) return res.status(200).json({ ok: true });
 
   const estado = aprueba ? "aprobada" : "requiere_info";
   const paraQuien = aprueba ? tarea.aprob_ok_para : (tarea.aprob_no_para || compra.solicitante_id);
   // Con el número de la compra adelante, igual que en la pantalla (src/modules/compras/devueltas.js).
   const titulo = aprueba ? `Comprar N° ${compra.id}: ${compra.descripcion}` : `Completar la solicitud N° ${compra.id}: ${compra.descripcion}`;
+  // EL ANTICIPO que venía en el pedido (migración 209) se aprueba con él: queda
+  // dicho en el historial y le llega a quien compra. El porcentaje se pasa a
+  // plata solo si el pedido tiene su monto acordado; si no, se dice el
+  // porcentaje y la cuenta se ve en FOREMAN, sobre la cotización.
+  const delAnticipo = aprueba ? notaDelAnticipo(anticipoDe(compra, compra.monto)) : "";
 
   let nueva = null;
   if (paraQuien) {
@@ -812,13 +832,13 @@ async function decidirAprobacion(req, res, tarea) {
     body: JSON.stringify({
       solicitud_id: compra.id, estado_anterior: compra.estado, estado_nuevo: estado,
       usuario_id: quien?.id ?? null, usuario_nombre: quien?.nombre || null,
-      comentario: limpio ? `${limpio} (desde el correo)` : "Aprobada desde el correo",
+      comentario: [limpio ? `${limpio} (desde el correo)` : "Aprobada desde el correo", delAnticipo].filter(Boolean).join(" — "),
     }),
   }).catch(() => {});
 
   // Y AL QUE SIGUE SE LE AVISA. Sin esto la compra queda aprobada y nadie la
   // compra: la tarea aparece en un tablero que esa persona abre mañana.
-  await avisarAlQueSigue(nueva, compra, { aprueba, nota: limpio, quien });
+  await avisarAlQueSigue(nueva, compra, { aprueba, nota: [limpio, delAnticipo].filter(Boolean).join(" — ") || null, quien });
 
   return res.status(200).json({ ok: true, estado });
 }

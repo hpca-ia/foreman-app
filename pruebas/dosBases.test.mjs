@@ -179,7 +179,7 @@ test("la franja dice cuál es, con su color, su nombre y su ícono", () => {
 const PROD_REF = "qxoincfvscvbqvoxamdi", ADMIN_REF = BASES.admin.ref, CDE_REF = "abcdefghijklmnopqrst";
 const con = ref => `postgresql://postgres.${ref}:clave@aws.pooler.supabase.com:5432/postgres`;
 
-function escenario({ admin = {}, cde = {}, refCde = CDE_REF, hay = "ninguna", falla = "" } = {}) {
+function escenario({ admin = {}, cde = {}, refCde = CDE_REF, anotado = "", falla = "" } = {}) {
   const d = mkdtempSync(join(tmpdir(), "dos-bases-"));
   const A = join(d, "foreman-app"), C = join(d, "foreman-cde"), B = join(d, "bin"), L = join(d, "libpq", "bin");
   for (const x of [A, C, B, L]) mkdirSync(x, { recursive: true });
@@ -202,7 +202,7 @@ function escenario({ admin = {}, cde = {}, refCde = CDE_REF, hay = "ninguna", fa
 for a in "$@"; do f="$s"; s="$a"; [ "$f" = "-f" ] && archivo="$a"; done
 if [ -n "$archivo" ]; then echo "ESCRIBE $b" >> "${registro}"; cp "$archivo" "${sql}"; ${falla === "carga" ? 'echo "ERROR: x" >&2; exit 3' : 'echo "NOTICE: CONTACTOS total: 1 filas"'}; exit 0; fi
 echo "lee $b" >> "${registro}"
-case "$*" in *"'ninguna'"*foreman_migraciones*) echo "${hay}";; *foreman_migraciones*) echo "";; *) echo "tasks=5";; esac`);
+case "$*" in *obj_description*) echo "${anotado}";; *) echo "tasks=5";; esac`);
   return {
     correr: (...args) => {
       const r = spawnSync("bash", [join(A, "scripts", "refrescar-base.sh"), ...args], { cwd: A, encoding: "utf8", env: { PATH: `${B}:${process.env.PATH}`, TMPDIR: d, HOME: d } });
@@ -232,23 +232,29 @@ test("refrescar-pruebas escribe solo en foreman-pruebas y no corre nada del CDE"
   assert.equal(r.codigo, 0, r.dijo);
   assert.deepEqual(escribio(r), ["ADMIN"]);
   assert.doesNotMatch(r.registro, /CDE|npm/);
-  assert.match(r.sql, /lock table public\.foreman_migraciones/);
+  assert.match(r.registro, /^pg_dump PROD\n/, "no pregunta nada antes de copiar: ya no se niega por lo del CDE");
+  assert.match(r.sql, /comment on table public\.foreman_migraciones is 'REFRESCO \d\d\/\d\d\/\d{4} a las \d\d:\d\d';/);
+  assert.match(r.dijo, /tiene los datos del \d\d\/\d\d\/\d{4} a las \d\d:\d\d\./);
   assert.match(r.sql, /contactos_propios/);
   assert.doesNotMatch(r.sql, /storage\.buckets/);
 }));
 
-test("si en la base de ADMIN quedó algo del CDE, no la toca, salvo con --sacar-cde", () => {
-  probar({ hay: "500, 501" }, e => {
-    const r = e.correr("admin");
-    assert.equal(r.codigo, 1);
-    assert.match(r.dijo, /migraciones 500, 501/);
-    assert.deepEqual(escribio(r), []);
-    assert.doesNotMatch(r.registro, /pg_dump/);
-  });
-  probar({ hay: "500, 501" }, e => {
-    const r = e.correr("admin", "--sacar-cde");
+// Hernán, 3/12/2026: «refrescar solo cuando yo lo pida o una vez al día como
+// máximo». Para saber de cuándo son los datos sin refrescar.
+test("--cuando dice de cuándo son los datos de esa base y no escribe ni lee producción", () => {
+  for (const [cual, base] of [["admin", "ADMIN"], ["cde", "CDE"]]) {
+    probar({ anotado: "03/12/2026 a las 09:40" }, e => {
+      const r = e.correr(cual, "--cuando");
+      assert.equal(r.codigo, 0, r.dijo);
+      assert.match(r.dijo, /tiene los datos del 03\/12\/2026 a las 09:40\./);
+      assert.equal(r.registro, `lee ${base}\n`, "una sola lectura, en su base");
+    });
+  }
+  probar({}, e => {
+    const r = e.correr("admin", "--cuando");
     assert.equal(r.codigo, 0, r.dijo);
-    assert.deepEqual(escribio(r), ["ADMIN"]);
+    assert.match(r.dijo, /no tiene anotado de cuándo son sus datos/);
+    assert.deepEqual(escribio(r), []);
   });
 });
 
@@ -264,6 +270,8 @@ test("con una conexión cruzada, de producción o que falta, no lee ni escribe n
     [{ admin: { DATABASE_URL: con(ADMIN_REF) } }, "cde"],
     [{ refCde: "" }, "cde"],
     [{}, "cde", "--sacar-cde"],
+    [{}, "admin", "--sacar-cde"],
+    [{ admin: { DATABASE_URL_PRUEBAS: con(CDE_REF) } }, "admin", "--cuando"],
     [{}, "otra"],
     [{}],
   ];

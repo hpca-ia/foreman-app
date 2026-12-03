@@ -132,7 +132,7 @@ test("la factura del control: el pedido se reconoce al cargarla, no se guarda co
   const c = codigoDe("../src/modules/controlObra/ModalFactura.jsx");
   assert.match(c, /pedidosParaEnganchar\(obra\?\.id, obra\?\.lead_id\)\s+\.then\(r => \{ if \(vivo\) \{ setPedidos\(r\.pedidos\); setAdjuntosDePedidos\(r\.adjuntos\); \} \}\)/);
   assert.match(c, /const delPedido = editando \? \{ pedidoId: null, solo: false, falta: false \}\s+: queHacerConElPedido\(pedidoDelDocumento\(/);
-  assert.match(c, /if \(delPedido\.falta\) \{\s+setError\("Hay un pedido de Compras que puede ser el de esta factura\. Elegilo arriba, o marcá que es un documento suelto\."\);\s+return;/);
+  assert.match(c, /if \(delPedido\.falta\) \{\s+setError\("Hay un pedido de Órdenes de compra que puede ser el de esta factura\. Elegilo arriba, o marcá que es un documento suelto\."\);\s+return;/);
   // Antes de escribir nada: la pregunta va antes que la revisión de duplicados y que el guardado.
   assert.ok(c.indexOf("if (delPedido.falta)") < c.indexOf("d = await buscarDuplicados({"));
   // El pedido pasa a «comprada» y se le avisa a quien lo pidió, igual que desde Alertas y desde Compras.
@@ -150,7 +150,7 @@ test("caja chica: lo mismo, y el recuadro solo aparece cuando hay un pedido que 
   // Corregir un gasto no vuelve a preguntar, y una devolución no es la compra de ningún pedido.
   assert.match(c, /if \(subVista !== "gasto" \|\| !obraDeLaCaja \|\| corrigiendoId\) \{ setPedidosObra\(\{ pedidos: \[\], adjuntos: \[\] \}\); return; \}/);
   assert.match(c, /total: gastoForm\.tipo === "nota_credito" \|\| Number\(gastoForm\.monto\) < 0 \? 0 : Number\(gastoForm\.monto\) \|\| 0,/);
-  assert.match(c, /if \(delPedido\.falta\) \{\s+setNovaError\("Hay un pedido de Compras que puede ser el de este gasto\./);
+  assert.match(c, /if \(delPedido\.falta\) \{\s+setNovaError\("Hay un pedido de Órdenes de compra que puede ser el de este gasto\./);
   assert.match(c, /if \(delPedido\.pedidoId != null && !devuelve\) \{/);
   assert.match(c, /await engancharYPonerAlDia\(pedido, \{ id:facturaObra\.id, obra_id:cajaActiva\.obra_id, total:monto,/);
   // Se engancha después de los rubros: si quien cargó no eligió ninguno, el gasto toma el del pedido.

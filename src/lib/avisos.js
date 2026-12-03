@@ -81,7 +81,7 @@ export function avisosDelTablero({ pipeline = [], compras = [], devueltas = 0, o
 
   if (compras.length) {
     lista.push({
-      clave: "compras", modulo: "Compras", vista: "compras", tono: devueltas ? "atencion" : "normal", cuenta: compras.length,
+      clave: "compras", modulo: "Órdenes de compra", vista: "compras", tono: devueltas ? "atencion" : "normal", cuenta: compras.length,
       texto: compras.length === 1 ? "compra espera por vos" : "compras esperan por vos",
       // Cuántas volvieron después de aprobadas: sin esto, el que aprueba ve
       // «sigue pendiente» y entiende que devolverla no hizo nada.

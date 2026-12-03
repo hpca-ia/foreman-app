@@ -4,6 +4,10 @@
 #   npm run refrescar-pruebas   la de ADMIN, foreman-pruebas
 #   npm run refrescar-cde       la del CDE, foreman-cde; al final vuelve a
 #                               correr las migraciones del CDE (500 en adelante)
+#   … -- --cuando               solo dice de cuándo son los datos de esa base
+#
+# NO SE CORRE ANTES DE CADA VISTA PREVIA (Hernán, 3/12/2026: «refrescar solo
+# cuando yo lo pida o una vez al día como máximo»). Son unos 7 minutos.
 #
 # Cada comando escribe en UNA sola base y no toca la otra (Hernán, 1/12/2026:
 # «quiero que los dos trabajen en paralelo, de forma independiente»).
@@ -36,7 +40,7 @@ case "$CUAL" in
   cde) REF="$REF_CDE"; OTRA="$REF_ADMIN"; NOMBRE="foreman-cde (CDE)" ;;
   *) echo "Usá: npm run refrescar-pruebas  ·  o  npm run refrescar-cde"; exit 1 ;;
 esac
-[[ -z "$OPCION" || ( "$CUAL" == "admin" && "$OPCION" == "--sacar-cde" ) ]] || { echo "No conozco la opción «$OPCION». No hago nada."; exit 1; }
+[[ -z "$OPCION" || "$OPCION" == "--cuando" ]] || { echo "No conozco la opción «$OPCION». No hago nada."; exit 1; }
 [[ -n "$REF" ]] || { echo "La base $NOMBRE todavía no existe. No hago nada."; exit 1; }
 
 command -v brew >/dev/null || { echo "Falta Homebrew (y con él, brew install libpq)."; exit 1; }
@@ -63,23 +67,22 @@ fi
 [[ "$TEST" != *"$REF_PRODUCCION"* ]] || { echo "El destino apunta a producción. No hago nada."; exit 1; }
 [[ -z "$OTRA" || "$TEST" != *"$OTRA"* ]] || { echo "El destino es la otra base de pruebas. No hago nada."; exit 1; }
 
-# EN LA BASE DE ADMIN NO VA NADA DEL CDE (Hernán, 1/12/2026). Sus migraciones
-# van desde la 500, y vaciar la base las borraría con sus datos. Si hay alguna
-# que producción todavía no tiene, no se hace nada: quedó de cuando la base era
-# una sola, o alguien la corrió en la que no era. Se mira acá, para no esperar,
-# y otra vez adentro de la transacción, porque la copia tarda. Con el sí de
-# Hernán se sacan así:  npm run refrescar-pruebas -- --sacar-cde
-CUIDAR_CDE=no
-SIN_PUBLICAR=""
-if [[ "$CUAL" == "admin" && "$OPCION" != "--sacar-cde" ]]; then
-  CUIDAR_CDE=si
-  DEL_CDE="version::text ~ '^[0-9]+$' and version::numeric >= 500"
-  PUBLICADAS="$("$P/psql" "$PROD" -Atc "set default_transaction_read_only = on; select coalesce(string_agg(version::text, ','), '') from public.foreman_migraciones where $DEL_CDE" | tail -1)"
-  [[ "$PUBLICADAS" =~ ^[0-9,]*$ ]] || { echo "No entendí qué migraciones del CDE tiene producción. No hago nada."; exit 1; }
-  SIN_PUBLICAR="from public.foreman_migraciones where $DEL_CDE and version::text <> all (string_to_array('$PUBLICADAS', ','))"
-  HAY="$("$P/psql" "$TEST" -v ON_ERROR_STOP=1 -Atc "select coalesce(string_agg(version::text, ', ' order by version::text), 'ninguna') $SIN_PUBLICAR")"
-  [[ "$HAY" == "ninguna" ]] || { echo "En la base de ADMIN hay trabajo del CDE sin publicar (migraciones $HAY). No hago nada: el refresco lo borraría."; exit 1; }
+# DE CUÁNDO SON LOS DATOS. Cada refresco lo deja anotado en la misma base, como
+# comentario de la tabla de migraciones: así lo sabe cualquier chat, lo haya
+# corrido quien lo haya corrido. No es una fila: no cambia ninguna cuenta.
+ANOTADO="select coalesce(substring(obj_description('public.foreman_migraciones'::regclass) from 'REFRESCO (.*)'), '')"
+if [[ "$OPCION" == "--cuando" ]]; then
+  DESDE="$("$P/psql" "$TEST" -Atc "$ANOTADO" 2>/dev/null || true)"
+  if [[ -n "$DESDE" ]]; then echo "$NOMBRE tiene los datos del $DESDE."
+  else echo "$NOMBRE no tiene anotado de cuándo son sus datos: se refrescó antes del 3/12/2026."; fi
+  exit 0
 fi
+
+# EN LA BASE DE ADMIN NO QUEDA NADA DEL CDE. Hasta el 3/12/2026 este comando se
+# negaba si encontraba ahí migraciones del CDE (desde la 500), para no
+# borrarlas. Desde que el CDE tiene su base, foreman-cde, ya no hay qué cuidar
+# (Hernán, 3/12/2026: «foreman-pruebas queda solo para ADMIN… el refresco de
+# uno nunca toca al otro»): la base queda igual a producción.
 
 TMP="$(mktemp -d)"
 INICIO=$(date +%s)
@@ -89,17 +92,8 @@ trap 'rm -rf "$TMP"' EXIT
 
 echo "Refrescando $NOMBRE. La otra base no se toca."
 echo "1) Leyendo producción (solo lectura)…"
+LEIDO="$(date '+%d/%m/%Y a las %H:%M')"
 {
-  if [[ "$CUIDAR_CDE" == "si" ]]; then cat <<SQL
-do \$\$ declare hay text; begin
-  lock table public.foreman_migraciones in access exclusive mode;
-  select string_agg(version::text, ', ' order by version::text) into hay $SIN_PUBLICAR;
-  if hay is not null then
-    raise exception 'El CDE corrió migraciones mientras se copiaba (%). No se tocó nada.', hay;
-  end if;
-end \$\$;
-SQL
-  fi
   # Vaciar public: tablas, secuencias y funciones. El esquema, sus permisos y
   # los depósitos de archivos quedan.
   cat <<'SQL'
@@ -126,6 +120,8 @@ SQL
   if [[ "$CUAL" == "cde" ]]; then cat "$AQUI/depositos-de-prueba.sql"; fi
   # Las tablas nuevas vuelven a avisar en vivo.
   echo "alter publication supabase_realtime add table public.tasks, public.comments;"
+  # De cuándo son estos datos: la hora en que se leyó producción.
+  echo "comment on table public.foreman_migraciones is 'REFRESCO $LEIDO';"
 } > "$TODO"
 
 echo "2) Vaciando y llenando $NOMBRE, todo junto o nada…"
@@ -159,4 +155,4 @@ if [[ "$CUAL" == "cde" ]]; then
   (cd "$CDE" && DATABASE_URL="$TEST" npm run -s cde-en-pruebas) \
     || { echo "La copia quedó bien, pero las migraciones del CDE fallaron. Con eso arreglado: npm run cde-en-pruebas, en la carpeta de CDE."; exit 1; }
 fi
-echo "Listo en $(( $(date +%s) - INICIO )) segundos. $NOMBRE tiene los datos de las $(date +%H:%M)."
+echo "Listo en $(( $(date +%s) - INICIO )) segundos. $NOMBRE tiene los datos del $LEIDO."

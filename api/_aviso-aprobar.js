@@ -20,6 +20,7 @@
 import { randomUUID } from "crypto";
 import { rest, SUPABASE_URL, configurado, sesionValida, llaveSecreta } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
+import { anticipoDe, anticipoEnPalabras } from "./_anticipo.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const uno = async (tabla, consulta) => (await json(await rest(`${tabla}?${consulta}`)))[0] || null;
@@ -147,6 +148,7 @@ export default async function handler(req, res) {
           ${fila("Para qué", esc(compra?.justificacion))}
           ${fila("Dónde va", esc(compra?.destino || compra?.capitulo))}
           ${fila("Monto estimado", compra?.monto_estimado ? `<strong>${plata(compra.monto_estimado)}</strong>` : "")}
+          ${fila("Al comprar se paga", compra && anticipoDe(compra, compra.monto) ? `un anticipo: <strong>${esc(anticipoEnPalabras(anticipoDe(compra, compra.monto)))}</strong>` : "")}
           ${fila("La pidió", esc(pidio))}
           ${fila("Se necesita para", compra?.necesita_para ? dia(compra.necesita_para) : (tarea.due_date ? dia(tarea.due_date) : ""))}
           ${fila("Proyecto", esc(obra))}
