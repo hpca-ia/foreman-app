@@ -113,7 +113,7 @@ Mientras más seguido, menos choques.
 
 - Nunca se suben a GitHub: git las ignora.
 - En ADMIN, `.env.local` tiene dos conexiones: `DATABASE_URL` es **producción**, y `DATABASE_URL_PRUEBAS` es foreman-pruebas.
-- En CDE, `.env.local` tiene solo la de **foreman-cde**, nunca la de producción ni la de ADMIN.
+- En CDE, `.env.local` tiene solo la de **foreman-cde**, nunca la de producción ni la de ADMIN. La guarda Hernán con `npm run conexion-cde`, en la carpeta de ADMIN: pide la contraseña y la llave sin mostrarlas, prueba que entren y escribe solo ese archivo.
 - **Las migraciones se corren primero en la base de pruebas de ese chat**, para probar el cambio. En **producción** se corren solo desde ADMIN, cuando el cambio ya se probó y Hernán lo pide.
 
 ## Si algo sale mal

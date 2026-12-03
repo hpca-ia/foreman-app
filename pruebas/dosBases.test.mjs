@@ -300,3 +300,33 @@ test("los comandos: cada uno con su base, y migrar-pruebas no puede ir a producc
   const seguro = m.indexOf('[[ "$URL" == *"postgres.$REF_ADMIN:"* && "$URL" != *"$REF_PRODUCCION"* ]]');
   assert.ok(seguro > 0 && seguro < m.indexOf("exec node"));
 });
+
+// ── Guardar la conexión del CDE sin que la clave pase por el chat ─────────
+test("conexion-cde: escribe solo la conexión de foreman-cde, y no acepta la llave secreta", async () => {
+  const { refDelCde, carpetaDelCde, llaveMala, archivoNuevo } = await import("../scripts/conexion-cde.mjs");
+  const ref = refDelCde(codigo("../scripts/bases.sh"));
+  assert.equal(ref, BASES.cde.ref);
+  assert.equal(carpetaDelCde("worktree /a/foreman-app\nbranch refs/heads/main\n\nworktree /a/foreman-cde\nbranch refs/heads/cde\n"), "/a/foreman-cde");
+  assert.equal(carpetaDelCde("worktree /a/foreman-app\nbranch refs/heads/main\n"), null, "sin carpeta de CDE no escribe en la de ADMIN");
+  assert.match(llaveMala("sb_secret_abc"), /SECRETA/);
+  assert.match(llaveMala("cualquier cosa"), /publishable/);
+  assert.match(llaveMala(""), /No pegaste/);
+  assert.equal(llaveMala("sb_publishable_Abc-12_x"), null);
+  const antes = `# nota\nOTRA=1\nDATABASE_URL=postgresql://postgres.${BASES.admin.ref}:vieja@x/postgres\nREACT_APP_SUPABASE_URL=https://${BASES.admin.ref}.supabase.co\nREACT_APP_SUPABASE_KEY=sb_publishable_vieja\n`;
+  const nuevo = archivoNuevo(antes, { ref, clave: "a b/c@d'e", llave: "sb_publishable_nueva" });
+  assert.doesNotMatch(nuevo, new RegExp(BASES.admin.ref), "no queda nada de la base de ADMIN");
+  assert.doesNotMatch(nuevo, /qxoincfvscvbqvoxamdi|vieja/);
+  assert.match(nuevo, /^# nota\nOTRA=1\n/, "lo demás se conserva");
+  assert.match(nuevo, new RegExp(`^DATABASE_URL=postgresql://postgres\\.${ref}:a%20b%2Fc%40d'e@aws-1-us-west-2\\.pooler\\.supabase\\.com:5432/postgres$`, "m"));
+  assert.match(nuevo, new RegExp(`^REACT_APP_SUPABASE_URL=https://${ref}\\.supabase\\.co$`, "m"));
+  assert.match(nuevo, /^REACT_APP_SUPABASE_KEY=sb_publishable_nueva$/m);
+  for (const n of ["DATABASE_URL", "REACT_APP_SUPABASE_URL", "REACT_APP_SUPABASE_KEY"]) {
+    assert.equal(nuevo.split("\n").filter(l => l.startsWith(n + "=")).length, 1, n);
+  }
+  // Prueba la contraseña antes de escribir, y el archivo que escribe es el de la carpeta de CDE.
+  const fuente = codigo("../scripts/conexion-cde.mjs");
+  assert.ok(fuente.indexOf("await cliente.connect()") < fuente.indexOf("writeFileSync(archivo"));
+  assert.match(fuente, /const archivo = join\(carpeta, "\.env\.local"\);/);
+  assert.doesNotMatch(fuente, /qxoincfvscvbqvoxamdi|kmjvowggbuvukzskyopz/);
+  assert.equal(JSON.parse(codigo("../package.json")).scripts["conexion-cde"], "node scripts/conexion-cde.mjs");
+});
