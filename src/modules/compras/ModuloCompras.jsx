@@ -3,7 +3,8 @@ import { Plus, ShoppingCart, AlertTriangle, FileText } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
-import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras } from "./compras";
+import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras, decisionesDeLasCompras } from "./compras";
+import { decisionEnPalabras } from "./cuandoSeDecidio.js";
 import { enQueEsta } from "./enQueEsta.js";
 import { montoDelVisto } from "./montoDelVisto.js";
 import { numeroDeCompra, numeroBuscado, leTocaReactivarla } from "./devueltas.js";
@@ -64,6 +65,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // Lo pagado de cada orden con visto, según el control de obra o el pedido.
   // Mientras no llega es null, y la fila no dice nada del pago: no se adivina.
   const [pagos, setPagos] = useState(null);
+  // Cuándo se aprobó, se devolvió o se anuló cada una, y quién.
+  const [decisiones, setDecisiones] = useState({});
   // La traza de cada orden: su TR, y la caja y la planilla de su factura.
   const [trazas, setTrazas] = useState({});
   const [unidas, setUnidas] = useState({});
@@ -100,6 +103,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     abiertosDe(ids).then(setPendientes, () => {});
     papelesDelControl((s || []).map(x => x.factura_id)).then(setPapeles, () => {});
     pagadoDeLasCompras(s || []).then(setPagos, () => setPagos({}));
+    decisionesDeLasCompras(s || []).then(setDecisiones, () => {});
     trazasDeCompras(s || []).then(setTrazas, () => {});
     trUnidas().then(setUnidas, () => {});
     setSinTablas(falta);
@@ -427,6 +431,13 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                       {/* A quién espera. La devuelta que ya tiene su cotización nueva espera a quien da el visto, no a quien la pidió. */}
                       {e.quien && !s.pagado_at && <span style={{ color: colors.muted, fontWeight: 400 }}> · {conNueva.has(s.id) ? "quien da el visto" : e.quien}</span>}
                     </>
+                  )}
+                  {/* CUÁNDO SE APROBÓ, SE DEVOLVIÓ O SE ANULÓ, y quién (Hernán,
+                      3/12/2026). Si la fecha no está escrita, no se dice nada. */}
+                  {decisionEnPalabras(decisiones[s.id]) && (
+                    <div className="cuando-se-decidio" style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>
+                      {decisionEnPalabras(decisiones[s.id])}
+                    </div>
                   )}
                   {/* Devuelta, pero ya llegó la cotización que se pidió y nadie la reenvió. */}
                   {tienePendiente(s) && (
