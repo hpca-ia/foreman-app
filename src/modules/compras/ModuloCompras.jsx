@@ -380,9 +380,11 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                     columna quedaba vacía en toda la lista y había que abrir uno
                     por uno para saber de cuánta plata se estaba hablando.
 
-                    El estimado se muestra igual, en gris y con una "e": es un
-                    número menos firme, pero un número. Esconderlo no lo hace
-                    más exacto, solo lo hace invisible. */}
+                    El estimado se muestra igual, en gris y con la palabra
+                    «estimado»: es un número menos firme, pero un número.
+                    Esconderlo no lo hace más exacto, solo lo hace invisible.
+                    Antes llevaba una «e» sola, y no se entendía (Hernán,
+                    3/12/2026: «una "e" pequeña a un lado, ¿qué quiere decir?»). */}
                 <div style={{ textAlign: "right", fontSize: 12, whiteSpace: "nowrap" }}>
                   {(() => {
                     // EL DOCUMENTO LE GANA AL ESTIMADO. `monto` solo se
@@ -396,7 +398,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                     return (
                       <span style={{ color: firme ? colors.inkSoft : colors.muted }} title={`Monto: ${de}`}>
                         ${v.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        {firme ? "" : <span style={{ fontSize: 9.5, marginLeft: 2 }}>e</span>}
+                        {firme ? "" : <span className="monto-estimado" style={{ fontSize: 9.5, marginLeft: 3 }}>estimado</span>}
                       </span>
                     );
                   })()}

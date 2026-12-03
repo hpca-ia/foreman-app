@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { montoDelVisto } from "../modules/compras/montoDelVisto.js";
+import { anticipoDe, anticipoEnPalabras, plata as enPlata } from "../modules/compras/anticipo.js";
 
 // La aprobación, en el teléfono, para el que la tiene que dar.
 //
@@ -70,6 +71,8 @@ export default function AprobarCompra({ token, devolviendo = false }) {
   // El número del botón: lo que queda comprometido al aprobar, no el estimado de quien pidió.
   const seAprueba = montoDelVisto(compra, adjuntos);
   const yaHuboUnaParte = renglones.some(x => x.aprobado === false);
+  // El anticipo que viene en el pedido (migración 209): se aprueba con él. Para cambiarlo, en FOREMAN.
+  const anticipo = anticipoDe(compra, seAprueba?.monto ?? null);
 
   return (
     <div style={{ fontFamily: F, background: C.fondo, minHeight: "100vh", padding: "0 0 60px" }}>
@@ -125,6 +128,13 @@ export default function AprobarCompra({ token, devolviendo = false }) {
                   y no se compra nada mientras tanto.
                 </div>
               </div>
+              {anticipo && (
+                <div className="anticipo-del-visto" style={{ marginTop: 12, fontSize: 13.5, color: C.ink, lineHeight: 1.5 }}>
+                  Al comprar se paga un anticipo: <strong>{anticipoEnPalabras(anticipo)}</strong>.
+                  {anticipo.saldo != null ? ` El saldo, ${enPlata(anticipo.saldo)}, se paga después.` : " El saldo se paga después."}
+                  <span style={{ color: C.gris }}> Para cambiarlo, abrí el pedido en FOREMAN.</span>
+                </div>
+              )}
               <button onClick={() => responder(true)} disabled={enviando}
                 style={{ marginTop: 12, width: "100%", background: C.tinta, color: "#fff", border: "none",
                   borderRadius: 10, padding: "14px 16px", fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: F }}>

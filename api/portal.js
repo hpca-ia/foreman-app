@@ -10,6 +10,7 @@ import { paraElCliente as sinReaperturas } from "./_reaperturaDelLibro.js";
 import { presupuestosDelCliente, respuestaDelPresupuesto, correoDeLaRespuestaDelPresupuesto } from "./_presupuestoCompartido.js";
 import { conAviso } from "./_errores.js";
 import { vistoVigente } from "./_vistoVigente.js";
+import { anticipoDe, notaDelAnticipo } from "./_anticipo.js";
 
 // El portal del cliente. Única puerta, y no tiene login.
 //
@@ -798,6 +799,11 @@ async function decidirAprobacion(req, res, tarea) {
   const paraQuien = aprueba ? tarea.aprob_ok_para : (tarea.aprob_no_para || compra.solicitante_id);
   // Con el número de la compra adelante, igual que en la pantalla (src/modules/compras/devueltas.js).
   const titulo = aprueba ? `Comprar N° ${compra.id}: ${compra.descripcion}` : `Completar la solicitud N° ${compra.id}: ${compra.descripcion}`;
+  // EL ANTICIPO que venía en el pedido (migración 209) se aprueba con él: queda
+  // dicho en el historial y le llega a quien compra. El porcentaje se pasa a
+  // plata solo si el pedido tiene su monto acordado; si no, se dice el
+  // porcentaje y la cuenta se ve en FOREMAN, sobre la cotización.
+  const delAnticipo = aprueba ? notaDelAnticipo(anticipoDe(compra, compra.monto)) : "";
 
   let nueva = null;
   if (paraQuien) {
@@ -826,13 +832,13 @@ async function decidirAprobacion(req, res, tarea) {
     body: JSON.stringify({
       solicitud_id: compra.id, estado_anterior: compra.estado, estado_nuevo: estado,
       usuario_id: quien?.id ?? null, usuario_nombre: quien?.nombre || null,
-      comentario: limpio ? `${limpio} (desde el correo)` : "Aprobada desde el correo",
+      comentario: [limpio ? `${limpio} (desde el correo)` : "Aprobada desde el correo", delAnticipo].filter(Boolean).join(" — "),
     }),
   }).catch(() => {});
 
   // Y AL QUE SIGUE SE LE AVISA. Sin esto la compra queda aprobada y nadie la
   // compra: la tarea aparece en un tablero que esa persona abre mañana.
-  await avisarAlQueSigue(nueva, compra, { aprueba, nota: limpio, quien });
+  await avisarAlQueSigue(nueva, compra, { aprueba, nota: [limpio, delAnticipo].filter(Boolean).join(" — ") || null, quien });
 
   return res.status(200).json({ ok: true, estado });
 }

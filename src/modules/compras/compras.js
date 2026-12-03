@@ -166,6 +166,63 @@ export async function guardarSolicitud(id, datos) {
   return null;
 }
 
+// ── EL ANTICIPO DE LA ORDEN (migración 209) ─────────────────────────────
+//
+// Hernán, 3/12/2026: «la ODC solo aprueba un anticipo… [compras] debe saber
+// qué porcentaje o cantidad anticipar. Así queda atado también cuánto se debe
+// al proveedor». Las cuentas están en anticipo.js; acá va el ir y venir.
+//
+// SIN LA 209 NO SE ROMPE NADA: la pantalla pregunta primero si la base tiene
+// dónde guardarlo, y si no, no muestra el anticipo y todo sigue como antes.
+
+export const SIN_209 = "Falta correr la migración 209 en Supabase para guardar el anticipo de la compra.";
+
+let _hayAnticipo = null;
+/** ¿La base ya tiene dónde guardar el anticipo? Se pregunta una vez por sesión. */
+export async function hayAnticipoEnLaBase() {
+  if (_hayAnticipo != null) return _hayAnticipo;
+  const { error } = await supabase.from("compras_solicitudes").select("anticipo_pct,anticipo_monto").limit(1);
+  // Solo «esa columna no existe» es un no: un corte de red no decide nada.
+  if (error && !/column|schema cache|does not exist/i.test(error.message || "")) return false;
+  _hayAnticipo = !error;
+  return _hayAnticipo;
+}
+
+/** Dejar escrito el anticipo del pedido. @returns null o el error */
+export async function guardarAnticipo(id, campos) {
+  const { data, error } = await supabase.from("compras_solicitudes")
+    .update({ anticipo_pct: campos.anticipo_pct ?? null, anticipo_monto: campos.anticipo_monto ?? null })
+    .eq("id", id).select("id");
+  if (error) return /column|schema cache/i.test(error.message) ? SIN_209 : error.message;
+  if (!data?.length) return "No se pudo guardar el anticipo: la base no dejó tocar este pedido.";
+  return null;
+}
+
+/**
+ * Cuánto se pagó de esta compra, y quién lo dice.
+ *
+ * Con el documento en el control, mandan los pagos del control: son los que
+ * Proveedores resta para decir qué se debe. Si el documento es un anticipo que
+ * después se liquidó contra su factura, cuentan los pagos de los dos. Sin
+ * documento —un gasto de oficina, o una compra que todavía no entró al
+ * control— vale lo que dice el pedido.
+ *
+ * @returns { pagado, segun: "control" | "pedido", documento: { id, clase, total, numero } | null }
+ */
+export async function pagadoDeLaCompra(solicitud) {
+  const delPedido = { pagado: solicitud?.pagado_at ? Number(solicitud.pagado_monto) || 0 : 0, segun: "pedido", documento: null };
+  if (!solicitud?.factura_id) return delPedido;
+  const { data: f, error } = await supabase.from("obra_facturas")
+    .select("id,total,clase,numero_factura,facturada_con_id").eq("id", solicitud.factura_id).maybeSingle();
+  // El documento ya no está en el control: queda lo que dice el pedido.
+  if (error || !f) return delPedido;
+  const { data: pagos, error: e2 } = await supabase.from("obra_pagos")
+    .select("factura_id,monto").in("factura_id", [f.id, f.facturada_con_id].filter(Boolean));
+  if (e2) return delPedido;
+  const pagado = Math.round((pagos || []).reduce((t, x) => t + (Number(x.monto) || 0), 0) * 100) / 100;
+  return { pagado, segun: "control", documento: { id: f.id, clase: f.clase || "factura", total: Number(f.total) || 0, numero: f.numero_factura || null } };
+}
+
 /**
  * Guardar SOLO contra qué va la compra.
  *

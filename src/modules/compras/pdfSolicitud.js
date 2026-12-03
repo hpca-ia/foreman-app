@@ -5,6 +5,7 @@ import { logoParaPDF } from "../../lib/logos";
 import { logoEmpresa } from "../../lib/marca";
 import { medible, partirTexto, tandasDeRenglones } from "../../lib/textoDelPdf.js";
 import { montoDelVisto } from "./montoDelVisto.js";
+import { anticipoDe, anticipoEnPalabras } from "./anticipo.js";
 
 // La solicitud de compra en una hoja: lo que se lee para decidir.
 //
@@ -113,6 +114,15 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
     doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(...TINTA);
     doc.text(plata(seAprueba.monto), ANCHO - M - 5, y + 9.5, { align: "right" });
     y += 20;
+  }
+  // Y CUÁNTO DE ESO SE PAGA AL COMPRAR, si es un anticipo (migración 209).
+  const anticipo = anticipoDe(solicitud, seAprueba?.monto ?? null);
+  if (anticipo) {
+    // Sin el recuadro de arriba —no hay un monto cierto— la línea necesita su lugar.
+    if (!seAprueba) y += 5;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...TINTA);
+    doc.text(`Al comprar se paga un anticipo: ${anticipoEnPalabras(anticipo)}. El saldo se paga después.`, M, y - 3);
+    y += 4;
   }
 
   if (adjuntos.length) {

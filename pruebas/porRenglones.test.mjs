@@ -224,7 +224,8 @@ test("aprobar por renglones: primero el motivo, después la marca en cada rengl�
   const aprobar = p.slice(p.indexOf("const aprobar = () => hacer(async () => {"), p.indexOf("const devolver = () => hacer(async () => {"));
   assert.ok(aprobar.indexOf("faltaParaAprobar(cuenta, comentario)") < aprobar.indexOf("guardarSolicitud(viva.id, form)"));
   assert.ok(aprobar.indexOf("guardarDecisiones(renglonesEnJuego, fuera, currentUser)") < aprobar.indexOf(`moverA(viva, "aprobada"`));
-  assert.match(aprobar, /extra: \{ proforma_id: enJuego\.id, proveedor: enJuego\.proveedor \|\| viva\.proveedor \|\| null, monto: cuenta\.total \}/);
+  // Con el anticipo que se haya decidido al aprobar (migración 209), en el mismo movimiento.
+  assert.match(aprobar, /extra: \{ proforma_id: enJuego\.id, proveedor: enJuego\.proveedor \|\| viva\.proveedor \|\| null, monto: cuenta\.total, \.\.\.\(ant\?\.campos \|\| \{\}\) \}/);
   // Si aprobar falla, la marca no queda sobre un pedido que sigue esperando.
   assert.match(aprobar, /if \(m\.error\) \{ await borrarDecisiones\(viva\.id\); await cargarRenglones\(\); return m; \}/);
   assert.match(aprobar, /avisarAprobacionPorRenglones\(viva\.id, nota, currentUser\);/);
