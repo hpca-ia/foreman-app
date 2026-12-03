@@ -11,6 +11,7 @@ import { buscarDuplicados } from "../controlObra/duplicados";
 import { rubrosParaGastarDe } from "../controlObra/quitasDeOrdenes.js";
 import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { cotizacionesDesdeQueSeDevolvio } from "./devueltas.js";
+import { avisoDeCopiaVieja, yaTieneOtroDocumento, AVISO_YA_TIENE_DOCUMENTO, leadDeLaTarea } from "./copiaAlDia.js";
 
 // El flujo de una compra, de punta a punta.
 //
@@ -165,6 +166,73 @@ export async function guardarSolicitud(id, datos) {
   return null;
 }
 
+// ── EL ANTICIPO DE LA ORDEN (migración 209) ─────────────────────────────
+//
+// Hernán, 3/12/2026: «la ODC solo aprueba un anticipo… [compras] debe saber
+// qué porcentaje o cantidad anticipar. Así queda atado también cuánto se debe
+// al proveedor». Las cuentas están en anticipo.js; acá va el ir y venir.
+//
+// SIN LA 209 NO SE ROMPE NADA: la pantalla pregunta primero si la base tiene
+// dónde guardarlo, y si no, no muestra el anticipo y todo sigue como antes.
+
+export const SIN_209 = "Falta correr la migración 209 en Supabase para guardar el anticipo de la compra.";
+
+let _hayAnticipo = null;
+/**
+ * ¿La base ya tiene dónde guardar el anticipo? Se pregunta una vez por sesión.
+ *
+ * SE MIRA UN PEDIDO ENTERO, SIN NOMBRAR LAS COLUMNAS. Pedirlas por nombre en
+ * una base sin la 209 es un error de la base, y en el FOREMAN de verdad cada
+ * error de la base manda un aviso: saldría uno por cada persona que abre un
+ * pedido, hasta correr la migración. Así no hay error: la fila viene sin esas
+ * columnas y la respuesta es «todavía no».
+ *
+ * Sin ningún pedido a la vista no se sabe: se contesta que no y se vuelve a
+ * preguntar la próxima vez.
+ */
+export async function hayAnticipoEnLaBase() {
+  if (_hayAnticipo != null) return _hayAnticipo;
+  const { data, error } = await supabase.from("compras_solicitudes").select("*").limit(1);
+  if (error || !data?.length) return false;
+  _hayAnticipo = "anticipo_pct" in data[0] && "anticipo_monto" in data[0];
+  return _hayAnticipo;
+}
+
+/** Dejar escrito el anticipo del pedido. @returns null o el error */
+export async function guardarAnticipo(id, campos) {
+  const { data, error } = await supabase.from("compras_solicitudes")
+    .update({ anticipo_pct: campos.anticipo_pct ?? null, anticipo_monto: campos.anticipo_monto ?? null })
+    .eq("id", id).select("id");
+  if (error) return /column|schema cache/i.test(error.message) ? SIN_209 : error.message;
+  if (!data?.length) return "No se pudo guardar el anticipo: la base no dejó tocar este pedido.";
+  return null;
+}
+
+/**
+ * Cuánto se pagó de esta compra, y quién lo dice.
+ *
+ * Con el documento en el control, mandan los pagos del control: son los que
+ * Proveedores resta para decir qué se debe. Si el documento es un anticipo que
+ * después se liquidó contra su factura, cuentan los pagos de los dos. Sin
+ * documento —un gasto de oficina, o una compra que todavía no entró al
+ * control— vale lo que dice el pedido.
+ *
+ * @returns { pagado, segun: "control" | "pedido", documento: { id, clase, total, numero } | null }
+ */
+export async function pagadoDeLaCompra(solicitud) {
+  const delPedido = { pagado: solicitud?.pagado_at ? Number(solicitud.pagado_monto) || 0 : 0, segun: "pedido", documento: null };
+  if (!solicitud?.factura_id) return delPedido;
+  const { data: f, error } = await supabase.from("obra_facturas")
+    .select("id,total,clase,numero_factura,facturada_con_id").eq("id", solicitud.factura_id).maybeSingle();
+  // El documento ya no está en el control: queda lo que dice el pedido.
+  if (error || !f) return delPedido;
+  const { data: pagos, error: e2 } = await supabase.from("obra_pagos")
+    .select("factura_id,monto").in("factura_id", [f.id, f.facturada_con_id].filter(Boolean));
+  if (e2) return delPedido;
+  const pagado = Math.round((pagos || []).reduce((t, x) => t + (Number(x.monto) || 0), 0) * 100) / 100;
+  return { pagado, segun: "control", documento: { id: f.id, clase: f.clase || "factura", total: Number(f.total) || 0, numero: f.numero_factura || null } };
+}
+
 /**
  * Guardar SOLO contra qué va la compra.
  *
@@ -317,6 +385,22 @@ export async function comentarSolicitud(solicitud, { quien, texto }) {
 }
 
 /**
+ * Cómo está el pedido AHORA en la base. La ventana tiene una copia de cuando
+ * se abrió (copiaAlDia.js). Si no se puede leer, null: no frena nada.
+ */
+export async function pedidoAhora(id) {
+  if (!id) return null;
+  const { data, error } = await supabase.from("compras_solicitudes")
+    .select("id,estado,tarea_id,factura_id").eq("id", id).maybeSingle();
+  return error ? null : data || null;
+}
+
+/** Lo mismo, dicho: el aviso de que la copia quedó vieja, o "". */
+export async function siCambioElPedido(solicitud) {
+  return avisoDeCopiaVieja(solicitud, await pedidoAhora(solicitud?.id), ESTADOS);
+}
+
+/**
  * Mover la solicitud al siguiente paso y avisarle al que sigue.
  *
  * El aviso es una tarea de FOREMAN: así aparece en el tablero de esa persona,
@@ -324,6 +408,13 @@ export async function comentarSolicitud(solicitud, { quien, texto }) {
  * sistema de alertas que después nadie mira.
  */
 export async function moverA(solicitud, estado, { quien, comentario, paraQuien, titulo, extra = {}, siguientes = null, sinCorreo = false }) {
+  // ANTES DE MOVERLO, CÓMO ESTÁ HOY. Si otra pantalla —o el correo— ya lo
+  // movió, esta copia es vieja: moverlo de nuevo deja dos tareas para el mismo
+  // paso, o lo devuelve a un estado que ya pasó.
+  const ahora = await pedidoAhora(solicitud.id);
+  const vieja = avisoDeCopiaVieja(solicitud, ahora, ESTADOS);
+  if (vieja) return { error: vieja, cambio: true };
+
   const campos = { estado, ...extra };
   // La fecha del PRIMER pedido de visto: reenviar una devuelta no reinicia la
   // cuenta de cuánto tardó en aprobarse.
@@ -334,14 +425,19 @@ export async function moverA(solicitud, estado, { quien, comentario, paraQuien, 
 
   // La tarea anterior ya se cumplió: se cierra para que no quede dando vueltas
   // en el tablero de alguien que ya hizo lo suyo.
-  if (solicitud.tarea_id) {
-    await supabase.from("tasks").update({ status: "listo" }).eq("id", solicitud.tarea_id);
+  // La que el pedido tiene HOY: la de la copia puede ser de una vuelta anterior.
+  const tareaDeAntes = ahora ? ahora.tarea_id : solicitud.tarea_id;
+  if (tareaDeAntes) {
+    await supabase.from("tasks").update({ status: "listo" }).eq("id", tareaDeAntes);
   }
 
   let tarea = null;
   if (paraQuien) {
     const fila = {
-      title: titulo, lead_id: solicitud.lead_id, assignee_id: paraQuien,
+      // Un gasto de oficina no tiene proyecto. La ventana lo trae como «oficina»,
+      // y con eso la tarea no se creaba: el pedido quedaba esperando el visto
+      // sin tarea ni correo, y parecía enviado.
+      title: titulo, lead_id: leadDeLaTarea(solicitud.lead_id), assignee_id: paraQuien,
       due_date: solicitud.necesita_para || null,
       priority: solicitud.urgente ? "urgente" : "media",
       status: "en-progreso", type: "Compra",
@@ -658,6 +754,12 @@ export async function facturarCompra(solicitud, datos, quien) {
   if (!(total > 0)) return { error: "¿Por cuánto es el documento?" };
   if (!solicitud.lead_id) return { error: "Un gasto de oficina no entra al control de una obra." };
 
+  // EL PEDIDO NO ENTRA DOS VECES AL CONTROL. Si hoy ya tiene un documento que
+  // esta copia no conoce —se cargó hace un momento y un paso de después
+  // falló, o se cargó desde otra pantalla—, cargarlo de nuevo es una factura
+  // repetida con sus asignaciones repetidas.
+  if (yaTieneOtroDocumento(solicitud, await pedidoAhora(solicitud.id))) return { error: AVISO_YA_TIENE_DOCUMENTO };
+
   // LOS RENGLONES REPARTIDOS NO PUEDEN SUMAR MÁS QUE EL DOCUMENTO.
   //
   // El anticipo de $400 sobre una proforma de $1.000: NOVA lee los renglones
@@ -836,7 +938,7 @@ export async function registrarPago(solicitud, { monto, quien, comentario, forma
       const a = abonoAlControl({ total: f.total, pagado: antes, escrito: monto, esAnticipo: f.clase === "anticipo" });
       if (a.error) return a.error;
       if (a.monto > 0.005) {
-        const r = await pagarFactura(f, { monto: a.monto, forma, fecha, nota: "Registrado desde Compras" }, quien);
+        const r = await pagarFactura(f, { monto: a.monto, forma, fecha, nota: "Registrado desde Órdenes de compra" }, quien);
         if (r?.error) return "No se pudo registrar el pago en el control: " + r.error;
       }
       pagaAhora = a.monto;
@@ -934,7 +1036,7 @@ export async function engancharYPonerAlDia(solicitud, factura, quien) {
   let pagado = enControl;
   if (p.registrar > 0.005) {
     const r = await pagarFactura({ id: factura.id, obra_id: factura.obra_id }, {
-      monto: p.registrar, forma: "otro", nota: "Registrado desde Compras",
+      monto: p.registrar, forma: "otro", nota: "Registrado desde Órdenes de compra",
       fecha: solicitud.pagado_at ? String(solicitud.pagado_at).slice(0, 10) : null,
     }, quien);
     if (r?.error) return { error: "Quedó enganchada, pero el pago no se registró en el control: " + r.error };

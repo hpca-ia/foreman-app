@@ -106,7 +106,7 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
       puede("manoObra.ver") && item("manoObra", "Mano de obra", HardHat, "Personal"),
       puede("observaciones.ver") && item("observaciones", "Observaciones", ClipboardList, "Observ."),
       puede("actas.ver") && item("actas", "Actas de reunión", FileSignature, "Actas"),
-      puede("compras.ver") && item("compras", "Compras", ShoppingCart),
+      puede("compras.ver") && item("compras", "Órdenes de compra", ShoppingCart, "O. compra"),
       puede("cajaChica.ver") && item("cajaChica", "Caja Chica", PiggyBank, "Caja"),
     ]],
   ].map(([titulo, hijos]) => [titulo, hijos.filter(Boolean)]).filter(([, hijos]) => hijos.length);

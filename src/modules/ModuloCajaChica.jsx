@@ -732,7 +732,7 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
       : queHacerConElPedido(pedidoDelDocumento(docDelGasto,
         { solicitudes: pedidosObra.pedidos, adjuntos: pedidosObra.adjuntos }), pedidoElegido);
     if (delPedido.falta) {
-      setNovaError("Hay un pedido de Compras que puede ser el de este gasto. Elegilo abajo, o marcá que es un documento suelto.");
+      setNovaError("Hay un pedido de Órdenes de compra que puede ser el de este gasto. Elegilo abajo, o marcá que es un documento suelto.");
       return false;
     }
     // LO REPARTIDO ENTRE RUBROS NO PUEDE SUMAR MÁS QUE EL GASTO. Un gasto de
@@ -1019,7 +1019,7 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
       // gasto que tenía las dos cosas.
       await fetchGastos(cajaActiva.id);
       if (errorDeRubro) window.alert("El gasto entró al control, pero el rubro no se pudo guardar: " + errorDeRubro);
-      if (errorDePedido) window.alert("El gasto entró al control, pero no se pudo enganchar al pedido de Compras: " + errorDePedido
+      if (errorDePedido) window.alert("El gasto entró al control, pero no se pudo enganchar al pedido de Órdenes de compra: " + errorDePedido
         + "\n\nQueda para engancharlo desde Alertas, en Control de Obra.");
       // El pedido que se enganchó ya no está entre los que esperan documento.
       setPedidoElegido(undefined);

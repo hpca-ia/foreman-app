@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { montoDelVisto } from "../modules/compras/montoDelVisto.js";
+import { anticipoDe, anticipoEnPalabras, plata as enPlata } from "../modules/compras/anticipo.js";
 
 // La aprobación, en el teléfono, para el que la tiene que dar.
 //
@@ -21,6 +23,8 @@ const C = {
 const F = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`)
   .toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" }) : "");
+// Cómo se dice dónde quedó un pedido que ya no espera este visto.
+const COMO_ESTA = { borrador: "en borrador", requiere_info: "devuelta a quien la pidió", aprobada: "aprobada", comprada: "comprada", recibida: "recibida", anulada: "anulada" };
 const plata = v => `$${(Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export default function AprobarCompra({ token, devolviendo = false }) {
@@ -51,14 +55,24 @@ export default function AprobarCompra({ token, devolviendo = false }) {
     const d = await r.json().catch(() => ({}));
     setEnviando(false);
     if (!r.ok || d?.error) { setError(d?.error || "No se pudo guardar."); return; }
+    // El pedido ya no esperaba este visto: no se cambió nada, y se dice.
+    if (d?.ya === "en_foreman") { setDatos(x => ({ ...x, vigente: false, compra: x.compra ? { ...x.compra, estado: d.estado || x.compra.estado } : x.compra })); return; }
     setListo(aprueba ? "aprobada" : "devuelta");
   }
 
   if (error && !datos) return <Centro>{error}</Centro>;
   if (!datos) return <Centro>Abriendo la solicitud…</Centro>;
 
-  const { tarea, compra, obra, yo, historial = [], adjuntos = [] } = datos;
-  const decidida = listo || (["aprobada", "devuelta"].includes(tarea.aprobacion_estado) ? tarea.aprobacion_estado : null);
+  const { tarea, compra, obra, yo, historial = [], adjuntos = [], renglones = [] } = datos;
+  const renglonesDe = a => renglones.filter(x => Number(x.adjunto_id) === Number(a.id));
+  const decidida = listo || (["aprobada", "devuelta"].includes(tarea.aprobacion_estado) ? tarea.aprobacion_estado : null)
+    // Se decidió en FOREMAN, o hay un pedido de visto más nuevo: esta llave ya no mueve nada.
+    || (datos.vigente === false ? "en_foreman" : null);
+  // El número del botón: lo que queda comprometido al aprobar, no el estimado de quien pidió.
+  const seAprueba = montoDelVisto(compra, adjuntos);
+  const yaHuboUnaParte = renglones.some(x => x.aprobado === false);
+  // El anticipo que viene en el pedido (migración 209): se aprueba con él. Para cambiarlo, en FOREMAN.
+  const anticipo = anticipoDe(compra, seAprueba?.monto ?? null);
 
   return (
     <div style={{ fontFamily: F, background: C.fondo, minHeight: "100vh", padding: "0 0 60px" }}>
@@ -89,6 +103,15 @@ export default function AprobarCompra({ token, devolviendo = false }) {
                 Ya está en el tablero de compras para ejecutarla. Queda registrada con tu nombre y la fecha.
               </div>
             </div>
+          ) : decidida === "en_foreman" ? (
+            <div className="visto-ya-no-vigente" style={{ color: C.tinta, fontSize: 15, fontWeight: 600 }}>
+              {compra?.estado === "pendiente_aprobacion" ? "Hay un pedido de visto más nuevo para esta compra." : "Esta compra ya se decidió en FOREMAN."}
+              <div style={{ fontSize: 12.5, color: C.gris, fontWeight: 400, marginTop: 4 }}>
+                {compra?.estado === "pendiente_aprobacion"
+                  ? "Usá el último correo que te llegó, o abrila en FOREMAN. Este enlace ya no cambia nada."
+                  : `Ahora está ${COMO_ESTA[compra?.estado] || "en otro paso"}. Este enlace ya no cambia nada.`}
+              </div>
+            </div>
           ) : decidida === "devuelta" ? (
             <div style={{ color: C.ambar, fontSize: 15, fontWeight: 600 }}>
               La devolviste.
@@ -105,10 +128,19 @@ export default function AprobarCompra({ token, devolviendo = false }) {
                   y no se compra nada mientras tanto.
                 </div>
               </div>
+              {anticipo && (
+                <div className="anticipo-del-visto" style={{ marginTop: 12, fontSize: 13.5, color: C.ink, lineHeight: 1.5 }}>
+                  Al comprar se paga un anticipo: <strong>{anticipoEnPalabras(anticipo)}</strong>.
+                  {anticipo.saldo != null ? ` El saldo, ${enPlata(anticipo.saldo)}, se paga después.` : " El saldo se paga después."}
+                  <span style={{ color: C.gris }}> Para cambiarlo, abrí el pedido en FOREMAN.</span>
+                </div>
+              )}
               <button onClick={() => responder(true)} disabled={enviando}
                 style={{ marginTop: 12, width: "100%", background: C.tinta, color: "#fff", border: "none",
                   borderRadius: 10, padding: "14px 16px", fontSize: 15, fontWeight: 700, cursor: "pointer", fontFamily: F }}>
-                {enviando ? "Guardando…" : compra?.monto_estimado ? `Apruebo esta compra · ${plata(compra.monto_estimado)}` : "Apruebo esta compra"}
+                {enviando ? "Guardando…" : !seAprueba ? "Apruebo esta compra"
+                  : seAprueba.de === "estimado" ? `Apruebo esta compra · estimado ${plata(seAprueba.monto)}`
+                  : `Apruebo esta compra · ${plata(seAprueba.monto)}`}
               </button>
               {!objetando ? (
                 <button onClick={() => setObjetando(true)}
@@ -159,8 +191,30 @@ export default function AprobarCompra({ token, devolviendo = false }) {
                 ) : (
                   <span style={{ fontSize: 13.5, color: C.gris }}>{a.nombre || a.tipo}</span>
                 )}
+                {/* SUS RENGLONES, como NOVA los leyó del papel: qué, cuántos y
+                    cuánto suma cada uno, sin IVA. Acá se miran; se marcan en FOREMAN. */}
+                {renglonesDe(a).map(x => (
+                  <div key={x.id} className="renglon" style={{ display: "flex", gap: 10, padding: "5px 0 0 10px", alignItems: "flex-start",
+                    opacity: x.aprobado === false ? 0.55 : 1 }}>
+                    <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: C.ink, lineHeight: 1.4, overflowWrap: "anywhere" }}>
+                      {x.descripcion}
+                      <div style={{ fontSize: 11.5, color: x.aprobado === false ? C.rojo : C.gris }}>
+                        {[Number(x.cantidad) ? `${Number(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 2 })}${x.unidad ? ` ${x.unidad}` : ""}${Number(x.unitario) ? ` × ${plata(x.unitario)}` : ""}` : "",
+                          x.aprobado === false ? "no aprobado" : ""].filter(Boolean).join(" · ")}
+                      </div>
+                    </div>
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, whiteSpace: "nowrap" }}>{plata(x.monto)}</div>
+                  </div>
+                ))}
               </div>
             ))}
+            {renglones.length > 0 && (
+              <div className="renglones-en-foreman" style={{ fontSize: 12, color: C.gris, marginTop: 10, lineHeight: 1.5 }}>
+                {yaHuboUnaParte
+                  ? `Los renglones van sin IVA. De esta cotización ya se había aprobado una parte: si aprobás desde acá queda aprobada esa misma parte${compra?.monto ? ` (${plata(compra.monto)})` : ""}. Para cambiar qué renglones entran, abrila en FOREMAN.`
+                  : "Los renglones van sin IVA. Desde acá se aprueba o se devuelve la compra entera: para aprobar solo algunos renglones, abrila en FOREMAN."}
+              </div>
+            )}
             <div style={{ fontSize: 11.5, color: C.gris, marginTop: 8 }}>
               Van también adjuntos en el correo, para verlos sin conexión.
             </div>

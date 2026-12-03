@@ -83,7 +83,7 @@ export default function ModuloEnMarcha({ currentUser, users = [], puede = () => 
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink }}>En marcha</div>
         <div style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>
-          Lo aprobado{fichas.length ? ` · ${fichas.length}` : ""} · cada ficha se arma sola con lo que ya saben Control, Compras, Tareas y el Libro
+          Lo aprobado{fichas.length ? ` · ${fichas.length}` : ""} · cada ficha se arma sola con lo que ya saben Control, Órdenes de compra, Tareas y el Libro
         </div>
       </div>
 
