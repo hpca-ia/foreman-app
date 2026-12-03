@@ -13,7 +13,7 @@
 // es optimista por construcción; lo que explica una obra es lo que se había
 // planificado y no pasó, con su motivo. Eso arriba, antes de lo nuevo.
 
-import { rest, configurado, SUPABASE_URL } from "./_supabase.js";
+import { rest, configurado, SUPABASE_URL, llaveSecreta } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
 
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -154,7 +154,7 @@ export default async function handler(req, res) {
   for (const a of archivos.slice(0, 6)) {
     try {
       const resp = await fetch(`${SUPABASE_URL}/storage/v1/object/task-files/${a.storage_path}`,
-        { headers: { apikey: process.env.SUPABASE_SECRET_KEY || "", Authorization: `Bearer ${process.env.SUPABASE_SECRET_KEY || ""}` } });
+        { headers: { apikey: llaveSecreta(), Authorization: `Bearer ${llaveSecreta()}` } });
       if (!resp.ok) { quedaronFuera.push(a.nombre); continue; }
       const buffer = Buffer.from(await resp.arrayBuffer());
       if (peso + buffer.length > 12 * 1024 * 1024) { quedaronFuera.push(a.nombre); continue; }

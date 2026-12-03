@@ -10,9 +10,9 @@
 //     viven aparte de la base y no salen en el JSON.
 
 import { gzipSync } from "node:zlib";
-import { SUPABASE_URL, rest } from "./_supabase.js";
+import { SUPABASE_URL, rest, llaveSecreta } from "./_supabase.js";
 
-const secreta = () => process.env.SUPABASE_SECRET_KEY || "";
+const secreta = () => llaveSecreta();
 const cabecerasStorage = () => {
   const k = secreta();
   return { apikey: k, ...(k.startsWith("eyJ") ? { Authorization: `Bearer ${k}` } : { Authorization: `Bearer ${k}` }) };

@@ -5,7 +5,7 @@ import './theme/tokens.css';
 import App from './App';
 import { instalarSesionEnApi } from './lib/sesion';
 import { evitarRuedaEnNumeros } from './lib/ruedaEnNumeros';
-import { esBaseDePruebas } from './lib/supabase';
+import { baseActual, esBaseDePruebas } from './lib/supabase';
 import { ponerFranjaDePruebas } from './lib/franjaDePruebas';
 
 // Antes de cualquier llamada: NOVA y el correo solo responden con sesión.
@@ -13,7 +13,7 @@ instalarSesionEnApi();
 // Y que la rueda del mouse no cambie precios ni cantidades sola.
 evitarRuedaEnNumeros();
 // Si esta copia trabaja sobre la base de pruebas, que se vea en cualquier pantalla.
-if (esBaseDePruebas) ponerFranjaDePruebas();
+if (esBaseDePruebas) ponerFranjaDePruebas(baseActual);
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 

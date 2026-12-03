@@ -1,4 +1,4 @@
-import { rest, SUPABASE_URL, configurado } from "./_supabase.js";
+import { rest, SUPABASE_URL, configurado, llaveSecreta } from "./_supabase.js";
 import { enviarCorreo, plantilla } from "./_correo.js";
 import { enviarActa } from "./_aviso-acta.js";
 import { quienesDanElVisto } from "./_aviso-visto.js";
@@ -76,9 +76,9 @@ async function firmar(rutas = []) {
   const r = await fetch(`${SUPABASE_URL}/storage/v1/object/sign/task-files`, {
     method: "POST",
     headers: {
-      apikey: process.env.SUPABASE_SECRET_KEY || "",
-      ...((process.env.SUPABASE_SECRET_KEY || "").startsWith("eyJ")
-        ? { Authorization: `Bearer ${process.env.SUPABASE_SECRET_KEY}` } : {}),
+      apikey: llaveSecreta(),
+      ...(llaveSecreta().startsWith("eyJ")
+        ? { Authorization: `Bearer ${llaveSecreta()}` } : {}),
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ expiresIn: 14400, paths: rutas }),
@@ -1100,7 +1100,7 @@ async function mandarElActaDesdeElVisto(req, res, acta) {
   let adjunto = null;
   if (acta.pdf_path) {
     try {
-      const llave = process.env.SUPABASE_SECRET_KEY || "";
+      const llave = llaveSecreta();
       const resp = await fetch(`${SUPABASE_URL}/storage/v1/object/task-files/${acta.pdf_path}`,
         { headers: { apikey: llave, ...(llave.startsWith("eyJ") ? { Authorization: `Bearer ${llave}` } : {}) } });
       if (resp.ok) {

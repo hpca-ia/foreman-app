@@ -17,17 +17,21 @@
   },
   "scripts": {
     "start": "react-scripts start",
-    "build": "REACT_APP_ENTORNO=\"${VERCEL_ENV:-local}\" REACT_APP_BUILD=\"$(node -e \"const d=new Date();console.log((process.env.VERCEL_GIT_COMMIT_SHA||'local').slice(0,7)+' '+d.toISOString().slice(5,16).replace('T',' '))\")\" react-scripts build",
+    "build": "REACT_APP_ENTORNO=\"${VERCEL_ENV:-local}\" REACT_APP_RAMA=\"${VERCEL_GIT_COMMIT_REF:-}\" REACT_APP_BUILD=\"$(node -e \"const d=new Date();console.log((process.env.VERCEL_GIT_COMMIT_SHA||'local').slice(0,7)+' '+d.toISOString().slice(5,16).replace('T',' '))\")\" react-scripts build",
     "nombres": "eslint --no-eslintrc -c .eslintrc.nombres.js --ext .js,.jsx src/",
     "hooks": "node scripts/hooks-despues-del-return.mjs",
     "revisar": "npm run nombres && npm run hooks && npm run sombra && npm run pruebas",
     "migrar": "node scripts/migrar.mjs",
     "traer-admin": "node scripts/traer-admin.mjs",
-    "refrescar-pruebas": "bash scripts/refrescar-pruebas.sh",
+    "refrescar-pruebas": "bash scripts/refrescar-base.sh admin",
+    "refrescar-cde": "bash scripts/refrescar-base.sh cde",
+    "migrar-pruebas": "bash scripts/migrar-pruebas.sh",
+    "conexion-cde": "node scripts/conexion-cde.mjs",
     "sombra": "node scripts/sombra-de-props.mjs",
     "clave": "node scripts/clave.mjs",
-    "prebuild": "node scripts/version.mjs",
-    "pruebas": "node --test \"pruebas/*.test.mjs\""
+    "prebuild": "node scripts/version.mjs && node scripts/base-del-build.mjs",
+    "pruebas": "node --test \"pruebas/*.test.mjs\"",
+    "pruebas-de": "node scripts/pruebas-de.mjs"
   },
   "browserslist": {
     "production": [

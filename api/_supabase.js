@@ -5,10 +5,26 @@
 // ni en el repositorio: con ella se salta cualquier regla de la base.
 
 import { mirarBase } from "./_errores.js";
+import { PRODUCCION, baseDeVistaPrevia } from "./_ambiente.js";
+
+// En una vista previa, la base sale de la rama: ADMIN y CDE tienen cada uno la
+// suya (_ambiente.js). Si falta algo, se queda sin base.
+const deVistaPrevia = process.env.VERCEL_ENV === "preview"
+  ? baseDeVistaPrevia({
+    rama: process.env.VERCEL_GIT_COMMIT_REF, url: process.env.SUPABASE_URL,
+    llave: process.env.SUPABASE_SECRET_KEY, llaveCde: process.env.SUPABASE_SECRET_KEY_CDE,
+  })
+  : null;
 
 // La de siempre; se puede apuntar a otra para probar sin tocar la de verdad.
-export const SUPABASE_URL = process.env.SUPABASE_URL || "https://qxoincfvscvbqvoxamdi.supabase.co";
-const secreta = () => process.env.SUPABASE_SECRET_KEY || "";
+export const SUPABASE_URL = deVistaPrevia ? deVistaPrevia.url : process.env.SUPABASE_URL || PRODUCCION;
+/**
+ * La llave secreta de ESA base. Nadie más la lee de las variables: con la
+ * dirección de una base y la llave de otra, la llave terminaría en la base que
+ * no es.
+ */
+export const llaveSecreta = () => (deVistaPrevia ? deVistaPrevia.llave : process.env.SUPABASE_SECRET_KEY || "");
+const secreta = llaveSecreta;
 
 export const configurado = () => !!secreta();
 

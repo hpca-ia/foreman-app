@@ -5,7 +5,7 @@
 // tiene que decir lo mismo que la base, y un correo armado del lado del que lo
 // manda es un correo que puede decir otra cosa.
 
-import { rest, configurado, SUPABASE_URL } from "./_supabase.js";
+import { rest, configurado, SUPABASE_URL, llaveSecreta } from "./_supabase.js";
 import { bloquesDeAdiciones } from "./_clasesDePartida.js";
 
 // `db()` no existe en _supabase.js: nunca existió. Este archivo lo importaba
@@ -304,7 +304,7 @@ export default async function handler(req, res) {
       // acá y traerlo entero por una descarga sería cargar medio megabyte de
       // librería en cada envío.
       const resp = await fetch(`${SUPABASE_URL}/storage/v1/object/task-files/${f.storage_path}`,
-        { headers: { apikey: process.env.SUPABASE_SECRET_KEY || "", Authorization: `Bearer ${process.env.SUPABASE_SECRET_KEY || ""}` } });
+        { headers: { apikey: llaveSecreta(), Authorization: `Bearer ${llaveSecreta()}` } });
       if (!resp.ok) continue;
       const buffer = Buffer.from(await resp.arrayBuffer());
       if (peso + buffer.length > 12 * 1024 * 1024) break;

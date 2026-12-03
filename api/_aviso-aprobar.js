@@ -18,7 +18,7 @@
 // POST { tareaId, adjunto?, conAdjuntos?, okPara?, noPara? }
 
 import { randomUUID } from "crypto";
-import { rest, SUPABASE_URL, configurado, sesionValida } from "./_supabase.js";
+import { rest, SUPABASE_URL, configurado, sesionValida, llaveSecreta } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
 import { anticipoDe, anticipoEnPalabras } from "./_anticipo.js";
 
@@ -50,7 +50,7 @@ async function llaveDe(tarea) {
  */
 async function bajarAdjuntos(solicitudId, yaUsado = 0) {
   const lista = await json(await rest(`compras_adjuntos?solicitud_id=eq.${solicitudId}&select=*&order=created_at`));
-  const llave = process.env.SUPABASE_SECRET_KEY || "";
+  const llave = llaveSecreta();
   const adjuntos = [];
   const afuera = [];
   let usado = yaUsado;

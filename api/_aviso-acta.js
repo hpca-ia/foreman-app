@@ -10,7 +10,7 @@
 // seis meses cuando haya que demostrar que algo se dijo.
 
 import { randomUUID } from "crypto";
-import { rest, SUPABASE_URL, configurado } from "./_supabase.js";
+import { rest, SUPABASE_URL, configurado, llaveSecreta } from "./_supabase.js";
 import { enviarCorreo, plantilla, estadoDeCorreo } from "./_correo.js";
 
 // POR LA MISMA PUERTA QUE TODO LO DEMÁS.
@@ -126,7 +126,7 @@ export async function enviarActa({ actaId, para, adjunto, conAnexos, prueba }) {
   if (conAnexos) {
     const lista = await filas("acta_adjuntos", `acta_id=eq.${id}&select=*&order=orden`);
     let usado = (adjunto?.contenido?.length || 0) * 0.75;
-    const llave = process.env.SUPABASE_SECRET_KEY || "";
+    const llave = llaveSecreta();
     for (const a of lista || []) {
       const peso = Number(a.bytes) || 0;
       if (usado + peso > 18 * 1024 * 1024) { afuera.push(a); continue; }
