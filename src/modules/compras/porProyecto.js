@@ -67,6 +67,32 @@ export function opcionesDeProyecto(pedidos = [], proyectos = [], puedeElegir = (
   return opciones;
 }
 
+/**
+ * DE QUÉ PROYECTO SON los pedidos de una ficha (Hernán, 3/12/2026: «sale un
+ * círculo con la cantidad que hay por aprobar… pero no sabemos de qué proyecto
+ * son… ¿se puede saber que hay 4 en un proyecto, 2 en otro y 4 en otro?»).
+ *
+ * Solo los proyectos que tienen alguno, en el orden del selector: las obras
+ * por nombre y la oficina al final.
+ *
+ * @param pedidos   los de la ficha elegida, de todos los proyectos que esta persona ve
+ * @param opciones  las de opcionesDeProyecto: de ahí salen el nombre y el orden
+ * @returns [{ valor, nombre, cuantos }]
+ */
+export function repartoPorProyecto(pedidos = [], opciones = []) {
+  const cuenta = new Map();
+  (pedidos || []).forEach(s => {
+    const k = s?.lead_id == null ? OFICINA : String(Number(s.lead_id));
+    cuenta.set(k, (cuenta.get(k) || 0) + 1);
+  });
+  const orden = new Map((opciones || []).map((o, i) => [o.valor, i]));
+  return [...cuenta.entries()]
+    .map(([valor, cuantos]) => ({ valor, cuantos,
+      nombre: valor === OFICINA ? "Oficina" : (opciones || []).find(o => o.valor === valor)?.nombre || `Proyecto ${valor}` }))
+    .sort((a, b) => (a.valor === OFICINA) - (b.valor === OFICINA)
+      || (orden.get(a.valor) ?? 1e9) - (orden.get(b.valor) ?? 1e9) || porNombre(a, b));
+}
+
 /** «3 pedidos», «1 pedido», «sin pedidos». */
 export const cuantosPedidos = n => (n === 1 ? "1 pedido" : n ? `${n} pedidos` : "sin pedidos");
 
