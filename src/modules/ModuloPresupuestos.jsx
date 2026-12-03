@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
-import CalculadoraFlotante from "./presupuestos/CalculadoraFlotante";
 import FijarPrecios from "./presupuestos/FijarPrecios";
 import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
@@ -17,6 +16,7 @@ import { supabase } from "../lib/supabase";
 import { alimentarBase, resumenAlimentacion, preciosDeLaBase } from "../lib/baseRubros";
 import AdminBD from "./AdminBD";
 import BaseRubros from "./presupuestos/BaseRubros";
+import { useProyectoALaVista } from "../lib/useProyectoALaVista";
 import PreguntasNova from "../components/PreguntasNova";
 import { reconocerExcel, recordarFormato } from "../lib/leerExcelPresupuesto";
 import { interpretarPresupuesto, interpretarVariasHojas, ivaMetidoEnTotales } from "./controlObra/leerPresupuesto";
@@ -176,6 +176,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const puedeBD = puedeEditarPresupuestos;
   const [cambiandoProyecto, setCambiandoProyecto] = useState(false);
   const proyectoDelActivo = proyectos.find(x => x.id === presupuestoActivo?.lead_id) || null;
+  // Para el bloc de notas: con un presupuesto abierto, la hoja es la de su proyecto.
+  useProyectoALaVista("presupuestos", presupuestoActivo?.lead_id || null);
 
   /** Mover este presupuesto a otro proyecto (o dejarlo sin ninguno). */
   /**
@@ -823,6 +825,14 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // «mover»: que quedara en «duplicar» de la vez anterior copiaría sin querer.
   const [copiando, setCopiando] = useState(false);
   useEffect(() => { if (!moviendo.length) setCopiando(false); }, [moviendo.length]);
+  // LA CALCULADORA ya no vive acá: está en toda la app (App.jsx). Lo único
+  // que este módulo le avisa es que suba mientras está la barra de los rubros
+  // marcados, para no quedar una encima de la otra.
+  const hayMarcados = moviendo.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle("con-barra-de-marcados", hayMarcados);
+    return () => document.body.classList.remove("con-barra-de-marcados");
+  }, [hayMarcados]);
 
   // LO RECIÉN AGREGADO, MOVIDO O DUPLICADO QUEDA MARCADO (Hernán, 2/12/2026:
   // «rubro nuevo que se ingresa o se mueve que quede marcado, porque es
@@ -3456,11 +3466,6 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
         </div>
       )}
       </>}
-      {/* LA CALCULADORA, en todo el módulo y fuera de lo que se bloquea: en un
-          presupuesto aprobado no se edita nada, pero las cuentas se hacen
-          igual. Sube un poco mientras está la barra de los rubros marcados,
-          para no quedar una encima de la otra. */}
-      <CalculadoraFlotante subir={moviendo.length>0}/>
     </div>
   );
 }

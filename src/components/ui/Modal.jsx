@@ -14,9 +14,16 @@ import { colors } from "../../theme/colors";
 // perdió porque alguien decidió perderlo.
 // `onClose` ya no se recibe: las pantallas lo siguen pasando y no hace falta
 // leerlo, porque el fondo ya no cierra nada.
-export default function Modal({ maxWidth = 420, children }) {
+//
+// `enteraEnTelefono`: una ventana larga —la de una orden de compra— no entra
+// en la caja flotante de un teléfono: quedaba más alta que la pantalla, con
+// los botones de abajo fuera de la vista. Con esto, en el teléfono ocupa la
+// pantalla entera y se desliza por dentro (las reglas, en tokens.css). En la
+// computadora y en la tablet no cambia nada.
+export default function Modal({ maxWidth = 420, enteraEnTelefono = false, children }) {
   return (
     <div
+      className={enteraEnTelefono ? "modal-fondo modal-entera-en-telefono" : "modal-fondo"}
       style={{
         position: "fixed",
         inset: 0,
@@ -29,6 +36,7 @@ export default function Modal({ maxWidth = 420, children }) {
       }}
     >
       <div
+        className="modal-caja"
         style={{
           background: colors.surface,
           borderRadius: colors.radiusLg,

@@ -12,6 +12,9 @@ import { rubrosParaGastarDe } from "../controlObra/quitasDeOrdenes.js";
 import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { cotizacionesDesdeQueSeDevolvio } from "./devueltas.js";
 import { avisoDeCopiaVieja, yaTieneOtroDocumento, AVISO_YA_TIENE_DOCUMENTO, leadDeLaTarea } from "./copiaAlDia.js";
+import { DEL_HISTORIAL, decisionesDeLasOrdenes } from "./cuandoSeDecidio.js";
+import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
+import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
 
 // El flujo de una compra, de punta a punta.
 //
@@ -231,6 +234,59 @@ export async function pagadoDeLaCompra(solicitud) {
   if (e2) return delPedido;
   const pagado = Math.round((pagos || []).reduce((t, x) => t + (Number(x.monto) || 0), 0) * 100) / 100;
   return { pagado, segun: "control", documento: { id: f.id, clase: f.clase || "factura", total: Number(f.total) || 0, numero: f.numero_factura || null } };
+}
+
+/**
+ * Lo pagado de TODAS las órdenes con visto, para la lista: la misma regla que
+ * `pagadoDeLaCompra`, en dos consultas en vez de dos por orden.
+ *
+ * Si el control no contesta, queda lo que dice cada pedido: la lista no se
+ * queda sin decir nada porque falló una consulta.
+ *
+ * @returns { [idDelPedido]: { pagado, segun: "control" | "pedido" } }
+ */
+export async function pagadoDeLasCompras(solicitudes) {
+  const conVisto = (solicitudes || []).filter(s => s && CON_VISTO.includes(s.estado));
+  const ids = [...new Set(conVisto.map(s => s.factura_id).filter(x => x != null))];
+  const documentos = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from("obra_facturas")
+      .select("id,facturada_con_id").in("id", ids.slice(i, i + 100));
+    if (error) return pagadoDeLasOrdenes(conVisto);
+    documentos.push(...(data || []));
+  }
+  const dePagos = [...new Set(documentos.flatMap(f => [f.id, f.facturada_con_id]).filter(x => x != null))];
+  const pagos = [];
+  for (let i = 0; i < dePagos.length; i += 100) {
+    const { data, error } = await supabase.from("obra_pagos")
+      .select("factura_id,monto").in("factura_id", dePagos.slice(i, i + 100));
+    if (error) return pagadoDeLasOrdenes(conVisto);
+    pagos.push(...(data || []));
+  }
+  return pagadoDeLasOrdenes(conVisto, documentos, pagos);
+}
+
+/**
+ * CUÁNDO SE DECIDIÓ CADA ORDEN de la lista, y quién (cuandoSeDecidio.js). La
+ * fecha del visto está en la orden; la de una devuelta, una anulada o una que
+ * espera el visto, en su historial: una consulta para todas.
+ *
+ * Si el historial no se puede leer, esas filas no dicen la fecha; las demás sí.
+ *
+ * @returns { [idDeLaOrden]: { verbo, cuando, quien } }
+ */
+export async function decisionesDeLasCompras(solicitudes = []) {
+  const lista = solicitudes || [];
+  const ids = lista.filter(s => s && DEL_HISTORIAL.includes(s.estado)).map(s => s.id);
+  const pasos = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from("compras_historial")
+      .select("solicitud_id,estado_anterior,estado_nuevo,usuario_nombre,created_at")
+      .in("solicitud_id", ids.slice(i, i + 100)).in("estado_nuevo", DEL_HISTORIAL);
+    if (error) break;
+    pasos.push(...(data || []));
+  }
+  return decisionesDeLasOrdenes(lista, pasos);
 }
 
 /**
@@ -666,6 +722,38 @@ export async function devueltasConCotizacionNueva(solicitudes = []) {
   return new Set(devueltas.filter(s => cotizacionesDesdeQueSeDevolvio({
     solicitud: s, historial: (pasos || []).filter(h => h.solicitud_id === s.id), adjuntos: (papeles || []).filter(a => a.solicitud_id === s.id),
   }).length).map(s => s.id));
+}
+
+/**
+ * ANULAR UNA ORDEN (Hernán, 3/12/2026; las reglas, en anulacion.js).
+ *
+ * No se borra nada: la orden pasa a «Anulada» con sus papeles y su historial,
+ * se cierra la tarea que tenía pendiente —ya no le toca a nadie— y queda
+ * escrito quién la anuló y por qué. Deja de contar sola: todas las sumas piden
+ * por su nombre los estados que cuentan, y «anulada» no es ninguno.
+ *
+ * @param motivo  por qué se anula; sin motivo no se anula
+ * @returns { ok, campos } o { error }
+ */
+export async function anularSolicitud(solicitud, motivo, quien) {
+  const porQue = String(motivo || "").trim();
+  if (!porQue) return { error: FALTA_EL_MOTIVO };
+  // CÓMO ESTÁ HOY: el documento pudo cargarse desde el control después de
+  // que se abrió esta ventana. Si no se puede leer, vale la copia.
+  const ahora = await pedidoAhora(solicitud.id);
+  const traba = trabaParaAnular(ahora ? { ...solicitud, factura_id: ahora.factura_id } : solicitud);
+  if (traba) return { error: traba };
+
+  const m = await moverA(solicitud, "anulada", { quien, comentario: porQue, paraQuien: null, titulo: "" });
+  if (m.error) return m;
+
+  // A los de esta orden —quien la pidió, quien la aprobó, quien la compraba—,
+  // para que no se enteren al buscarla. Si el correo falla, ya está anulada.
+  fetch("/api/aviso?de=compra", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ solicitudId: solicitud.id, texto: porQue, autorId: quien?.id ?? null, anulada: true }),
+  }).catch(() => {});
+  return m;
 }
 
 export async function borrarSolicitud(solicitud) {

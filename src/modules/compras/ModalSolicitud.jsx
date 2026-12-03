@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback, Fragment } from "react";
-import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw } from "lucide-react";
+import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw, Ban } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
@@ -9,7 +9,9 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   adjuntosDe, subirAdjunto, borrarAdjunto, actualizarAdjunto, enlacesDeAdjuntos, elegirProforma, registrarPago,
   moverDeProyecto, facturarCompra, borrarSolicitud, guardarImputacion, SIN_PROYECTO, leadDe, siCambioElPedido,
   marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara,
-  hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra } from "./compras";
+  hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud } from "./compras";
+import { puedeAnular, trabaParaAnular, avisoAlAnular, puedeReactivarAnulada, puedePedirElVistoDeNuevo, ultimaAnulacion,
+  AL_REACTIVAR_UNA_ANULADA, FALTA_QUE_CAMBIO, NOTA_AL_REACTIVAR_ANULADA } from "./anulacion.js";
 import { anticipoEscrito, anticipoParaGuardar, anticipoDe, anticipoEnPalabras, notaDelAnticipo, plataDeLaCompra,
   plata as enPlata, TODO, PCT, MONTO } from "./anticipo.js";
 import { montoDelVisto } from "./montoDelVisto.js";
@@ -27,6 +29,8 @@ import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
 import VisorAdjuntos from "./VisorAdjuntos";
 import { CLASES_PEDIDO, vaABodega } from "./bodega";
 import CampoProveedor from "../../components/CampoProveedor";
+import { ClipboardPaste } from "lucide-react";
+import { archivoDeLoPegado, archivoDelPortapapeles, conNombre, esDeOtroLugarParaPegar, esTextoParaElCampo } from "./loPegado.js";
 import { leerProforma, leerDocumentoDeCompra, proveedorCanonico } from "./leerProforma";
 import { numeroDeCompra, tituloDelPaso, ultimaDevolucion, cotizacionesDesdeQueSeDevolvio, vuelveSolaAlSubir, puedeReactivar,
   NOTA_AL_REACTIVAR, NOTA_AL_VOLVER_SOLA } from "./devueltas.js";
@@ -85,7 +89,7 @@ function LineaDePasos({ s }) {
     ...((s.clase || "material") === "material" ? [{ id: "bodega", label: "En bodega", cuando: s.bodega_at }] : []),
   ];
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 12 }}>
+    <div className="pasos-de-la-orden" style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 12 }}>
       {pasos.map(p => {
         const hecho = !!p.cuando;
         return (
@@ -126,6 +130,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     });
   const [historial, setHistorial] = useState([]);
   const [comentario, setComentario] = useState("");
+  // ANULAR pide el motivo en su propio cuadro, y son dos toques: el primero lo
+  // abre y dice qué va a pasar; el segundo anula.
+  const [anulando, setAnulando] = useState(false);
+  const [motivoDeAnular, setMotivoDeAnular] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
   // Lo que Johanna completa al concretar: el documento que llegó y cuánto se
@@ -234,6 +242,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // comprometida y un proveedor esperando—, y gerencia o compras siempre.
   const puedeBorrar = editando && (gestionaCompras || apruebo
     || (esMia && !["comprada", "recibida"].includes(estado)));
+  // ANULAR Y REACTIVAR (Hernán, 3/12/2026; las reglas, en anulacion.js).
+  // Anula quien la pidió mientras no se haya comprado, y compras y gerencia
+  // siempre. Una anulada la reactivan los mismos: vuelve a esperar el visto.
+  // Y una aprobada que cambió la manda de nuevo al visto quien la pidió.
+  const quienSoy = { solicitud: viva, esMia: editando && esMia, gestiona: gestionaCompras, aprueba: apruebo };
+  const puedeAnularla = editando && puedeAnular(quienSoy);
+  const reactivaAnulada = editando && puedeReactivarAnulada(quienSoy);
+  // Compras ya tiene su botón para lo mismo («Cambió el precio: nuevo visto»).
+  const pideElVistoDeNuevo = editando && !gestionaCompras && puedePedirElVistoDeNuevo(quienSoy);
 
   useEffect(() => { if (viva?.id) historialDe(viva.id).then(setHistorial); }, [viva?.id]);
   const recargarHistorial = useCallback(() => { if (viva?.id) historialDe(viva.id).then(setHistorial); }, [viva?.id]);
@@ -265,6 +282,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const [enEspera, setEnEspera] = useState([]);
   const [verAnexos, setVerAnexos] = useState(!!solicitud);
   const proformaRef = useRef(null);
+  // Pegar una cotización: quién recibe lo pegado, y que no entren dos a la vez.
+  const alPegar = useRef(null);
+  const recibiendo = useRef(false);
   // El documento con el que se concreta la compra: factura, nota de venta o
   // recibo. Lo lee NOVA y llena los campos; no guarda nada hasta que la
   // persona revisa.
@@ -622,6 +642,101 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     return error;
   }
 
+  /**
+   * UNA COTIZACIÓN QUE LLEGA, venga de donde venga: elegida con el botón,
+   * pegada con Cmd+V o con «Pegar». Las tres hacen exactamente lo mismo.
+   */
+  async function recibirCotizacion(archivo) {
+    if (!archivo) return;
+    // SIN PROYECTO O SIN DESCRIPCIÓN TODAVÍA NO HAY PEDIDO DEL QUE
+    // COLGARLO. El archivo no se pierde: queda en espera, a la
+    // vista, y se sube solo al guardar o al pedir el visto.
+    if (!viva && (!form.lead_id || !form.descripcion?.trim())) {
+      setEnEspera(l => [...l, archivo]);
+      setAvisoPapel("");
+      return;
+    }
+    // De a una: pegar dos veces seguidas no puede crear el pedido dos veces.
+    if (recibiendo.current) { setAvisoPapel("Todavía se está subiendo la anterior. Esperá a que termine y pegala de nuevo."); return; }
+    recibiendo.current = true;
+    try { await subirLaQueLlego(archivo); } finally { recibiendo.current = false; }
+  }
+
+  async function subirLaQueLlego(archivo) {
+    setSubiendo(true);
+    const sol = await asegurarSolicitud();
+    if (!sol) { setSubiendo(false); return; }
+    const r = await subirCotizacion(sol, archivo);
+    // Y con ella, las que hubieran quedado esperando.
+    const sinSubir = r.error ? null : await subirLasQueEsperan(sol);
+    setSubiendo(false);
+    if (r.error || sinSubir) { setAvisoPapel(r.error || sinSubir); return; }
+    if (r.aviso) setAvisoPapel(r.aviso);
+    await cargarPapeles(sol.id);
+    // SUBIR LA COTIZACIÓN NUEVA ES MANDARLA (Hernán, 26/11/2026:
+    // «residente envió otra cotización nueva, pero esta sigue como
+    // devuelta»; «si tienen una nueva cotización, ¿no debería estar
+    // en mi decisión otra vez?»). Si el pedido estaba devuelto,
+    // vuelve solo a esperar el visto, la suba quien la suba: no
+    // depende de acordarse de «Reenviar».
+    if (vuelveSolaAlSubir({ solicitud: sol })) {
+      const paraQuien = gerenteDelProyecto();
+      // Pedir el visto arma el PDF y manda el correo: mientras tanto se dice qué está pasando.
+      setVolvio("La cotización se subió. Volviendo a pedir el visto…");
+      // Con la ventana ocupada: «Reenviar» a la vez mandaba dos pedidos de visto.
+      setOcupado(true);
+      const m = paraQuien ? await moverA(sol, "pendiente_aprobacion", {
+        quien: currentUser, comentario: NOTA_AL_VOLVER_SOLA, paraQuien,
+        titulo: tituloDelPaso("Aprobar compra", sol),
+        siguientes: { ok: personaDeCompras(), no: sol.solicitante_id },
+        // Si la sube quien da el visto, no se manda un correo a sí mismo.
+        sinCorreo: String(paraQuien) === String(currentUser?.id),
+      }) : { error: "no hay a quién pedirle el visto" };
+      setOcupado(false);
+      if (m.error) { setVolvio(""); setAvisoPapel(`La cotización se subió, pero el pedido sigue devuelto (${m.error}). Tocá «Reenviar».`); return; }
+      setViva(v => ({ ...v, ...m.campos }));
+      setVolvio("La cotización se subió y el pedido volvió a quien da el visto. No hace falta reenviarlo.");
+      historialDe(sol.id).then(setHistorial);
+      onCambio?.();
+    }
+  }
+
+  // EL BOTÓN «PEGAR»: para el iPad y el teléfono, donde no hay Cmd+V. El
+  // navegador pregunta si deja leer lo copiado; si no hay nada que sirva, se
+  // dice qué hacer.
+  async function pegarCotizacion() {
+    setAvisoPapel("");
+    const r = await archivoDelPortapapeles(typeof navigator !== "undefined" ? navigator.clipboard : null);
+    if (r.error) { setAvisoPapel(r.error); return; }
+    recibirCotizacion(r.archivo);
+  }
+
+  // PEGAR CON CMD+V, EN CUALQUIER PARTE DE LA VENTANA (Hernán, 3/12/2026:
+  // «cuando se suba cotización… también que se pueda pegar un print screen o
+  // doc»). No hay dónde "hacer foco" antes de pegar: una captura o un archivo
+  // copiado entran como cotización, igual que elegidos con el botón.
+  //
+  // Solo mientras el pedido se arma o espera el visto. Después —al comprar, al
+  // pagar— lo que se sube es la factura o el comprobante, y una captura pegada
+  // al aire no puede adivinar cuál de los papeles es: ahí queda el botón.
+  // El texto que se pega en un campo sigue siendo texto, y lo que se pega en
+  // los anexos es de los anexos.
+  const seEscuchaElPegado = puedeSubirPapeles && ["borrador", "requiere_info", "pendiente_aprobacion"].includes(estado);
+  alPegar.current = { escucha: seEscuchaElPegado, recibir: recibirCotizacion };
+  useEffect(() => {
+    const pegar = ev => {
+      const { escucha, recibir } = alPegar.current || {};
+      if (!escucha || ev.defaultPrevented) return;
+      if (esDeOtroLugarParaPegar(ev.target) || esTextoParaElCampo(ev.clipboardData, ev.target)) return;
+      const archivo = archivoDeLoPegado(ev.clipboardData);
+      if (!archivo) return;
+      ev.preventDefault();
+      recibir(conNombre(archivo));
+    };
+    window.addEventListener("paste", pegar);
+    return () => window.removeEventListener("paste", pegar);
+  }, []);
+
   // Mover de proyecto se guarda en el acto —no espera un Guardar— porque lo
   // que se corrige acá es un error que ya está molestando en el control de la
   // obra equivocada.
@@ -801,6 +916,53 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       titulo: tituloDelPaso("Aprobar compra", viva),
       siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
       // Si quien la reactiva es quien da el visto, no se manda un correo a sí mismo.
+      sinCorreo: String(paraQuien) === String(currentUser?.id),
+    });
+  });
+
+  /**
+   * ANULAR LA ORDEN. No se borra: queda en «Anuladas» con sus papeles y su
+   * historial, y deja de contar. El motivo es obligatorio.
+   */
+  const anular = () => hacer(async () => {
+    const m = await anularSolicitud(viva, motivoDeAnular, currentUser);
+    if (!m.error) { setAnulando(false); setMotivoDeAnular(""); }
+    return m;
+  });
+
+  /**
+   * REACTIVAR UNA ANULADA: vuelve a esperar el visto, la reactive quien la
+   * reactive. «Quien crea la ODC debe poder reactivar la ODC en caso de que
+   * deba Admin volver a revisar para aprobación» (Hernán, 3/12/2026).
+   */
+  const reactivarAnulada = () => hacer(async () => {
+    const paraQuien = gerenteDelProyecto();
+    if (!paraQuien) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
+    return moverA(viva, "pendiente_aprobacion", {
+      quien: currentUser, comentario: NOTA_AL_REACTIVAR_ANULADA, paraQuien,
+      titulo: tituloDelPaso("Aprobar compra", viva),
+      siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
+      extra: AL_REACTIVAR_UNA_ANULADA,
+      sinCorreo: String(paraQuien) === String(currentUser?.id),
+    });
+  });
+
+  /**
+   * UNA APROBADA QUE CAMBIÓ VUELVE AL VISTO, y la manda quien la pidió. Se
+   * guarda primero lo que corrigió —es justamente lo que cambió— y hay que
+   * decir qué: es lo que va a leer quien da el visto.
+   */
+  const pedirElVistoDeNuevo = () => hacer(async () => {
+    if (!comentario.trim()) return { error: FALTA_QUE_CAMBIO };
+    const err = await guardarSolicitud(viva.id, form);
+    if (err) return { error: err };
+    const paraQuien = viva.aprobador_id || gerenteDelProyecto();
+    if (!paraQuien) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
+    // Lo escrito en el formulario, sobre el pedido como está hoy (igual que al reenviar).
+    return moverA({ ...viva, ...form, estado: viva.estado, tarea_id: viva.tarea_id }, "pendiente_aprobacion", {
+      quien: currentUser, comentario: comentario.trim(), paraQuien,
+      titulo: tituloDelPaso("Revisar el visto", viva),
+      siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
       sinCorreo: String(paraQuien) === String(currentUser?.id),
     });
   });
@@ -1032,6 +1194,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         detalle: "Mirá las proformas y contra qué va. Si el rubro está mal, corregilo acá: al aprobar se guarda."
           + (decidePorRenglon && renglonesEnJuego.length > 1 ? " Si no aprobás todo, sacale la marca a los renglones que no van." : "") };
     }
+    if (estado === "anulada") {
+      // QUIÉN, CUÁNDO Y POR QUÉ, dicho arriba y no solo en el historial.
+      const a = ultimaAnulacion(historial);
+      const dia = a?.cuando ? new Date(a.cuando).toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" }) : "";
+      return { mio: reactivaAnulada, titulo: "Orden anulada: no cuenta en ninguna suma",
+        detalle: [a ? `La anuló ${a.quien || "alguien"}${dia ? ` el ${dia}` : ""}${a.comentario ? `: «${a.comentario}»` : ""}.` : "",
+          reactivaAnulada ? "Podés reactivarla abajo: vuelve a esperar el visto." : ""].filter(Boolean).join(" ") || null };
+    }
     if (estado === "aprobada") {
       return { mio: gestionaCompras, titulo: gestionaCompras ? "Te toca pagar y cargarla al control de obra" : "Aprobada — compras la está gestionando",
         detalle: gestionaCompras ? "Es un solo paso: el documento entra al control contra su rubro y el pago queda registrado. No hace falta cargarla después en la planilla." : null };
@@ -1094,10 +1264,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   ) : null;
 
   return (
-    <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 920 : 560}>
+    <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 920 : 560} enteraEnTelefono>
       <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
       <div style={{ flex: "1 1 420px", minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+      {/* LA SALIDA, TAMBIÉN ARRIBA. «Cerrar» está al pie de una ventana larga;
+          en el teléfono, a pantalla completa, hace falta una puerta a la vista
+          al abrir. La × queda siempre arriba a la derecha, no baja de renglón. */}
+      <div className="cabecera-de-la-orden" style={{ display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink, flex: 1, minWidth: 140 }}>
           {editando ? <>Solicitud de compra <span className="numero-de-compra" style={{ color: colors.muted, fontWeight: 600 }}>{numeroDeCompra(viva)}</span></> : "Pedir algo para la obra"}
           {/* Su código: la misma TR que va a llevar su factura en el control. */}
@@ -1121,6 +1295,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             {verPresupuesto ? "Ocultar el presupuesto" : "Ver el presupuesto"}
           </button>
         )}
+      </div>
+        <button className="cerrar-arriba" onClick={onCerrar} aria-label="Cerrar" title="Cerrar"
+          style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, padding: 3, display: "flex", flexShrink: 0 }}>
+          <X size={19} />
+        </button>
       </div>
 
       {editando && <LineaDePasos s={viva} />}
@@ -1154,7 +1333,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         </div>
       )}
 
-      <div style={{ display: "grid", gap: 10 }}>
+      {/* La columna no puede ser más ancha que la ventana: sin el mínimo en
+          cero, un renglón que no corta (el nombre de un papel) ensancha todo
+          lo demás y en el teléfono la ventana se sale por el costado. */}
+      <div className="cuerpo-de-la-orden" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
         {soloMiro && (
           <div style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: "11px 12px", display: "grid", gap: 7 }}>
             <div style={{ fontSize: 14.5, fontWeight: 700, color: colors.ink, lineHeight: 1.35 }}>
@@ -1565,62 +1747,36 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               vaciaban el botón volvía a quedar gris: se leía como que no dejaba
               subir una segunda cotización. Ahora se suben las tres seguidas y se
               les pone nombre y precio en su fila. */}
-          {puedeSubirPapeles && (<button onClick={() => proformaRef.current?.click()} disabled={subiendo}
-            style={{ width: "100%", marginTop: proformas.length ? 6 : 0, background: colors.bg,
-              border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px", color: colors.inkSoft,
-              fontSize: 12, cursor: "pointer", fontFamily: colors.font,
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-            <Upload size={13} /> {subiendo ? "NOVA la está leyendo…" : proformas.length ? "Subir otra cotización" : "Subir una cotización"}
-          </button>)}
+          {/* SUBIR O PEGAR. La cotización llega muchas veces por WhatsApp o por
+              correo: se recorta y se pega, sin guardarla antes en ningún lado. */}
+          {puedeSubirPapeles && (
+            <div className="subir-o-pegar-cotizacion" style={{ display: "flex", gap: 6, marginTop: proformas.length ? 6 : 0 }}>
+              <button onClick={() => proformaRef.current?.click()} disabled={subiendo}
+                style={{ flex: 1, minWidth: 0, background: colors.bg,
+                  border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px", color: colors.inkSoft,
+                  fontSize: 12, cursor: "pointer", fontFamily: colors.font,
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <Upload size={13} /> {subiendo ? "NOVA la está leyendo…" : proformas.length ? "Subir otra cotización" : "Subir una cotización"}
+              </button>
+              <button className="pegar-cotizacion" onClick={pegarCotizacion} disabled={subiendo}
+                title="Sube como cotización la captura que tengas copiada"
+                style={{ flexShrink: 0, background: colors.bg,
+                  border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px 14px", color: colors.inkSoft,
+                  fontSize: 12, cursor: "pointer", fontFamily: colors.font,
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <ClipboardPaste size={13} /> Pegar
+              </button>
+            </div>
+          )}
+          {puedeSubirPapeles && (
+            <div className="como-pegar-cotizacion" style={{ fontSize: 10.5, color: colors.muted, marginTop: 4, lineHeight: 1.45 }}>
+              {seEscuchaElPegado
+                ? "También se puede pegar una captura o un documento copiado: con Cmd+V en cualquier parte de esta ventana, o con «Pegar»."
+                : "«Pegar» sube como cotización la captura que tengas copiada."}
+            </div>
+          )}
           <input ref={proformaRef} type="file" style={{ display: "none" }}
-            onChange={async ev => {
-              const archivo = ev.target.files?.[0]; ev.target.value = "";
-              if (!archivo) return;
-              // SIN PROYECTO O SIN DESCRIPCIÓN TODAVÍA NO HAY PEDIDO DEL QUE
-              // COLGARLO. El archivo no se pierde: queda en espera, a la
-              // vista, y se sube solo al guardar o al pedir el visto.
-              if (!viva && (!form.lead_id || !form.descripcion?.trim())) {
-                setEnEspera(l => [...l, archivo]);
-                setAvisoPapel("");
-                return;
-              }
-              setSubiendo(true);
-              const sol = await asegurarSolicitud();
-              if (!sol) { setSubiendo(false); return; }
-              const r = await subirCotizacion(sol, archivo);
-              // Y con ella, las que hubieran quedado esperando.
-              const sinSubir = r.error ? null : await subirLasQueEsperan(sol);
-              setSubiendo(false);
-              if (r.error || sinSubir) { setAvisoPapel(r.error || sinSubir); return; }
-              if (r.aviso) setAvisoPapel(r.aviso);
-              await cargarPapeles(sol.id);
-              // SUBIR LA COTIZACIÓN NUEVA ES MANDARLA (Hernán, 26/11/2026:
-              // «residente envió otra cotización nueva, pero esta sigue como
-              // devuelta»; «si tienen una nueva cotización, ¿no debería estar
-              // en mi decisión otra vez?»). Si el pedido estaba devuelto,
-              // vuelve solo a esperar el visto, la suba quien la suba: no
-              // depende de acordarse de «Reenviar».
-              if (vuelveSolaAlSubir({ solicitud: sol })) {
-                const paraQuien = gerenteDelProyecto();
-                // Pedir el visto arma el PDF y manda el correo: mientras tanto se dice qué está pasando.
-                setVolvio("La cotización se subió. Volviendo a pedir el visto…");
-                // Con la ventana ocupada: «Reenviar» a la vez mandaba dos pedidos de visto.
-                setOcupado(true);
-                const m = paraQuien ? await moverA(sol, "pendiente_aprobacion", {
-                  quien: currentUser, comentario: NOTA_AL_VOLVER_SOLA, paraQuien,
-                  titulo: tituloDelPaso("Aprobar compra", sol),
-                  siguientes: { ok: personaDeCompras(), no: sol.solicitante_id },
-                  // Si la sube quien da el visto, no se manda un correo a sí mismo.
-                  sinCorreo: String(paraQuien) === String(currentUser?.id),
-                }) : { error: "no hay a quién pedirle el visto" };
-                setOcupado(false);
-                if (m.error) { setVolvio(""); setAvisoPapel(`La cotización se subió, pero el pedido sigue devuelto (${m.error}). Tocá «Reenviar».`); return; }
-                setViva(v => ({ ...v, ...m.campos }));
-                setVolvio("La cotización se subió y el pedido volvió a quien da el visto. No hace falta reenviarlo.");
-                historialDe(sol.id).then(setHistorial);
-                onCambio?.();
-              }
-            }} />
+            onChange={ev => { const archivo = ev.target.files?.[0]; ev.target.value = ""; recibirCotizacion(archivo); }} />
           {/* LAS QUE ESPERAN: elegidas antes de que el pedido tuviera proyecto
               y descripción. Se ven, se pueden sacar, y dicen cuándo suben. */}
           {enEspera.length > 0 && (
@@ -1785,7 +1941,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             </div>
             {avisoDoc && <div style={{ fontSize: 11, color: colors.warning }}>{avisoDoc}</div>}
 
-            <div style={{ display: "grid", gridTemplateColumns: "110px 1fr 130px 120px", gap: 8 }}>
+            <div className="documento-de-la-compra" style={{ display: "grid", gridTemplateColumns: "110px 1fr 130px 120px", gap: 8 }}>
               <select value={compra.clase} onChange={ev => setCompra(c => ({ ...c, clase: ev.target.value }))} style={mini}>
                 {Object.entries(CLASES_DOC).map(([id, x]) => <option key={id} value={id}>{x.label}</option>)}
               </select>
@@ -1913,7 +2069,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             marcaba el pedido, y el control se quedaba sin la factura y sin el
             pago. El pago va con la carga, arriba. Con el documento ya en el
             control —o en un gasto de oficina—, esto registra un abono. */}
-        {editando && (gestionaCompras || apruebo) && estado !== "borrador" && estado !== "pendiente_aprobacion" && pagoSuelto && (
+        {editando && (gestionaCompras || apruebo) && estado !== "borrador" && estado !== "pendiente_aprobacion" && pagoSuelto
+          && (estado !== "anulada" || viva.pagado_at) && (
           viva.pagado_at ? (
             <div style={{ fontSize: 11.5, color: colors.success, background: colors.bg, borderRadius: 8, padding: "8px 10px" }}>
               Pagado el {new Date(viva.pagado_at).toLocaleDateString("es-EC", { day: "numeric", month: "long" })}
@@ -1939,7 +2096,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
 
             Va aparte del "Se pagó" a propósito: muchas veces se marca el pago
             el día que se hace y el comprobante llega después. */}
-        {editando && (gestionaCompras || apruebo || esMia) && estado !== "borrador" && pagoSuelto && (
+        {editando && (gestionaCompras || apruebo || esMia) && estado !== "borrador" && estado !== "anulada" && pagoSuelto && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <Button variant="outline" size="sm" disabled={subiendoPago}
               onClick={() => pagoRef.current?.click()}>
@@ -2037,6 +2194,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             <textarea value={comentario} onChange={ev => setComentario(ev.target.value)} rows={2}
               placeholder={estado === "pendiente_aprobacion" ? "Para comentar sin devolverla, o para decir qué falta si la devolvés"
                 : estado === "aprobada" && gestionaCompras ? "Para devolverla, escribí acá la consulta"
+                : pideElVistoDeNuevo ? "Si cambió algo, escribí acá qué cambió y tocá «Cambió algo: pedir el visto de nuevo»"
                 : "Opcional"}
               style={{ ...mini, resize: "vertical" }} />
             {/* PREGUNTAR SIN APROBAR NI DEVOLVER.
@@ -2053,7 +2211,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 Aparecía recién al escribir, y quien tenía el visto veía dos
                 botones —Aprobar y Devolver—: un comentario salió como una
                 devolución. */}
-            {(
+            {/* UNO SOLO A LA VISTA. Quien da el visto tiene «Solo comentar»
+                abajo, junto a Aprobar y Devolver: con este además eran dos
+                botones para lo mismo, uno arriba del otro. */}
+            {!puedoDecidir && (
               <div className="comentar-sin-mover" style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 6, flexWrap: "wrap" }}>
                 <Button variant="outline" size="sm" disabled={ocupado || !comentario.trim()} onClick={comentar}>
                   <MessageSquare size={12} /> Comentar y avisar
@@ -2068,21 +2229,66 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         )}
       </div>
 
+      {/* ANULAR: el motivo, y qué va a pasar, antes del segundo toque. */}
+      {anulando && puedeAnularla && (() => {
+        const traba = trabaParaAnular(viva);
+        const aviso = avisoAlAnular(viva);
+        return (
+          <div className="anular-la-orden" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8,
+            background: colors.dangerSoft, border: "1px solid #F3C6C6" }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.danger, marginBottom: 6 }}>Anular la orden {numeroDeCompra(viva)}</div>
+            {traba ? (
+              <div className="no-se-puede-anular" style={{ fontSize: 12, color: colors.ink, lineHeight: 1.45 }}>{traba}</div>
+            ) : (
+              <>
+                <label style={lbl}>¿POR QUÉ SE ANULA?</label>
+                <textarea className="motivo-de-la-anulacion" value={motivoDeAnular} onChange={ev => setMotivoDeAnular(ev.target.value)} rows={2}
+                  placeholder="Por ejemplo: ya no hace falta, se pidió dos veces, se compra con otra orden"
+                  style={{ ...mini, resize: "vertical" }} />
+                <div style={{ fontSize: 11, color: colors.inkSoft, lineHeight: 1.45, margin: "6px 0 0" }}>
+                  No se borra: queda en «Anuladas» con sus papeles y su historial, y deja de contar en todas las sumas.
+                  Se puede reactivar: vuelve a esperar el visto.
+                </div>
+                {aviso && <div className="aviso-al-anular" style={{ fontSize: 11.5, color: colors.danger, fontWeight: 600, lineHeight: 1.45, marginTop: 6 }}>{aviso}</div>}
+              </>
+            )}
+            <div style={{ display: "flex", gap: 8, marginTop: 9, flexWrap: "wrap" }}>
+              {!traba && (
+                <Button className="confirmar-la-anulacion" variant="danger" onClick={anular} disabled={ocupado || !motivoDeAnular.trim()}>
+                  <Ban size={13} /> Anular la orden
+                </Button>
+              )}
+              <Button className="no-anular" variant="outline" onClick={() => { setAnulando(false); setMotivoDeAnular(""); setError(""); }} disabled={ocupado}>
+                {traba ? "Entendido" : "No anular"}
+              </Button>
+            </div>
+          </div>
+        );
+      })()}
+
       {error && <div style={{ color: colors.danger, fontSize: 12, marginTop: 10 }}>{error}</div>}
 
       {/* Solo el botón que le toca a quien está mirando. */}
-      <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+      {/* EL PIE, EN TRES RENGLONES QUE NO CAMBIAN DE LUGAR (Hernán, 3/12/2026:
+          «como ha habido muchos cambios hay desorden de botones, confuso»).
+          Eran hasta siete botones en una sola fila que se partía donde caía:
+          los del paso, «Guardar», «Cerrar» en el medio y, flotando a la
+          derecha, anular y borrar. Ahora:
+            1 · LO QUE SIGUE: lo que mueve la orden —pedir el visto, aprobar,
+                devolver, comprar, recibir, reactivar—, con el principal primero.
+            2 · GUARDAR Y CERRAR, siempre en el mismo lugar: guardar a la
+                izquierda y cerrar a la derecha.
+            3 · SACAR LA ORDEN: anular y borrar, aparte y en chico.
+          No se quitó ninguna función: cambió dónde está cada botón. En el
+          teléfono los del paso ocupan el ancho entero (tokens.css). */}
+      <div className="pie-de-la-orden">
+      <div className="pie-del-paso">
         {(!editando || estado === "borrador" || estado === "requiere_info") && esMia && (
           <Button variant="primary" onClick={guardarYMandar} disabled={ocupado || subiendo}
             title={subiendo ? "Esperá a que termine de subir la cotización" : ""}>
             <Send size={13} /> {subiendo ? "Subiendo la cotización…" : estado === "requiere_info" ? "Reenviar" : "Pedir el visto"}
           </Button>
         )}
-
-        {/* Guardar sin mandar, en cualquier paso donde se pueda corregir: así
-            volver a abrir un pedido para arreglar la cantidad o el rubro no
-            obliga a hacerlo pasar otra vez por la aprobación. */}
-        {puedeEditar && !modoVisto && <Button variant="outline" onClick={soloGuardar} disabled={ocupado || subiendo}>Guardar</Button>}
 
         {/* Nadie da el visto a su propio pedido, ni con el permiso puesto: eso
             lo sube un escalón, al Director. Pedir y aprobar en el mismo clic
@@ -2098,6 +2304,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               title="Queda en el historial y les llega a los de esta compra. No la aprueba ni la devuelve.">
               <MessageSquare size={13} /> Solo comentar
             </Button>
+            <span className="pie-nota">
+              «Solo comentar» deja lo escrito en el historial y les avisa a los de esta compra: no la aprueba ni la devuelve.
+            </span>
           </>
         )}
         {editando && estado === "pendiente_aprobacion" && apruebo && esMia && currentUser?.role !== "owner" && (
@@ -2131,6 +2340,24 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </Button>
         )}
 
+        {/* UNA ANULADA SE REACTIVA: vuelve a esperar el visto. Quien la pidió,
+            compras y gerencia. */}
+        {reactivaAnulada && (
+          <Button className="reactivar-anulada" variant="primary" onClick={reactivarAnulada} disabled={ocupado}
+            title="Deja de estar anulada y vuelve a «Por aprobar»">
+            <RotateCcw size={13} /> Reactivar: vuelve a esperar el visto
+          </Button>
+        )}
+
+        {/* UNA APROBADA QUE CAMBIÓ: quien la pidió la manda de nuevo al visto,
+            diciendo qué cambió. */}
+        {pideElVistoDeNuevo && (
+          <Button className="pedir-el-visto-de-nuevo" variant="outline" onClick={pedirElVistoDeNuevo} disabled={ocupado || subiendo}
+            title="Si cambió la cantidad, el proveedor o el precio: escribí qué cambió en el comentario y vuelve a «Por aprobar»">
+            <RotateCcw size={13} /> Cambió algo: pedir el visto de nuevo
+          </Button>
+        )}
+
         {editando && estado === "aprobada" && gestionaCompras && (
           <>
             <Button variant="primary" onClick={marcarComprada} disabled={ocupado}>
@@ -2139,10 +2366,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             {/* Compras también puede frenar: una proforma vencida o un precio
                 que cambió no se arreglan comprando igual. */}
             <Button variant="outline" onClick={() => devolverCompras("pide")} disabled={ocupado}>
-              <X size={13} /> Preguntar a quien pidió
+              <MessageSquare size={13} /> Preguntar a quien pidió
             </Button>
             <Button variant="outline" onClick={() => devolverCompras("visto")} disabled={ocupado}>
-              <X size={13} /> Cambió el precio: nuevo visto
+              <RotateCcw size={13} /> Cambió el precio: nuevo visto
             </Button>
           </>
         )}
@@ -2158,11 +2385,31 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           <Button variant="primary" onClick={marcarRecibida} disabled={ocupado}><PackageCheck size={13} /> La recibí</Button>
         )}
 
-        <Button variant="outline" onClick={onCerrar}>Cerrar</Button>
+      </div>
+
+      {/* 2 · GUARDAR Y CERRAR. Guardar sin mandar, en cualquier paso donde se
+          pueda corregir: así volver a abrir un pedido para arreglar la
+          cantidad o el rubro no obliga a hacerlo pasar otra vez por la
+          aprobación. */}
+      <div className="pie-guardar-y-cerrar">
+        {puedeEditar && !modoVisto && (
+          <Button className="guardar-la-orden" variant="outline" onClick={soloGuardar} disabled={ocupado || subiendo}>Guardar</Button>
+        )}
+        <Button className="cerrar-la-orden" variant="outline" onClick={onCerrar}>Cerrar</Button>
+      </div>
+
+      {/* 3 · SACAR LA ORDEN: anular y borrar, lejos de los botones del paso. */}
+      {((puedeAnularla && !anulando) || puedeBorrar) && (
+      <div className="pie-sacar-la-orden">
+        {puedeAnularla && !anulando && (
+          <button className="anular-orden" disabled={ocupado}
+            onClick={() => { setError(""); setAnulando(true); }}>
+            Anular la orden
+          </button>
+        )}
 
         {puedeBorrar && (
-          <button disabled={ocupado} style={{ marginLeft: "auto", background: "none", border: "none",
-            color: colors.danger, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}
+          <button className="borrar-el-pedido" disabled={ocupado}
             onClick={() => hacer(async () => {
               if (!window.confirm(`¿Borrar "${viva.descripcion}"?\n\nSe van también sus cotizaciones y su historial. Esto no se deshace.`)) return { cerrar: false };
               const err = await borrarSolicitud(viva);
@@ -2171,6 +2418,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             Borrar el pedido
           </button>
         )}
+      </div>
+      )}
       </div>
 
       {/* Qué pasó con esto, en orden: quién pidió, quién aprobó, quién compró. */}

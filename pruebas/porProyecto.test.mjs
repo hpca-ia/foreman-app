@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { TODOS, OFICINA, delProyecto, opcionesDeProyecto, cuantosPedidos, etiquetaDeOpcion, nombreDeLoElegido,
-  listaVacia, avisoDeOtros } from "../src/modules/compras/porProyecto.js";
+  listaVacia, avisoDeOtros, repartoPorProyecto } from "../src/modules/compras/porProyecto.js";
 
 const codigoDe = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
 
@@ -131,4 +131,44 @@ test("si el archivo de la cotización no está, se dice eso y no «Object not fo
   assert.match(p, /"el archivo no está guardado en FOREMAN\. Subí la cotización de nuevo\."/);
   assert.match(p, /const noEsta = !error \|\| \/not found\|no such\|404\/i\.test\(error\.message \|\| ""\);/);
   assert.doesNotMatch(p, /No se pudo abrir el papel/);
+});
+
+// ── de qué proyecto son (Hernán, 3/12/2026: «sale un círculo con la cantidad
+// que hay por aprobar… pero no sabemos de qué proyecto son») ────────────────
+
+test("el reparto dice cuántos pedidos tiene cada proyecto: solo los que tienen alguno, en el orden del selector", () => {
+  const pedidos = [
+    { id: 1, lead_id: 2 }, { id: 2, lead_id: 2 }, { id: 3, lead_id: 2 }, { id: 4, lead_id: 2 },
+    { id: 5, lead_id: 3 }, { id: 6, lead_id: 3 },
+    { id: 7, lead_id: 1 }, { id: 8, lead_id: 1 }, { id: 9, lead_id: 1 }, { id: 10, lead_id: 1 },
+    { id: 11, lead_id: null },
+  ];
+  const opciones = opcionesDeProyecto(pedidos, PROYECTOS);
+  assert.deepEqual(repartoPorProyecto(pedidos, opciones), [
+    { valor: "3", cuantos: 2, nombre: "obra austral" },
+    { valor: "2", cuantos: 4, nombre: "Obra Centro" },
+    { valor: "1", cuantos: 4, nombre: "Obra Norte" },
+    { valor: "oficina", cuantos: 1, nombre: "Oficina" },
+  ]);
+  // Suma lo mismo que la ficha: ningún pedido se pierde ni se cuenta dos veces.
+  assert.equal(repartoPorProyecto(pedidos, opciones).reduce((t, r) => t + r.cuantos, 0), pedidos.length);
+});
+
+test("el reparto de una ficha vacía no dice nada; y un proyecto que ya no está en la lista igual sale", () => {
+  assert.deepEqual(repartoPorProyecto([], []), []);
+  assert.deepEqual(repartoPorProyecto(null, null), []);
+  assert.deepEqual(repartoPorProyecto([{ id: 1, lead_id: 99 }], []), [{ valor: "99", cuantos: 1, nombre: "Proyecto 99" }]);
+});
+
+test("cada valor del reparto es el que entiende el selector: tocarlo deja la lista en ese proyecto", () => {
+  const pedidos = [{ id: 1, lead_id: 2 }, { id: 2, lead_id: null }, { id: 3, lead_id: 2 }];
+  for (const r of repartoPorProyecto(pedidos, opcionesDeProyecto(pedidos, PROYECTOS))) {
+    assert.equal(pedidos.filter(s => delProyecto(s, r.valor)).length, r.cuantos, r.nombre);
+  }
+});
+
+test("la pantalla reparte lo de la ficha elegida sobre todo lo que la persona ve, no solo sobre el proyecto elegido", () => {
+  const lista = codigoDe("../src/modules/compras/ModuloCompras.jsx");
+  assert.match(lista, /const reparto = repartoPorProyecto\(visibles\.filter\(cuadro\.filtra\), opciones\);/);
+  assert.match(lista, /className="reparto-de-un-proyecto" onClick=\{\(\) => elegirProyecto\(r\.valor\)\}/);
 });

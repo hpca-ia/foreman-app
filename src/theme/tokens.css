@@ -253,6 +253,48 @@ input, select, textarea { outline: none; font-family: var(--font); }
   .modal-acciones > *:first-child { grid-column: 1 / -1; }
 }
 
+/* LA VENTANA DE UNA ORDEN DE COMPRA.
+   El pie va en tres renglones que no cambian de lugar: lo que sigue (lo que
+   mueve la orden), guardar y cerrar, y aparte anular y borrar. Antes eran
+   hasta siete botones en una sola fila que se partía donde caía. */
+.pie-de-la-orden { display: grid; gap: 10px; margin-top: 14px; }
+.pie-del-paso { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.pie-del-paso:empty { display: none; }
+.pie-del-paso > .pie-nota { flex-basis: 100%; font-size: 11px; color: var(--muted); line-height: 1.45; }
+.pie-guardar-y-cerrar { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--neutral-soft); padding-top: 10px; }
+.pie-guardar-y-cerrar > .cerrar-la-orden { margin-left: auto; }
+.pie-sacar-la-orden { display: flex; gap: 16px; flex-wrap: wrap; }
+.pie-sacar-la-orden > button {
+  background: none; border: none; padding: 2px 0; cursor: pointer;
+  color: var(--danger); font-size: 11.5px; font-weight: 600; font-family: var(--font);
+}
+.pie-sacar-la-orden > button:disabled { opacity: 0.5; cursor: default; }
+
+@media (max-width: 640px) {
+  /* En el teléfono la ventana ocupa la pantalla entera y se desliza por
+     dentro. Van con !important porque el estilo de la caja es inline, y el
+     inline le gana a la clase. */
+  .modal-entera-en-telefono { padding: 0 !important; align-items: stretch !important; }
+  .modal-entera-en-telefono > .modal-caja {
+    max-width: none !important; max-height: none !important; border-radius: 0 !important;
+    padding: 14px 14px calc(22px + env(safe-area-inset-bottom, 0px)) !important;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
+  /* Los botones del paso, uno debajo del otro y al ancho del dedo. */
+  .pie-del-paso { display: grid; grid-template-columns: 1fr; }
+  .pie-del-paso > button { width: 100%; padding: 11px 14px !important; font-size: 13.5px !important; white-space: normal !important; }
+  .pie-guardar-y-cerrar > button { flex: 1; padding: 10px 14px !important; font-size: 13px !important; }
+  .pie-guardar-y-cerrar > .cerrar-la-orden { margin-left: 0; }
+  .pie-sacar-la-orden > button { padding: 8px 0; font-size: 12.5px; }
+  /* Clase, número, fecha y total del documento: cuatro casillas en fila no
+     entran en 375 px; van de a dos. */
+  .documento-de-la-compra { grid-template-columns: 1fr 1fr !important; }
+  /* Los pasos, de a tres: seis en una fila no entran y el último quedaba
+     solo en un renglón entero. */
+  .pasos-de-la-orden { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pasos-de-la-orden > div { min-width: 0 !important; }
+}
+
 /* Exportar presupuesto: las opciones a la izquierda y cómo va a salir a la
    derecha; en el teléfono, la vista previa va abajo. */
 .exportar-pres { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; }
@@ -298,17 +340,44 @@ input[type="number"]::-webkit-inner-spin-button,
   .barra-de-marcados { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
 }
 
-/* Presupuesto: la calculadora flotante. Abajo a la derecha; en el teléfono,
-   arriba de la barra de módulos. Con la barra de los rubros marcados a la
-   vista sube, para no taparse entre las dos. */
+/* La calculadora flotante, en todo FOREMAN. Abajo a la derecha; en el
+   teléfono, arriba de la barra de módulos. En Presupuestos, con la barra de
+   los rubros marcados a la vista sube, para no taparse entre las dos: el
+   módulo lo avisa con una clase en el body, porque la calculadora ya no vive
+   adentro de él. */
 .calculadora-flotante { right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
-.calculadora-flotante.calculadora-subida { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.con-barra-de-marcados .calculadora-flotante { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 @media (max-width: 768px) {
   .calculadora-flotante { right: 12px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
-  .calculadora-flotante.calculadora-subida { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+  .con-barra-de-marcados .calculadora-flotante { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
 }
 /* En el teléfono la barra de los marcados no entra en un renglón y ocupa dos. */
 @media (max-width: 700px) {
-  .calculadora-flotante.calculadora-subida { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
+  .con-barra-de-marcados .calculadora-flotante { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
 }
 @media print { .calculadora-flotante { display: none; } }
+
+/* El bloc de notas, también en todo FOREMAN. Su ícono va a la izquierda del
+   de la calculadora y sube con ella. Con la calculadora abierta se corre al
+   costado, para no quedar debajo; en el teléfono no hay lugar para las dos
+   ventanas y el bloc abierto queda encima. */
+.bloc-flotante { right: 72px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.con-barra-de-marcados .bloc-flotante { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.con-la-calculadora .bloc-flotante { right: 278px; }
+@media (max-width: 768px) {
+  .bloc-flotante { right: 66px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  .con-barra-de-marcados .bloc-flotante { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+  .con-la-calculadora .bloc-flotante.bloc-abrir { right: 272px; }
+  .con-la-calculadora .bloc-flotante.bloc-abierto { right: 66px; }
+}
+@media (max-width: 700px) {
+  .con-barra-de-marcados .bloc-flotante { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
+}
+.bloc-texto { font-size: 14px; }
+/* En el iPad y el teléfono: letra de 16 para que no haga zoom al tocar, y la
+   ventana ARRIBA, porque el teclado de la pantalla tapa la mitad de abajo. */
+@media (pointer: coarse) {
+  .bloc-texto { font-size: 16px; }
+  .bloc-flotante.bloc-abierto { top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto !important; }
+}
+@media print { .bloc-flotante { display: none; } }

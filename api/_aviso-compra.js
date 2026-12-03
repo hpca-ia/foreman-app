@@ -11,7 +11,11 @@
 // al que acaba de escribir. Sin copiar a toda la oficina, que es como se
 // enseña a ignorar los correos.
 //
-// POST { solicitudId, texto, autorId, pendiente?, porRenglones? }
+// POST { solicitudId, texto, autorId, pendiente?, porRenglones?, anulada? }
+//
+// Con `anulada` tampoco es un comentario: es el aviso de que la orden se
+// ANULÓ (Hernán, 3/12/2026), con el motivo que escribió quien la anuló. Va a
+// los mismos, y dice que no se borró y que se puede reactivar.
 //
 // Con `porRenglones` no es un comentario: es el aviso de que se aprobó UNA
 // PARTE de la cotización (Hernán, 3/12/2026: «aprobar por ítem y no toda la
@@ -34,6 +38,7 @@ export default async function handler(req, res) {
   if (!(await sesionValida(req))) return res.status(401).json({ error: "Tu sesión venció. Vuelve a entrar a FOREMAN." });
 
   const { solicitudId, texto, autorId, pendiente, porRenglones } = req.body || {};
+  const anulada = !!req.body?.anulada;
   if (!solicitudId || !String(texto || "").trim()) return res.status(400).json({ error: "Faltan datos" });
 
   try {
@@ -79,21 +84,25 @@ export default async function handler(req, res) {
       to: [...new Set(para)],
       responderA: autor?.email ? [autor.email] : null,
       subject: que ? `${que} · ${codigo} · ${compra.descripcion}`
+        : anulada ? `Orden anulada · ${codigo} · ${compra.descripcion}`
         : porRenglones ? `Aprobada una parte · ${codigo} · ${compra.descripcion}`
         : `Comentario en la compra · ${codigo} · ${compra.descripcion}`,
       html: plantilla({
         titulo: que ? `${que} en la compra N° ${compra.id}`
+          : anulada ? `Se anuló la orden de compra N° ${compra.id}`
           : porRenglones ? "Se aprobó una parte de la cotización" : "Comentario en una solicitud de compra",
         subtitulo: [obra, conTr?.tr ? codigo : "", compra.descripcion].filter(Boolean).join(" · "),
         cuerpo: `
           <p style="margin:0 0 12px;font-size:14px;color:#1A1A1A">
-            <strong>${esc(autor?.nombre || "Alguien")}</strong> ${que ? `dejó un pendiente en esta compra${pendiente.paraNombre ? ` para <strong>${esc(pendiente.paraNombre)}</strong>` : ""}` : porRenglones ? "aprobó algunos renglones de esta compra, no todos" : "escribió sobre esta compra"}:
+            <strong>${esc(autor?.nombre || "Alguien")}</strong> ${que ? `dejó un pendiente en esta compra${pendiente.paraNombre ? ` para <strong>${esc(pendiente.paraNombre)}</strong>` : ""}` : anulada ? "anuló esta orden de compra. El motivo" : porRenglones ? "aprobó algunos renglones de esta compra, no todos" : "escribió sobre esta compra"}:
           </p>
           <div style="font-size:14px;color:#1A1A1A;line-height:1.6;padding:12px 14px;background:#F4F7F6;
             border:1px solid #CFE0DC;border-radius:8px">${texto2html(texto)}</div>
           <p style="margin:14px 0 0;font-size:13px;color:#555">
             ${que
               ? `La compra queda marcada como pendiente hasta que se resuelva. ${pendiente.tipo === "otro" ? "" : "Se cierra subiendo el papel en la compra: NOVA lo lee y queda registrado."}`
+              : anulada
+                ? "No se borró: queda en «Anuladas» con sus papeles y su historial, y ya no cuenta en ninguna suma. Quien la pidió, compras o gerencia la pueden reactivar; vuelve a esperar el visto."
               : porRenglones
                 ? "Lo aprobado ya pasó a compras. Lo que no se aprobó queda marcado en el mismo pedido, con el motivo."
                 : "La solicitud sigue donde estaba: nadie la aprobó ni la devolvió. Queda en su historial, con el nombre y la hora."}

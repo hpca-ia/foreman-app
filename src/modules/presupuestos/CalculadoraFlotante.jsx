@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { calcular, paraLeer, paraPegar, paraSeguir, dentroDeLaPantalla } from "./calculadora";
 
-// LA CALCULADORA DEL PRESUPUESTO, FLOTANDO.
+// LA CALCULADORA, FLOTANDO, EN TODO FOREMAN.
 //
 // Hernán, 1/12/2026: «calculadora en presupuestos como widget». Armando un
 // presupuesto se hacen cuentas todo el tiempo —metros por precio, un IVA, un
 // descuento— y se hacían en otra app, perdiendo de vista el rubro.
+//
+// Hernán, 3/12/2026: «que la calculadora que creamos siempre esté visible, no
+// solo en presupuestos… es decir el ícono de la calculadora». Las cuentas
+// también se hacen en una orden de compra, en el control de obra o en una
+// orden de cambio. Por eso se monta una sola vez, en App.jsx, y queda por
+// encima de las ventanas (que están en la capa 300): con una orden abierta se
+// la puede abrir igual. Los visores de papeles a pantalla completa la tapan.
+// Al cambiar de módulo sigue abierta, con su cuenta y su cinta.
 //
 // Es un botón abajo a la derecha que abre una ventanita. Se queda abierta
 // mientras se baja por los capítulos y se la puede arrastrar de su título para
@@ -26,7 +34,7 @@ const TECLAS = [
 const NO_ES_DE_CUENTAS = /[^0-9+\-*/×÷−xX.,()% ]/g;
 const ES_SIGNO = t => "÷×−+%".includes(t);
 
-export default function CalculadoraFlotante({ subir = false }) {
+export default function CalculadoraFlotante() {
   const [abierta, setAbierta] = useState(false);
   const [texto, setTexto] = useState("");
   // Las últimas cuentas, para no perder un resultado al empezar otra.
@@ -52,6 +60,12 @@ export default function CalculadoraFlotante({ subir = false }) {
     const r = setTimeout(() => setAviso(""), 1800);
     return () => clearTimeout(r);
   }, [aviso]);
+  // Abierta ocupa el rincón donde está el ícono del bloc de notas: se avisa
+  // con una clase en el body, y el bloc se corre al costado (tokens.css).
+  useEffect(() => {
+    document.body.classList.toggle("con-la-calculadora", abierta);
+    return () => document.body.classList.remove("con-la-calculadora");
+  }, [abierta]);
   // En la Mac se puede escribir apenas se abre. En el iPad no levanta el teclado.
   useEffect(() => { if (abierta) campo.current?.focus({ preventScroll: true }); }, [abierta]);
 
@@ -97,12 +111,12 @@ export default function CalculadoraFlotante({ subir = false }) {
   };
   const alSoltar = () => { agarre.current = null; };
 
-  const lugar = `calculadora-flotante${subir ? " calculadora-subida" : ""}`;
+  const lugar = "calculadora-flotante";
 
   if (!abierta) {
     return (
       <button className={`${lugar} calculadora-abrir`} onClick={() => setAbierta(true)} title="Calculadora" aria-label="Abrir la calculadora"
-        style={{ position: "fixed", zIndex: 230, width: 46, height: 46, borderRadius: 23, background: "var(--brand)", border: "none", color: "#fff",
+        style={{ position: "fixed", zIndex: 310, width: 46, height: 46, borderRadius: 23, background: "var(--brand)", border: "none", color: "#fff",
           cursor: "pointer", boxShadow: "0 8px 22px rgba(15,23,42,.28)", display: "flex", alignItems: "center", justifyContent: "center", padding: 0 }}>
         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
           <rect x="5" y="3" width="14" height="18" rx="2.5" />
@@ -119,7 +133,7 @@ export default function CalculadoraFlotante({ subir = false }) {
 
   return (
     <div ref={caja} className={`${lugar} calculadora-abierta`} role="dialog" aria-label="Calculadora"
-      style={{ position: "fixed", zIndex: 245, width: 252, maxWidth: "calc(100vw - 16px)", background: "#fff", border: "1px solid var(--border)", borderRadius: 14,
+      style={{ position: "fixed", zIndex: 320, width: 252, maxWidth: "calc(100vw - 16px)", background: "#fff", border: "1px solid var(--border)", borderRadius: 14,
         boxShadow: "0 14px 40px rgba(15,23,42,.26)", fontFamily: "var(--font)", overflow: "hidden", transform: `translate(${corrida.x}px, ${corrida.y}px)` }}>
       <div className="calculadora-agarre" onPointerDown={alAgarrar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alSoltar}
         title="Arrastrá de acá para moverla"
