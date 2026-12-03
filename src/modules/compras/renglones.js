@@ -33,7 +33,13 @@ export async function renglonesDe(solicitudId) {
 /** El papel de una cotización ya subida, traído del depósito para leerlo. */
 export async function archivoDe(adjunto) {
   const { data, error } = await supabase.storage.from(BUCKET).download(adjunto.storage_path);
-  if (error || !data) throw new Error(`No se pudo abrir el papel: ${error?.message || "no está el archivo"}.`);
+  if (error || !data) {
+    // El depósito contesta en inglés («Object not found») cuando el archivo no está: se dice qué pasa y qué hacer.
+    const noEsta = !error || /not found|no such|404/i.test(error.message || "");
+    throw new Error(noEsta
+      ? "el archivo no está guardado en FOREMAN. Subí la cotización de nuevo."
+      : `no se pudo abrir el archivo (${error.message}).`);
+  }
   const nombre = adjunto.nombre || "cotizacion";
   return new File([data], nombre, { type: tipoDelPapel(nombre, data.type) });
 }

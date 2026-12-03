@@ -16,6 +16,7 @@ import { faltaElPapel, TIPOS_PENDIENTE } from "./pendientes.js";
 import Traza from "../../components/Traza";
 import { trazasDeCompras, trUnidas } from "../../lib/origenes";
 import { codigosEnLaBusqueda, esLaBuscada } from "../../lib/trazabilidad";
+import { TODOS, OFICINA, delProyecto, opcionesDeProyecto, cuantosPedidos, etiquetaDeOpcion, nombreDeLoElegido, listaVacia, avisoDeOtros } from "./porProyecto.js";
 
 // Compras: lo que hace falta en obra, pedido, aprobado y comprado.
 //
@@ -42,10 +43,15 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // proveedor y monto, para la otra pregunta: cuánto le compramos a quién.
   const [estadoF, setEstadoF] = useState("");
   const [busca, setBusca] = useState({ texto: "", min: "", max: "" });
+  // POR PROYECTO, O TODOS (Hernán, 3/12/2026: «cambio de proyecto y no salen
+  // del proyecto… debería poder ver por proyecto y una opción de ver todas
+  // también»). Un solo selector, arriba, que manda sobre la lista y sobre las
+  // proformas: antes el único que había era el de las proformas, y cambiarlo
+  // dejaba la lista de abajo como estaba.
+  const [proyectoPuesto, setProyectoPuesto] = useState(TODOS);
   // La colección de proformas es de un proyecto: preguntar "¿a cómo nos han
   // cotizado el hormigón?" sin decir de qué obra no lleva a ninguna parte.
   const [verProformas, setVerProformas] = useState(false);
-  const [proyectoProformas, setProyectoProformas] = useState("");
 
   // Las proformas de todos los pedidos visibles: ahí está la plata cuando
   // nadie llegó a elegir una.
@@ -167,6 +173,18 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     compra: s, usuarioId: currentUser.id, nivel: asignados.has(s.lead_id) ? "editar" : null, todasLasObras,
   }));
 
+  // El proyecto elegido. Se cuenta sobre lo que esta persona ve, y las fichas
+  // de abajo cuentan lo de ese proyecto: si no, «Aprobadas 6» con la lista
+  // vacía. Si el elegido dejó de estar entre las opciones, es como no elegir.
+  const opciones = opcionesDeProyecto(visibles, proyectos, p => todasLasObras || esDirector || asignados.has(p.id));
+  const proyecto = proyectoPuesto === TODOS || opciones.some(o => o.valor === proyectoPuesto) ? proyectoPuesto : TODOS;
+  const nombreDelElegido = nombreDeLoElegido(proyecto, opciones);
+  const delElegido = visibles.filter(s => delProyecto(s, proyecto));
+  // El estado elegido se suelta al cambiar de proyecto: puede no haber ninguno así en el otro.
+  const elegirProyecto = valor => { setProyectoPuesto(valor); setEstadoF(""); };
+  // Las proformas siguen siendo de los proyectos en los que uno está, como antes.
+  const leadDeProformas = misProyectos.some(p => String(p.id) === proyecto) ? Number(proyecto) : null;
+
   // Las cuatro preguntas que uno se hace todos los días, y "todas" para el
   // resto. Antes "aprobadas" y "pagadas" había que buscarlas en la lista.
   //
@@ -189,7 +207,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     { id: "todas",     label: "Todas",        filtra: () => true },
   ];
   const cuadro = CUADROS.find(c => c.id === filtro) || CUADROS[0];
-  const base = visibles.filter(cuadro.filtra);
+  const base = delElegido.filter(cuadro.filtra);
   // El estado y el buscador se aplican encima, no en vez de: "aprobadas de
   // Disensa por más de 500" es una sola pregunta, no tres pantallas.
   const porEstado = estadoF ? base.filter(s => s.estado === estadoF) : base;
@@ -207,7 +225,11 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const listas = porNumero.length ? [...porNumero, ...porTexto.filter(s => Number(s.id) !== elNumero)] : porTexto;
   const sumaListas = sumar(listas);
 
-  const pendientesMias = visibles.filter(s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0) && meToca(s)).length;
+  const esParaMi = s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0) && meToca(s);
+  const pendientesMias = delElegido.filter(esParaMi).length;
+  // Lo que le toca y quedó fuera del proyecto elegido: se avisa, para que mirar una obra no esconda lo de las otras.
+  const meTocanEnOtros = proyecto === TODOS ? 0 : visibles.filter(esParaMi).length - pendientesMias;
+  const filtrando = !!estadoF || !!(busca?.texto || "").trim() || !!busca?.min || !!busca?.max;
   // Los estados que quedan por mirar dentro de lo elegido. Los que ya son un
   // cuadro de arriba no se repiten acá: dos fichas que hacen lo mismo en la
   // misma pantalla obligan a preguntarse en qué se diferencian.
@@ -219,6 +241,23 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     <div style={{ fontFamily: colors.font }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
         <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink }}>Órdenes de compra</div>
+        {/* De qué proyecto. Sale también el que no tiene pedidos, con su «sin pedidos»: si no saliera, parecería que falta. */}
+        <select className="proyecto-de-compras" aria-label="Proyecto" value={proyecto} onChange={e => elegirProyecto(e.target.value)}
+          style={{ flex: "0 1 320px", minWidth: 0, maxWidth: "100%", border: `1px solid ${proyecto === TODOS ? colors.border : colors.ink}`, borderRadius: 8, padding: "7px 9px",
+            fontSize: 12.5, fontWeight: proyecto === TODOS ? 400 : 600, fontFamily: colors.font, color: colors.ink, background: "#fff" }}>
+          <option value={TODOS}>Todos los proyectos · {cuantosPedidos(visibles.length)}</option>
+          {opciones.some(o => o.grupo === "obras") && (
+            <optgroup label="Obras y proyectos con pedidos">
+              {opciones.filter(o => o.grupo === "obras").map(o => <option key={o.valor} value={o.valor}>{etiquetaDeOpcion(o)}</option>)}
+            </optgroup>
+          )}
+          {opciones.some(o => o.grupo === "otros") && (
+            <optgroup label="Todavía sin obra">
+              {opciones.filter(o => o.grupo === "otros").map(o => <option key={o.valor} value={o.valor}>{etiquetaDeOpcion(o)}</option>)}
+            </optgroup>
+          )}
+          {opciones.filter(o => o.grupo === "oficina").map(o => <option key={o.valor} value={o.valor}>{etiquetaDeOpcion(o)}</option>)}
+        </select>
         <div style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
           <Button variant={verProformas ? "primary" : "outline"} size="md" onClick={() => setVerProformas(v => !v)}>
             <FileText size={14} /> Proformas
@@ -232,23 +271,25 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
       {/* Las proformas de un proyecto, por capítulo: el historial de precios
           que la oficina ya tiene y hoy vive en WhatsApp. */}
       {verProformas && (
-        <div style={{ marginBottom: 16 }}>
-          <select value={proyectoProformas} onChange={e => setProyectoProformas(e.target.value)}
-            style={{ width: "100%", maxWidth: 380, border: `1px solid ${colors.border}`, borderRadius: 8, padding: "7px 9px",
-              fontSize: 12.5, fontFamily: colors.font, color: colors.ink, background: "#fff", marginBottom: 10 }}>
-            <option value="">Elegí el proyecto…</option>
-            {misProyectos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-          </select>
-          <Proformas leadId={proyectoProformas ? Number(proyectoProformas) : null}
-            nombreProyecto={nombreProyecto(Number(proyectoProformas))}
-            currentUser={currentUser} puedeAlimentar={puede?.("presupuestos.crear") !== false} />
+        <div className="proformas-del-proyecto" style={{ marginBottom: 16 }}>
+          {proyecto !== TODOS && leadDeProformas == null ? (
+            <div style={{ fontSize: 12.5, color: colors.muted, padding: "30px 0", textAlign: "center" }}>
+              {proyecto === OFICINA
+                ? "Las proformas son de un proyecto: elegí uno arriba."
+                : "Las proformas se ven de los proyectos en los que estás: elegí uno de esos arriba."}
+            </div>
+          ) : (
+            <Proformas leadId={leadDeProformas}
+              nombreProyecto={leadDeProformas == null ? "" : nombreProyecto(leadDeProformas)}
+              currentUser={currentUser} puedeAlimentar={puede?.("presupuestos.crear") !== false} />
+          )}
         </div>
       )}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
         {CUADROS.map(c => {
           const id = c.id, label = c.label;
-          const n = id === "mias" ? pendientesMias : visibles.filter(c.filtra).length;
+          const n = id === "mias" ? pendientesMias : delElegido.filter(c.filtra).length;
           const activo = filtro === id;
           return (
             <button key={id} onClick={() => setFiltro(id)}
@@ -263,12 +304,23 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
 
       {/* Los estados que de verdad hay, con cuántos: una ficha "Pagadas 0" es
           una ficha que se toca una vez para descubrir que no hay nada. */}
-      {base.length > 0 && (
+      {meTocanEnOtros > 0 && (
+        <div className="me-tocan-en-otros" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, color: colors.warning,
+          background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: "7px 11px", marginBottom: 10 }}>
+          <AlertTriangle size={13} /> {avisoDeOtros(meTocanEnOtros)}
+          <button onClick={() => elegirProyecto(TODOS)}
+            style={{ border: "none", background: "none", padding: 0, color: colors.ink, fontWeight: 700, fontSize: 12, fontFamily: colors.font, cursor: "pointer", textDecoration: "underline" }}>
+            Ver todos los proyectos
+          </button>
+        </div>
+      )}
+
+      {(base.length > 0 || !!estadoF) && (
         <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 10 }}>
           {Object.entries(ESTADOS)
             .filter(([id]) => !YA_ARRIBA.includes(id))
             .map(([id, e]) => [id, e, base.filter(s => s.estado === id).length])
-            .filter(([, , n]) => n > 0)
+            .filter(([id, , n]) => n > 0 || estadoF === id)
             .map(([id, e, n]) => {
               const puesto = estadoF === id;
               return (
@@ -292,7 +344,13 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
       ) : !listas.length ? (
         <div style={{ textAlign: "center", color: colors.muted, padding: "50px 20px", fontSize: 13, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
           <ShoppingCart size={30} />
-          {filtro === "mias" ? "Nada esperando por vos." : "Todavía no hay solicitudes. Toca “Pedir algo”."}
+          <span className="lista-vacia">{listaVacia({ cuadro, nombre: nombreDelElegido, delProyectoHay: delElegido.length, filtrando })}</span>
+          {proyecto !== TODOS && (
+            <button className="ver-todos-los-proyectos" onClick={() => elegirProyecto(TODOS)}
+              style={{ border: `1px solid ${colors.border}`, background: "#fff", borderRadius: 20, padding: "6px 14px", color: colors.inkSoft, fontWeight: 600, fontSize: 12.5, fontFamily: colors.font, cursor: "pointer" }}>
+              Ver todos los proyectos
+            </button>
+          )}
         </div>
       ) : (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
