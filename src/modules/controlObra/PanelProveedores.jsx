@@ -12,6 +12,7 @@ import {
   guardarDocumento, pagadoPorFactura, estadoDe, cuentasPorProveedor, totalesPorPagar,
   esNotaDeCredito, valesDisponibles,
 } from "./pagos";
+import { ordenesPorPagarSinDocumento, conOrdenesPorPagar } from "./ordenesPorPagar.js";
 
 // A quién le debemos, cuánto, y qué proformas falta facturar.
 //
@@ -29,7 +30,7 @@ const estiloChip = {
 };
 const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
 
-export default function PanelProveedores({ obra, facturas = [], currentUser, puede, onCambio }) {
+export default function PanelProveedores({ obra, facturas = [], solicitudes = [], adjuntos = [], currentUser, puede, onCambio }) {
   const [pagos, setPagos] = useState([]);
   const [sinTablas, setSinTablas] = useState(false);
   const [abierto, setAbierto] = useState(null);      // clave del proveedor
@@ -51,7 +52,15 @@ export default function PanelProveedores({ obra, facturas = [], currentUser, pue
   useEffect(() => { cargar(); }, [cargar]);
 
   const pagado = pagadoPorFactura(pagos);
-  const cuentas = cuentasPorProveedor(facturas, pagos);
+  // LO «POR PAGAR» DE UNA ORDEN DE COMPRA SUMA AUNQUE LE FALTE EL DOCUMENTO
+  // (Hernán, 3/12/2026: «si está por pagar sí debe sumar en el control, así no
+  // tenga un doc, sabiendo que falta el doc»). Va a «por pagar» y a lo que se
+  // le debe a su proveedor; no a «facturado», porque no hay factura.
+  const ordenesSinDocumento = ordenesPorPagarSinDocumento({ solicitudes, adjuntos, facturas, pagos });
+  const sinDocumento = ordenesSinDocumento.reduce((t, o) => t + o.monto, 0);
+  const cuentas = conOrdenesPorPagar(cuentasPorProveedor(facturas, pagos), ordenesSinDocumento)
+    // Primero a quien más se le debe, también después de sumar las órdenes.
+    .sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre));
   const totales = totalesPorPagar(cuentas);
   const proformasPendientes = facturas.filter(f => f.clase === "proforma" && !f.facturada_con_id);
   // UN ANTICIPO NO SE LIQUIDABA DESDE NINGUNA PANTALLA.
@@ -164,6 +173,31 @@ export default function PanelProveedores({ obra, facturas = [], currentUser, pue
         </div>
       )}
 
+      {/* Lo que se debe de órdenes compradas y todavía no tiene papel en el
+          control: sumado arriba, y acá dicho una por una, con lo que le falta. */}
+      {ordenesSinDocumento.length > 0 && (
+        <div className="ordenes-sin-documento" style={{ background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: "9px 12px", marginBottom: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 700, color: colors.warning, marginBottom: 5 }}>
+            <AlertTriangle size={13} /> ÓRDENES DE COMPRA POR PAGAR SIN SU DOCUMENTO · {ordenesSinDocumento.length} · ${fmt(sinDocumento)}
+          </div>
+          <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5, marginBottom: 6 }}>
+            Ya se compraron y todavía se deben, pero su factura no está cargada en el control.
+            {" "}<strong>Están sumadas en «POR PAGAR»</strong> y en lo que se le debe a cada proveedor; no en «FACTURADO».
+            Cuando se cargue el documento, la deuda pasa a contarla ese documento.
+          </div>
+          {ordenesSinDocumento.map(o => (
+            <div key={o.id} className="orden-sin-documento" style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12, color: colors.ink, padding: "2px 0", flexWrap: "wrap" }}>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                <strong>Orden {o.numero}</strong> · {o.proveedor || "Sin proveedor"} · {o.descripcion}
+                <span style={{ color: colors.warning }}> · {o.falta}</span>
+              </span>
+              <span style={{ whiteSpace: "nowrap", color: colors.muted, fontSize: 11 }}>compra ${fmt(o.compra)} · pagado ${fmt(o.pagado)}</span>
+              <span style={{ whiteSpace: "nowrap", fontWeight: 700, color: colors.danger }}>se deben ${fmt(o.monto)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {anticiposPendientes.length > 0 && (
         <div style={{ background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: "9px 12px", marginBottom: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11.5, fontWeight: 700, color: colors.warning, marginBottom: 5 }}>
@@ -237,6 +271,7 @@ export default function PanelProveedores({ obra, facturas = [], currentUser, pue
                 <div style={{ fontSize: 10.5, color: colors.muted }}>
                   {c.ruc || "sin RUC"} · {c.documentos.length} {c.documentos.length === 1 ? "documento" : "documentos"}
                   {c.porFacturar > 0 && <span style={{ color: colors.warning }}> · {c.porFacturar} sin factura</span>}
+                  {c.ordenes.length > 0 && <span className="cuenta-con-ordenes" style={{ color: colors.warning }}> · {c.ordenes.length === 1 ? "1 orden de compra sin su documento" : `${c.ordenes.length} órdenes de compra sin su documento`}</span>}
                 </div>
               </div>
               <div style={{ textAlign: "right" }}>
@@ -244,6 +279,9 @@ export default function PanelProveedores({ obra, facturas = [], currentUser, pue
                 <div style={{ fontSize: 15, fontWeight: 700, color: c.saldo > 0 ? colors.danger : colors.success }}>
                   {c.saldo > 0 ? `debemos $${fmt(c.saldo)}` : "al día"}
                 </div>
+                {c.sinDocumento > 0.005 && (
+                  <div style={{ fontSize: 10.5, color: colors.warning }}>de eso, ${fmt(c.sinDocumento)} sin documento</div>
+                )}
                 {c.credito > 0.005 && (
                   <div title="Notas de crédito sin usar: plata nuestra que está en la casa de este proveedor. Se usa en la próxima compra."
                     style={{ fontSize: 11.5, fontWeight: 700, color: colors.success }}>
@@ -463,6 +501,18 @@ export default function PanelProveedores({ obra, facturas = [], currentUser, pue
                     </div>
                   );
                 })}
+                {/* Lo que se le debe por órdenes que todavía no tienen su papel acá. */}
+                {c.ordenes.map(o => (
+                  <div key={`orden-${o.id}`} className="orden-de-la-cuenta" style={{ padding: "7px 0", borderTop: `1px solid ${colors.neutralSoft}`, display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 9.5, fontWeight: 700, color: colors.warning, letterSpacing: 0.3 }}>ORDEN DE COMPRA</span>
+                    <span style={{ flex: 1, minWidth: 120, fontSize: 12.5, color: colors.ink, overflowWrap: "anywhere" }}>
+                      {o.numero} · {o.descripcion} <span style={{ color: colors.warning, fontSize: 11.5 }}>· {o.falta}</span>
+                    </span>
+                    <span style={{ fontSize: 11.5, color: colors.muted, whiteSpace: "nowrap" }}>
+                      falta <strong style={{ color: colors.danger }}>${fmt(o.monto)}</strong>
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
           </div>

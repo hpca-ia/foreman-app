@@ -10,6 +10,7 @@ import { abrirArchivo } from "../../lib/archivos";
 import { fmt } from "./calculos";
 import { CLASES_DOC } from "./pagos";
 import { proveedoresDeTodo, totalesDeTodo, buscar } from "./proveedoresGlobal";
+import { ordenesPorPagarSinDocumento, conOrdenesPorPagar } from "./ordenesPorPagar.js";
 
 // TODOS LOS PROVEEDORES, DE TODAS LAS OBRAS.
 //
@@ -23,6 +24,8 @@ const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDat
 export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }) {
   const [facturas, setFacturas] = useState([]);
   const [pagos, setPagos] = useState([]);
+  // Las órdenes compradas de esas obras: lo que se debe y todavía no tiene documento.
+  const [compras, setCompras] = useState({ solicitudes: [], adjuntos: [] });
   const [cargando, setCargando] = useState(true);
   const [texto, setTexto] = useState("");
   const [abierto, setAbierto] = useState(null);       // clave del proveedor
@@ -46,6 +49,19 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
       // Sin las anuladas: no son compras a nadie (migración 204).
       const cuentan = (fs || []).filter(x => !x.anulada_at);
       setFacturas(cuentan); setPagos(ps || []); setCargando(false);
+      // Después de mostrar, como la traza: si falla, los totales quedan como estaban.
+      const leads = obrasRef.current.map(o => o.lead_id).filter(x => x != null);
+      if (leads.length) {
+        (async () => {
+          const { data: ss } = await supabase.from("compras_solicitudes").select("*")
+            .in("lead_id", leads).in("estado", ["comprada", "recibida"]);
+          const deEsas = (ss || []).map(x => x.id);
+          const { data: ad } = deEsas.length
+            ? await supabase.from("compras_adjuntos").select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", deEsas)
+            : { data: [] };
+          if (vivo) setCompras({ solicitudes: ss || [], adjuntos: ad || [] });
+        })().catch(() => {});
+      } else setCompras({ solicitudes: [], adjuntos: [] });
       // Cada documento con su traza (TR, orden de compra o caja, planilla).
       // Después de mostrar: si falla, la lista queda como estaba.
       const leadPorObra = {};
@@ -55,9 +71,16 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
     return () => { vivo = false; };
   }, [ids]);
 
+  // Lo «por pagar» de una orden suma aunque le falte el documento (Hernán, 3/12/2026).
+  const ordenesSinDocumento = useMemo(
+    () => ordenesPorPagarSinDocumento({ ...compras, facturas, pagos }),
+    [compras, facturas, pagos]);
+  const sinDocumento = ordenesSinDocumento.reduce((t, o) => t + o.monto, 0);
   const cuentas = useMemo(
-    () => proveedoresDeTodo(facturas, pagos, nombreDeObra),
-    [facturas, pagos, nombreDeObra]);
+    () => conOrdenesPorPagar(proveedoresDeTodo(facturas, pagos, nombreDeObra), ordenesSinDocumento,
+      (clave, o) => ({ clave, ruc: o.ruc || "", nombre: o.proveedor || "Sin proveedor", comprado: 0, pagado: 0, saldo: 0, credito: 0, documentos: 0, obras: [] })),
+    [facturas, pagos, nombreDeObra, ordenesSinDocumento]);
+  const obraDeLaOrden = o => nombreDeObra(o.obraId ?? obras.find(x => x.lead_id === o.leadId)?.id) || "Obra";
   const vistas = buscar(cuentas, texto);
   const totales = totalesDeTodo(cuentas);
 
@@ -80,6 +103,11 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
         <Dato titulo="POR PAGAR" valor={totales.saldo} color={totales.saldo > 0.005 ? colors.danger : colors.muted} />
         {totales.credito > 0.005 && <Dato titulo="CRÉDITO A FAVOR" valor={totales.credito} color={colors.success} />}
       </div>
+      {ordenesSinDocumento.length > 0 && (
+        <div className="ordenes-sin-documento" style={{ fontSize: 11.5, color: colors.warning, marginTop: -6, marginBottom: 12, lineHeight: 1.5 }}>
+          «POR PAGAR» incluye ${fmt(sinDocumento)} de {ordenesSinDocumento.length === 1 ? "1 orden de compra a la que" : `${ordenesSinDocumento.length} órdenes de compra a las que`} todavía le{ordenesSinDocumento.length === 1 ? "" : "s"} falta su documento en el control. Están en la cuenta de su proveedor.
+        </div>
+      )}
 
       <div style={{ ...inputStyle, display: "flex", alignItems: "center", gap: 6, marginBottom: 12 }}>
         <Search size={13} color={colors.muted} />
@@ -106,6 +134,7 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
                 <div style={{ fontSize: 10.5, color: colors.muted }}>
                   {c.ruc || "sin RUC"} · {c.documentos} {c.documentos === 1 ? "documento" : "documentos"} ·{" "}
                   {c.obras.length} {c.obras.length === 1 ? "obra" : "obras"}
+                  {c.ordenes.length > 0 && <span style={{ color: colors.warning }}> · {c.ordenes.length === 1 ? "1 orden de compra sin su documento" : `${c.ordenes.length} órdenes de compra sin su documento`}</span>}
                 </div>
               </div>
               <div style={{ textAlign: "right" }}>
@@ -161,6 +190,15 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
                     </div>
                   );
                 })}
+                {c.ordenes.map(o => (
+                  <div key={`orden-${o.id}`} className="orden-de-la-cuenta" style={{ display: "flex", alignItems: "baseline", gap: 8, padding: "6px 0", borderTop: `1px solid ${colors.neutralSoft}`, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 9.5, fontWeight: 700, color: colors.warning, letterSpacing: 0.3 }}>ORDEN DE COMPRA</span>
+                    <span style={{ flex: 1, minWidth: 120, fontSize: 12.5, color: colors.ink, overflowWrap: "anywhere" }}>
+                      {o.numero} · {obraDeLaOrden(o)} · {o.descripcion} <span style={{ color: colors.warning, fontSize: 11.5 }}>· {o.falta}</span>
+                    </span>
+                    <span style={{ fontSize: 10.5, color: colors.danger, whiteSpace: "nowrap" }}>falta ${fmt(o.monto)}</span>
+                  </div>
+                ))}
               </div>
             )}
           </div>
