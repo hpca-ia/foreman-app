@@ -23,6 +23,7 @@ import { avisosDelTablero } from "./lib/avisos";
 import CargadorDeAvisos from "./components/CargadorDeAvisos";
 import VisorDeArchivo from "./components/VisorDeArchivo";
 import AvisoDeVersionNueva from "./components/AvisoDeVersionNueva";
+import CalculadoraFlotante from "./modules/presupuestos/CalculadoraFlotante";
 import { anotarPantalla } from "./lib/avisoDeErrores";
 import { adondeVolver, recargar, hayUnaNuevaConocida, nadaAMedias, loQueHayAbierto } from "./lib/versionNueva";
 import { avisosDelPipeline, esMiAviso, diaCorto, etapaAlCrear } from "./modules/leads/pipeline";
@@ -792,6 +793,10 @@ export default function App() {
       {showAjustes && <Suspense fallback={null}><PanelAjustes puede={puede} usuario={usuario} permisos={permisos} setPermisos={setPermisos} permisosUsuario={permisosUsuario} setPermisosUsuario={setPermisosUsuario} equipoRemoto={equipoRemoto} onEquipoCambio={recargarEquipo} users={users} setUsers={setUsers} empresa={empresa} setEmpresa={setEmpresa} onClose={() => setShowAjustes(false)} /></Suspense>}
       {/* El visor de archivos: uno solo para todo FOREMAN. Lo abre `abrirArchivo`. */}
       <VisorDeArchivo />
+      {/* LA CALCULADORA, a la vista en todos los módulos y con cualquier
+          ventana abierta (Hernán, 3/12/2026). Una sola para toda la app: al
+          cambiar de módulo sigue como estaba. */}
+      <CalculadoraFlotante />
       {/* Una pestaña abierta sigue con el código de antes: que avise cuando se publicó otro. */}
       <AvisoDeVersionNueva vista={vista} />
     </div>
