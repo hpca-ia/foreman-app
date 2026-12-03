@@ -14,12 +14,12 @@ const N6 = { id: 6, estado: "recibida", lead_id: 15, factura_id: 52, solicitante
 const F52 = { id: 52, clase: "factura", numero_factura: null, archivo_url: null, total: 184.92 };
 
 test("la N° 6: recibida, con «factura» sin papel ni número → FOREMAN lo dice solo", () => {
-  assert.equal(faltaElPapel(N6, F52), "La factura del control no tiene papel");
-  assert.equal(faltaElPapel(N6, { ...F52, archivo_url: "obra-13/x.pdf" }), "La factura del control no tiene número");
+  assert.equal(faltaElPapel(N6, F52), "A la factura le falta el papel (foto o PDF)");
+  assert.equal(faltaElPapel(N6, { ...F52, archivo_url: "obra-13/x.pdf" }), "A la factura le falta el número");
 });
 
 test("comprada sin documento en el control: falta la factura", () => {
-  assert.equal(faltaElPapel({ ...N6, estado: "comprada", factura_id: null }), "Sin factura en el control");
+  assert.equal(faltaElPapel({ ...N6, estado: "comprada", factura_id: null }), "Falta cargar la factura al control de obra");
 });
 
 test("lo que no se marca: aprobada, de oficina, un recibo sin número, un anticipo, factura completa", () => {

@@ -42,11 +42,11 @@ export const abiertos = pendientes => (pendientes || []).filter(p => !p.resuelto
 export function faltaElPapel(solicitud, factura) {
   if (!solicitud?.lead_id) return null;
   if (!["comprada", "recibida"].includes(solicitud.estado)) return null;
-  if (!solicitud.factura_id) return "Sin factura en el control";
+  if (!solicitud.factura_id) return "Falta cargar la factura al control de obra";
   if (!factura) return null; // no se sabe: no se inventa
   if (factura.clase === "anticipo" || factura.clase === "proforma") return null;
-  if (!texto(factura.archivo_url)) return "La factura del control no tiene papel";
-  if (["factura", "nota_venta"].includes(factura.clase || "factura") && !texto(factura.numero_factura)) return "La factura del control no tiene número";
+  if (!texto(factura.archivo_url)) return "A la factura le falta el papel (foto o PDF)";
+  if (["factura", "nota_venta"].includes(factura.clase || "factura") && !texto(factura.numero_factura)) return "A la factura le falta el número";
   return null;
 }
 
