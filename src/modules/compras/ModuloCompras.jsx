@@ -19,7 +19,7 @@ import Traza from "../../components/Traza";
 import { trazasDeCompras, trUnidas } from "../../lib/origenes";
 import { codigosEnLaBusqueda, esLaBuscada } from "../../lib/trazabilidad";
 import { CATEGORIAS, CATEGORIA_INICIAL, YA_APROBADAS } from "./categorias.js";
-import { TODOS, OFICINA, delProyecto, opcionesDeProyecto, cuantosPedidos, etiquetaDeOpcion, nombreDeLoElegido, listaVacia, avisoDeOtros } from "./porProyecto.js";
+import { TODOS, OFICINA, delProyecto, opcionesDeProyecto, cuantosPedidos, etiquetaDeOpcion, nombreDeLoElegido, listaVacia, avisoDeOtros, repartoPorProyecto } from "./porProyecto.js";
 
 // Compras: lo que hace falta en obra, pedido, aprobado y comprado.
 //
@@ -205,6 +205,9 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const cuadro = CUADROS.find(c => c.id === filtro) || CUADROS[0];
   // El buscador se aplica encima de la categoría, no en vez de.
   const base = delElegido.filter(cuadro.filtra);
+  // De qué proyecto son los de esta ficha: se cuenta sobre todos los que la
+  // persona ve, no solo sobre el elegido, para poder saltar de uno a otro.
+  const reparto = repartoPorProyecto(visibles.filter(cuadro.filtra), opciones);
   // POR SU NÚMERO (Hernán, 26/11/2026: «las compras deberían tener un número
   // de ID para identificarlas»): escribir «37» o «N° 37» trae esa compra
   // primero, y después lo que el buscador encuentre como siempre.
@@ -298,6 +301,32 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
           );
         })}
       </div>
+
+      {/* DE QUÉ PROYECTO SON (Hernán, 3/12/2026: «no sabemos de qué proyecto
+          son… ¿se puede saber que hay 4 en un proyecto, 2 en otro y 4 en
+          otro?»). El círculo del menú y la ficha dan un número solo; acá va
+          repartido, y tocar un proyecto deja la lista en ese. */}
+      {reparto.length > 0 && (
+        <div className="reparto-por-proyecto" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 12, fontSize: 12, color: colors.muted }}>
+          <span>{cuadro.id === "todas" ? "Por proyecto:" : `«${cuadro.label}» por proyecto:`}</span>
+          {proyecto !== TODOS && (
+            <button className="reparto-todos" onClick={() => elegirProyecto(TODOS)}
+              style={{ border: `1px solid ${colors.border}`, background: "#fff", color: colors.inkSoft, borderRadius: 14, padding: "3px 10px", fontSize: 12, fontWeight: 600, fontFamily: colors.font, cursor: "pointer" }}>
+              Todos <span style={{ opacity: 0.7, fontWeight: 400 }}>{reparto.reduce((t, r) => t + r.cuantos, 0)}</span>
+            </button>
+          )}
+          {reparto.map(r => {
+            const activo = proyecto === r.valor;
+            return (
+              <button key={r.valor} className="reparto-de-un-proyecto" onClick={() => elegirProyecto(r.valor)}
+                style={{ border: `1px solid ${activo ? colors.ink : colors.border}`, background: activo ? colors.ink : "#fff", color: activo ? "#fff" : colors.inkSoft,
+                  borderRadius: 14, padding: "3px 10px", fontSize: 12, fontWeight: 600, fontFamily: colors.font, cursor: "pointer" }}>
+                {r.nombre} <span style={{ opacity: 0.7, fontWeight: 400 }}>{r.cuantos}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Las palabras de la columna, dichas una vez: «recibir» sola no decía
           quién recibe ni qué (Hernán, 3/12/2026: «Recibido ¿qué es?»). */}
