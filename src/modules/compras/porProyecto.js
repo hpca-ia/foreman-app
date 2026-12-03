@@ -83,18 +83,16 @@ export function nombreDeLoElegido(elegido, opciones = []) {
 /**
  * Qué decir cuando la lista quedó vacía.
  *
- * @param cuadro     { id, label } la ficha elegida («Me toca a mí», «Aprobadas»…)
+ * @param cuadro     { id, label } la categoría elegida («Por aprobar», «Aprobadas»…)
  * @param nombre     el proyecto elegido, o "" si son todos
  * @param delProyectoHay  cuántos pedidos tiene ese proyecto en total
- * @param filtrando  si además hay algo escrito en el buscador o un estado elegido
+ * @param filtrando  si además hay algo escrito en el buscador
  */
 export function listaVacia({ cuadro, nombre = "", delProyectoHay = 0, filtrando = false }) {
   if (nombre && !delProyectoHay) return `No hay pedidos de ${nombre}.`;
   if (filtrando) return nombre ? `Ningún pedido de ${nombre} coincide con lo que buscás.` : "Ningún pedido coincide con lo que buscás.";
-  if (cuadro?.id === "mias") return nombre ? `Nada de ${nombre} esperando por vos.` : "Nada esperando por vos.";
-  if (nombre) return cuadro?.id === "todas" ? `No hay pedidos de ${nombre}.` : `Nada de ${nombre} en «${cuadro?.label || ""}».`;
-  if (cuadro && cuadro.id !== "todas" && cuadro.id !== "abiertas") return `Nada en «${cuadro.label}».`;
-  return "Todavía no hay solicitudes. Toca “Pedir algo”.";
+  if (cuadro && cuadro.id !== "todas") return nombre ? `Nada de ${nombre} en «${cuadro.label}».` : `Nada en «${cuadro.label}».`;
+  return nombre ? `No hay pedidos de ${nombre}.` : "Todavía no hay solicitudes. Toca “Pedir algo”.";
 }
 
 /** El aviso de lo que queda fuera del filtro y es para esta persona: que elegir un proyecto no esconda lo que le toca. */

@@ -79,16 +79,17 @@ test("un proyecto sin obra pero con pedidos va con las obras; y el que ya no est
 });
 
 test("la lista vacía dice de qué proyecto no hay, en vez de «todavía no hay solicitudes»", () => {
-  const mias = { id: "mias", label: "Me toca a mí" }, aprobadas = { id: "aprobadas", label: "Aprobadas" }, todas = { id: "todas", label: "Todas" };
+  const mias = { id: "por_aprobar", label: "Por aprobar" }, aprobadas = { id: "aprobadas", label: "Aprobadas" }, todas = { id: "todas", label: "Todas" };
   // La obra sin ningún pedido: se dice eso, esté en la ficha que esté.
   assert.equal(listaVacia({ cuadro: mias, nombre: "Obra Centro", delProyectoHay: 0 }), "No hay pedidos de Obra Centro.");
   assert.equal(listaVacia({ cuadro: aprobadas, nombre: "Obra Centro", delProyectoHay: 0, filtrando: true }), "No hay pedidos de Obra Centro.");
   // La obra tiene pedidos, pero ninguno en esta ficha.
-  assert.equal(listaVacia({ cuadro: mias, nombre: "Obra Norte", delProyectoHay: 3 }), "Nada de Obra Norte esperando por vos.");
+  assert.equal(listaVacia({ cuadro: mias, nombre: "Obra Norte", delProyectoHay: 3 }), "Nada de Obra Norte en «Por aprobar».");
+  assert.equal(listaVacia({ cuadro: todas, nombre: "Obra Norte", delProyectoHay: 3 }), "No hay pedidos de Obra Norte.");
   assert.equal(listaVacia({ cuadro: aprobadas, nombre: "Obra Norte", delProyectoHay: 3 }), "Nada de Obra Norte en «Aprobadas».");
   assert.equal(listaVacia({ cuadro: todas, nombre: "Obra Norte", delProyectoHay: 3, filtrando: true }), "Ningún pedido de Obra Norte coincide con lo que buscás.");
   // Sin proyecto elegido queda lo de siempre.
-  assert.equal(listaVacia({ cuadro: mias }), "Nada esperando por vos.");
+  assert.equal(listaVacia({ cuadro: mias }), "Nada en «Por aprobar».");
   assert.equal(listaVacia({ cuadro: todas }), "Todavía no hay solicitudes. Toca “Pedir algo”.");
   assert.equal(listaVacia({ cuadro: aprobadas }), "Nada en «Aprobadas».");
   assert.equal(listaVacia({ cuadro: todas, filtrando: true }), "Ningún pedido coincide con lo que buscás.");
@@ -113,19 +114,16 @@ test("hay un solo selector de proyecto y manda sobre la lista, las fichas y las 
   // La lista y la cuenta de cada ficha salen de lo del proyecto elegido.
   assert.match(p, /const delElegido = visibles\.filter\(s => delProyecto\(s, proyecto\)\);/);
   assert.match(p, /const base = delElegido\.filter\(cuadro\.filtra\);/);
-  assert.match(p, /const n = id === "mias" \? pendientesMias : delElegido\.filter\(c\.filtra\)\.length;/);
+  assert.match(p, /const n = delElegido\.filter\(c\.filtra\)\.length;/);
   // Las proformas ya no tienen su propio selector: el que se cambiaba sin mover la lista.
   assert.doesNotMatch(p, /proyectoProformas/);
   assert.match(p, /<Proformas leadId=\{leadDeProformas\}/);
 });
 
-test("elegir un proyecto no esconde lo que a uno le toca en los otros, y el estado elegido siempre se puede soltar", () => {
+test("elegir un proyecto no esconde lo que a uno le toca en los otros", () => {
   const p = codigoDe("../src/modules/compras/ModuloCompras.jsx");
-  assert.match(p, /const meTocanEnOtros = proyecto === TODOS \? 0 : visibles\.filter\(esParaMi\)\.length - pendientesMias;/);
+  assert.match(p, /const meTocanEnOtros = proyecto === TODOS \? 0 : visibles\.filter\(esParaMi\)\.length - delElegido\.filter\(esParaMi\)\.length;/);
   assert.match(p, /\{meTocanEnOtros > 0 && \(/);
-  // La ficha del estado puesto sale aunque no haya ninguno así: antes quedaba la lista vacía y sin cómo sacarlo.
-  assert.match(p, /\.filter\(\(\[id, , n\]\) => n > 0 \|\| estadoF === id\)/);
-  assert.match(p, /\{\(base\.length > 0 \|\| !!estadoF\) && \(/);
 });
 
 test("si el archivo de la cotización no está, se dice eso y no «Object not found»", () => {
