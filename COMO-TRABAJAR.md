@@ -57,12 +57,18 @@ Sin tu «publicá», nada llega a `main`.
 
 ## Para los chats de Claude: cómo mandar un cambio a PRUEBAS
 
-1. El cambio va en un commit de su rama, ya verificado, y la rama tiene lo último de `main`.
+1. El cambio va en un commit de su rama, la rama tiene lo último de `main` y sobre ese commit pasó la revisión completa (`npm run revisar`).
 2. **Mirar si PRUEBAS está ocupado:** `git fetch origin main pruebas`. Si `origin/pruebas` no es igual a `origin/main`, hay otro cambio en prueba. Preguntarle a Hernán antes de reemplazarlo.
 3. **No refrescar los datos antes de cada vista previa** (Hernán, 3/12/2026). `npm run refrescar-pruebas` se corre solo cuando Hernán lo pide o, como máximo, una vez al día. Decirle siempre de cuándo son los datos. Si se refresca, va antes de las migraciones, porque el refresco las borra: después hay que volver a correr en la base de pruebas las que todavía no están publicadas. Si se niega porque hay trabajo del CDE, no forzarlo.
 4. **Si hay una migración nueva**, correrla en la base de pruebas. Antes de escribir, comprobar que la dirección sea la de foreman-pruebas (`kmjvowggbuvukzskyopz`). **En la carpeta de ADMIN, `npm run migrar -- --dale` escribe en producción.**
 5. **Mandarlo:** `git push --force origin HEAD:refs/heads/pruebas`. El `--force` es solo para esa rama, nunca para `main`.
 6. **Esperar a que Vercel termine** y decirle a Hernán, en pocas líneas, qué cambió y qué tiene que mirar. El número que sale al lado de FOREMAN («BETA · …») tiene que ser el del commit enviado.
+
+## Para los chats de Claude: qué pruebas correr
+
+- **Mientras se trabaja, solo las pruebas de lo que se tocó** (Hernán, 3/12/2026): `npm run pruebas-de`. Sin nada más, corre las de lo cambiado respecto de `main`; con una palabra, las que la nombran: `npm run pruebas-de -- compras`.
+- **La revisión completa, `npm run revisar`, va una sola vez por cambio:** sobre el commit que se manda a PRUEBAS para pedir el «publicá». Si después hay que corregir algo, otra vez las de lo tocado, y la completa de nuevo antes de volver a pedirlo.
+- Lo mismo vale para lo demás que se hace para comprobar un cambio (armar la aplicación, simular una pantalla): una vez, al final, y no en cada paso.
 
 ## Cada cuánto traer lo de ADMIN a CDE
 

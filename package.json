@@ -27,7 +27,8 @@
     "sombra": "node scripts/sombra-de-props.mjs",
     "clave": "node scripts/clave.mjs",
     "prebuild": "node scripts/version.mjs",
-    "pruebas": "node --test \"pruebas/*.test.mjs\""
+    "pruebas": "node --test \"pruebas/*.test.mjs\"",
+    "pruebas-de": "node scripts/pruebas-de.mjs"
   },
   "browserslist": {
     "production": [
