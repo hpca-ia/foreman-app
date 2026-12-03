@@ -15,6 +15,7 @@ import { supabase } from "../lib/supabase";
 import { alimentarBase, resumenAlimentacion, preciosDeLaBase } from "../lib/baseRubros";
 import AdminBD from "./AdminBD";
 import BaseRubros from "./presupuestos/BaseRubros";
+import { useProyectoALaVista } from "../lib/useProyectoALaVista";
 import PreguntasNova from "../components/PreguntasNova";
 import { reconocerExcel, recordarFormato } from "../lib/leerExcelPresupuesto";
 import { interpretarPresupuesto, interpretarVariasHojas, ivaMetidoEnTotales } from "./controlObra/leerPresupuesto";
@@ -166,6 +167,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const puedeBD = puedeEditarPresupuestos;
   const [cambiandoProyecto, setCambiandoProyecto] = useState(false);
   const proyectoDelActivo = proyectos.find(x => x.id === presupuestoActivo?.lead_id) || null;
+  // Para el bloc de notas: con un presupuesto abierto, la hoja es la de su proyecto.
+  useProyectoALaVista("presupuestos", presupuestoActivo?.lead_id || null);
 
   /** Mover este presupuesto a otro proyecto (o dejarlo sin ninguno). */
   /**

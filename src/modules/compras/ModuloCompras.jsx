@@ -9,6 +9,7 @@ import { esAdmin } from "../../lib/roles";
 import ModalSolicitud from "./ModalSolicitud";
 import BuscadorDeGastos from "../../components/BuscadorDeGastos";
 import { filtrarGastos } from "../../lib/filtrarGastos";
+import { useProyectoALaVista } from "../../lib/useProyectoALaVista";
 import Proformas from "./Proformas";
 import { montoDeSolicitud } from "../controlObra/calculos";
 import { abiertosDe, papelesDelControl } from "./datosDePendientes";
@@ -48,6 +49,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // proformas: antes el único que había era el de las proformas, y cambiarlo
   // dejaba la lista de abajo como estaba.
   const [proyectoPuesto, setProyectoPuesto] = useState(TODOS);
+  // Para el bloc de notas: con un proyecto elegido arriba, la hoja es la de ese proyecto.
+  useProyectoALaVista("compras", /^\d+$/.test(String(proyectoPuesto)) ? Number(proyectoPuesto) : null);
   // La colección de proformas es de un proyecto: preguntar "¿a cómo nos han
   // cotizado el hormigón?" sin decir de qué obra no lleva a ninguna parte.
   const [verProformas, setVerProformas] = useState(false);

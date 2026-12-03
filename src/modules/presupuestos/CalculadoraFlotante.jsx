@@ -60,6 +60,12 @@ export default function CalculadoraFlotante() {
     const r = setTimeout(() => setAviso(""), 1800);
     return () => clearTimeout(r);
   }, [aviso]);
+  // Abierta ocupa el rincón donde está el ícono del bloc de notas: se avisa
+  // con una clase en el body, y el bloc se corre al costado (tokens.css).
+  useEffect(() => {
+    document.body.classList.toggle("con-la-calculadora", abierta);
+    return () => document.body.classList.remove("con-la-calculadora");
+  }, [abierta]);
   // En la Mac se puede escribir apenas se abre. En el iPad no levanta el teclado.
   useEffect(() => { if (abierta) campo.current?.focus({ preventScroll: true }); }, [abierta]);
 
