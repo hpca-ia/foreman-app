@@ -13,6 +13,7 @@ import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { cotizacionesDesdeQueSeDevolvio } from "./devueltas.js";
 import { avisoDeCopiaVieja, yaTieneOtroDocumento, AVISO_YA_TIENE_DOCUMENTO, leadDeLaTarea } from "./copiaAlDia.js";
 import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
+import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
 
 // El flujo de una compra, de punta a punta.
 //
@@ -697,6 +698,38 @@ export async function devueltasConCotizacionNueva(solicitudes = []) {
   return new Set(devueltas.filter(s => cotizacionesDesdeQueSeDevolvio({
     solicitud: s, historial: (pasos || []).filter(h => h.solicitud_id === s.id), adjuntos: (papeles || []).filter(a => a.solicitud_id === s.id),
   }).length).map(s => s.id));
+}
+
+/**
+ * ANULAR UNA ORDEN (Hernán, 3/12/2026; las reglas, en anulacion.js).
+ *
+ * No se borra nada: la orden pasa a «Anulada» con sus papeles y su historial,
+ * se cierra la tarea que tenía pendiente —ya no le toca a nadie— y queda
+ * escrito quién la anuló y por qué. Deja de contar sola: todas las sumas piden
+ * por su nombre los estados que cuentan, y «anulada» no es ninguno.
+ *
+ * @param motivo  por qué se anula; sin motivo no se anula
+ * @returns { ok, campos } o { error }
+ */
+export async function anularSolicitud(solicitud, motivo, quien) {
+  const porQue = String(motivo || "").trim();
+  if (!porQue) return { error: FALTA_EL_MOTIVO };
+  // CÓMO ESTÁ HOY: el documento pudo cargarse desde el control después de
+  // que se abrió esta ventana. Si no se puede leer, vale la copia.
+  const ahora = await pedidoAhora(solicitud.id);
+  const traba = trabaParaAnular(ahora ? { ...solicitud, factura_id: ahora.factura_id } : solicitud);
+  if (traba) return { error: traba };
+
+  const m = await moverA(solicitud, "anulada", { quien, comentario: porQue, paraQuien: null, titulo: "" });
+  if (m.error) return m;
+
+  // A los de esta orden —quien la pidió, quien la aprobó, quien la compraba—,
+  // para que no se enteren al buscarla. Si el correo falla, ya está anulada.
+  fetch("/api/aviso?de=compra", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ solicitudId: solicitud.id, texto: porQue, autorId: quien?.id ?? null, anulada: true }),
+  }).catch(() => {});
+  return m;
 }
 
 export async function borrarSolicitud(solicitud) {

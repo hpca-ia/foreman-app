@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback, Fragment } from "react";
-import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw } from "lucide-react";
+import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw, Ban } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
@@ -9,7 +9,9 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   adjuntosDe, subirAdjunto, borrarAdjunto, actualizarAdjunto, enlacesDeAdjuntos, elegirProforma, registrarPago,
   moverDeProyecto, facturarCompra, borrarSolicitud, guardarImputacion, SIN_PROYECTO, leadDe, siCambioElPedido,
   marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara,
-  hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra } from "./compras";
+  hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud } from "./compras";
+import { puedeAnular, trabaParaAnular, avisoAlAnular, puedeReactivarAnulada, puedePedirElVistoDeNuevo, ultimaAnulacion,
+  AL_REACTIVAR_UNA_ANULADA, FALTA_QUE_CAMBIO, NOTA_AL_REACTIVAR_ANULADA } from "./anulacion.js";
 import { anticipoEscrito, anticipoParaGuardar, anticipoDe, anticipoEnPalabras, notaDelAnticipo, plataDeLaCompra,
   plata as enPlata, TODO, PCT, MONTO } from "./anticipo.js";
 import { montoDelVisto } from "./montoDelVisto.js";
@@ -126,6 +128,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     });
   const [historial, setHistorial] = useState([]);
   const [comentario, setComentario] = useState("");
+  // ANULAR pide el motivo en su propio cuadro, y son dos toques: el primero lo
+  // abre y dice qué va a pasar; el segundo anula.
+  const [anulando, setAnulando] = useState(false);
+  const [motivoDeAnular, setMotivoDeAnular] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
   // Lo que Johanna completa al concretar: el documento que llegó y cuánto se
@@ -234,6 +240,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // comprometida y un proveedor esperando—, y gerencia o compras siempre.
   const puedeBorrar = editando && (gestionaCompras || apruebo
     || (esMia && !["comprada", "recibida"].includes(estado)));
+  // ANULAR Y REACTIVAR (Hernán, 3/12/2026; las reglas, en anulacion.js).
+  // Anula quien la pidió mientras no se haya comprado, y compras y gerencia
+  // siempre. Una anulada la reactivan los mismos: vuelve a esperar el visto.
+  // Y una aprobada que cambió la manda de nuevo al visto quien la pidió.
+  const quienSoy = { solicitud: viva, esMia: editando && esMia, gestiona: gestionaCompras, aprueba: apruebo };
+  const puedeAnularla = editando && puedeAnular(quienSoy);
+  const reactivaAnulada = editando && puedeReactivarAnulada(quienSoy);
+  // Compras ya tiene su botón para lo mismo («Cambió el precio: nuevo visto»).
+  const pideElVistoDeNuevo = editando && !gestionaCompras && puedePedirElVistoDeNuevo(quienSoy);
 
   useEffect(() => { if (viva?.id) historialDe(viva.id).then(setHistorial); }, [viva?.id]);
   const recargarHistorial = useCallback(() => { if (viva?.id) historialDe(viva.id).then(setHistorial); }, [viva?.id]);
@@ -806,6 +821,53 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   });
 
   /**
+   * ANULAR LA ORDEN. No se borra: queda en «Anuladas» con sus papeles y su
+   * historial, y deja de contar. El motivo es obligatorio.
+   */
+  const anular = () => hacer(async () => {
+    const m = await anularSolicitud(viva, motivoDeAnular, currentUser);
+    if (!m.error) { setAnulando(false); setMotivoDeAnular(""); }
+    return m;
+  });
+
+  /**
+   * REACTIVAR UNA ANULADA: vuelve a esperar el visto, la reactive quien la
+   * reactive. «Quien crea la ODC debe poder reactivar la ODC en caso de que
+   * deba Admin volver a revisar para aprobación» (Hernán, 3/12/2026).
+   */
+  const reactivarAnulada = () => hacer(async () => {
+    const paraQuien = gerenteDelProyecto();
+    if (!paraQuien) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
+    return moverA(viva, "pendiente_aprobacion", {
+      quien: currentUser, comentario: NOTA_AL_REACTIVAR_ANULADA, paraQuien,
+      titulo: tituloDelPaso("Aprobar compra", viva),
+      siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
+      extra: AL_REACTIVAR_UNA_ANULADA,
+      sinCorreo: String(paraQuien) === String(currentUser?.id),
+    });
+  });
+
+  /**
+   * UNA APROBADA QUE CAMBIÓ VUELVE AL VISTO, y la manda quien la pidió. Se
+   * guarda primero lo que corrigió —es justamente lo que cambió— y hay que
+   * decir qué: es lo que va a leer quien da el visto.
+   */
+  const pedirElVistoDeNuevo = () => hacer(async () => {
+    if (!comentario.trim()) return { error: FALTA_QUE_CAMBIO };
+    const err = await guardarSolicitud(viva.id, form);
+    if (err) return { error: err };
+    const paraQuien = viva.aprobador_id || gerenteDelProyecto();
+    if (!paraQuien) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
+    // Lo escrito en el formulario, sobre el pedido como está hoy (igual que al reenviar).
+    return moverA({ ...viva, ...form, estado: viva.estado, tarea_id: viva.tarea_id }, "pendiente_aprobacion", {
+      quien: currentUser, comentario: comentario.trim(), paraQuien,
+      titulo: tituloDelPaso("Revisar el visto", viva),
+      siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
+      sinCorreo: String(paraQuien) === String(currentUser?.id),
+    });
+  });
+
+  /**
    * Compras devuelve el pedido, con la pregunta escrita.
    *
    * Johanna recibe la compra aprobada y a veces no se puede ejecutar: la
@@ -1031,6 +1093,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         titulo: apruebo ? "Te toca el visto: aprobalo o devolvelo" : "Esperando el visto del gerente",
         detalle: "Mirá las proformas y contra qué va. Si el rubro está mal, corregilo acá: al aprobar se guarda."
           + (decidePorRenglon && renglonesEnJuego.length > 1 ? " Si no aprobás todo, sacale la marca a los renglones que no van." : "") };
+    }
+    if (estado === "anulada") {
+      // QUIÉN, CUÁNDO Y POR QUÉ, dicho arriba y no solo en el historial.
+      const a = ultimaAnulacion(historial);
+      const dia = a?.cuando ? new Date(a.cuando).toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" }) : "";
+      return { mio: reactivaAnulada, titulo: "Orden anulada: no cuenta en ninguna suma",
+        detalle: [a ? `La anuló ${a.quien || "alguien"}${dia ? ` el ${dia}` : ""}${a.comentario ? `: «${a.comentario}»` : ""}.` : "",
+          reactivaAnulada ? "Podés reactivarla abajo: vuelve a esperar el visto." : ""].filter(Boolean).join(" ") || null };
     }
     if (estado === "aprobada") {
       return { mio: gestionaCompras, titulo: gestionaCompras ? "Te toca pagar y cargarla al control de obra" : "Aprobada — compras la está gestionando",
@@ -1913,7 +1983,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             marcaba el pedido, y el control se quedaba sin la factura y sin el
             pago. El pago va con la carga, arriba. Con el documento ya en el
             control —o en un gasto de oficina—, esto registra un abono. */}
-        {editando && (gestionaCompras || apruebo) && estado !== "borrador" && estado !== "pendiente_aprobacion" && pagoSuelto && (
+        {editando && (gestionaCompras || apruebo) && estado !== "borrador" && estado !== "pendiente_aprobacion" && pagoSuelto
+          && (estado !== "anulada" || viva.pagado_at) && (
           viva.pagado_at ? (
             <div style={{ fontSize: 11.5, color: colors.success, background: colors.bg, borderRadius: 8, padding: "8px 10px" }}>
               Pagado el {new Date(viva.pagado_at).toLocaleDateString("es-EC", { day: "numeric", month: "long" })}
@@ -1939,7 +2010,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
 
             Va aparte del "Se pagó" a propósito: muchas veces se marca el pago
             el día que se hace y el comprobante llega después. */}
-        {editando && (gestionaCompras || apruebo || esMia) && estado !== "borrador" && pagoSuelto && (
+        {editando && (gestionaCompras || apruebo || esMia) && estado !== "borrador" && estado !== "anulada" && pagoSuelto && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <Button variant="outline" size="sm" disabled={subiendoPago}
               onClick={() => pagoRef.current?.click()}>
@@ -2037,6 +2108,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             <textarea value={comentario} onChange={ev => setComentario(ev.target.value)} rows={2}
               placeholder={estado === "pendiente_aprobacion" ? "Para comentar sin devolverla, o para decir qué falta si la devolvés"
                 : estado === "aprobada" && gestionaCompras ? "Para devolverla, escribí acá la consulta"
+                : pideElVistoDeNuevo ? "Si cambió algo, escribí acá qué cambió y tocá «Cambió algo: pedir el visto de nuevo»"
                 : "Opcional"}
               style={{ ...mini, resize: "vertical" }} />
             {/* PREGUNTAR SIN APROBAR NI DEVOLVER.
@@ -2067,6 +2139,43 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </div>
         )}
       </div>
+
+      {/* ANULAR: el motivo, y qué va a pasar, antes del segundo toque. */}
+      {anulando && puedeAnularla && (() => {
+        const traba = trabaParaAnular(viva);
+        const aviso = avisoAlAnular(viva);
+        return (
+          <div className="anular-la-orden" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8,
+            background: colors.dangerSoft, border: "1px solid #F3C6C6" }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.danger, marginBottom: 6 }}>Anular la orden {numeroDeCompra(viva)}</div>
+            {traba ? (
+              <div className="no-se-puede-anular" style={{ fontSize: 12, color: colors.ink, lineHeight: 1.45 }}>{traba}</div>
+            ) : (
+              <>
+                <label style={lbl}>¿POR QUÉ SE ANULA?</label>
+                <textarea className="motivo-de-la-anulacion" value={motivoDeAnular} onChange={ev => setMotivoDeAnular(ev.target.value)} rows={2}
+                  placeholder="Por ejemplo: ya no hace falta, se pidió dos veces, se compra con otra orden"
+                  style={{ ...mini, resize: "vertical" }} />
+                <div style={{ fontSize: 11, color: colors.inkSoft, lineHeight: 1.45, margin: "6px 0 0" }}>
+                  No se borra: queda en «Anuladas» con sus papeles y su historial, y deja de contar en todas las sumas.
+                  Se puede reactivar: vuelve a esperar el visto.
+                </div>
+                {aviso && <div className="aviso-al-anular" style={{ fontSize: 11.5, color: colors.danger, fontWeight: 600, lineHeight: 1.45, marginTop: 6 }}>{aviso}</div>}
+              </>
+            )}
+            <div style={{ display: "flex", gap: 8, marginTop: 9, flexWrap: "wrap" }}>
+              {!traba && (
+                <Button className="confirmar-la-anulacion" variant="danger" onClick={anular} disabled={ocupado || !motivoDeAnular.trim()}>
+                  <Ban size={13} /> Anular la orden
+                </Button>
+              )}
+              <Button className="no-anular" variant="outline" onClick={() => { setAnulando(false); setMotivoDeAnular(""); setError(""); }} disabled={ocupado}>
+                {traba ? "Entendido" : "No anular"}
+              </Button>
+            </div>
+          </div>
+        );
+      })()}
 
       {error && <div style={{ color: colors.danger, fontSize: 12, marginTop: 10 }}>{error}</div>}
 
@@ -2131,6 +2240,24 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </Button>
         )}
 
+        {/* UNA ANULADA SE REACTIVA: vuelve a esperar el visto. Quien la pidió,
+            compras y gerencia. */}
+        {reactivaAnulada && (
+          <Button className="reactivar-anulada" variant="primary" onClick={reactivarAnulada} disabled={ocupado}
+            title="Deja de estar anulada y vuelve a «Por aprobar»">
+            <RotateCcw size={13} /> Reactivar: vuelve a esperar el visto
+          </Button>
+        )}
+
+        {/* UNA APROBADA QUE CAMBIÓ: quien la pidió la manda de nuevo al visto,
+            diciendo qué cambió. */}
+        {pideElVistoDeNuevo && (
+          <Button className="pedir-el-visto-de-nuevo" variant="outline" onClick={pedirElVistoDeNuevo} disabled={ocupado || subiendo}
+            title="Si cambió la cantidad, el proveedor o el precio: escribí qué cambió en el comentario y vuelve a «Por aprobar»">
+            <RotateCcw size={13} /> Cambió algo: pedir el visto de nuevo
+          </Button>
+        )}
+
         {editando && estado === "aprobada" && gestionaCompras && (
           <>
             <Button variant="primary" onClick={marcarComprada} disabled={ocupado}>
@@ -2160,8 +2287,17 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
 
         <Button variant="outline" onClick={onCerrar}>Cerrar</Button>
 
+        {/* ANULAR va a la derecha, con «Borrar», lejos de los botones del paso. */}
+        {puedeAnularla && !anulando && (
+          <button className="anular-orden" disabled={ocupado} style={{ marginLeft: "auto", background: "none", border: "none",
+            color: colors.danger, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}
+            onClick={() => { setError(""); setAnulando(true); }}>
+            Anular la orden
+          </button>
+        )}
+
         {puedeBorrar && (
-          <button disabled={ocupado} style={{ marginLeft: "auto", background: "none", border: "none",
+          <button disabled={ocupado} style={{ marginLeft: puedeAnularla && !anulando ? 0 : "auto", background: "none", border: "none",
             color: colors.danger, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}
             onClick={() => hacer(async () => {
               if (!window.confirm(`¿Borrar "${viva.descripcion}"?\n\nSe van también sus cotizaciones y su historial. Esto no se deshace.`)) return { cerrar: false };
