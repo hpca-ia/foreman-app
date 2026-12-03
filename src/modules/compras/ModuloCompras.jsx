@@ -3,7 +3,9 @@ import { Plus, ShoppingCart, AlertTriangle, FileText } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
-import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva } from "./compras";
+import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras } from "./compras";
+import { enQueEsta } from "./enQueEsta.js";
+import { montoDelVisto } from "./montoDelVisto.js";
 import { numeroDeCompra, numeroBuscado, leTocaReactivarla } from "./devueltas.js";
 import { esAdmin } from "../../lib/roles";
 import ModalSolicitud from "./ModalSolicitud";
@@ -16,7 +18,7 @@ import { faltaElPapel, TIPOS_PENDIENTE } from "./pendientes.js";
 import Traza from "../../components/Traza";
 import { trazasDeCompras, trUnidas } from "../../lib/origenes";
 import { codigosEnLaBusqueda, esLaBuscada } from "../../lib/trazabilidad";
-import { CATEGORIAS, CATEGORIA_INICIAL } from "./categorias.js";
+import { CATEGORIAS, CATEGORIA_INICIAL, YA_APROBADAS } from "./categorias.js";
 import { TODOS, OFICINA, delProyecto, opcionesDeProyecto, cuantosPedidos, etiquetaDeOpcion, nombreDeLoElegido, listaVacia, avisoDeOtros } from "./porProyecto.js";
 
 // Compras: lo que hace falta en obra, pedido, aprobado y comprado.
@@ -59,6 +61,9 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // abiertos, por compra, y las facturas del control para ver si tienen papel.
   const [pendientes, setPendientes] = useState({});
   const [papeles, setPapeles] = useState({});
+  // Lo pagado de cada orden con visto, según el control de obra o el pedido.
+  // Mientras no llega es null, y la fila no dice nada del pago: no se adivina.
+  const [pagos, setPagos] = useState(null);
   // La traza de cada orden: su TR, y la caja y la planilla de su factura.
   const [trazas, setTrazas] = useState({});
   const [unidas, setUnidas] = useState({});
@@ -94,6 +99,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     } else setAdjuntos([]);
     abiertosDe(ids).then(setPendientes, () => {});
     papelesDelControl((s || []).map(x => x.factura_id)).then(setPapeles, () => {});
+    pagadoDeLasCompras(s || []).then(setPagos, () => setPagos({}));
     trazasDeCompras(s || []).then(setTrazas, () => {});
     trUnidas().then(setUnidas, () => {});
     setSinTablas(falta);
@@ -153,6 +159,15 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const pendientesDe = s => pendientes[s.id] || [];
   const faltaSolo = s => faltaElPapel(s, papeles[s.factura_id]);
   const tienePendiente = s => pendientesDe(s).length > 0 || !!faltaSolo(s);
+  // En qué está una orden con visto: lo que falta —comprar, pagar, recibir— y
+  // lo que ya se hizo. El monto es el mismo contra el que el pedido, por
+  // dentro, dice cuánto se le debe al proveedor.
+  const estaEn = s => (pagos ? enQueEsta({
+    estado: s.estado,
+    base: montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null,
+    ...(pagos[s.id] || { pagado: s.pagado_at ? Number(s.pagado_monto) || 0 : 0, segun: "pedido" }),
+    marcada: !!s.pagado_at, conPendiente: tienePendiente(s),
+  }) : null);
   const meToca = s => {
     // La devuelta que ya tiene su cotización nueva espera a quien la puede reactivar.
     if (leTocaReactivarla({ solicitud: s, conNueva: conNueva.has(s.id), esAdmin: esAdmin(currentUser?.role) })) return true;
@@ -217,7 +232,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const meTocanEnOtros = proyecto === TODOS ? 0 : visibles.filter(esParaMi).length - delElegido.filter(esParaMi).length;
   const filtrando = !!(busca?.texto || "").trim() || !!busca?.min || !!busca?.max;
 
-  const fila = { display: "grid", gridTemplateColumns: "minmax(160px,2fr) minmax(110px,1fr) 130px 90px", gap: 10, alignItems: "center", padding: "10px 12px", borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer" };
+  const fila = { display: "grid", gridTemplateColumns: "minmax(160px,2fr) minmax(110px,1fr) 170px 90px", gap: 10, alignItems: "center", padding: "10px 12px", borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer" };
 
   return (
     <div style={{ fontFamily: colors.font }}>
@@ -284,6 +299,14 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
         })}
       </div>
 
+      {/* Las palabras de la columna, dichas una vez: «recibir» sola no decía
+          quién recibe ni qué (Hernán, 3/12/2026: «Recibido ¿qué es?»). */}
+      {filtro === "aprobadas" && (
+        <div className="como-leer-las-aprobadas" style={{ fontSize: 11.5, color: colors.muted, marginBottom: 10, lineHeight: 1.5 }}>
+          Cada orden dice lo que le falta: <b>comprar</b>, <b>pagar</b> o <b>recibir</b> (que quien la pidió avise que llegó). Con las tres cosas hechas dice <b style={{ color: colors.success }}>Completa</b>.
+        </div>
+      )}
+
       {meTocanEnOtros > 0 && (
         <div className="me-tocan-en-otros" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, color: colors.warning,
           background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: "7px 11px", marginBottom: 10 }}>
@@ -315,6 +338,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
           {listas.map(s => {
             const e = ESTADOS[s.estado] || ESTADOS.borrador;
+            const q = estaEn(s);
+            const conVisto = YA_APROBADAS.includes(s.estado);
             return (
               <div key={s.id} style={fila} onClick={() => setAbierta(s)}>
                 <div style={{ minWidth: 0 }}>
@@ -353,19 +378,33 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                   </div>
                   {trazas[s.id] && <div><Traza t={trazas[s.id]} /></div>}
                 </div>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: e.color }}>
-                  {e.label}
-                  {/* Pagado no es un paso del flujo sino una marca al costado:
-                      se paga antes, durante o después de recibir. */}
-                  {s.pagado_at && <span style={{ color: colors.success, marginLeft: 5 }}>· PAGADO</span>}
-                  {/* A quién espera. La devuelta que ya tiene su cotización nueva espera a quien da el visto, no a quien la pidió. */}
-                  {e.quien && !s.pagado_at && <span style={{ color: colors.muted, fontWeight: 400 }}> · {conNueva.has(s.id) ? "quien da el visto" : e.quien}</span>}
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: q ? (q.completa ? colors.success : colors.ink) : e.color }}>
+                  {q ? (
+                    <>
+                      {/* CON EL VISTO: el título dice lo que falta —comprar,
+                          pagar, recibir— y debajo va lo que ya se hizo. Antes
+                          decía «Aprobada · compras», «Recibida» o «Recibida ·
+                          PAGADO», y había que saber el flujo de memoria para
+                          entender en qué estaba cada una. */}
+                      <span className="en-que-esta">{q.titulo}</span>
+                      <div className="lo-hecho" style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>
+                        {q.hecho}{q.toca ? ` · le toca a ${q.toca}` : ""}
+                      </div>
+                    </>
+                  ) : conVisto ? e.label : (
+                    <>
+                      {e.label}
+                      {s.pagado_at && <span style={{ color: colors.success, marginLeft: 5 }}>· PAGADO</span>}
+                      {/* A quién espera. La devuelta que ya tiene su cotización nueva espera a quien da el visto, no a quien la pidió. */}
+                      {e.quien && !s.pagado_at && <span style={{ color: colors.muted, fontWeight: 400 }}> · {conNueva.has(s.id) ? "quien da el visto" : e.quien}</span>}
+                    </>
+                  )}
                   {/* Devuelta, pero ya llegó la cotización que se pidió y nadie la reenvió. */}
                   {tienePendiente(s) && (
                     <div className="compra-con-pendiente" style={{ color: colors.warning, fontWeight: 600, fontSize: 10.5 }}>
                       {pendientesDe(s).length
                         ? `pendiente: ${pendientesDe(s).map(p => TIPOS_PENDIENTE[p.tipo]?.corto || "pendiente").join(", ")}${pendientesDe(s)[0].para_nombre ? ` · ${pendientesDe(s)[0].para_nombre}` : ""}`
-                        : faltaSolo(s).toLowerCase()}
+                        : faltaSolo(s).charAt(0).toLowerCase() + faltaSolo(s).slice(1)}
                     </div>
                   )}
                   {conNueva.has(s.id) && (

@@ -12,6 +12,7 @@ import { rubrosParaGastarDe } from "../controlObra/quitasDeOrdenes.js";
 import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { cotizacionesDesdeQueSeDevolvio } from "./devueltas.js";
 import { avisoDeCopiaVieja, yaTieneOtroDocumento, AVISO_YA_TIENE_DOCUMENTO, leadDeLaTarea } from "./copiaAlDia.js";
+import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
 
 // El flujo de una compra, de punta a punta.
 //
@@ -231,6 +232,36 @@ export async function pagadoDeLaCompra(solicitud) {
   if (e2) return delPedido;
   const pagado = Math.round((pagos || []).reduce((t, x) => t + (Number(x.monto) || 0), 0) * 100) / 100;
   return { pagado, segun: "control", documento: { id: f.id, clase: f.clase || "factura", total: Number(f.total) || 0, numero: f.numero_factura || null } };
+}
+
+/**
+ * Lo pagado de TODAS las órdenes con visto, para la lista: la misma regla que
+ * `pagadoDeLaCompra`, en dos consultas en vez de dos por orden.
+ *
+ * Si el control no contesta, queda lo que dice cada pedido: la lista no se
+ * queda sin decir nada porque falló una consulta.
+ *
+ * @returns { [idDelPedido]: { pagado, segun: "control" | "pedido" } }
+ */
+export async function pagadoDeLasCompras(solicitudes) {
+  const conVisto = (solicitudes || []).filter(s => s && CON_VISTO.includes(s.estado));
+  const ids = [...new Set(conVisto.map(s => s.factura_id).filter(x => x != null))];
+  const documentos = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from("obra_facturas")
+      .select("id,facturada_con_id").in("id", ids.slice(i, i + 100));
+    if (error) return pagadoDeLasOrdenes(conVisto);
+    documentos.push(...(data || []));
+  }
+  const dePagos = [...new Set(documentos.flatMap(f => [f.id, f.facturada_con_id]).filter(x => x != null))];
+  const pagos = [];
+  for (let i = 0; i < dePagos.length; i += 100) {
+    const { data, error } = await supabase.from("obra_pagos")
+      .select("factura_id,monto").in("factura_id", dePagos.slice(i, i + 100));
+    if (error) return pagadoDeLasOrdenes(conVisto);
+    pagos.push(...(data || []));
+  }
+  return pagadoDeLasOrdenes(conVisto, documentos, pagos);
 }
 
 /**
