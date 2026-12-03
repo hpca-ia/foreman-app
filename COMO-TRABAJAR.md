@@ -15,7 +15,7 @@
 ## El recorrido de un cambio
 
 1. **Rama.** Claude hace el cambio en una rama aparte. En ADMIN, una rama corta que sale de `main`; en CDE, la rama `cde`.
-2. **PRUEBAS.** Claude refresca los datos, aplica en la base de pruebas lo que el cambio necesite, lo manda a **PRUEBAS** (foreman-pruebas.vercel.app) y te dice qué mirar.
+2. **PRUEBAS.** Claude aplica en la base de pruebas lo que el cambio necesite, lo manda a **PRUEBAS** (foreman-pruebas.vercel.app) y te dice qué mirar. Los datos ya no se refrescan cada vez: ver «La base de pruebas».
 3. **Probás.** Abrís PRUEBAS, en la Mac o en el iPad. Tus datos reales no se tocan. Si algo está mal, Claude lo corrige y lo vuelve a mandar.
 4. **Aprobás.** Le decís a Claude **«publicá»**. Recién ahí el cambio pasa a `main` y queda en FOREMAN de verdad (foreman-app-ebon.vercel.app).
 5. **CDE se pone al día.** En la carpeta de CDE se corre `npm run traer-admin`: trae a `cde` lo aprobado en ADMIN.
@@ -42,7 +42,7 @@ Sin tu «publicá», nada llega a `main`.
 - **Los correos y teléfonos de clientes, proveedores y externos no son los de verdad** (Hernán, 1/12/2026). El refresco los cambia por otros que no existen, como `persona-1a2b3c4d5e@pruebas.invalid` o `+999 00 123 4567`, antes de que se vea la copia. Montos, cédulas, RUC, fechas y datos de obra quedan iguales. El equipo y la oficina conservan los suyos. Las reglas están en `scripts/contactos-de-prueba.sql`.
 - **Si el CDE tiene migraciones sin publicar en la base de pruebas (desde la 500), el refresco no hace nada y lo dice**, porque las borraría con sus datos. Ningún chat las toca por su cuenta: lo decide Hernán.
 - **Hay dos candados para que nada le llegue a nadie de afuera:** los contactos de prueba y el bloqueo de envíos (`api/_vistaPrevia.js`). Al equipo lo protege solo el bloqueo.
-- **Claude la refresca antes de pasar cada vista previa**, para probar con los datos de ese momento.
+- **Se refresca solo cuando Hernán lo pide, o como máximo una vez al día** (Hernán, 3/12/2026). Claude ya no la refresca antes de cada vista previa: eran unos 7 minutos de espera cada vez. Al pasarte una vista previa te dice de cuándo son los datos; si necesitás los de hoy, pedile «refrescá la base de pruebas».
 - El proyecto de Supabase es gratis. Si pasa una semana sin usarse, Supabase lo pausa; se reactiva con un botón desde su panel.
 
 ## Avisos de errores (Sentry)
@@ -59,7 +59,7 @@ Sin tu «publicá», nada llega a `main`.
 
 1. El cambio va en un commit de su rama, ya verificado, y la rama tiene lo último de `main`.
 2. **Mirar si PRUEBAS está ocupado:** `git fetch origin main pruebas`. Si `origin/pruebas` no es igual a `origin/main`, hay otro cambio en prueba. Preguntarle a Hernán antes de reemplazarlo.
-3. **Refrescar los datos:** `npm run refrescar-pruebas`. Siempre antes de las migraciones, porque el refresco las borra. Si se niega porque hay trabajo del CDE, no forzarlo: decirle a Hernán de cuándo son los datos y seguir con esos.
+3. **No refrescar los datos antes de cada vista previa** (Hernán, 3/12/2026). `npm run refrescar-pruebas` se corre solo cuando Hernán lo pide o, como máximo, una vez al día. Decirle siempre de cuándo son los datos. Si se refresca, va antes de las migraciones, porque el refresco las borra: después hay que volver a correr en la base de pruebas las que todavía no están publicadas. Si se niega porque hay trabajo del CDE, no forzarlo.
 4. **Si hay una migración nueva**, correrla en la base de pruebas. Antes de escribir, comprobar que la dirección sea la de foreman-pruebas (`kmjvowggbuvukzskyopz`). **En la carpeta de ADMIN, `npm run migrar -- --dale` escribe en producción.**
 5. **Mandarlo:** `git push --force origin HEAD:refs/heads/pruebas`. El `--force` es solo para esa rama, nunca para `main`.
 6. **Esperar a que Vercel termine** y decirle a Hernán, en pocas líneas, qué cambió y qué tiene que mirar. El número que sale al lado de FOREMAN («BETA · …») tiene que ser el del commit enviado.
