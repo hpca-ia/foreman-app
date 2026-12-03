@@ -27,6 +27,8 @@ import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
 import VisorAdjuntos from "./VisorAdjuntos";
 import { CLASES_PEDIDO, vaABodega } from "./bodega";
 import CampoProveedor from "../../components/CampoProveedor";
+import { ClipboardPaste } from "lucide-react";
+import { archivoDeLoPegado, archivoDelPortapapeles, conNombre, esDeOtroLugarParaPegar, esTextoParaElCampo } from "./loPegado.js";
 import { leerProforma, leerDocumentoDeCompra, proveedorCanonico } from "./leerProforma";
 import { numeroDeCompra, tituloDelPaso, ultimaDevolucion, cotizacionesDesdeQueSeDevolvio, vuelveSolaAlSubir, puedeReactivar,
   NOTA_AL_REACTIVAR, NOTA_AL_VOLVER_SOLA } from "./devueltas.js";
@@ -265,6 +267,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const [enEspera, setEnEspera] = useState([]);
   const [verAnexos, setVerAnexos] = useState(!!solicitud);
   const proformaRef = useRef(null);
+  // Pegar una cotización: quién recibe lo pegado, y que no entren dos a la vez.
+  const alPegar = useRef(null);
+  const recibiendo = useRef(false);
   // El documento con el que se concreta la compra: factura, nota de venta o
   // recibo. Lo lee NOVA y llena los campos; no guarda nada hasta que la
   // persona revisa.
@@ -621,6 +626,101 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     await cargarPapeles(sol.id);
     return error;
   }
+
+  /**
+   * UNA COTIZACIÓN QUE LLEGA, venga de donde venga: elegida con el botón,
+   * pegada con Cmd+V o con «Pegar». Las tres hacen exactamente lo mismo.
+   */
+  async function recibirCotizacion(archivo) {
+    if (!archivo) return;
+    // SIN PROYECTO O SIN DESCRIPCIÓN TODAVÍA NO HAY PEDIDO DEL QUE
+    // COLGARLO. El archivo no se pierde: queda en espera, a la
+    // vista, y se sube solo al guardar o al pedir el visto.
+    if (!viva && (!form.lead_id || !form.descripcion?.trim())) {
+      setEnEspera(l => [...l, archivo]);
+      setAvisoPapel("");
+      return;
+    }
+    // De a una: pegar dos veces seguidas no puede crear el pedido dos veces.
+    if (recibiendo.current) { setAvisoPapel("Todavía se está subiendo la anterior. Esperá a que termine y pegala de nuevo."); return; }
+    recibiendo.current = true;
+    try { await subirLaQueLlego(archivo); } finally { recibiendo.current = false; }
+  }
+
+  async function subirLaQueLlego(archivo) {
+    setSubiendo(true);
+    const sol = await asegurarSolicitud();
+    if (!sol) { setSubiendo(false); return; }
+    const r = await subirCotizacion(sol, archivo);
+    // Y con ella, las que hubieran quedado esperando.
+    const sinSubir = r.error ? null : await subirLasQueEsperan(sol);
+    setSubiendo(false);
+    if (r.error || sinSubir) { setAvisoPapel(r.error || sinSubir); return; }
+    if (r.aviso) setAvisoPapel(r.aviso);
+    await cargarPapeles(sol.id);
+    // SUBIR LA COTIZACIÓN NUEVA ES MANDARLA (Hernán, 26/11/2026:
+    // «residente envió otra cotización nueva, pero esta sigue como
+    // devuelta»; «si tienen una nueva cotización, ¿no debería estar
+    // en mi decisión otra vez?»). Si el pedido estaba devuelto,
+    // vuelve solo a esperar el visto, la suba quien la suba: no
+    // depende de acordarse de «Reenviar».
+    if (vuelveSolaAlSubir({ solicitud: sol })) {
+      const paraQuien = gerenteDelProyecto();
+      // Pedir el visto arma el PDF y manda el correo: mientras tanto se dice qué está pasando.
+      setVolvio("La cotización se subió. Volviendo a pedir el visto…");
+      // Con la ventana ocupada: «Reenviar» a la vez mandaba dos pedidos de visto.
+      setOcupado(true);
+      const m = paraQuien ? await moverA(sol, "pendiente_aprobacion", {
+        quien: currentUser, comentario: NOTA_AL_VOLVER_SOLA, paraQuien,
+        titulo: tituloDelPaso("Aprobar compra", sol),
+        siguientes: { ok: personaDeCompras(), no: sol.solicitante_id },
+        // Si la sube quien da el visto, no se manda un correo a sí mismo.
+        sinCorreo: String(paraQuien) === String(currentUser?.id),
+      }) : { error: "no hay a quién pedirle el visto" };
+      setOcupado(false);
+      if (m.error) { setVolvio(""); setAvisoPapel(`La cotización se subió, pero el pedido sigue devuelto (${m.error}). Tocá «Reenviar».`); return; }
+      setViva(v => ({ ...v, ...m.campos }));
+      setVolvio("La cotización se subió y el pedido volvió a quien da el visto. No hace falta reenviarlo.");
+      historialDe(sol.id).then(setHistorial);
+      onCambio?.();
+    }
+  }
+
+  // EL BOTÓN «PEGAR»: para el iPad y el teléfono, donde no hay Cmd+V. El
+  // navegador pregunta si deja leer lo copiado; si no hay nada que sirva, se
+  // dice qué hacer.
+  async function pegarCotizacion() {
+    setAvisoPapel("");
+    const r = await archivoDelPortapapeles(typeof navigator !== "undefined" ? navigator.clipboard : null);
+    if (r.error) { setAvisoPapel(r.error); return; }
+    recibirCotizacion(r.archivo);
+  }
+
+  // PEGAR CON CMD+V, EN CUALQUIER PARTE DE LA VENTANA (Hernán, 3/12/2026:
+  // «cuando se suba cotización… también que se pueda pegar un print screen o
+  // doc»). No hay dónde "hacer foco" antes de pegar: una captura o un archivo
+  // copiado entran como cotización, igual que elegidos con el botón.
+  //
+  // Solo mientras el pedido se arma o espera el visto. Después —al comprar, al
+  // pagar— lo que se sube es la factura o el comprobante, y una captura pegada
+  // al aire no puede adivinar cuál de los papeles es: ahí queda el botón.
+  // El texto que se pega en un campo sigue siendo texto, y lo que se pega en
+  // los anexos es de los anexos.
+  const seEscuchaElPegado = puedeSubirPapeles && ["borrador", "requiere_info", "pendiente_aprobacion"].includes(estado);
+  alPegar.current = { escucha: seEscuchaElPegado, recibir: recibirCotizacion };
+  useEffect(() => {
+    const pegar = ev => {
+      const { escucha, recibir } = alPegar.current || {};
+      if (!escucha || ev.defaultPrevented) return;
+      if (esDeOtroLugarParaPegar(ev.target) || esTextoParaElCampo(ev.clipboardData, ev.target)) return;
+      const archivo = archivoDeLoPegado(ev.clipboardData);
+      if (!archivo) return;
+      ev.preventDefault();
+      recibir(conNombre(archivo));
+    };
+    window.addEventListener("paste", pegar);
+    return () => window.removeEventListener("paste", pegar);
+  }, []);
 
   // Mover de proyecto se guarda en el acto —no espera un Guardar— porque lo
   // que se corrige acá es un error que ya está molestando en el control de la
@@ -1565,62 +1665,36 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               vaciaban el botón volvía a quedar gris: se leía como que no dejaba
               subir una segunda cotización. Ahora se suben las tres seguidas y se
               les pone nombre y precio en su fila. */}
-          {puedeSubirPapeles && (<button onClick={() => proformaRef.current?.click()} disabled={subiendo}
-            style={{ width: "100%", marginTop: proformas.length ? 6 : 0, background: colors.bg,
-              border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px", color: colors.inkSoft,
-              fontSize: 12, cursor: "pointer", fontFamily: colors.font,
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-            <Upload size={13} /> {subiendo ? "NOVA la está leyendo…" : proformas.length ? "Subir otra cotización" : "Subir una cotización"}
-          </button>)}
+          {/* SUBIR O PEGAR. La cotización llega muchas veces por WhatsApp o por
+              correo: se recorta y se pega, sin guardarla antes en ningún lado. */}
+          {puedeSubirPapeles && (
+            <div className="subir-o-pegar-cotizacion" style={{ display: "flex", gap: 6, marginTop: proformas.length ? 6 : 0 }}>
+              <button onClick={() => proformaRef.current?.click()} disabled={subiendo}
+                style={{ flex: 1, minWidth: 0, background: colors.bg,
+                  border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px", color: colors.inkSoft,
+                  fontSize: 12, cursor: "pointer", fontFamily: colors.font,
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <Upload size={13} /> {subiendo ? "NOVA la está leyendo…" : proformas.length ? "Subir otra cotización" : "Subir una cotización"}
+              </button>
+              <button className="pegar-cotizacion" onClick={pegarCotizacion} disabled={subiendo}
+                title="Sube como cotización la captura que tengas copiada"
+                style={{ flexShrink: 0, background: colors.bg,
+                  border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px 14px", color: colors.inkSoft,
+                  fontSize: 12, cursor: "pointer", fontFamily: colors.font,
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <ClipboardPaste size={13} /> Pegar
+              </button>
+            </div>
+          )}
+          {puedeSubirPapeles && (
+            <div className="como-pegar-cotizacion" style={{ fontSize: 10.5, color: colors.muted, marginTop: 4, lineHeight: 1.45 }}>
+              {seEscuchaElPegado
+                ? "También se puede pegar una captura o un documento copiado: con Cmd+V en cualquier parte de esta ventana, o con «Pegar»."
+                : "«Pegar» sube como cotización la captura que tengas copiada."}
+            </div>
+          )}
           <input ref={proformaRef} type="file" style={{ display: "none" }}
-            onChange={async ev => {
-              const archivo = ev.target.files?.[0]; ev.target.value = "";
-              if (!archivo) return;
-              // SIN PROYECTO O SIN DESCRIPCIÓN TODAVÍA NO HAY PEDIDO DEL QUE
-              // COLGARLO. El archivo no se pierde: queda en espera, a la
-              // vista, y se sube solo al guardar o al pedir el visto.
-              if (!viva && (!form.lead_id || !form.descripcion?.trim())) {
-                setEnEspera(l => [...l, archivo]);
-                setAvisoPapel("");
-                return;
-              }
-              setSubiendo(true);
-              const sol = await asegurarSolicitud();
-              if (!sol) { setSubiendo(false); return; }
-              const r = await subirCotizacion(sol, archivo);
-              // Y con ella, las que hubieran quedado esperando.
-              const sinSubir = r.error ? null : await subirLasQueEsperan(sol);
-              setSubiendo(false);
-              if (r.error || sinSubir) { setAvisoPapel(r.error || sinSubir); return; }
-              if (r.aviso) setAvisoPapel(r.aviso);
-              await cargarPapeles(sol.id);
-              // SUBIR LA COTIZACIÓN NUEVA ES MANDARLA (Hernán, 26/11/2026:
-              // «residente envió otra cotización nueva, pero esta sigue como
-              // devuelta»; «si tienen una nueva cotización, ¿no debería estar
-              // en mi decisión otra vez?»). Si el pedido estaba devuelto,
-              // vuelve solo a esperar el visto, la suba quien la suba: no
-              // depende de acordarse de «Reenviar».
-              if (vuelveSolaAlSubir({ solicitud: sol })) {
-                const paraQuien = gerenteDelProyecto();
-                // Pedir el visto arma el PDF y manda el correo: mientras tanto se dice qué está pasando.
-                setVolvio("La cotización se subió. Volviendo a pedir el visto…");
-                // Con la ventana ocupada: «Reenviar» a la vez mandaba dos pedidos de visto.
-                setOcupado(true);
-                const m = paraQuien ? await moverA(sol, "pendiente_aprobacion", {
-                  quien: currentUser, comentario: NOTA_AL_VOLVER_SOLA, paraQuien,
-                  titulo: tituloDelPaso("Aprobar compra", sol),
-                  siguientes: { ok: personaDeCompras(), no: sol.solicitante_id },
-                  // Si la sube quien da el visto, no se manda un correo a sí mismo.
-                  sinCorreo: String(paraQuien) === String(currentUser?.id),
-                }) : { error: "no hay a quién pedirle el visto" };
-                setOcupado(false);
-                if (m.error) { setVolvio(""); setAvisoPapel(`La cotización se subió, pero el pedido sigue devuelto (${m.error}). Tocá «Reenviar».`); return; }
-                setViva(v => ({ ...v, ...m.campos }));
-                setVolvio("La cotización se subió y el pedido volvió a quien da el visto. No hace falta reenviarlo.");
-                historialDe(sol.id).then(setHistorial);
-                onCambio?.();
-              }
-            }} />
+            onChange={ev => { const archivo = ev.target.files?.[0]; ev.target.value = ""; recibirCotizacion(archivo); }} />
           {/* LAS QUE ESPERAN: elegidas antes de que el pedido tuviera proyecto
               y descripción. Se ven, se pueden sacar, y dicen cuándo suben. */}
           {enEspera.length > 0 && (
