@@ -58,7 +58,7 @@ export async function archivoDe(adjunto) {
  *
  * @param adjunto  la cotización (id, solicitud_id, storage_path, nombre)
  * @param archivo  el archivo, si se acaba de subir; si no, se baja del depósito
- * @returns { ok, renglones, pie } | { error, sinTabla? } | { yaEstaba: true }
+ * @returns { ok, renglones, pie } | { error, sinTabla? } | { yaEstaba: true } | { yaSeDecidio: true }
  */
 export async function leerYGuardar(adjunto, { archivo = null, forzar = false, onPaso } = {}) {
   try {
@@ -71,6 +71,13 @@ export async function leerYGuardar(adjunto, { archivo = null, forzar = false, on
       if (e0 && falta(e0)) return { error: SIN_208, sinTabla: true };
       if (ahora?.lectura) return { yaEstaba: true };
     }
+
+    // EL PEDIDO PUDO DECIDIRSE MIENTRAS NOVA LEÍA (tarda cerca de un minuto).
+    // Reemplazar los renglones ahí borra qué se aprobó y qué no: queda el
+    // monto de una parte y ningún renglón que diga cuál. Se mira el pedido
+    // como está hoy, no como lo tenía la ventana que pidió la lectura.
+    const { data: pedido } = await supabase.from("compras_solicitudes").select("estado").eq("id", adjunto.solicitud_id).maybeSingle();
+    if (pedido?.estado && !SE_PUEDE_LEER.includes(pedido.estado)) return { yaSeDecidio: true };
 
     const filas = renglonesParaGuardar(leida.items)
       .map(f => ({ ...f, solicitud_id: adjunto.solicitud_id, adjunto_id: adjunto.id }));

@@ -11,6 +11,7 @@ import { buscarDuplicados } from "../controlObra/duplicados";
 import { rubrosParaGastarDe } from "../controlObra/quitasDeOrdenes.js";
 import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { cotizacionesDesdeQueSeDevolvio } from "./devueltas.js";
+import { avisoDeCopiaVieja, yaTieneOtroDocumento, AVISO_YA_TIENE_DOCUMENTO, leadDeLaTarea } from "./copiaAlDia.js";
 
 // El flujo de una compra, de punta a punta.
 //
@@ -317,6 +318,22 @@ export async function comentarSolicitud(solicitud, { quien, texto }) {
 }
 
 /**
+ * Cómo está el pedido AHORA en la base. La ventana tiene una copia de cuando
+ * se abrió (copiaAlDia.js). Si no se puede leer, null: no frena nada.
+ */
+export async function pedidoAhora(id) {
+  if (!id) return null;
+  const { data, error } = await supabase.from("compras_solicitudes")
+    .select("id,estado,tarea_id,factura_id").eq("id", id).maybeSingle();
+  return error ? null : data || null;
+}
+
+/** Lo mismo, dicho: el aviso de que la copia quedó vieja, o "". */
+export async function siCambioElPedido(solicitud) {
+  return avisoDeCopiaVieja(solicitud, await pedidoAhora(solicitud?.id), ESTADOS);
+}
+
+/**
  * Mover la solicitud al siguiente paso y avisarle al que sigue.
  *
  * El aviso es una tarea de FOREMAN: así aparece en el tablero de esa persona,
@@ -324,6 +341,13 @@ export async function comentarSolicitud(solicitud, { quien, texto }) {
  * sistema de alertas que después nadie mira.
  */
 export async function moverA(solicitud, estado, { quien, comentario, paraQuien, titulo, extra = {}, siguientes = null, sinCorreo = false }) {
+  // ANTES DE MOVERLO, CÓMO ESTÁ HOY. Si otra pantalla —o el correo— ya lo
+  // movió, esta copia es vieja: moverlo de nuevo deja dos tareas para el mismo
+  // paso, o lo devuelve a un estado que ya pasó.
+  const ahora = await pedidoAhora(solicitud.id);
+  const vieja = avisoDeCopiaVieja(solicitud, ahora, ESTADOS);
+  if (vieja) return { error: vieja, cambio: true };
+
   const campos = { estado, ...extra };
   // La fecha del PRIMER pedido de visto: reenviar una devuelta no reinicia la
   // cuenta de cuánto tardó en aprobarse.
@@ -334,14 +358,19 @@ export async function moverA(solicitud, estado, { quien, comentario, paraQuien, 
 
   // La tarea anterior ya se cumplió: se cierra para que no quede dando vueltas
   // en el tablero de alguien que ya hizo lo suyo.
-  if (solicitud.tarea_id) {
-    await supabase.from("tasks").update({ status: "listo" }).eq("id", solicitud.tarea_id);
+  // La que el pedido tiene HOY: la de la copia puede ser de una vuelta anterior.
+  const tareaDeAntes = ahora ? ahora.tarea_id : solicitud.tarea_id;
+  if (tareaDeAntes) {
+    await supabase.from("tasks").update({ status: "listo" }).eq("id", tareaDeAntes);
   }
 
   let tarea = null;
   if (paraQuien) {
     const fila = {
-      title: titulo, lead_id: solicitud.lead_id, assignee_id: paraQuien,
+      // Un gasto de oficina no tiene proyecto. La ventana lo trae como «oficina»,
+      // y con eso la tarea no se creaba: el pedido quedaba esperando el visto
+      // sin tarea ni correo, y parecía enviado.
+      title: titulo, lead_id: leadDeLaTarea(solicitud.lead_id), assignee_id: paraQuien,
       due_date: solicitud.necesita_para || null,
       priority: solicitud.urgente ? "urgente" : "media",
       status: "en-progreso", type: "Compra",
@@ -657,6 +686,12 @@ export async function facturarCompra(solicitud, datos, quien) {
   const total = Number(datos.total) || 0;
   if (!(total > 0)) return { error: "¿Por cuánto es el documento?" };
   if (!solicitud.lead_id) return { error: "Un gasto de oficina no entra al control de una obra." };
+
+  // EL PEDIDO NO ENTRA DOS VECES AL CONTROL. Si hoy ya tiene un documento que
+  // esta copia no conoce —se cargó hace un momento y un paso de después
+  // falló, o se cargó desde otra pantalla—, cargarlo de nuevo es una factura
+  // repetida con sus asignaciones repetidas.
+  if (yaTieneOtroDocumento(solicitud, await pedidoAhora(solicitud.id))) return { error: AVISO_YA_TIENE_DOCUMENTO };
 
   // LOS RENGLONES REPARTIDOS NO PUEDEN SUMAR MÁS QUE EL DOCUMENTO.
   //

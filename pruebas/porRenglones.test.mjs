@@ -76,7 +76,12 @@ test("sin pie no se puede comprobar, y sin renglones se dice que no hay", () => 
 
 test("el IVA se saca por renglón solo si el papel lo cobra parejo", () => {
   assert.deepEqual(ivaDelPapel(PIE), { tipo: "parejo", pct: 15 });
-  assert.deepEqual(ivaDelPapel({ subtotal: 200, iva: 24, total: 224 }), { tipo: "parejo", pct: 12 });
+  assert.deepEqual(ivaDelPapel({ subtotal: 200, iva: 10, total: 210 }), { tipo: "parejo", pct: 5 });
+  // Solo las tarifas que existen (5 % y 15 %). Un papel con renglones al 15 % y otros al 0 % puede
+  // dar justo un 9 % o un 10 % del subtotal: no es parejo, y tomarlo así le cobraba IVA al que no lo lleva.
+  assert.deepEqual(ivaDelPapel({ subtotal: 1000, iva: 90, total: 1090 }), { tipo: "no-se-reparte", porque: "iva" });
+  assert.deepEqual(ivaDelPapel({ subtotal: 1000, iva: 100, total: 1100 }), { tipo: "no-se-reparte", porque: "iva" });
+  assert.deepEqual(ivaDelPapel({ subtotal: 200, iva: 24, total: 224 }), { tipo: "no-se-reparte", porque: "iva" });
   // Un papel con renglones gravados y exentos: el IVA no es un porcentaje entero del subtotal.
   assert.deepEqual(ivaDelPapel({ subtotal: 200, iva: 18.75, total: 218.75 }), { tipo: "no-se-reparte", porque: "iva" });
   assert.deepEqual(ivaDelPapel({ subtotal: 200, iva: null, total: 200 }), { tipo: "sin-iva" });

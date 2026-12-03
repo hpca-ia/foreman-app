@@ -91,10 +91,13 @@ export function dichoDeLaComprobacion(c, n = 0) {
   return `Ojo: ${partes.join("; y ")}. Mirá el papel antes de aprobar por renglón, o leelo de nuevo.`;
 }
 
+/** Las tarifas de IVA que cobra un papel de acá: las mismas que separa el control de obra (5 % y 15 %). */
+export const TARIFAS_DE_IVA = [5, 15];
+
 /**
  * CÓMO COBRA EL IVA ESTE PAPEL.
  *
- *   parejo        · un mismo porcentaje sobre todo el subtotal: se puede sacar por renglón
+ *   parejo        · una de esas tarifas sobre todo el subtotal: se puede sacar por renglón
  *   sin-iva       · el papel no cobra IVA aparte
  *   sin-pie       · no se leyó ningún total: no se sabe
  *   no-se-reparte · hay IVA pero no es parejo, o hay un descuento sobre el total
@@ -111,8 +114,42 @@ export function ivaDelPapel(pie = null) {
   const base = sub != null ? sub : c2(tot - iva);
   if (!(base > 0)) return { tipo: "no-se-reparte", porque: "iva" };
   const pct = Math.round((iva / base) * 100);
-  if (pct > 0 && Math.abs(c2(base * pct / 100) - iva) <= 0.02) return { tipo: "parejo", pct };
+  // Parejo es UNA de las tarifas que existen sobre todo el subtotal. Un papel
+  // con renglones al 15 % y otros al 0 % puede dar justo un 9 % o un 10 % del
+  // subtotal: tomarlo por parejo le cobraba IVA al renglón que no lo lleva.
+  if (TARIFAS_DE_IVA.includes(pct) && Math.abs(c2(base * pct / 100) - iva) <= 0.02) return { tipo: "parejo", pct };
   return { tipo: "no-se-reparte", porque: "iva" };
+}
+
+/**
+ * EL MONTO DEL PEDIDO AL APROBARLO ENTERO.
+ *
+ * Aprobar una parte deja en el pedido el monto de esa parte. Si después vuelve
+ * a pedir el visto y se aprueba entero, ese monto ya no vale: el del pedido
+ * vuelve a ser el de su papel.
+ *
+ * Que hubo una parte no se puede saber solo por los renglones —«Leer de
+ * nuevo» los reemplaza, y borrar la cotización se los lleva—. Lo dice el
+ * pedido mismo:
+ *
+ *   · tiene un monto y su cotización elegida ya no existe → el monto es de un
+ *     papel que no está: se saca, con la elección;
+ *   · tiene un monto distinto al de su cotización elegida → vuelve a ser el
+ *     del papel.
+ *
+ * @returns los campos a escribir junto con la aprobación, o null si no hay nada que reponer
+ */
+export function montoAlAprobarEntera({ solicitud, cotizaciones = [], enJuego = null, habiaDecision = false }) {
+  const delPedido = num(solicitud?.monto);
+  const elegida = solicitud?.proforma_id != null
+    ? (cotizaciones || []).find(a => Number(a.id) === Number(solicitud.proforma_id)) || null : null;
+  const delPapel = num(elegida?.monto);
+  if (solicitud?.proforma_id != null && !elegida) {
+    return delPedido != null || habiaDecision ? { monto: null, proforma_id: null } : null;
+  }
+  if (elegida && delPapel > 0 && delPedido != null && Math.abs(delPedido - delPapel) > 0.005) return { monto: c2(delPapel) };
+  if (habiaDecision) return { monto: num(enJuego?.monto) > 0 ? c2(enJuego.monto) : null };
+  return null;
 }
 
 /**

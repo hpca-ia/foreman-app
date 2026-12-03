@@ -1,5 +1,5 @@
 import { supabase } from "../../lib/supabase";
-import { anotar, subirAdjunto, facturarCompra } from "./compras";
+import { anotar, subirAdjunto, facturarCompra, pedidoAhora } from "./compras";
 import { buscarDuplicados } from "../controlObra/duplicados";
 import { numeroDeCompra } from "./devueltas.js";
 import { TIPOS_PENDIENTE, queHacerConLaFactura, puedeResolver, loLeido, lineaAlDejar, lineaAlResolver } from "./pendientes.js";
@@ -123,6 +123,11 @@ export async function registrarPapel(solicitud, p, { archivo, leido }, quien) {
   // Lo que va a pasar con la factura se decide ANTES de subir nada.
   let factura = null, decision = null;
   if (p.tipo === "factura") {
+    // La factura que el pedido tiene HOY. La ventana trae la copia de cuando
+    // se abrió: si en esta misma sesión ya se cargó una, «subir otro papel»
+    // la volvía a cargar como nueva.
+    const hoy = await pedidoAhora(solicitud.id);
+    if (hoy?.factura_id != null) solicitud = { ...solicitud, factura_id: hoy.factura_id };
     factura = await facturaDelControl(solicitud.factura_id);
     decision = queHacerConLaFactura(leido, factura);
     if (decision.error) return { error: decision.error };

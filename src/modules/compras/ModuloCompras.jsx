@@ -8,7 +8,7 @@ import { numeroDeCompra, numeroBuscado, leTocaReactivarla } from "./devueltas.js
 import { esAdmin } from "../../lib/roles";
 import ModalSolicitud from "./ModalSolicitud";
 import BuscadorDeGastos from "../../components/BuscadorDeGastos";
-import { filtrarGastos, sumar } from "../../lib/filtrarGastos";
+import { filtrarGastos } from "../../lib/filtrarGastos";
 import Proformas from "./Proformas";
 import { montoDeSolicitud } from "../controlObra/calculos";
 import { abiertosDe, papelesDelControl } from "./datosDePendientes";
@@ -196,13 +196,21 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // Y POR SU CÓDIGO: «TR52», «ODC6», «CC9», «PL2» traen las órdenes de esa
   // transacción, de esa caja o de esa planilla.
   const codigos = codigosEnLaBusqueda(busca?.texto);
-  const porTexto = codigos
-    ? filtrarGastos(base.filter(s => esLaBuscada(trazas[s.id], codigos, unidas)), { ...busca, texto: codigos.resto }, ["proveedor", "descripcion", "solicitante_nombre", "destino"])
-    : filtrarGastos(base, busca, ["proveedor", "descripcion", "solicitante_nombre", "destino"]);
+  // LA PLATA DE CADA PEDIDO ES LA QUE MUESTRA SU FILA. El total de arriba y el
+  // «desde / hasta» del buscador miraban solo `monto` o el estimado, y la fila
+  // muestra el de su cotización cuando nadie eligió una: la lista decía un
+  // total que no era la suma de lo que se veía. Se busca sobre una copia con
+  // ese monto puesto y se vuelve al pedido, que es el que se dibuja.
+  const montoDe = s => montoDeSolicitud(s, adjuntos).monto || 0;
+  const conSuMonto = pedidos => pedidos.map(s => ({ ...s, monto: montoDe(s), monto_estimado: null, _pedido: s }));
+  const camposDeTexto = ["proveedor", "descripcion", "solicitante_nombre", "destino"];
+  const porTexto = (codigos
+    ? filtrarGastos(conSuMonto(base.filter(s => esLaBuscada(trazas[s.id], codigos, unidas))), { ...busca, texto: codigos.resto }, camposDeTexto)
+    : filtrarGastos(conSuMonto(base), busca, camposDeTexto)).map(x => x._pedido);
   const elNumero = numeroBuscado(busca?.texto);
   const porNumero = elNumero == null ? [] : base.filter(s => Number(s.id) === elNumero);
   const listas = porNumero.length ? [...porNumero, ...porTexto.filter(s => Number(s.id) !== elNumero)] : porTexto;
-  const sumaListas = sumar(listas);
+  const sumaListas = listas.reduce((t, s) => t + montoDe(s), 0);
 
   const esParaMi = s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0) && meToca(s);
   // Lo que le toca y quedó fuera del proyecto elegido: se avisa, para que mirar una obra no esconda lo de las otras.
@@ -287,7 +295,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
         </div>
       )}
 
-      <BuscadorDeGastos filas={base} filtro={busca} setFiltro={setBusca}
+      <BuscadorDeGastos filas={conSuMonto(base)} filtro={busca} setFiltro={setBusca}
         total={sumaListas} cuantos={listas.length} etiqueta="pedidos" />
 
       {cargando ? (

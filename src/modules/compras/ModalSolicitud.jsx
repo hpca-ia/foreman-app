@@ -7,7 +7,7 @@ import { inputStyle } from "../../components/ui/Input";
 import InlineFiles from "../../components/InlineFiles";
 import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, historialDe, rubrosDelProyecto,
   adjuntosDe, subirAdjunto, borrarAdjunto, actualizarAdjunto, enlacesDeAdjuntos, elegirProforma, registrarPago,
-  moverDeProyecto, facturarCompra, borrarSolicitud, guardarImputacion, SIN_PROYECTO, leadDe,
+  moverDeProyecto, facturarCompra, borrarSolicitud, guardarImputacion, SIN_PROYECTO, leadDe, siCambioElPedido,
   marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara } from "./compras";
 import { faltaEnElControl, documentoSugerido } from "./alControl";
 import { soloLaEleccionFinal } from "./eleccionDeProforma.js";
@@ -33,7 +33,7 @@ import Traza from "../../components/Traza";
 import BotonExpediente from "../../components/BotonExpediente";
 import { trazasDeCompras } from "../../lib/origenes";
 import RenglonesDeCotizacion from "./RenglonesDeCotizacion";
-import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego } from "./porRenglones.js";
+import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego, montoAlAprobarEntera } from "./porRenglones.js";
 import { renglonesDe, leerYGuardar, guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER } from "./renglones";
 
 const sinLaClave = (mapa, clave) => { const copia = { ...mapa }; delete copia[clave]; return copia; };
@@ -345,6 +345,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       setLeyendoRenglones(m => ({ ...m, [adjunto.id]: "" }));
       const r = await leerYGuardar(adjunto, { archivo, forzar,
         onPaso: p => setLeyendoRenglones(m => (adjunto.id in m ? { ...m, [adjunto.id]: p || "" } : m)) });
+      // `yaSeDecidio`: el pedido se decidió mientras NOVA leía. No es un error; los renglones quedan como estaban.
       if (r.error && !r.sinTabla) setNoSeLeyo(m => ({ ...m, [adjunto.id]: r.error }));
       await Promise.all([cargarRenglones(adjunto.solicitud_id), cargarPapeles(adjunto.solicitud_id)]);
     } finally {
@@ -606,7 +607,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     } else {
       const err = await guardarSolicitud(s.id, form);
       if (err) return { error: err };
-      s = { ...s, ...form };
+      // Lo escrito en el formulario, sobre el pedido como está HOY: el
+      // formulario es de cuando se abrió la ventana, y su estado y su tarea
+      // pueden ser de antes de que el pedido volviera solo al subir la cotización.
+      s = { ...s, ...form, estado: s.estado, tarea_id: s.tarea_id };
     }
     const quien = gerenteDelProyecto();
     if (!quien) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
@@ -656,6 +660,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const aprobar = () => hacer(async () => {
     const falta = faltaParaAprobar(cuenta, comentario);
     if (falta) return { error: falta };
+    // Mientras NOVA vuelve a leer la cotización, los renglones de la pantalla están por cambiar.
+    if (enJuego && enJuego.id in leyendoRenglones) return { error: "NOVA está leyendo los renglones de esta cotización. Esperá a que termine y revisá lo marcado." };
+    // Y que el pedido siga esperando el visto: si ya se decidió desde otra
+    // pantalla o desde el correo, lo marcado acá no se escribe encima.
+    const cambio = await siCambioElPedido(viva);
+    if (cambio) return { error: cambio };
     const err = await guardarSolicitud(viva.id, form);
     if (err) return { error: err };
     if (cuenta?.parcial) {
@@ -680,10 +690,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       const noSeSaco = await borrarDecisiones(viva.id);
       if (noSeSaco) return { error: noSeSaco };
     }
+    // Que hubo una parte aprobada no se sabe solo por los renglones: «Leer de
+    // nuevo» los reemplaza, y borrar esa cotización se los lleva. Lo dice el
+    // pedido: un monto que no es el de su cotización elegida, o un monto sin
+    // cotización elegida que siga existiendo.
+    const reponer = montoAlAprobarEntera({ solicitud: viva, cotizaciones: proformas, enJuego, habiaDecision });
     return moverA(viva, "aprobada", {
       quien: currentUser, comentario: comentario || null, paraQuien: personaDeCompras(),
       titulo: tituloDelPaso("Comprar", viva),
-      ...(habiaDecision ? { extra: { monto: enJuego?.monto ? Number(enJuego.monto) : null } } : {}),
+      ...(reponer ? { extra: reponer } : {}),
     });
   });
 
@@ -787,7 +802,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         extra: { proveedor: compra.proveedor.trim(), monto: compra.clase === "anticipo" ? (viva.monto ?? null) : total },
       });
       if (r?.error) return r;
-      s = { ...viva, estado: "comprada" };
+      // Si lo que sigue falla, la ventana ya sabe que el pedido quedó
+      // «comprada»: apretar de nuevo no lo vuelve a mover ni crea otra tarea.
+      s = { ...viva, ...r.campos };
+      setViva(s);
     }
     // Un gasto de oficina no entra al control de ninguna obra.
     if (!viva.lead_id) return {};
@@ -797,6 +815,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const con = { ...s, proveedor: compra.proveedor.trim() };
     const f = await facturarCompra(con, { ...compra, total, repartos }, currentUser);
     if (f.error) return { error: "La compra quedó marcada, pero el documento no entró al control: " + f.error };
+    // El documento ya está en el control: si el pago o el comprobante fallan,
+    // lo que queda por hacer es eso, no cargar la factura otra vez.
+    setViva(v => ({ ...v, factura_id: f.factura.id }));
 
     if (paga > 0) {
       const pg = await registrarPagoDeFactura(f.factura, { monto: paga, fecha: compra.fecha, forma: compra.forma }, currentUser);
@@ -1464,6 +1485,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 const paraQuien = gerenteDelProyecto();
                 // Pedir el visto arma el PDF y manda el correo: mientras tanto se dice qué está pasando.
                 setVolvio("La cotización se subió. Volviendo a pedir el visto…");
+                // Con la ventana ocupada: «Reenviar» a la vez mandaba dos pedidos de visto.
+                setOcupado(true);
                 const m = paraQuien ? await moverA(sol, "pendiente_aprobacion", {
                   quien: currentUser, comentario: NOTA_AL_VOLVER_SOLA, paraQuien,
                   titulo: tituloDelPaso("Aprobar compra", sol),
@@ -1471,6 +1494,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   // Si la sube quien da el visto, no se manda un correo a sí mismo.
                   sinCorreo: String(paraQuien) === String(currentUser?.id),
                 }) : { error: "no hay a quién pedirle el visto" };
+                setOcupado(false);
                 if (m.error) { setVolvio(""); setAvisoPapel(`La cotización se subió, pero el pedido sigue devuelto (${m.error}). Tocá «Reenviar».`); return; }
                 setViva(v => ({ ...v, ...m.campos }));
                 setVolvio("La cotización se subió y el pedido volvió a quien da el visto. No hace falta reenviarlo.");
@@ -1793,17 +1817,22 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 // comprobante (el saldo de una factura pagada en dos veces) no
                 // vuelve a registrar el total.
                 if (!viva?.pagado_at) {
-                  // Con el documento en el control se paga LO QUE FALTA de
-                  // ese documento —en blanco—; sin él, lo del pedido.
+                  // LO QUE SE ESCRIBIÓ AL LADO, si se escribió algo: un abono
+                  // de 500 sobre un documento de 1.000 quedaba registrado por
+                  // los 1.000 al subir su comprobante. En blanco, con el
+                  // documento en el control se paga LO QUE FALTA de ese
+                  // documento; sin él, lo del pedido.
+                  const escrito = Number(pago.monto) > 0 ? Number(pago.monto) : null;
                   const err = await registrarPago(viva, {
-                    monto: viva?.factura_id ? null : (viva?.monto ?? viva?.monto_estimado ?? null),
+                    monto: escrito ?? (viva?.factura_id ? null : (viva?.monto ?? viva?.monto_estimado ?? null)),
                     quien: currentUser,
                     comentario: "Registrado al subir el comprobante",
                   });
                   if (err) { setSubiendoPago(false); setError("Se subió el comprobante, pero el pago no se registró: " + err); return; }
                   setViva(v => ({ ...v, pagado_at: new Date().toISOString(),
                     pagado_nombre: currentUser.name,
-                    pagado_monto: v.monto ?? v.monto_estimado ?? null }));
+                    pagado_monto: escrito ?? v.monto ?? v.monto_estimado ?? null }));
+                  setPago({ monto: "" });
                   historialDe(viva.id).then(setHistorial);
                 }
 
