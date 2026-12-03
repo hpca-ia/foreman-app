@@ -108,7 +108,8 @@ test("la pantalla de la solicitud: el número, «Solo comentar» al lado de Apro
   const p = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
   assert.match(p, /Solicitud de compra <span className="numero-de-compra"[^>]*>\{numeroDeCompra\(viva\)\}<\/span>/);
   // LAS TRES SALIDAS DE QUIEN DA EL VISTO, juntas: aprobar, devolver, o solo comentar.
-  assert.match(p, /<Check size=\{13\} \/> Aprobar<\/Button>\s+<Button variant="outline" onClick=\{devolver\} disabled=\{ocupado\}><X size=\{13\} \/> Devolver<\/Button>[\s\S]{0,200}<Button className="solo-comentar" variant="outline" onClick=\{comentar\}/);
+  // (Desde el 3/12/2026 «Aprobar» dice «Aprobar lo marcado» cuando se sacó algún renglón de la cotización.)
+  assert.match(p, /<Button className="aprobar-compra" variant="primary" onClick=\{aprobar\} disabled=\{ocupado\}>[\s\S]{0,200}: "Aprobar"\}\s+<\/Button>\s+<Button variant="outline" onClick=\{devolver\} disabled=\{ocupado\}><X size=\{13\} \/> Devolver<\/Button>[\s\S]{0,200}<Button className="solo-comentar" variant="outline" onClick=\{comentar\}/);
   // Y el botón de comentar del cuadro está siempre, no recién al escribir.
   assert.doesNotMatch(p, /\{comentario\.trim\(\) && \(\s+<div style=\{\{ display: "flex", alignItems: "center", gap: 9, marginTop: 6/);
   assert.match(p, /<div className="comentar-sin-mover"[\s\S]{0,160}disabled=\{ocupado \|\| !comentario\.trim\(\)\} onClick=\{comentar\}/);

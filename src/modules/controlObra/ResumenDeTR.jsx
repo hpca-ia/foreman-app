@@ -178,7 +178,7 @@ export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null })
                     ver la factura
                   </button>
                 ) : !t.facturaId && t.solicitudId ? (
-                  <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 3 }}>en Compras: {codigoODC(t.solicitudId)}</div>
+                  <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 3 }}>en Órdenes de compra: {codigoODC(t.solicitudId)}</div>
                 ) : !t.facturaId && t.gastoId ? (
                   <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 3 }}>en Caja chica</div>
                 ) : null}

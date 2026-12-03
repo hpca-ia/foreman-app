@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, Fragment } from "react";
 import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Modal from "../../components/ui/Modal";
@@ -32,6 +32,13 @@ import AnexosDelGasto from "../../components/AnexosDelGasto";
 import Traza from "../../components/Traza";
 import BotonExpediente from "../../components/BotonExpediente";
 import { trazasDeCompras } from "../../lib/origenes";
+import RenglonesDeCotizacion from "./RenglonesDeCotizacion";
+import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego } from "./porRenglones.js";
+import { renglonesDe, leerYGuardar, guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER } from "./renglones";
+
+const sinLaClave = (mapa, clave) => { const copia = { ...mapa }; delete copia[clave]; return copia; };
+// Lo que NOVA sabe leer sola: un PDF, una foto o un Excel. Otro archivo se sube igual y no se intenta leer.
+const seLeeSola = a => /\.(pdf|jpe?g|png|webp|heic|xlsx|xlsm|xls)$/i.test(a?.nombre || a?.name || "") || /^(image\/|application\/pdf)/.test(a?.type || "");
 
 // Una solicitud, de punta a punta, en una sola pantalla.
 //
@@ -304,6 +311,78 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const conCualSeCompra = apruebo && viva?.proforma_id != null
     ? proformas.find(a => Number(a.id) === Number(viva.proforma_id)) || null : null;
 
+  // LOS RENGLONES DE CADA COTIZACIÓN, PARA APROBAR POR RENGLÓN.
+  //
+  // Hernán, 3/12/2026: «cuando NOVA lee un documento que el residente sube,
+  // que lea los ítems, así se puede aprobar por ítem y no toda la cotización».
+  // Una cotización con dos trabajos se aprobaba entera o se devolvía entera:
+  // si uno estaba caro, el otro esperaba con él.
+  //
+  // NOVA los lee sola al subir la cotización, sin frenar el pedido: se puede
+  // pedir el visto mientras lee. Si quien da el visto abre un pedido cuya
+  // cotización nunca se leyó —las de antes de esto—, se lee ahí. `sinTabla`
+  // arranca en null: todavía no se sabe si la base tiene la migración 208.
+  const [renglones, setRenglones] = useState({ items: [], sinTabla: null });
+  const [leyendoRenglones, setLeyendoRenglones] = useState({});
+  const [noSeLeyo, setNoSeLeyo] = useState({});
+  const [marcado, setMarcado] = useState({ firma: "", fuera: new Set() });
+  const leyendoRef = useRef(new Set());
+  const yaSeIntento = useRef(new Set());
+  const cargarRenglones = useCallback(async (id = viva?.id) => {
+    if (!id) return;
+    setRenglones(await renglonesDe(id));
+  }, [viva?.id]);
+  useEffect(() => { cargarRenglones(); }, [cargarRenglones]);
+
+  const leerRenglones = useCallback(async (adjunto, { archivo = null, forzar = false } = {}) => {
+    if (!adjunto?.id || leyendoRef.current.has(adjunto.id)) return;
+    leyendoRef.current.add(adjunto.id);
+    try {
+      // Sin la 208 no se le pide nada a NOVA: no habría dónde guardarlo.
+      const hay = await renglonesDe(adjunto.solicitud_id);
+      if (hay.sinTabla) { setRenglones(hay); return; }
+      setNoSeLeyo(m => sinLaClave(m, adjunto.id));
+      setLeyendoRenglones(m => ({ ...m, [adjunto.id]: "" }));
+      const r = await leerYGuardar(adjunto, { archivo, forzar,
+        onPaso: p => setLeyendoRenglones(m => (adjunto.id in m ? { ...m, [adjunto.id]: p || "" } : m)) });
+      if (r.error && !r.sinTabla) setNoSeLeyo(m => ({ ...m, [adjunto.id]: r.error }));
+      await Promise.all([cargarRenglones(adjunto.solicitud_id), cargarPapeles(adjunto.solicitud_id)]);
+    } finally {
+      leyendoRef.current.delete(adjunto.id);
+      setLeyendoRenglones(m => sinLaClave(m, adjunto.id));
+    }
+  }, [cargarRenglones, cargarPapeles]);
+
+  // Quien decide: el que da el visto, sobre un pedido que lo espera y no es suyo.
+  const puedoDecidir = editando && estado === "pendiente_aprobacion" && apruebo && (!esMia || currentUser?.role === "owner");
+  // Al abrirlo quien da el visto, se leen las cotizaciones que nunca se leyeron. Una vez cada una.
+  useEffect(() => {
+    if (!puedoDecidir || renglones.sinTabla !== false) return;
+    const pendiente = proformas.find(a => a.lectura == null && seLeeSola(a) && !yaSeIntento.current.has(a.id)
+      && !renglones.items.some(x => Number(x.adjunto_id) === Number(a.id)));
+    if (!pendiente) return;
+    yaSeIntento.current.add(pendiente.id);
+    leerRenglones(pendiente);
+  }, [puedoDecidir, renglones, proformas, leerRenglones]);
+
+  // SE MARCAN LOS RENGLONES DE UNA SOLA COTIZACIÓN: la elegida, o la única. Un
+  // pedido se compra con un papel. Lo marcado vale para esos renglones: si
+  // cambia la cotización o se vuelve a leer, se empieza de nuevo.
+  const enJuego = cotizacionEnJuego(proformas, viva);
+  const renglonesEnJuego = enJuego ? renglones.items.filter(x => Number(x.adjunto_id) === Number(enJuego.id)) : [];
+  const firmaDeLosRenglones = `${enJuego?.id ?? ""}:${renglonesEnJuego.map(x => x.id).join(",")}`;
+  const fuera = marcado.firma === firmaDeLosRenglones ? marcado.fuera : fueraDeAntes(renglonesEnJuego);
+  const marcarRenglon = id => {
+    const nuevo = new Set(fuera);
+    if (nuevo.has(id)) nuevo.delete(id); else nuevo.add(id);
+    setMarcado({ firma: firmaDeLosRenglones, fuera: nuevo });
+  };
+  const decidePorRenglon = puedoDecidir && renglones.sinTabla === false && renglonesEnJuego.length > 0;
+  const cuenta = decidePorRenglon
+    ? cuentaDeLoAprobado({ items: renglonesEnJuego, fuera, pie: enJuego.lectura || null, montoDelPapel: enJuego.monto })
+    : null;
+  const puedeLeerRenglones = editando && renglones.sinTabla === false && SE_PUEDE_LEER.includes(estado) && (puedeSubirPapeles || apruebo);
+
   // EL PRESUPUESTO, PARA APROBAR MIRÁNDOLO. Lo ve quien da el visto: cuánto
   // tenía ese rubro o esa agrupación, cuánto se lleva gastado, cuánto ya está
   // hablado en otros pedidos y cuánto queda si aprueba este. Las filas del
@@ -322,7 +401,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     ...delControlDeObra,
     destino: { obra_rubro_id: form.obra_rubro_id ? Number(form.obra_rubro_id) : null, obra_actividad_id: form.obra_actividad_id ? Number(form.obra_actividad_id) : null },
     // Con el estimado que está escrito ahora, aunque todavía no se haya guardado.
-    solicitud: { ...viva, monto_estimado: form.monto_estimado === "" || form.monto_estimado == null ? null : Number(form.monto_estimado) },
+    // Y con lo que está marcado ahora, si se está aprobando una parte: es lo que va a salir del rubro.
+    solicitud: { ...viva, monto_estimado: form.monto_estimado === "" || form.monto_estimado == null ? null : Number(form.monto_estimado),
+      ...(cuenta?.parcial && cuenta.total > 0 ? { monto: cuenta.total } : {}) },
   }) : null;
 
   // EL PRESUPUESTO ENTERO, AL COSTADO DEL PEDIDO. Como en Beneficios: el
@@ -450,6 +531,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       nota: leido.detalle || null,
     });
     if (r.error) return { error: `No se pudo subir "${archivo.name}": ${r.error}` };
+    // LOS RENGLONES SE LEEN APARTE Y SIN ESPERAR: es otra lectura, más larga,
+    // y quien sube tiene que poder pedir el visto ya. Quedan guardados cuando
+    // NOVA termina, aunque la ventana se haya cerrado.
+    if (r.adjunto && seLeeSola(archivo)) { yaSeIntento.current.add(r.adjunto.id); leerRenglones(r.adjunto, { archivo }); }
     return leido.error ? { aviso: "Se subió, pero NOVA no pudo leerla: completá proveedor y monto." } : {};
   }
 
@@ -562,12 +647,43 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // Aprobar guarda primero lo que haya corregido de la asignación: no hay un
   // "Guardar" en esta pantalla, y perder ese cambio al aprobar sería peor que
   // no haberlo dejado tocar.
+  //
+  // APROBAR POR RENGLONES. Con todo marcado es la aprobación de siempre. Con
+  // algún renglón afuera se aprueba lo marcado: queda escrito en cada renglón
+  // quién decidió, el pedido pasa a compras por el monto de lo aprobado y con
+  // esa cotización, el historial dice qué entró y qué no, y a quien la pidió le
+  // llega el aviso. Hay que decir por qué: es lo que va a leer esa persona.
   const aprobar = () => hacer(async () => {
+    const falta = faltaParaAprobar(cuenta, comentario);
+    if (falta) return { error: falta };
     const err = await guardarSolicitud(viva.id, form);
     if (err) return { error: err };
+    if (cuenta?.parcial) {
+      const nota = notaDeLaAprobacion({ cuenta, proveedor: enJuego.proveedor || enJuego.nombre, comentario });
+      const noSeMarco = await guardarDecisiones(renglonesEnJuego, fuera, currentUser);
+      if (noSeMarco) { await cargarRenglones(); return { error: noSeMarco }; }
+      const m = await moverA(viva, "aprobada", {
+        quien: currentUser, comentario: nota, paraQuien: personaDeCompras(),
+        titulo: tituloDelPaso("Comprar", viva),
+        extra: { proforma_id: enJuego.id, proveedor: enJuego.proveedor || viva.proveedor || null, monto: cuenta.total },
+      });
+      // Si no se pudo aprobar, la marca no queda escrita sobre un pedido que sigue esperando.
+      if (m.error) { await borrarDecisiones(viva.id); await cargarRenglones(); return m; }
+      avisarAprobacionPorRenglones(viva.id, nota, currentUser);
+      return m;
+    }
+    // ENTERA. Si antes se había aprobado una parte —volvió de compras, o se
+    // cambió de cotización—, esa decisión ya no vale: se saca, y el monto del
+    // pedido vuelve a ser el de su papel y no el de aquella parte.
+    const habiaDecision = renglones.items.some(x => x.aprobado != null);
+    if (habiaDecision) {
+      const noSeSaco = await borrarDecisiones(viva.id);
+      if (noSeSaco) return { error: noSeSaco };
+    }
     return moverA(viva, "aprobada", {
       quien: currentUser, comentario: comentario || null, paraQuien: personaDeCompras(),
       titulo: tituloDelPaso("Comprar", viva),
+      ...(habiaDecision ? { extra: { monto: enJuego?.monto ? Number(enJuego.monto) : null } } : {}),
     });
   });
 
@@ -816,7 +932,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     if (estado === "pendiente_aprobacion") {
       return { mio: apruebo && (!esMia || currentUser?.role === "owner"),
         titulo: apruebo ? "Te toca el visto: aprobalo o devolvelo" : "Esperando el visto del gerente",
-        detalle: "Mirá las proformas y contra qué va. Si el rubro está mal, corregilo acá: al aprobar se guarda." };
+        detalle: "Mirá las proformas y contra qué va. Si el rubro está mal, corregilo acá: al aprobar se guarda."
+          + (decidePorRenglon && renglonesEnJuego.length > 1 ? " Si no aprobás todo, sacale la marca a los renglones que no van." : "") };
     }
     if (estado === "aprobada") {
       return { mio: gestionaCompras, titulo: gestionaCompras ? "Te toca pagar y cargarla al control de obra" : "Aprobada — compras la está gestionando",
@@ -1108,7 +1225,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 <span style={{ borderTop: `1px solid ${colors.border}`, paddingTop: 3, fontWeight: 600, color: colors.ink }}>Queda disponible</span>
                 <strong style={{ borderTop: `1px solid ${colors.border}`, paddingTop: 3, textAlign: "right", color: c.disponible < 0 ? colors.danger : colors.ink }}>{plata(c.disponible)}</strong>
                 {!k && (<>
-                  <span>Este pedido{presupuestoDe.deDonde && presupuestoDe.estePedido ? ` (${presupuestoDe.deDonde})` : ""}</span>
+                  <span>Este pedido{presupuestoDe.deDonde && presupuestoDe.estePedido ? ` (${cuenta?.parcial && cuenta.total > 0 ? "lo marcado" : presupuestoDe.deDonde})` : ""}</span>
                   <span style={{ textAlign: "right" }}>{presupuestoDe.estePedido ? `− ${plata(presupuestoDe.estePedido)}` : "sin monto"}</span>
                   <span style={{ fontWeight: 700, color: colors.ink }}>Si se aprueba, quedaría</span>
                   <strong className="quedaria" style={{ textAlign: "right", color: c.quedaria < 0 ? colors.danger : colors.success }}>{plata(c.quedaria)}</strong>
@@ -1224,8 +1341,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </label>
           {proformas.map(a => {
             const elegida = viva?.proforma_id != null && Number(viva.proforma_id) === Number(a.id);
+            const susRenglones = renglones.items.filter(x => Number(x.adjunto_id) === Number(a.id));
+            const seMarcaAca = decidePorRenglon && Number(enJuego?.id) === Number(a.id);
             return (
-              <div key={a.id} className={elegida ? "cotizacion cotizacion-elegida" : "cotizacion"}
+              <Fragment key={a.id}>
+              <div className={elegida ? "cotizacion cotizacion-elegida" : "cotizacion"}
                 style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", marginBottom: 4,
                 background: elegida ? colors.brandSoft : colors.bg, borderRadius: 8,
                 border: `1px solid ${elegida ? colors.brand : "transparent"}` }}>
@@ -1264,14 +1384,31 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   </button>
                 )}
                 {esMia && (
-                  <button onClick={async () => { if (window.confirm("¿Quitar esta proforma?")) { await borrarAdjunto(a); await cargarPapeles(); } }}
+                  <button onClick={async () => { if (window.confirm("¿Quitar esta proforma?")) { await borrarAdjunto(a); await cargarPapeles(); await cargarRenglones(); } }}
                     style={{ background: "none", border: "none", color: colors.border, cursor: "pointer", display: "flex", padding: 0 }}>
                     <X size={13} />
                   </button>
                 )}
               </div>
+              {/* SUS RENGLONES, debajo: lo que NOVA leyó del papel, y las casillas
+                  para quien da el visto. Sin la migración 208 no se muestra nada. */}
+              {renglones.sinTabla === false && (
+                <RenglonesDeCotizacion cotizacion={a} items={susRenglones}
+                  leyendo={a.id in leyendoRenglones ? leyendoRenglones[a.id] : null} error={noSeLeyo[a.id] || ""}
+                  puedeLeer={puedeLeerRenglones} onLeer={forzar => leerRenglones(a, { forzar })}
+                  marcando={seMarcaAca} fuera={seMarcaAca ? fuera : undefined} cuenta={seMarcaAca ? cuenta : null}
+                  onMarcar={marcarRenglon} onTodos={() => setMarcado({ firma: firmaDeLosRenglones, fuera: new Set() })}
+                  ocupado={ocupado} />
+              )}
+              </Fragment>
             );
           })}
+          {/* Con varias cotizaciones y ninguna elegida, todavía no hay de cuál marcar. */}
+          {puedoDecidir && renglones.sinTabla === false && !enJuego && proformas.length > 1 && renglones.items.length > 0 && (
+            <div className="elegi-para-marcar" style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45, margin: "2px 0 6px" }}>
+              Para aprobar solo algunos renglones, primero elegí con cuál se compra: «Comprar con esta».
+            </div>
+          )}
           {conCualSeCompra && (
             <div className="que-se-eligio" role="status" style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45, margin: "2px 0 6px" }}>
               <Check size={12} color={colors.brand} style={{ verticalAlign: "-2px", marginRight: 4 }} />
@@ -1761,7 +1898,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             vacía de sentido al paso de la aprobación. */}
         {editando && estado === "pendiente_aprobacion" && apruebo && (!esMia || currentUser?.role === "owner") && (
           <>
-            <Button variant="primary" onClick={aprobar} disabled={ocupado}><Check size={13} /> Aprobar</Button>
+            <Button className="aprobar-compra" variant="primary" onClick={aprobar} disabled={ocupado}>
+              <Check size={13} /> {cuenta?.parcial ? `Aprobar lo marcado${cuenta.total > 0 ? ` · ${plata(cuenta.total)}` : ""}` : "Aprobar"}
+            </Button>
             <Button variant="outline" onClick={devolver} disabled={ocupado}><X size={13} /> Devolver</Button>
             {/* Ni aprobar ni devolver: decir algo y que siga donde está. */}
             <Button className="solo-comentar" variant="outline" onClick={comentar} disabled={ocupado}

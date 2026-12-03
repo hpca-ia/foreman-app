@@ -2048,7 +2048,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         <button onClick={verLasDeCompras} disabled={!!leyendo}
           style={{ background: "none", border: "none", padding: 0, cursor: leyendo ? "wait" : "pointer", fontFamily: colors.font,
             fontSize: 11.5, color: colors.brand, textDecoration: "underline" }}>
-          {deCompras ? "ocultar las cotizaciones de Compras" : "o traer la cotización de un pedido de Compras"}
+          {deCompras ? "ocultar las cotizaciones de Órdenes de compra" : "o traer la cotización de un pedido de Órdenes de compra"}
         </button>
         {deCompras && (deCompras.length ? (
           <div style={{ marginTop: 6, background: colors.surface, border: `1px solid ${colors.border}`,

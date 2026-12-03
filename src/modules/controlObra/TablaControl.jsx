@@ -581,7 +581,7 @@ export default function TablaControl({ grupos, porRubro, totales, modo = "capitu
                           forma de notarlo mirando un total. */}
                       {yaFacturado[d.id] && (
                         <span style={{ gridColumn: "1 / -1", fontSize: 10.5, color: colors.warning, marginTop: -2 }}
-                          title="Cerrá el pedido en Compras, o enganchale esta factura al editarla: hasta entonces el control cuenta esta plata dos veces">
+                          title="Cerrá el pedido en Órdenes de compra, o enganchale esta factura al editarla: hasta entonces el control cuenta esta plata dos veces">
                           ⚠ Ya hay una factura cargada por ${fmt(yaFacturado[d.id].total)} —{" "}
                           {yaFacturado[d.id].razon_social || "sin proveedor"}
                           {yaFacturado[d.id].detalle ? ` · ${String(yaFacturado[d.id].detalle).slice(0, 50)}` : ""}:
@@ -595,7 +595,7 @@ export default function TablaControl({ grupos, porRubro, totales, modo = "capitu
     Cuando hay una proforma subida manda el documento, no lo que alguien calculó al pedir; la{" "}
                     <strong>e</strong> aparece solo cuando no hay ningún papel y el monto es el estimado. Pasá el mouse
                     por la cifra y dice de dónde salió. Lo que dice <strong>SIN ASIGNAR</strong> suma al total y no
-                    aparece en ninguna fila de arriba: asignalo a un rubro desde Compras y cae en su capítulo.
+                    aparece en ninguna fila de arriba: asignalo a un rubro desde Órdenes de compra y cae en su capítulo.
                   </div>
                 </div>
               )}

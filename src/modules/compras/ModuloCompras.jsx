@@ -111,9 +111,9 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   if (sinTablas) {
     return (
       <div style={{ fontFamily: colors.font }}>
-        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink, marginBottom: 12 }}>Compras</div>
+        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink, marginBottom: 12 }}>Órdenes de compra</div>
         <div style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: 14 }}>
-          Falta correr la migración 048 en Supabase para usar Compras.
+          Falta correr la migración 048 en Supabase para usar Órdenes de compra.
         </div>
       </div>
     );
@@ -218,7 +218,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   return (
     <div style={{ fontFamily: colors.font }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
-        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink }}>Compras</div>
+        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink }}>Órdenes de compra</div>
         <div style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
           <Button variant={verProformas ? "primary" : "outline"} size="md" onClick={() => setVerProformas(v => !v)}>
             <FileText size={14} /> Proformas

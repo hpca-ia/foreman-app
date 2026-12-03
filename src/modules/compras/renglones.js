@@ -1,0 +1,131 @@
+import { supabase } from "../../lib/supabase";
+import { renglonesParaGuardar, pieParaGuardar, tipoDelPapel } from "./porRenglones.js";
+
+// LOS RENGLONES DE CADA COTIZACIÓN, EN LA BASE (migración 208).
+//
+// Hernán, 3/12/2026: «cuando NOVA lee un documento que el residente sube, que
+// lea los ítems, así se puede aprobar por ítem y no toda la cotización».
+//
+// Las cuentas —si lo leído suma lo del papel, cuánto es lo marcado— están en
+// porRenglones.js, sin base y probadas. Acá va solo el ir y venir: traer los
+// renglones, pedirle a NOVA que los lea y guardar qué se aprobó.
+//
+// SIN LA 208 NO SE ROMPE NADA: `renglonesDe` dice `sinTabla`, la pantalla no
+// muestra renglones ni llama a NOVA, y aprobar funciona como siempre.
+
+const BUCKET = "task-files";
+const falta = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");
+export const SIN_208 = "Falta correr la migración 208 en Supabase para leer los renglones de las cotizaciones.";
+
+/** Los estados en los que todavía se puede volver a leer el papel: después hay una decisión escrita sobre esos renglones. */
+export const SE_PUEDE_LEER = ["borrador", "requiere_info", "pendiente_aprobacion"];
+
+/** @returns { items, sinTabla } — los renglones de todas las cotizaciones del pedido, en el orden del papel. */
+export async function renglonesDe(solicitudId) {
+  if (!solicitudId) return { items: [], sinTabla: false };
+  const { data, error } = await supabase.from("compras_items")
+    .select("id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,unitario,monto,aprobado,decidido_nombre,decidido_at")
+    .eq("solicitud_id", solicitudId).order("adjunto_id").order("orden");
+  if (error) return { items: [], sinTabla: falta(error), error: falta(error) ? null : error.message };
+  return { items: data || [], sinTabla: false };
+}
+
+/** El papel de una cotización ya subida, traído del depósito para leerlo. */
+export async function archivoDe(adjunto) {
+  const { data, error } = await supabase.storage.from(BUCKET).download(adjunto.storage_path);
+  if (error || !data) throw new Error(`No se pudo abrir el papel: ${error?.message || "no está el archivo"}.`);
+  const nombre = adjunto.nombre || "cotizacion";
+  return new File([data], nombre, { type: tipoDelPapel(nombre, data.type) });
+}
+
+/**
+ * QUE NOVA LEA LOS RENGLONES Y QUEDEN GUARDADOS.
+ *
+ * El lector es el mismo de las órdenes de cambio y de Beneficios
+ * (controlObra/cotizacionesOrden): si fueran dos, el mismo papel daría dos
+ * lecturas según por dónde entre. Se trae recién acá porque es pesado y la
+ * ventana del pedido se abre muchas más veces de las que se lee un papel.
+ *
+ * `forzar` es «Leer de nuevo»: reemplaza lo que había. Sin él es la lectura
+ * que arranca sola —al subir, o al abrir quien da el visto—: si mientras
+ * NOVA leía otra pantalla ya la dejó guardada, no se pisa.
+ *
+ * @param adjunto  la cotización (id, solicitud_id, storage_path, nombre)
+ * @param archivo  el archivo, si se acaba de subir; si no, se baja del depósito
+ * @returns { ok, renglones, pie } | { error, sinTabla? } | { yaEstaba: true }
+ */
+export async function leerYGuardar(adjunto, { archivo = null, forzar = false, onPaso } = {}) {
+  try {
+    const papel = archivo || await archivoDe(adjunto);
+    const { leerConNova } = await import("../controlObra/cotizacionesOrden");
+    const leida = await leerConNova(papel, [], onPaso);
+
+    if (!forzar) {
+      const { data: ahora, error: e0 } = await supabase.from("compras_adjuntos").select("lectura").eq("id", adjunto.id).maybeSingle();
+      if (e0 && falta(e0)) return { error: SIN_208, sinTabla: true };
+      if (ahora?.lectura) return { yaEstaba: true };
+    }
+
+    const filas = renglonesParaGuardar(leida.items)
+      .map(f => ({ ...f, solicitud_id: adjunto.solicitud_id, adjunto_id: adjunto.id }));
+    const { error: e1 } = await supabase.from("compras_items").delete().eq("adjunto_id", adjunto.id);
+    if (e1) return { error: falta(e1) ? SIN_208 : e1.message, sinTabla: falta(e1) };
+    if (filas.length) {
+      const { error: e2 } = await supabase.from("compras_items").insert(filas);
+      // 23505: otra pantalla guardó los mismos renglones un instante antes. Ya están.
+      if (e2 && e2.code !== "23505") return { error: e2.message };
+    }
+    const pie = pieParaGuardar(leida, new Date().toISOString());
+    const { error: e3 } = await supabase.from("compras_adjuntos").update({ lectura: pie }).eq("id", adjunto.id);
+    if (e3) return { error: falta(e3) ? SIN_208 : e3.message, sinTabla: falta(e3) };
+    return { ok: true, renglones: filas.length, pie };
+  } catch (ex) {
+    return { error: ex?.message || "NOVA no pudo leer los renglones." };
+  }
+}
+
+/**
+ * Dejar escrito qué renglones se aprobaron y cuáles no, con quién y cuándo.
+ *
+ * Mira cuántas filas tocó: si los renglones se volvieron a leer mientras se
+ * marcaban, los de la pantalla ya no existen y la decisión no quedaría en
+ * ningún lado. Ahí no se aprueba: se dice y se vuelve a mirar.
+ *
+ * @returns null o el error
+ */
+export async function guardarDecisiones(items = [], fuera = new Set(), quien = null) {
+  const sello = { decidido_por: quien?.id ?? null, decidido_nombre: quien?.name || null, decidido_at: new Date().toISOString() };
+  const si = items.filter(x => !fuera.has(x.id)).map(x => x.id);
+  const no = items.filter(x => fuera.has(x.id)).map(x => x.id);
+  let tocadas = 0;
+  for (const [ids, aprobado] of [[si, true], [no, false]]) {
+    if (!ids.length) continue;
+    const { data, error } = await supabase.from("compras_items").update({ aprobado, ...sello }).in("id", ids).select("id");
+    if (error) return error.message;
+    tocadas += (data || []).length;
+  }
+  if (tocadas !== items.length) {
+    return "Los renglones de esta cotización cambiaron mientras los mirabas: se volvieron a leer. Revisá lo marcado y aprobá de nuevo.";
+  }
+  return null;
+}
+
+/** Sacar la decisión por renglones: cuando el pedido vuelve a aprobarse entero, o si aprobar falló después de escribirla. */
+export async function borrarDecisiones(solicitudId) {
+  const { error } = await supabase.from("compras_items")
+    .update({ aprobado: null, decidido_por: null, decidido_nombre: null, decidido_at: null })
+    .eq("solicitud_id", solicitudId).not("aprobado", "is", null);
+  return error ? error.message : null;
+}
+
+/**
+ * Avisarle a quien pidió la compra que se aprobó una parte. Aprobar entera no
+ * le avisa a quien pidió —le queda la tarea a compras—, pero acá hay algo que
+ * NO se aprobó y es esa persona la que tiene que saberlo hoy.
+ */
+export function avisarAprobacionPorRenglones(solicitudId, nota, quien) {
+  return fetch("/api/aviso?de=compra", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ solicitudId, texto: nota, autorId: quien?.id ?? null, porRenglones: true }),
+  }).catch(() => {});
+}

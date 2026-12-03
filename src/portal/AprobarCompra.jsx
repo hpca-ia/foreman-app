@@ -57,7 +57,8 @@ export default function AprobarCompra({ token, devolviendo = false }) {
   if (error && !datos) return <Centro>{error}</Centro>;
   if (!datos) return <Centro>Abriendo la solicitud…</Centro>;
 
-  const { tarea, compra, obra, yo, historial = [], adjuntos = [] } = datos;
+  const { tarea, compra, obra, yo, historial = [], adjuntos = [], renglones = [] } = datos;
+  const renglonesDe = a => renglones.filter(x => Number(x.adjunto_id) === Number(a.id));
   const decidida = listo || (["aprobada", "devuelta"].includes(tarea.aprobacion_estado) ? tarea.aprobacion_estado : null);
 
   return (
@@ -159,8 +160,29 @@ export default function AprobarCompra({ token, devolviendo = false }) {
                 ) : (
                   <span style={{ fontSize: 13.5, color: C.gris }}>{a.nombre || a.tipo}</span>
                 )}
+                {/* SUS RENGLONES, como NOVA los leyó del papel: qué, cuántos y
+                    cuánto suma cada uno, sin IVA. Acá se miran; se marcan en FOREMAN. */}
+                {renglonesDe(a).map(x => (
+                  <div key={x.id} className="renglon" style={{ display: "flex", gap: 10, padding: "5px 0 0 10px", alignItems: "flex-start",
+                    opacity: x.aprobado === false ? 0.55 : 1 }}>
+                    <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: C.ink, lineHeight: 1.4, overflowWrap: "anywhere" }}>
+                      {x.descripcion}
+                      <div style={{ fontSize: 11.5, color: x.aprobado === false ? C.rojo : C.gris }}>
+                        {[Number(x.cantidad) ? `${Number(x.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 2 })}${x.unidad ? ` ${x.unidad}` : ""}${Number(x.unitario) ? ` × ${plata(x.unitario)}` : ""}` : "",
+                          x.aprobado === false ? "no aprobado" : ""].filter(Boolean).join(" · ")}
+                      </div>
+                    </div>
+                    <div style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, whiteSpace: "nowrap" }}>{plata(x.monto)}</div>
+                  </div>
+                ))}
               </div>
             ))}
+            {renglones.length > 0 && (
+              <div className="renglones-en-foreman" style={{ fontSize: 12, color: C.gris, marginTop: 10, lineHeight: 1.5 }}>
+                Los renglones van sin IVA. Desde acá se aprueba o se devuelve la compra entera:
+                para aprobar solo algunos renglones, abrila en FOREMAN.
+              </div>
+            )}
             <div style={{ fontSize: 11.5, color: C.gris, marginTop: 8 }}>
               Van también adjuntos en el correo, para verlos sin conexión.
             </div>

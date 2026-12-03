@@ -686,11 +686,14 @@ async function aprobacionDeTarea(token) {
 async function tareaParaAprobar(req, res, tarea) {
   const compra = tarea.compra_id
     ? (await json(await rest(`compras_solicitudes?id=eq.${tarea.compra_id}&select=*`)))[0] || null : null;
-  const [quien, lead, historial, adjuntos] = await Promise.all([
+  // LOS RENGLONES de cada cotización (migración 208), para verlos antes de
+  // decidir. Sin la 208 la consulta vuelve vacía y la página sale como antes.
+  const [quien, lead, historial, adjuntos, renglones] = await Promise.all([
     tarea.assignee_id ? json(await rest(`usuarios?id=eq.${tarea.assignee_id}&select=nombre,rol`)) : [],
     compra?.lead_id ? json(await rest(`leads?id=eq.${compra.lead_id}&select=nombre`)) : [],
     compra ? json(await rest(`compras_historial?solicitud_id=eq.${compra.id}&select=estado_nuevo,usuario_nombre,comentario,created_at&order=created_at`)) : [],
     compra ? json(await rest(`compras_adjuntos?solicitud_id=eq.${compra.id}&select=id,nombre,tipo,storage_path&order=created_at`)) : [],
+    compra ? json(await rest(`compras_items?solicitud_id=eq.${compra.id}&select=id,adjunto_id,orden,descripcion,cantidad,unidad,unitario,monto,aprobado&order=adjunto_id,orden`)) : [],
   ]);
 
   // Los respaldos, con enlace temporal: la proforma se mira antes de aprobar,
@@ -708,6 +711,7 @@ async function tareaParaAprobar(req, res, tarea) {
     yo: { nombre: quien?.[0]?.nombre || null, rol: quien?.[0]?.rol || null },
     historial: (historial || []).filter(h => h.comentario),
     adjuntos: (adjuntos || []).map(a => ({ ...a, url: urls[a.storage_path] || null })),
+    renglones: Array.isArray(renglones) ? renglones : [],
   });
 }
 

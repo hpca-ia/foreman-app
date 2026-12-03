@@ -836,7 +836,7 @@ export async function registrarPago(solicitud, { monto, quien, comentario, forma
       const a = abonoAlControl({ total: f.total, pagado: antes, escrito: monto, esAnticipo: f.clase === "anticipo" });
       if (a.error) return a.error;
       if (a.monto > 0.005) {
-        const r = await pagarFactura(f, { monto: a.monto, forma, fecha, nota: "Registrado desde Compras" }, quien);
+        const r = await pagarFactura(f, { monto: a.monto, forma, fecha, nota: "Registrado desde Órdenes de compra" }, quien);
         if (r?.error) return "No se pudo registrar el pago en el control: " + r.error;
       }
       pagaAhora = a.monto;
@@ -934,7 +934,7 @@ export async function engancharYPonerAlDia(solicitud, factura, quien) {
   let pagado = enControl;
   if (p.registrar > 0.005) {
     const r = await pagarFactura({ id: factura.id, obra_id: factura.obra_id }, {
-      monto: p.registrar, forma: "otro", nota: "Registrado desde Compras",
+      monto: p.registrar, forma: "otro", nota: "Registrado desde Órdenes de compra",
       fecha: solicitud.pagado_at ? String(solicitud.pagado_at).slice(0, 10) : null,
     }, quien);
     if (r?.error) return { error: "Quedó enganchada, pero el pago no se registró en el control: " + r.error };
