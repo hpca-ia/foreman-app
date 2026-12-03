@@ -141,7 +141,12 @@ test("la migración 209 guarda lo escrito —porcentaje o cantidad, uno solo— 
 test("sin la 209 la pantalla no muestra el anticipo ni lo manda a guardar", () => {
   const c = codigoDe("../src/modules/compras/compras.js");
   assert.match(c, /export async function hayAnticipoEnLaBase\(\)/);
-  assert.match(c, /select\("anticipo_pct,anticipo_monto"\)\.limit\(1\)/);
+  // Sin nombrar las columnas: pedirlas por nombre en una base sin la 209 es un
+  // error de la base, y en producción cada uno manda un aviso.
+  const sonda = c.slice(c.indexOf("export async function hayAnticipoEnLaBase()"), c.indexOf("/** Dejar escrito el anticipo del pedido."));
+  assert.match(sonda, /from\("compras_solicitudes"\)\.select\("\*"\)\.limit\(1\)/);
+  assert.match(sonda, /_hayAnticipo = "anticipo_pct" in data\[0\] && "anticipo_monto" in data\[0\];/);
+  assert.doesNotMatch(sonda, /select\("anticipo_/);
   const p = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
   assert.match(p, /const puedeEditarAnticipo = conAnticipo && !congelada/);
   assert.match(p, /const anticipoListo = base => \(puedeEditarAnticipo \? anticipoParaGuardar\(anticipoForm, base\) : null\);/);

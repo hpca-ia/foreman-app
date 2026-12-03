@@ -178,13 +178,23 @@ export async function guardarSolicitud(id, datos) {
 export const SIN_209 = "Falta correr la migración 209 en Supabase para guardar el anticipo de la compra.";
 
 let _hayAnticipo = null;
-/** ¿La base ya tiene dónde guardar el anticipo? Se pregunta una vez por sesión. */
+/**
+ * ¿La base ya tiene dónde guardar el anticipo? Se pregunta una vez por sesión.
+ *
+ * SE MIRA UN PEDIDO ENTERO, SIN NOMBRAR LAS COLUMNAS. Pedirlas por nombre en
+ * una base sin la 209 es un error de la base, y en el FOREMAN de verdad cada
+ * error de la base manda un aviso: saldría uno por cada persona que abre un
+ * pedido, hasta correr la migración. Así no hay error: la fila viene sin esas
+ * columnas y la respuesta es «todavía no».
+ *
+ * Sin ningún pedido a la vista no se sabe: se contesta que no y se vuelve a
+ * preguntar la próxima vez.
+ */
 export async function hayAnticipoEnLaBase() {
   if (_hayAnticipo != null) return _hayAnticipo;
-  const { error } = await supabase.from("compras_solicitudes").select("anticipo_pct,anticipo_monto").limit(1);
-  // Solo «esa columna no existe» es un no: un corte de red no decide nada.
-  if (error && !/column|schema cache|does not exist/i.test(error.message || "")) return false;
-  _hayAnticipo = !error;
+  const { data, error } = await supabase.from("compras_solicitudes").select("*").limit(1);
+  if (error || !data?.length) return false;
+  _hayAnticipo = "anticipo_pct" in data[0] && "anticipo_monto" in data[0];
   return _hayAnticipo;
 }
 
