@@ -356,3 +356,28 @@ input[type="number"]::-webkit-inner-spin-button,
   .con-barra-de-marcados .calculadora-flotante { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
 }
 @media print { .calculadora-flotante { display: none; } }
+
+/* El bloc de notas, también en todo FOREMAN. Su ícono va a la izquierda del
+   de la calculadora y sube con ella. Con la calculadora abierta se corre al
+   costado, para no quedar debajo; en el teléfono no hay lugar para las dos
+   ventanas y el bloc abierto queda encima. */
+.bloc-flotante { right: 72px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.con-barra-de-marcados .bloc-flotante { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.con-la-calculadora .bloc-flotante { right: 278px; }
+@media (max-width: 768px) {
+  .bloc-flotante { right: 66px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); }
+  .con-barra-de-marcados .bloc-flotante { bottom: calc(128px + env(safe-area-inset-bottom, 0px)); }
+  .con-la-calculadora .bloc-flotante.bloc-abrir { right: 272px; }
+  .con-la-calculadora .bloc-flotante.bloc-abierto { right: 66px; }
+}
+@media (max-width: 700px) {
+  .con-barra-de-marcados .bloc-flotante { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
+}
+.bloc-texto { font-size: 14px; }
+/* En el iPad y el teléfono: letra de 16 para que no haga zoom al tocar, y la
+   ventana ARRIBA, porque el teclado de la pantalla tapa la mitad de abajo. */
+@media (pointer: coarse) {
+  .bloc-texto { font-size: 16px; }
+  .bloc-flotante.bloc-abierto { top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto !important; }
+}
+@media print { .bloc-flotante { display: none; } }

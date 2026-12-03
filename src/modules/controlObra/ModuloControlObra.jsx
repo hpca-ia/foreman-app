@@ -6,6 +6,7 @@ import { supabase } from "../../lib/supabase";
 import { soloVivas } from "../../lib/facturasVivas";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
+import { useProyectoALaVista } from "../../lib/useProyectoALaVista";
 import { fmt } from "./calculos";
 import ActivarObra from "./ActivarObra";
 import ImportarObra from "./ImportarObra";
@@ -94,6 +95,8 @@ export default function ModuloControlObra({ currentUser, puede, nivelObra = () =
   // mano cuál de ciento cuarenta facturas es.
   const [entrarEn, setEntrarEn] = useState(null);
   function abrirObra(o, donde = null) { setObraActiva(o); setEntrarEn(donde); setVista("obra"); }
+  // Para el bloc de notas: adentro de una obra, la hoja es la de su proyecto.
+  useProyectoALaVista("obra", vista === "obra" ? obraActiva?.lead_id || null : null);
 
   if (vista === "activar") {
     return <ActivarObra currentUser={currentUser} onCancelar={() => setVista("lista")} onCreada={async o => { await fetchObras(); setObraActiva(o); setVista("obra"); }} />;
