@@ -87,7 +87,7 @@ function LineaDePasos({ s }) {
     ...((s.clase || "material") === "material" ? [{ id: "bodega", label: "En bodega", cuando: s.bodega_at }] : []),
   ];
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 12 }}>
+    <div className="pasos-de-la-orden" style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 12 }}>
       {pasos.map(p => {
         const hecho = !!p.cuando;
         return (
@@ -1164,10 +1164,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   ) : null;
 
   return (
-    <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 920 : 560}>
+    <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 920 : 560} enteraEnTelefono>
       <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
       <div style={{ flex: "1 1 420px", minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+      {/* LA SALIDA, TAMBIÉN ARRIBA. «Cerrar» está al pie de una ventana larga;
+          en el teléfono, a pantalla completa, hace falta una puerta a la vista
+          al abrir. La × queda siempre arriba a la derecha, no baja de renglón. */}
+      <div className="cabecera-de-la-orden" style={{ display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink, flex: 1, minWidth: 140 }}>
           {editando ? <>Solicitud de compra <span className="numero-de-compra" style={{ color: colors.muted, fontWeight: 600 }}>{numeroDeCompra(viva)}</span></> : "Pedir algo para la obra"}
           {/* Su código: la misma TR que va a llevar su factura en el control. */}
@@ -1191,6 +1195,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             {verPresupuesto ? "Ocultar el presupuesto" : "Ver el presupuesto"}
           </button>
         )}
+      </div>
+        <button className="cerrar-arriba" onClick={onCerrar} aria-label="Cerrar" title="Cerrar"
+          style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, padding: 3, display: "flex", flexShrink: 0 }}>
+          <X size={19} />
+        </button>
       </div>
 
       {editando && <LineaDePasos s={viva} />}
@@ -1224,7 +1233,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         </div>
       )}
 
-      <div style={{ display: "grid", gap: 10 }}>
+      {/* La columna no puede ser más ancha que la ventana: sin el mínimo en
+          cero, un renglón que no corta (el nombre de un papel) ensancha todo
+          lo demás y en el teléfono la ventana se sale por el costado. */}
+      <div className="cuerpo-de-la-orden" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
         {soloMiro && (
           <div style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: "11px 12px", display: "grid", gap: 7 }}>
             <div style={{ fontSize: 14.5, fontWeight: 700, color: colors.ink, lineHeight: 1.35 }}>
@@ -1855,7 +1867,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             </div>
             {avisoDoc && <div style={{ fontSize: 11, color: colors.warning }}>{avisoDoc}</div>}
 
-            <div style={{ display: "grid", gridTemplateColumns: "110px 1fr 130px 120px", gap: 8 }}>
+            <div className="documento-de-la-compra" style={{ display: "grid", gridTemplateColumns: "110px 1fr 130px 120px", gap: 8 }}>
               <select value={compra.clase} onChange={ev => setCompra(c => ({ ...c, clase: ev.target.value }))} style={mini}>
                 {Object.entries(CLASES_DOC).map(([id, x]) => <option key={id} value={id}>{x.label}</option>)}
               </select>
@@ -2125,7 +2137,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 Aparecía recién al escribir, y quien tenía el visto veía dos
                 botones —Aprobar y Devolver—: un comentario salió como una
                 devolución. */}
-            {(
+            {/* UNO SOLO A LA VISTA. Quien da el visto tiene «Solo comentar»
+                abajo, junto a Aprobar y Devolver: con este además eran dos
+                botones para lo mismo, uno arriba del otro. */}
+            {!puedoDecidir && (
               <div className="comentar-sin-mover" style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 6, flexWrap: "wrap" }}>
                 <Button variant="outline" size="sm" disabled={ocupado || !comentario.trim()} onClick={comentar}>
                   <MessageSquare size={12} /> Comentar y avisar
@@ -2180,18 +2195,26 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       {error && <div style={{ color: colors.danger, fontSize: 12, marginTop: 10 }}>{error}</div>}
 
       {/* Solo el botón que le toca a quien está mirando. */}
-      <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+      {/* EL PIE, EN TRES RENGLONES QUE NO CAMBIAN DE LUGAR (Hernán, 3/12/2026:
+          «como ha habido muchos cambios hay desorden de botones, confuso»).
+          Eran hasta siete botones en una sola fila que se partía donde caía:
+          los del paso, «Guardar», «Cerrar» en el medio y, flotando a la
+          derecha, anular y borrar. Ahora:
+            1 · LO QUE SIGUE: lo que mueve la orden —pedir el visto, aprobar,
+                devolver, comprar, recibir, reactivar—, con el principal primero.
+            2 · GUARDAR Y CERRAR, siempre en el mismo lugar: guardar a la
+                izquierda y cerrar a la derecha.
+            3 · SACAR LA ORDEN: anular y borrar, aparte y en chico.
+          No se quitó ninguna función: cambió dónde está cada botón. En el
+          teléfono los del paso ocupan el ancho entero (tokens.css). */}
+      <div className="pie-de-la-orden">
+      <div className="pie-del-paso">
         {(!editando || estado === "borrador" || estado === "requiere_info") && esMia && (
           <Button variant="primary" onClick={guardarYMandar} disabled={ocupado || subiendo}
             title={subiendo ? "Esperá a que termine de subir la cotización" : ""}>
             <Send size={13} /> {subiendo ? "Subiendo la cotización…" : estado === "requiere_info" ? "Reenviar" : "Pedir el visto"}
           </Button>
         )}
-
-        {/* Guardar sin mandar, en cualquier paso donde se pueda corregir: así
-            volver a abrir un pedido para arreglar la cantidad o el rubro no
-            obliga a hacerlo pasar otra vez por la aprobación. */}
-        {puedeEditar && !modoVisto && <Button variant="outline" onClick={soloGuardar} disabled={ocupado || subiendo}>Guardar</Button>}
 
         {/* Nadie da el visto a su propio pedido, ni con el permiso puesto: eso
             lo sube un escalón, al Director. Pedir y aprobar en el mismo clic
@@ -2207,6 +2230,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               title="Queda en el historial y les llega a los de esta compra. No la aprueba ni la devuelve.">
               <MessageSquare size={13} /> Solo comentar
             </Button>
+            <span className="pie-nota">
+              «Solo comentar» deja lo escrito en el historial y les avisa a los de esta compra: no la aprueba ni la devuelve.
+            </span>
           </>
         )}
         {editando && estado === "pendiente_aprobacion" && apruebo && esMia && currentUser?.role !== "owner" && (
@@ -2266,10 +2292,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             {/* Compras también puede frenar: una proforma vencida o un precio
                 que cambió no se arreglan comprando igual. */}
             <Button variant="outline" onClick={() => devolverCompras("pide")} disabled={ocupado}>
-              <X size={13} /> Preguntar a quien pidió
+              <MessageSquare size={13} /> Preguntar a quien pidió
             </Button>
             <Button variant="outline" onClick={() => devolverCompras("visto")} disabled={ocupado}>
-              <X size={13} /> Cambió el precio: nuevo visto
+              <RotateCcw size={13} /> Cambió el precio: nuevo visto
             </Button>
           </>
         )}
@@ -2285,20 +2311,31 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           <Button variant="primary" onClick={marcarRecibida} disabled={ocupado}><PackageCheck size={13} /> La recibí</Button>
         )}
 
-        <Button variant="outline" onClick={onCerrar}>Cerrar</Button>
+      </div>
 
-        {/* ANULAR va a la derecha, con «Borrar», lejos de los botones del paso. */}
+      {/* 2 · GUARDAR Y CERRAR. Guardar sin mandar, en cualquier paso donde se
+          pueda corregir: así volver a abrir un pedido para arreglar la
+          cantidad o el rubro no obliga a hacerlo pasar otra vez por la
+          aprobación. */}
+      <div className="pie-guardar-y-cerrar">
+        {puedeEditar && !modoVisto && (
+          <Button className="guardar-la-orden" variant="outline" onClick={soloGuardar} disabled={ocupado || subiendo}>Guardar</Button>
+        )}
+        <Button className="cerrar-la-orden" variant="outline" onClick={onCerrar}>Cerrar</Button>
+      </div>
+
+      {/* 3 · SACAR LA ORDEN: anular y borrar, lejos de los botones del paso. */}
+      {((puedeAnularla && !anulando) || puedeBorrar) && (
+      <div className="pie-sacar-la-orden">
         {puedeAnularla && !anulando && (
-          <button className="anular-orden" disabled={ocupado} style={{ marginLeft: "auto", background: "none", border: "none",
-            color: colors.danger, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}
+          <button className="anular-orden" disabled={ocupado}
             onClick={() => { setError(""); setAnulando(true); }}>
             Anular la orden
           </button>
         )}
 
         {puedeBorrar && (
-          <button disabled={ocupado} style={{ marginLeft: puedeAnularla && !anulando ? 0 : "auto", background: "none", border: "none",
-            color: colors.danger, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}
+          <button className="borrar-el-pedido" disabled={ocupado}
             onClick={() => hacer(async () => {
               if (!window.confirm(`¿Borrar "${viva.descripcion}"?\n\nSe van también sus cotizaciones y su historial. Esto no se deshace.`)) return { cerrar: false };
               const err = await borrarSolicitud(viva);
@@ -2307,6 +2344,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             Borrar el pedido
           </button>
         )}
+      </div>
+      )}
       </div>
 
       {/* Qué pasó con esto, en orden: quién pidió, quién aprobó, quién compró. */}
