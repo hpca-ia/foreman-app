@@ -10,7 +10,8 @@ import { supabase } from "./supabase";
 // poder juntarlos sin entrar a la base a mano.
 //
 // Unir no borra trabajo: todo lo que cuelga del duplicado —obra, presupuestos,
-// caja chica, tareas, compras, libro, gente, bitácora— pasa al que se queda, y
+// caja chica, caja del proyecto y sus préstamos, tareas, compras, libro, gente,
+// bitácora— pasa al que se queda, y
 // recién entonces se borra la cáscara vacía. Lo único que no viaja son sus
 // etapas y su checklist: el que se queda ya tiene los suyos, y dos tubos
 // pegados no son un tubo.
@@ -26,6 +27,12 @@ const COLGADO_DE = [
   ["libro_obra_dias", "lead_id"],
   ["lead_movimientos", "lead_id"],
   ["pipeline_invitados", "lead_id"],
+  // La caja del proyecto. Sin estas líneas, al borrar el duplicado la base se
+  // llevaba en cascada sus anticipos y aportes.
+  ["proyecto_fondos", "lead_id"],
+  // Los préstamos (migración 211), de los dos lados.
+  ["prestamos", "presta_lead_id"],
+  ["prestamos", "recibe_lead_id"],
 ];
 
 const noExiste = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");

@@ -1,10 +1,13 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { Plus, Trash2, Pencil } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { fmt } from "./calculos";
-import { CLASES_FONDO, FORMAS, cargarFondos, guardarFondo, borrarFondo, estadoDeCaja, porPlanilla } from "./fondos";
+import { CLASES_FONDO, FORMAS, cargarFondos, guardarFondo, borrarFondo, estadoDeCaja, porPlanilla,
+  cargarPrestamos, cargarContrapartes } from "./fondos";
+import { prestamosDelProyecto, cuentaDePrestamos, movimientosDePrestamos } from "./cuentasDePrestamos.js";
+import PrestamosDeLaCaja from "./PrestamosDeLaCaja";
 import { supabase } from "../../lib/supabase";
 
 // La caja del proyecto: con qué plata se está haciendo la obra.
@@ -29,14 +32,21 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
   const [form, setForm] = useState(null);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
+  // Los préstamos con otro proyecto, un socio o el director (migración 211).
+  const [prestamos, setPrestamos] = useState({ prestamos: [], devoluciones: [], sinTabla: false });
+  const [contrapartes, setContrapartes] = useState({ proyectos: [], personas: [] });
 
   // La plata del proyecto la mueve quien registra facturas; el resto la mira.
   const puedeEditar = puede ? puede("facturas.registrar") : true;
 
   const cargar = useCallback(async () => {
     setCargando(true);
-    const { fondos: f, sinTabla: falta } = await cargarFondos(obra.lead_id);
-    setFondos(f); setSinTabla(falta);
+    const [{ fondos: f, sinTabla: falta }, pr] = await Promise.all([cargarFondos(obra.lead_id), cargarPrestamos(obra.lead_id)]);
+    setFondos(f); setSinTabla(falta); setPrestamos(pr);
+    if (!pr.sinTabla) {
+      const ids = pr.prestamos.flatMap(p => [p.presta_lead_id, p.recibe_lead_id]);
+      cargarContrapartes(ids).then(setContrapartes);
+    }
     // LOS PAGOS SE PIDEN POR LAS FACTURAS DE ESTA PANTALLA, no por obra_id.
     //
     // Es el mismo conjunto, pero atado a lo que la pantalla de verdad está
@@ -55,8 +65,17 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
   }, [obra.lead_id, facturas]);
   useEffect(() => { cargar(); }, [cargar]);
 
-  const caja = estadoDeCaja({ fondos, facturas, pagos });
-  const cortes = porPlanilla({ planillas, facturas, fondos, pagos });
+  // Cada préstamo, visto desde este proyecto: quién es la otra punta, cuánto
+  // se devolvió y cuánto falta.
+  const vistos = useMemo(() => {
+    const nombres = new Map(contrapartes.proyectos.map(p => [p.id, p.nombre]));
+    return prestamosDelProyecto({ leadId: obra.lead_id, prestamos: prestamos.prestamos,
+      devoluciones: prestamos.devoluciones, nombreDe: id => nombres.get(id) });
+  }, [obra.lead_id, prestamos, contrapartes]);
+  const caja = estadoDeCaja({ fondos, facturas, pagos, prestamos: cuentaDePrestamos(vistos) });
+  // El corte por planilla cuenta toda la plata que entró y salió, también la
+  // de los préstamos.
+  const cortes = porPlanilla({ planillas, facturas, fondos: [...fondos, ...movimientosDePrestamos(vistos)], pagos });
 
   async function guardar() {
     if (!form.concepto?.trim() && !form.monto) { setError("Falta el monto."); return; }
@@ -99,6 +118,8 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
         <Tarjeta label="Recibido del cliente" valor={caja.entrado} />
         <Tarjeta label={caja.seLlevanPagos ? "Pagado" : "Gastado en obra"} valor={caja.gastado} color={colors.ink} />
         {caja.salido > 0 && <Tarjeta label="Devuelto o traspasado" valor={caja.salido} color={colors.ink} />}
+        {caja.prestamosEntra > 0.005 && <Tarjeta label="Entró por préstamos" valor={caja.prestamosEntra} />}
+        {caja.prestamosSale > 0.005 && <Tarjeta label="Salió por préstamos" valor={caja.prestamosSale} color={colors.ink} />}
         <Tarjeta label="Queda en caja" valor={caja.saldo} color={caja.saldo < 0 ? colors.danger : colors.success} />
         {/* LA DEUDA, APARTE Y A LA VISTA.
             Lo facturado que todavía no se pagó no salió de la caja —por eso no
@@ -108,6 +129,11 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
         {caja.porPagar > 0 && (
           <Tarjeta label="Por pagar a proveedores" valor={caja.porPagar} color={colors.warning} />
         )}
+        {/* LOS PRÉSTAMOS, COMO LA DEUDA CON LOS PROVEEDORES: aparte y a la
+            vista. Lo que el proyecto debe ya tiene dueño; lo que le deben
+            todavía está en otra caja. */}
+        {caja.debe > 0.005 && <Tarjeta label="Préstamos por devolver" valor={caja.debe} color={colors.warning} />}
+        {caja.leDeben > 0.005 && <Tarjeta label="Le deben por préstamos" valor={caja.leDeben} color={colors.inkSoft} />}
         {/* EL VALE, DONDE SE VE LA PLATA. Es plata nuestra guardada en la casa
             del proveedor: no está en la caja y tampoco se perdió. Antes se
             restaba de la deuda, que es el único lugar donde no es. */}
@@ -121,12 +147,19 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
           salió— y lo que se debe todavía no salió: está en la caja y ya está
           comprometido. Con el saldo a secas delante se decide gastar plata
           que ya está gastada. */}
-      {caja.porPagar > 0.005 && (
-        <div style={{ fontSize: 12, color: colors.inkSoft, background: colors.bg, border: `1px solid ${colors.border}`,
+      {(caja.porPagar > 0.005 || caja.debe > 0.005 || caja.leDeben > 0.005) && (
+        <div className="caja-libre" style={{ fontSize: 12, color: colors.inkSoft, background: colors.bg, border: `1px solid ${colors.border}`,
           borderRadius: colors.radiusMd, padding: "9px 12px", marginTop: -6, marginBottom: 12, lineHeight: 1.55 }}>
-          De los <strong>${fmt(caja.saldo)}</strong> que quedan en caja, <strong style={{ color: colors.warning }}>${fmt(caja.porPagar)}</strong> ya
-          están comprometidos con proveedores —facturas recibidas y todavía sin pagar—. Libre para comprometer:{" "}
+          {(caja.porPagar > 0.005 || caja.debe > 0.005) && <>
+            De los <strong>${fmt(caja.saldo)}</strong> que quedan en caja,{" "}
+            {caja.porPagar > 0.005 && <><strong style={{ color: colors.warning }}>${fmt(caja.porPagar)}</strong> ya
+              están comprometidos con proveedores —facturas recibidas y todavía sin pagar—</>}
+            {caja.porPagar > 0.005 && caja.debe > 0.005 && " y "}
+            {caja.debe > 0.005 && <><strong style={{ color: colors.warning }}>${fmt(caja.debe)}</strong> son préstamos por devolver</>}.{" "}
+          </>}
+          Libre para comprometer:{" "}
           <strong style={{ color: caja.libre < 0 ? colors.danger : colors.success }}>${fmt(caja.libre)}</strong>.
+          {caja.leDeben > 0.005 && <> Lo que le deben al proyecto por préstamos, <strong>${fmt(caja.leDeben)}</strong>, no se cuenta hasta que vuelva.</>}
           {caja.anticipado > 0.005 && <> Lo pagado incluye <strong>${fmt(caja.anticipado)}</strong> de anticipos: esa plata ya salió, aunque su factura no haya llegado.</>}
         </div>
       )}
@@ -144,8 +177,8 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
       {caja.saldo < 0 && (
         <div style={{ fontSize: 12, color: colors.danger, background: colors.dangerSoft || colors.warningSoft,
           border: `1px solid ${colors.danger}`, borderRadius: colors.radiusMd, padding: "9px 12px", marginBottom: 14 }}>
-          Salieron ${fmt(-caja.saldo)} más de lo que entró del cliente. O falta registrar un anticipo recibido,
-          o el proyecto está financiando con plata de otro lado.
+          Salieron ${fmt(-caja.saldo)} más de lo que entró. O falta registrar un anticipo recibido,
+          o el proyecto se está financiando con plata de otro lado: si es un préstamo, anotalo en «Préstamos».
         </div>
       )}
 
@@ -172,6 +205,10 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
         </div>
       )}
 
+      <PrestamosDeLaCaja leadId={obra.lead_id} vistos={vistos} proyectos={contrapartes.proyectos} personas={contrapartes.personas}
+        puedeEditar={puedeEditar} currentUser={currentUser} onCambio={cargar} sinTabla={prestamos.sinTabla} />
+      {prestamos.error && <div style={{ color: colors.danger, fontSize: 12, margin: "-10px 0 12px" }}>No se pudieron leer los préstamos: {prestamos.error}</div>}
+
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
         <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink }}>Lo que entró y salió de la caja</div>
         {puedeEditar && !form && (
@@ -182,6 +219,7 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
       </div>
       <div style={{ fontSize: 10.5, color: colors.muted, marginBottom: 8, lineHeight: 1.5 }}>
         Los gastos no van acá: son las facturas del control de obra, y se restan solas. Acá va de dónde salió la plata.
+        Los préstamos van arriba, en «Préstamos», para que quede a la vista lo que falta devolver.
       </div>
 
       {form && (

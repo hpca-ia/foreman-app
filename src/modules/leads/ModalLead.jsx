@@ -177,6 +177,14 @@ export default function ModalLead({ lead, currentUser, users = [], todos = [], c
       }
       await supabase.from("leads").update({ obra_id: null }).eq("id", lead.id);
     }
+    // UN PRÉSTAMO ES DE DOS. Si este proyecto prestó o recibió, borrarlo le
+    // borraría a la otra punta lo que tiene por cobrar o por pagar: la base no
+    // lo deja (migración 211), y es mejor decirlo antes que mostrar su error.
+    const { count: prestamos, error: sinPrestamos } = await supabase.from("prestamos")
+      .select("id", { count: "exact", head: true }).or(`presta_lead_id.eq.${lead.id},recibe_lead_id.eq.${lead.id}`);
+    if (!sinPrestamos && prestamos > 0) {
+      return { bloqueo: `Este proyecto tiene ${prestamos === 1 ? "un préstamo anotado" : `${prestamos} préstamos anotados`} en la caja. Borralo${prestamos === 1 ? "" : "s"} desde la caja antes de eliminar el proyecto.` };
+    }
     const { count: invitados } = await supabase.from("pipeline_invitados")
       .select("id", { count: "exact", head: true }).eq("lead_id", lead.id);
     return { bloqueo: null, detalle: [
