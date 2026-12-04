@@ -18,11 +18,18 @@ import { supabase } from "../../lib/supabase";
 //   `proyecto_fondos` guarda solo lo que no tiene otra casa: lo que ENTRA
 //   —anticipos, aportes, planillas cobradas— y lo que SALE sin pasar por una
 //   factura de obra, como una devolución al cliente o un traspaso.
+//
+//   Los préstamos tampoco van en `proyecto_fondos`: tienen su tabla
+//   (`prestamos`, migración 211) porque uno entre dos proyectos es una sola
+//   fila que aparece en las dos cajas. Las cuentas, en cuentasDePrestamos.js.
 
 export const CLASES_FONDO = [
   { id: "anticipo",         label: "Anticipo del cliente", entra: true },
   { id: "planilla_cobrada", label: "Planilla cobrada",     entra: true },
-  { id: "aporte",           label: "Aporte o préstamo",    entra: true },
+  // Antes decía «Aporte o préstamo». Un préstamo ahora se anota como
+  // préstamo, que deja la deuda a la vista; acá queda la plata que no se
+  // devuelve.
+  { id: "aporte",           label: "Aporte",               entra: true },
   { id: "devolucion",       label: "Devolución al cliente", entra: false },
   { id: "traspaso",         label: "Traspaso a otra cuenta", entra: false },
 ];
@@ -64,6 +71,83 @@ export async function guardarFondo(fila, quien) {
 
 export async function borrarFondo(id) {
   const { error } = await supabase.from("proyecto_fondos").delete().eq("id", id);
+  return error ? error.message : null;
+}
+
+// ── LOS PRÉSTAMOS ───────────────────────────────────────────────────────────
+
+/**
+ * Los préstamos donde este proyecto presta o recibe, con sus devoluciones.
+ * @returns { prestamos, devoluciones, sinTabla }
+ */
+export async function cargarPrestamos(leadId) {
+  if (!leadId) return { prestamos: [], devoluciones: [], sinTabla: false };
+  const id = Number(leadId);
+  const { data, error } = await supabase.from("prestamos").select("*")
+    .or(`presta_lead_id.eq.${id},recibe_lead_id.eq.${id}`);
+  if (error) return { prestamos: [], devoluciones: [], sinTabla: falta(error), error: falta(error) ? null : error.message };
+  const ids = (data || []).map(p => p.id);
+  if (!ids.length) return { prestamos: [], devoluciones: [], sinTabla: false };
+  const { data: devs, error: e2 } = await supabase.from("prestamo_devoluciones").select("*").in("prestamo_id", ids);
+  if (e2) return { prestamos: data || [], devoluciones: [], sinTabla: false, error: e2.message };
+  return { prestamos: data || [], devoluciones: devs || [], sinTabla: false };
+}
+
+/**
+ * Los proyectos que pueden ser la otra punta de un préstamo —los que tienen
+ * caja, o sea obra en Control— más los que ya aparecen en un préstamo, para
+ * poder nombrarlos. Y los nombres de personas ya usados.
+ * @returns { proyectos: [{id, nombre}], personas: string[] }
+ */
+export async function cargarContrapartes(idsDeLosPrestamos = []) {
+  const { data: obras } = await supabase.from("obras").select("lead_id");
+  const ids = [...new Set([...(obras || []).map(o => o.lead_id), ...idsDeLosPrestamos].filter(Boolean).map(Number))];
+  const [{ data: leads }, { data: conPersona }] = await Promise.all([
+    ids.length ? supabase.from("leads").select("id,nombre").in("id", ids) : Promise.resolve({ data: [] }),
+    supabase.from("prestamos").select("persona").not("persona", "is", null),
+  ]);
+  const proyectos = (leads || []).map(l => ({ id: Number(l.id), nombre: l.nombre || `Proyecto ${l.id}` }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }));
+  return { proyectos, personas: conPersona || [] };
+}
+
+export async function guardarPrestamo(fila, id, quien) {
+  if (id) {
+    const { error } = await supabase.from("prestamos").update(fila).eq("id", id);
+    return error ? error.message : null;
+  }
+  const { error } = await supabase.from("prestamos").insert({
+    ...fila, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
+  });
+  return error ? (falta(error) ? "Falta correr la migración 211." : error.message) : null;
+}
+
+/** Borra el préstamo con sus devoluciones (la base las borra en cascada). */
+export async function borrarPrestamo(id) {
+  const { error } = await supabase.from("prestamos").delete().eq("id", id);
+  return error ? error.message : null;
+}
+
+export async function guardarDevolucion(form, quien) {
+  const campos = {
+    prestamo_id: form.prestamo_id,
+    fecha: form.fecha || new Date().toISOString().slice(0, 10),
+    monto: Math.round(Math.abs(Number(form.monto) || 0) * 100) / 100,
+    forma_pago: form.forma_pago || null,
+    documento: form.documento?.trim() || null,
+  };
+  if (form.id) {
+    const { error } = await supabase.from("prestamo_devoluciones").update(campos).eq("id", form.id);
+    return error ? error.message : null;
+  }
+  const { error } = await supabase.from("prestamo_devoluciones").insert({
+    ...campos, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
+  });
+  return error ? error.message : null;
+}
+
+export async function borrarDevolucion(id) {
+  const { error } = await supabase.from("prestamo_devoluciones").delete().eq("id", id);
   return error ? error.message : null;
 }
 

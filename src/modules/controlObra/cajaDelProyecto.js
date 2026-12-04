@@ -52,7 +52,7 @@ const esVale = f => f?.clase === "nota_credito" || n(f?.total) < 0;
  * es el comportamiento de antes y es el correcto mientras los pagos no se
  * lleven.
  */
-export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [] }) {
+export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [], prestamos = null }) {
   const pagos = deLaCaja(todos);
   const entrado = fondos.filter(f => n(f.monto) > 0).reduce((t, f) => t + n(f.monto), 0);
   const salido = fondos.filter(f => n(f.monto) < 0).reduce((t, f) => t - n(f.monto), 0);
@@ -84,16 +84,24 @@ export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [] }) 
   const pagado = r2(pagos.reduce((t, p) => t + n(p.monto), 0));
   const seLlevanPagos = pagos.length > 0;
   const gastado = seLlevanPagos ? pagado : facturado;
-  const saldo = r2(entrado - salido - gastado);
+  // LOS PRÉSTAMOS (cuentasDePrestamos.js, cuentaDePrestamos): la plata que
+  // entró y salió por ellos mueve el saldo como cualquier otra.
+  const pr = { entra: 0, sale: 0, debe: 0, leDeben: 0, ...(prestamos || {}) };
+  const saldo = r2(entrado - salido - gastado + n(pr.entra) - n(pr.sale));
   return {
     entrado, salido, gastado, facturado, pagado, credito, anticipado,
     porPagar, seLlevanPagos, saldo,
+    prestamosEntra: r2(pr.entra), prestamosSale: r2(pr.sale), debe: r2(pr.debe), leDeben: r2(pr.leDeben),
     // LO QUE QUEDA DE VERDAD PARA COMPROMETER.
     //
     // El saldo es lo que hay en la cuenta; parte de eso ya tiene dueño: son
     // facturas firmadas que todavía no se pagaron. Con el saldo a secas
     // delante se decide gastar plata que ya está gastada.
-    libre: r2(saldo - porPagar),
+    //
+    // Lo mismo lo que el proyecto tiene que devolver de un préstamo (Hernán,
+    // 4/12/2026: que se reste). Lo que le deben a él no se suma hasta que
+    // vuelva: contar con plata que está en otra caja es gastarla dos veces.
+    libre: r2(saldo - porPagar - n(pr.debe)),
   };
 }
 
