@@ -15,6 +15,9 @@ import {
 // Hernán, 4/12/2026: que la caja muestre cuando un proyecto le presta a otro,
 // a un socio o al director: la entrada, la salida y lo que falta devolver.
 // Uno entre dos proyectos se anota una vez y aparece en las dos cajas.
+//
+// Con una persona va solo su nombre, sea quien sea (Hernán, 4/12/2026: «solo
+// llenado de nombre, sea socio, director, amigo, familia, no importa»).
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 
@@ -91,7 +94,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
         )}
       </div>
       <div style={{ fontSize: 10.5, color: colors.muted, marginBottom: 8, lineHeight: 1.5 }}>
-        Con otro proyecto, con un socio o con el director. Uno entre dos proyectos se anota una sola vez y aparece en las dos cajas.
+        Con otro proyecto o con una persona, con su nombre. Uno entre dos proyectos se anota una sola vez y aparece en las dos cajas.
       </div>
 
       {sinTabla && (
@@ -115,7 +118,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
               <label style={lbl}>{presta ? "A QUIÉN" : "DE QUIÉN"}</label>
               <select aria-label="Con quién" value={form.con} onChange={e => pon({ con: e.target.value })} style={mini}>
                 <option value="proyecto">Otro proyecto</option>
-                <option value="persona">Un socio o el director</option>
+                <option value="persona">Una persona</option>
               </select>
             </div>
             {form.con === "proyecto" ? (
@@ -130,7 +133,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
               <div>
                 <label style={lbl}>NOMBRE</label>
                 <input aria-label="Nombre" value={form.persona} onChange={e => pon({ persona: e.target.value })}
-                  list="caja-personas" placeholder="Ej: el director, o el nombre del socio" style={mini} />
+                  list="caja-personas" placeholder={presta ? "Nombre de quien lo recibió" : "Nombre de quien prestó"} style={mini} />
                 <datalist id="caja-personas">{nombres.map(x => <option key={x} value={x} />)}</datalist>
               </div>
             )}

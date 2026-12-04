@@ -32,7 +32,7 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
   const [form, setForm] = useState(null);
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
-  // Los préstamos con otro proyecto, un socio o el director (migración 211).
+  // Los préstamos con otro proyecto o con una persona (migración 211).
   const [prestamos, setPrestamos] = useState({ prestamos: [], devoluciones: [], sinTabla: false });
   const [contrapartes, setContrapartes] = useState({ proyectos: [], personas: [] });
 
