@@ -46,6 +46,8 @@ import { notaDelProveedor, renglonDelProveedor } from "./presupuestos/proveedorD
 import ResultadosBase from "./presupuestos/ResultadosBase";
 import { puntaje } from "../lib/buscarRubros";
 import { lineasHonorarios, totalesPresupuesto } from "./presupuestos/honorarios";
+import { ivaPorRubro, ivaEnRubros } from "./presupuestos/ivaPorRubro";
+import { guardarEleccion } from "./presupuestos/datosExportacion";
 import { CONTRATO, textoDeNova } from "../lib/modelos";
 import { subtotalesPorEtapa, etapasUsadas, tieneEtapas, SIN_ETAPA,
   etiquetaDeEtapa, colorDeEtapa } from "./presupuestos/etapas";
@@ -137,6 +139,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // Una versión nueva del Excel que alimenta el presupuesto (versionesDelExcel.js).
   const [actualizandoExcel, setActualizandoExcel] = useState(false);
   const [form, setForm] = useState({ nombre:"", cliente_id:"", cliente_nombre:"", lead_id:"", honorarios_pct:0, iva_pct:12, notas:"" });
+  // Si no se pudo guardar dónde va el IVA, se dice al lado del selector.
+  const [avisoIva, setAvisoIva] = useState("");
   // Los proyectos, para que el presupuesto cuelgue de uno y se vea desde ahí.
   const [proyectos, setProyectos] = useState([]);
   // Ver y editar son dos cosas distintas y el módulo las trataba como una:
@@ -298,8 +302,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       // Las notas del documento del cliente son parte del presupuesto, no de
       // un envío: la v2 de un presupuesto del cliente se sigue pudiendo
       // exportar en su formato.
-      ...(pre.exportacion?.notasCliente != null
-        ? { exportacion: { notasCliente: pre.exportacion.notasCliente, origenNotas: pre.exportacion.origenNotas || "cliente" } } : {}),
+      // Y dónde va el IVA también: la v2 se presenta igual que la v1.
+      ...(pre.exportacion?.notasCliente != null || pre.exportacion?.ivaEnRubros
+        ? { exportacion: {
+            ...(pre.exportacion.notasCliente != null ? { notasCliente: pre.exportacion.notasCliente, origenNotas: pre.exportacion.origenNotas || "cliente" } : {}),
+            ...(pre.exportacion.ivaEnRubros ? { ivaEnRubros: true } : {}) } } : {}),
       estado: "borrador", created_by: currentUser.id,
       subtotal: pre.subtotal, honorarios_monto: pre.honorarios_monto,
       iva_monto: pre.iva_monto, total: pre.total,
@@ -1981,6 +1988,27 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // recalcular.
   const costoDirecto=items.reduce((s,i)=>s+(Number(i.total)||0),0);
 
+  // EL IVA, AL FINAL O EN CADA RUBRO (Hernán, 7/12/2026: «una columna al
+  // lado, tener la opción de agregar en los rubros o al final»). Es cómo se
+  // presenta: el total del presupuesto no cambia. La elección queda con el
+  // presupuesto, junto a lo demás que decide cómo sale el documento, así que
+  // el PDF y el Excel salen igual que la pantalla.
+  const ivaRubros = presupuestoActivo && ivaEnRubros(presupuestoActivo)
+    ? ivaPorRubro(items, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }) : null;
+  async function elegirDondeVaElIva(enRubros) {
+    if (!presupuestoActivo || enRubros === !!ivaRubros) return;
+    const id = presupuestoActivo.id, antes = presupuestoActivo.exportacion || null;
+    const e = { ...(antes || {}) };
+    if (enRubros) e.ivaEnRubros = true; else delete e.ivaEnRubros;
+    const poner = x => {
+      setPresupuestoActivo(p => (p && p.id === id ? { ...p, exportacion: x } : p));
+      setPresupuestos(ps => ps.map(p => (p.id === id ? { ...p, exportacion: x } : p)));
+    };
+    setAvisoIva(""); poner(e);
+    const err = await guardarEleccion(id, e);
+    if (err) { poner(antes); setAvisoIva("No se pudo guardar: " + err); }
+  }
+
   // Dos o más personas pueden trabajar el mismo presupuesto a la vez.
   //
   // El candado de "manda el que llegó primero" era una precaución de más: cada
@@ -2643,6 +2671,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                       </span>
                     )}
                     {capTotal>0&&<span style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(capTotal)}</span>}
+                    {/* Con el IVA en cada rubro, el capítulo también dice lo suyo con IVA. */}
+                    {ivaRubros&&capTotal>0&&(
+                      <span className="capitulo-con-iva" title="Lo que suma el capítulo con el IVA de sus rubros"
+                        style={{fontSize:11,color:"var(--muted)",whiteSpace:"nowrap"}}>con IVA ${fmt(ivaRubros.suma(todosDelCap).conIva)}</span>
+                    )}
                     {/* Cuánto pesa el capítulo en el costo directo (sin honorarios ni IVA). */}
                     {capTotal>0&&costoDirecto>0&&(
                       <span title="Peso del capítulo en el costo directo, sin honorarios ni IVA"
@@ -2804,17 +2837,21 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       tabla pide 1060 y en una pantalla angosta se desplaza, que es lo que
       hace cualquier planilla. */}
                   <div style={{overflowX:"auto"}}>
-                  <table style={{width:"100%",minWidth:1060,borderCollapse:"collapse",fontSize:12,tableLayout:"fixed"}}>
+                  <table style={{width:"100%",minWidth:ivaRubros?1274:1060,borderCollapse:"collapse",fontSize:12,tableLayout:"fixed"}}>
                     <colgroup>
                       {/* 70 no alcanzaba, y 112 tampoco: con un número de
                           cinco dígitos —11.15— y el "acá" visible el contenido
                           pide 109, y se montaba sobre la descripción. Medido
                           en el navegador con el peor caso, no estimado. */}
                       <col style={{width:134}}/><col/><col style={{width:64}}/><col style={{width:104}}/>
-                      <col style={{width:96}}/><col style={{width:70}}/><col style={{width:112}}/><col style={{width:118}}/><col style={{width:74}}/>
+                      <col style={{width:96}}/><col style={{width:70}}/><col style={{width:112}}/><col style={{width:118}}/>
+                      {/* El IVA en cada rubro: dos columnas más, al lado del total. */}
+                      {ivaRubros&&<><col style={{width:96}}/><col style={{width:118}}/></>}
+                      <col style={{width:74}}/>
                     </colgroup>
                     <thead><tr style={{background:"var(--bg)"}}>
-                      {[["N°","left"],["Descripción","left"],["Unidad","left"],["Cantidad","right"],["P.Base","right"],["Util%","right"],["P.Final","right"],["Total","right"],["",""]].map(([h,al])=>(
+                      {[["N°","left"],["Descripción","left"],["Unidad","left"],["Cantidad","right"],["P.Base","right"],["Util%","right"],["P.Final","right"],["Total","right"],
+                        ...(ivaRubros?[[`IVA ${ivaRubros.tasa.toLocaleString("es-EC",{maximumFractionDigits:2})} %`,"right"],["Total con IVA","right"]]:[]),["",""]].map(([h,al])=>(
                         <th key={h||"x"} style={{padding:"6px 8px",textAlign:al||"left",fontSize:10,color:"var(--ink-soft)",fontWeight:600,borderBottom:"1px solid var(--border)"}}>{h}</th>
                       ))}
                     </tr></thead>
@@ -2861,6 +2898,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                             </div>
                           </td>
                           <td className="subtotal-del-subcapitulo" style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(f.subtotal)}`:"—"}</td>
+                          {/* Con el IVA en cada rubro, el subcapítulo dice también lo suyo. */}
+                          {ivaRubros&&(()=>{const x=ivaRubros.suma(todosDelCap.filter(i=>!i.extra&&subDe(i)===f.nombre));return(<>
+                            <td style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(x.iva)}`:"—"}</td>
+                            <td style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(x.conIva)}`:"—"}</td>
+                          </>);})()}
                           <td style={{padding:"5px 4px",textAlign:"center"}}>
                             {/* Saca el título, no los rubros: quedan sueltos en el capítulo. */}
                             <button className="quitar-subcapitulo" onClick={()=>quitarSubcapitulo(cap.nombre,f.nombre)}
@@ -2879,6 +2921,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                           <tr style={{background:"var(--bg)",borderTop:"1.5px solid var(--border)"}}>
                             <td colSpan={7} style={{padding:"6px 8px",fontSize:11,fontWeight:700,color:"var(--brand)",letterSpacing:.3}}>EXTRAS <span style={{fontWeight:400,color:"var(--muted)",letterSpacing:0}}>· suman aparte de lo pedido</span></td>
                             <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(capExtras)}</td>
+                            {ivaRubros&&(()=>{const x=ivaRubros.suma(todosDelCap.filter(i=>i.extra));return(<>
+                              <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(x.iva)}</td>
+                              <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(x.conIva)}</td>
+                            </>);})()}
                             <td/>
                           </tr>
                         )}
@@ -3094,6 +3140,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                               style={{width:"100%",boxSizing:"border-box",background:enCero.includes("precio")?"var(--danger-soft)":"var(--bg)",border:`1px solid ${enCero.includes("precio")?"var(--danger-border)":"var(--border)"}`,borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right"}}/>
                           </td>
                           <td style={{padding:"5px 8px",fontWeight:600,color:"var(--ink)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(item.total)}</td>
+                          {ivaRubros&&<>
+                            <td className="iva-del-rubro" style={{padding:"5px 8px",color:"var(--ink-soft)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(ivaRubros.de(item).iva)}</td>
+                            <td className="total-con-iva" style={{padding:"5px 8px",fontWeight:600,color:"var(--ink)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(ivaRubros.de(item).conIva)}</td>
+                          </>}
                           <td style={{padding:"5px 4px",textAlign:"center",whiteSpace:"nowrap"}}>
                             {/* DUPLICAR: la copia queda justo debajo (Hernán,
                                 2/12/2026). Para ponerla en otro lado, se marca
@@ -3198,9 +3248,21 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     }}
                     className="num-limpio" style={{width:64,background:"var(--bg)",border:"1px solid var(--border)",borderRadius:6,padding:"2px 6px",fontSize:12,textAlign:"right"}}/>
                   <span style={{fontSize:11}}>%</span>
+                  {/* DÓNDE SE VE EL IVA. Al final, como siempre, o en cada
+                      rubro: dos columnas al lado del total. El número de la
+                      derecha no cambia con esto. */}
+                  <div className="donde-va-el-iva" role="group" aria-label="Dónde se muestra el IVA"
+                    style={{display:"inline-flex",gap:3,background:"var(--neutral-soft)",borderRadius:7,padding:3,marginLeft:8}}>
+                    {[[false,"al final"],[true,"en cada rubro"]].map(([v,l])=>(
+                      <button key={l} aria-pressed={!!ivaRubros===v} onClick={()=>elegirDondeVaElIva(v)}
+                        style={{padding:"3px 10px",borderRadius:5,border:"none",cursor:"pointer",fontFamily:"var(--font)",fontSize:11.5,fontWeight:600,
+                          background:!!ivaRubros===v?"#fff":"transparent",color:!!ivaRubros===v?"var(--ink)":"var(--ink-soft)"}}>{l}</button>
+                    ))}
+                  </div>
                 </div>
                 <span>${fmt(presupuestoActivo.iva_monto)}</span>
               </div>
+              {avisoIva&&<div role="alert" style={{fontSize:11.5,color:"var(--danger)",padding:"4px 0"}}>{avisoIva}</div>}
               <div style={{display:"flex",justifyContent:"space-between",padding:"10px 0 0",fontSize:16,fontWeight:700,color:"var(--ink)"}}>
                 <span>TOTAL</span><span style={{color:"var(--brand)"}}>${fmt(presupuestoActivo.total)}</span>
               </div>
