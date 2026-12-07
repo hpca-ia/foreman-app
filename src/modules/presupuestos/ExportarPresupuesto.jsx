@@ -8,6 +8,7 @@ import { listarLogos, subirLogo, borrarLogo, logoParaPDF } from "../../lib/logos
 import { money } from "../../lib/exportar";
 import { FORMATOS, PLANTILLAS, NOTAS_COTIZAR, estructura, noCotizados, totalesDe, versionDe, pdfPresupuesto, excelPresupuesto } from "./documentoPresupuesto";
 import { leerCatalogo, guardarNota, retirarNota, leerPredeterminados, guardarPredeterminados, guardarEleccion } from "./datosExportacion";
+import { ivaPorRubro } from "./ivaPorRubro";
 import { segundoLogo, alElegirElPrimero } from "./logosDelMembrete";
 import NotasExportacion from "./NotasExportacion";
 import { compararVersiones, renglonesDeCambios, PROMPT_MEMORIA } from "./compararVersiones";
@@ -48,6 +49,9 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
   const [tituloTocado, setTituloTocado] = useState(false);
   const [validez, setValidez] = useState(DE_FABRICA.validez);
   const [conIva, setConIva] = useState(true);
+  // El IVA al final, como siempre, o en cada rubro: una columna con el IVA y
+  // otra con el total con IVA. Es de este presupuesto, no de la oficina.
+  const [ivaRubros, setIvaRubros] = useState(false);
   const [firma, setFirma] = useState(DE_FABRICA.firma);
   const [membrete, setMembrete] = useState(DE_FABRICA.membrete);
   const [aceptacion, setAceptacion] = useState(true);
@@ -123,6 +127,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
       setAceptacion(e.aceptacion !== false);
       const propia = presupuesto.exportacion || {};
       setLogo2Sel(typeof propia.logo2 === "string" ? propia.logo2 : "");
+      setIvaRubros(propia.ivaEnRubros === true);
       setMarcadas(Array.isArray(propia.notas) ? propia.notas : cat.notas.filter(x => x.marcada && x.activa !== false).map(x => x.id));
       setTextos(propia.textos || {});
       if (propia.particulares != null) setParticulares(propia.particulares);
@@ -203,6 +208,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     notas: marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera,
     carta, conCarta, desdeId,
     ...(logo2Sel ? { logo2: logo2Sel } : {}),
+    ...(ivaRubros ? { ivaEnRubros: true } : {}),
     ...(notasCliente != null ? { notasCliente, origenNotas } : {}),
     ...(conResumen != null ? { conResumen } : {}),
   });
@@ -241,7 +247,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line
-  }, [cargado, plantilla, formato, logoSel, logo2Sel, titulo, tituloTocado, validez, conIva, membrete, firma, aceptacion, marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera, carta, conCarta, desdeId, notasCliente, origenNotas, conResumen]);
+  }, [cargado, plantilla, formato, logoSel, logo2Sel, titulo, tituloTocado, validez, conIva, ivaRubros, membrete, firma, aceptacion, marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera, carta, conCarta, desdeId, notasCliente, origenNotas, conResumen]);
 
   async function nuevoLogo(e, cual = "primero") {
     const file = e.target.files?.[0];
@@ -331,7 +337,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
         : delCliente ? lineas(notasCliente)
         : [...catalogo.filter(x => marcadas.includes(x.id)).map(x => textos[x.id] ?? x.texto), ...lineas(particulares), ...(conM2 && notaM2 ? [notaM2] : [])];
 
-  const opciones = { presupuesto, capitulos, items, formato, plantilla, empresa, titulo, validez, conIva, notas, firma, aceptacion, membrete, notasRubro, notasFuera, resumen, proyecto: proyectoNombre,
+  const opciones = { presupuesto, capitulos, items, formato, plantilla, empresa, titulo, validez, conIva, ivaEnRubros: ivaRubros, notas, firma, aceptacion, membrete, notasRubro, notasFuera, resumen, proyecto: proyectoNombre,
     // Al que cotiza no se le cuenta qué negoció el cliente en la versión
     // anterior: es información de la otra mesa.
     carta: conCarta && formato !== "cotizar" ? carta : "" };
@@ -527,12 +533,22 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
             <div>
               <div style={etiqueta}>IVA</div>
               <div style={{ display: "inline-flex", gap: 3, background: colors.neutralSoft, borderRadius: colors.radiusSm, padding: 3 }}>
-                {[[true, "Con IVA"], [false, "Sin IVA"]].map(([v, l]) => (
-                  <button key={l} onClick={() => setConIva(v)}
-                    style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: colors.font, fontSize: 12, fontWeight: 600,
-                      background: conIva === v ? colors.surface : "transparent", color: conIva === v ? colors.ink : colors.inkSoft }}>{l}</button>
-                ))}
+                {/* Tres maneras de presentarlo. El total del presupuesto es
+                    el mismo con el IVA al final o en cada rubro. */}
+                {[["final", "IVA al final"], ["rubros", "IVA en cada rubro"], ["sin", "Sin IVA"]].map(([v, l]) => {
+                  const elegido = (!conIva ? "sin" : ivaRubros ? "rubros" : "final") === v;
+                  return (
+                    <button key={v} aria-pressed={elegido} onClick={() => { setConIva(v !== "sin"); if (v !== "sin") setIvaRubros(v === "rubros"); }}
+                      style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: colors.font, fontSize: 12, fontWeight: 600,
+                        background: elegido ? colors.surface : "transparent", color: elegido ? colors.ink : colors.inkSoft }}>{l}</button>
+                  );
+                })}
               </div>
+              {conIva && ivaRubros && formato !== "cotizar" && (
+                <div style={{ fontSize: 11, color: colors.inkSoft, marginTop: 5 }}>
+                  Cada rubro lleva su IVA y su total con IVA. El total es el mismo.
+                </div>
+              )}
             </div>
           </div>
 
@@ -747,7 +763,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
         </div>
 
         <Vista presupuesto={presupuesto} capitulos={capitulos} items={items} formato={formato} plantilla={plantilla} logo={logoA} logo2={logoB}
-          empresa={empresa} titulo={titulo} validez={validez} conIva={conIva} notas={notas} firma={firma} aceptacion={aceptacion} membrete={membrete}
+          empresa={empresa} titulo={titulo} validez={validez} conIva={conIva} ivaEnRubros={ivaRubros} notas={notas} firma={firma} aceptacion={aceptacion} membrete={membrete}
           resumen={resumen && formato !== "cotizar" && formato !== "capitulos"} />
       </div>
       )}
@@ -773,20 +789,24 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
 }
 
 /** Cómo va a salir la primera hoja, con los colores de la plantilla. */
-function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 = null, empresa, titulo, validez, conIva, notas, firma, aceptacion, membrete = [], resumen = false }) {
+function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 = null, empresa, titulo, validez, conIva, ivaEnRubros = false, notas, firma, aceptacion, membrete = [], resumen = false }) {
   const lineasMembrete = membrete.map(x => String(x || "").trim()).filter(Boolean);
   const t = PLANTILLAS[plantilla] || PLANTILLAS.clasica;
   const caps = estructura({ capitulos, items });
   const tot = totalesDe(items, presupuesto, conIva);
   const { base, version } = versionDe(presupuesto.nombre);
   const conPrecio = formato !== "cotizar";
+  // El IVA en cada rubro: las mismas dos columnas que salen en el documento.
+  const iva = ivaEnRubros && conIva && conPrecio ? ivaPorRubro(items, presupuesto) : null;
   const serif = "Georgia, 'Times New Roman', serif";
   const fTitulo = t.fuenteTitulo === "times" ? serif : "Helvetica, Arial, sans-serif";
   const filas = [];
   caps.slice(0, 2).forEach(c => {
-    if (formato === "capitulos") { filas.push({ cap: false, n: c.numero, d: c.nombre, t: money(c.subtotal) }); return; }
-    filas.push({ cap: true, n: c.numero, d: c.nombre.toUpperCase(), t: conPrecio ? money(c.subtotal) : "" });
-    c.rubros.slice(0, 3).forEach(r => filas.push({ cap: false, n: r.numero, d: r.descripcion, u: r.unidad, c: r.cantidad, pu: conPrecio ? money(r.precio_unitario) : "", t: conPrecio ? money(r.total) : "" }));
+    const delCap = iva ? iva.suma(c.rubros) : null;
+    if (formato === "capitulos") { filas.push({ cap: false, n: c.numero, d: c.nombre, t: money(c.subtotal), iva: delCap }); return; }
+    filas.push({ cap: true, n: c.numero, d: c.nombre.toUpperCase(), t: conPrecio ? money(c.subtotal) : "", iva: delCap });
+    c.rubros.slice(0, 3).forEach(r => filas.push({ cap: false, n: r.numero, d: r.descripcion, u: r.unidad, c: r.cantidad, pu: conPrecio ? money(r.precio_unitario) : "", t: conPrecio ? money(r.total) : "",
+      iva: iva && !r.noCotiza ? iva.de(r) : null }));
   });
   const celda = { padding: "3px 4px", borderBottom: `1px solid ${rgb(t.linea)}`, fontSize: 7, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
   const cab = { ...celda, background: t.cabeceraFondo ? rgb(t.cabeceraFondo) : "transparent", color: rgb(t.cabeceraTexto), fontWeight: 700,
@@ -877,6 +897,8 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
               {formato !== "capitulos" && <th style={{ ...cab, width: 30, textAlign: "right" }}>Cant</th>}
               {formato !== "capitulos" && <th style={{ ...cab, width: 40, textAlign: "right" }}>P.U.</th>}
               <th style={{ ...cab, width: 48, textAlign: "right" }}>Total</th>
+              {iva && <th style={{ ...cab, width: 38, textAlign: "right" }}>IVA</th>}
+              {iva && <th style={{ ...cab, width: 50, textAlign: "right" }}>Total con IVA</th>}
             </tr>
           </thead>
           <tbody>
@@ -890,10 +912,12 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
                   {formato !== "capitulos" && <td style={{ ...celda, textAlign: "right" }}>{f.c ?? ""}</td>}
                   {formato !== "capitulos" && <td style={{ ...celda, textAlign: "right" }}>{f.pu || ""}</td>}
                   <td style={{ ...celda, textAlign: "right" }}>{f.t}</td>
+                  {iva && <td style={{ ...celda, textAlign: "right" }}>{f.iva ? money(f.iva.iva) : ""}</td>}
+                  {iva && <td style={{ ...celda, textAlign: "right" }}>{f.iva ? money(f.iva.conIva) : ""}</td>}
                 </tr>
               );
             })}
-            <tr><td colSpan={6} style={{ ...celda, color: rgb(t.gris), textAlign: "center" }}>…</td></tr>
+            <tr><td colSpan={iva ? 8 : 6} style={{ ...celda, color: rgb(t.gris), textAlign: "center" }}>…</td></tr>
           </tbody>
         </table>
 
