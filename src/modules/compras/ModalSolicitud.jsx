@@ -26,6 +26,8 @@ import { supabase } from "../../lib/supabase";
 import { registrarPago as registrarPagoDeFactura, CLASES_DOC, FORMAS_PAGO } from "../controlObra/pagos";
 import PanelBodega from "./PanelBodega";
 import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
+import RepartoEntreRubros from "./RepartoEntreRubros";
+import { desdeLosRenglones, repartosParaElControl } from "./repartoDeLaCompra.js";
 import VisorAdjuntos from "./VisorAdjuntos";
 import { CLASES_PEDIDO, vaABodega } from "./bodega";
 import CampoProveedor from "../../components/CampoProveedor";
@@ -293,6 +295,17 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const [avisoDoc, setAvisoDoc] = useState("");
   // Los renglones que NOVA leyó del documento, cada uno con el rubro al que va.
   const [itemsFactura, setItemsFactura] = useState([]);
+  // EN QUÉ RUBROS ENTRA LA FACTURA (RepartoEntreRubros): a mano, o llenado
+  // con los renglones de NOVA. Vacío, va entera al destino de la orden.
+  const [reparto, setReparto] = useState([]);
+  const [deRenglones, setDeRenglones] = useState(false);
+  // Un renglón cambia de rubro o de monto: el reparto se rehace con todos.
+  const cambiarRenglones = siguientes => {
+    setItemsFactura(siguientes);
+    const r = desdeLosRenglones(siguientes, compra.monto, rubros);
+    if (r.length) { setReparto(r); setDeRenglones(true); }
+    else if (deRenglones) { setReparto([]); setDeRenglones(false); }
+  };
   // Guardar contra qué va la compra, por su cuenta: lo corrige quien no la
   // pidió, y tiene que poder hacerlo sin tocar el resto del pedido.
   // El documento de la compra y el comprobante del pago. Los mira cualquiera
@@ -1018,12 +1031,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const paga = Number(compra.pagaAhora) || 0;
     if (paga > total + 0.005) return { error: `No se puede pagar más que el documento, que es por $${total.toFixed(2)}.` };
     if (comprobante && !(paga > 0)) return { error: "Adjuntaste un comprobante: escribí cuánto se pagó." };
-    // Los renglones emparejados viajan como repartos: cada uno a su rubro.
-    // Lo que quedó sin rubro no va —se cae al destino del pedido, que es lo
-    // que se hacía siempre.
-    const repartos = itemsFactura
-      .filter(x => x.obra_rubro_id && Number(x.monto) > 0)
-      .map(x => ({ obra_rubro_id: x.obra_rubro_id, monto: Number(x.monto) }));
+    // EL REPARTO ENTRE RUBROS (a mano o por los renglones de NOVA) viaja
+    // línea por línea, y lo que falta va al destino de la orden. Antes lo que
+    // faltaba quedaba sin asignar, aunque la pantalla dijera otra cosa.
+    const destinoDeLaOrden = viva.obra_rubro_id ? { obra_rubro_id: viva.obra_rubro_id }
+      : viva.obra_actividad_id ? { obra_actividad_id: viva.obra_actividad_id } : null;
+    const { repartos } = repartosParaElControl(reparto, total, destinoDeLaOrden);
     // Y NO PUEDEN SUMAR MÁS QUE EL DOCUMENTO. Se mira acá, antes de mover el
     // pedido: si se frenara recién al cargar el documento, el pedido ya
     // habría quedado «comprada» sin su papel en el control.
@@ -1095,6 +1108,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // de ferretería trae cemento, varilla y alambre, y eso es albañilería,
     // estructura e instalaciones.
     setItemsFactura((leido.items || []).map((x, k) => ({ ...x, k, obra_rubro_id: null })));
+    // Un papel nuevo: lo repartido con los renglones del anterior ya no vale.
+    if (deRenglones) { setReparto([]); setDeRenglones(false); }
     setCompra(c => ({
       ...c,
       clase: leido.clase || c.clase,
@@ -1965,7 +1980,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: colors.ink }}>
                     NOVA leyó {itemsFactura.length} {itemsFactura.length === 1 ? "renglón" : "renglones"}
                   </span>
-                  <button onClick={() => setItemsFactura([])}
+                  <button onClick={() => cambiarRenglones([])}
                     style={{ marginLeft: "auto", background: "none", border: "none", color: colors.muted,
                       fontSize: 10.5, cursor: "pointer", fontFamily: colors.font }}>descartar</button>
                 </div>
@@ -1974,10 +1989,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                     <span style={{ minWidth: 0, fontSize: 11, color: colors.ink, overflow: "hidden",
                       textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.descripcion}>{it.descripcion}</span>
                     <input type="number" step="0.01" value={it.monto}
-                      onChange={ev => setItemsFactura(xs => xs.map((x, j) => j === i ? { ...x, monto: ev.target.value } : x))}
+                      onChange={ev => cambiarRenglones(itemsFactura.map((x, j) => j === i ? { ...x, monto: ev.target.value } : x))}
                       style={{ ...mini, padding: "4px 6px", fontSize: 11, textAlign: "right" }} />
                     <select value={it.obra_rubro_id ?? ""}
-                      onChange={ev => setItemsFactura(xs => xs.map((x, j) => j === i
+                      onChange={ev => cambiarRenglones(itemsFactura.map((x, j) => j === i
                         ? { ...x, obra_rubro_id: ev.target.value ? Number(ev.target.value) : null } : x))}
                       style={{ ...mini, padding: "4px 6px", fontSize: 10.5,
                         color: it.obra_rubro_id ? colors.ink : colors.warning }}>
@@ -1992,6 +2007,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   Lo que quede sin rubro va al destino del pedido, como siempre.
                 </div>
               </div>
+            )}
+
+            {/* REPARTIR ENTRE RUBROS DESDE LA ORDEN (Hernán, 4/12/2026), con
+                las mismas maneras del control. */}
+            {viva.lead_id && rubros.length > 0 && (
+              <RepartoEntreRubros total={compra.monto} rubros={rubros} actividades={actividades}
+                destino={{ obra_actividad_id: viva.obra_actividad_id, obra_rubro_id: viva.obra_rubro_id }}
+                imputado={imputado} reparto={reparto} onReparto={setReparto} desdeRenglones={deRenglones} mini={mini} />
             )}
 
             {/* El total descuenta el rubro; lo que se paga ahora es otra cosa.
