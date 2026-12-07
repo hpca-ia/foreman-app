@@ -156,16 +156,19 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
     const g = await guardarOriginal(presupuesto.id, file, "cotizacion", currentUser);
     if (g.archivo) { onArchivo?.(); cargarPapeles(); }
     // A qué capítulo va, y en qué fila de lo que ya cotizaron las otras cae cada renglón.
-    const leida = await leerCotizacionDeArchivo(file, { capitulos: capitulosParaUbicar(capitulos), filas: filasParaUbicar(matriz) });
+    const leida = await leerCotizacionDeArchivo(file, { capitulos: capitulosParaUbicar(capitulos), filas: filasParaUbicar(matriz) },
+      paso => setLeyendo(`${file.name} · ${String(paso).replace(/…$/, "")}`));
     if (leida.error) { setError(`${file.name}: ${leida.error}`); return null; }
     return { leida, archivoId: g.archivo?.id ?? null };
   }
-  const queSeLeyo = (nombre, renglones, totales) => {
+  const queSeLeyo = (nombre, renglones, totales, incompleta = false) => {
     const cuadre = cuadreDeLaLectura({ renglones, totales });
     const caps = [...new Set(renglones.map(r => r.capitulo).filter(Boolean))];
     return `${nombre}: ${renglones.length} ${renglones.length === 1 ? "renglón leído" : "renglones leídos"}, $${plata(renglones.reduce((t, r) => t + totalDelRenglon(r), 0))}`
       + (caps.length ? ` · va a ${caps.map(c => `«${c}»`).join(" y ")}` : " · NOVA no supo a qué capítulo va: decíselo en «renglones»")
-      + (cuadre.cuadra === false ? `. OJO: su papel dice $${plata(cuadre.escrito)}: puede faltar un renglón` : "");
+      + (cuadre.cuadra === false ? `. OJO: su papel dice $${plata(cuadre.escrito)}: puede faltar un renglón` : "")
+      // Ni leyendo por partes se llegó al final del papel: se dice, no se calla.
+      + (incompleta ? ". OJO: la cotización es muy larga y NOVA no llegó al final: revisá el final contra el papel, o subila en partes" : "");
   };
 
   async function subir(e) {
@@ -182,7 +185,7 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
       });
       if (r.error) { setError(r.error); break; }
       setCots(cs => [...cs, r.cotizacion]);
-      setAviso(queSeLeyo(r.cotizacion.proveedor, p.leida.renglones, p.leida.totales) + ".");
+      setAviso(queSeLeyo(r.cotizacion.proveedor, p.leida.renglones, p.leida.totales, p.leida.incompleta) + ".");
     }
     setLeyendo("");
   }
@@ -217,7 +220,7 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
     if (revisando === anterior.id) { setRevisando(r.cotizacion.id); setVersionVista(null); }
     setVerCambios(r.cotizacion.id);
     const soltados = (anterior.elegidos || []).length - siguen.length;
-    setAviso(queSeLeyo(`${anterior.proveedor}, versión ${r.cotizacion.version}`, renglones, totales)
+    setAviso(queSeLeyo(`${anterior.proveedor}, versión ${r.cotizacion.version}`, renglones, totales, p.leida.incompleta)
       + ". La versión anterior quedó guardada."
       + (siguen.length ? ` Lo que tenía elegido y sigue cotizando sigue elegido (${siguen.length} ${siguen.length === 1 ? "fila" : "filas"}): abajo dice qué hay que volver a pasar.` : "")
       + (soltados > 0 ? ` ${soltados} ${soltados === 1 ? "fila elegida ya no está" : "filas elegidas ya no están"} en esta versión y ${soltados === 1 ? "quedó" : "quedaron"} sin elegir.` : ""));

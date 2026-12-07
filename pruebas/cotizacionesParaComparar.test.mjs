@@ -145,7 +145,8 @@ test("el presupuesto: el botón abre la matriz, y lo elegido entra a su capítul
   // Lo elegido se guarda solo, en cada cotización.
   assert.match(m, /if \(a !== b\) \{\s+setCots\([^\n]+\n\s+await guardar\(c\.id, \{ elegidos: ahora\[c\.id\] \|\| \[\] \}\);/);
   // A NOVA se le manda dónde ubicar: los capítulos del presupuesto y las filas de las otras. No los rubros.
-  assert.match(m, /leerCotizacionDeArchivo\(file, \{ capitulos: capitulosParaUbicar\(capitulos\), filas: filasParaUbicar\(matriz\) \}\)/);
+  // (Lo que sigue a la coma es el aviso de por dónde va una lectura larga, que se hace por partes.)
+  assert.match(m, /leerCotizacionDeArchivo\(file, \{ capitulos: capitulosParaUbicar\(capitulos\), filas: filasParaUbicar\(matriz\) \},\s+paso => setLeyendo\(/);
   assert.doesNotMatch(m, /rubrosDeLaBase/);
   // «ARRIBA SE PUEDE VER TOTAL DE LA OFERTA Y SI SE DESPLIEGA SE VE EL ITEMIZADO».
   assert.match(m, /className="total-de-la-oferta"/);
