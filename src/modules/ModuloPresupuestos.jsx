@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, tramoDe, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
+// Los títulos generales: cambiarles el nombre, crear más, pasarles capítulos.
+import { cambiarTitulo, capituloNuevoEn, pasarATitulo, cambiarNombre, loQueQuedo, planInverso, sinTitulo, titulosDe } from "./presupuestos/titulos";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
 import FijarPrecios from "./presupuestos/FijarPrecios";
 import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
-import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
+import { lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
 import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, elToqueSacaLaMarca } from "./presupuestos/duplicarRubro";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
@@ -125,6 +127,19 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // uno a otro, los vacíos no se arrastran.
   const pidCargado = useRef(null);
   const [showAddCap, setShowAddCap] = useState(false);
+  // LOS TÍTULOS GENERALES (presupuestos/titulos.js). En qué título entra el
+  // capítulo que se está por agregar: null es «donde entraba siempre», "" sin
+  // título, el nombre de uno que ya hay, o TITULO_NUEVO, y entonces vale lo
+  // escrito en `tituloEscrito`.
+  const [tituloDelNuevo, setTituloDelNuevo] = useState(null);
+  const [tituloEscrito, setTituloEscrito] = useState("");
+  // Lo que no se pudo hacer con un título o un capítulo, dicho en el lugar
+  // donde se intentó: { pid, donde, texto }.
+  const [avisoTitulo, setAvisoTitulo] = useState(null);
+  // Los capítulos de ahora, para lo que termina de guardarse un rato después
+  // de pedido, o se deshace: que no parta de una lista vieja.
+  const capsRef = useRef(capitulosActivos); capsRef.current = capitulosActivos;
+  const titulosEnCurso = useRef(false);
   const [showAdminBD, setShowAdminBD] = useState(false);
   // Comparando cotizaciones: la matriz ocupa el lugar del presupuesto.
   const [comparando, setComparando] = useState(false);
@@ -1013,17 +1028,29 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    * otro lugar se lo lleva con las flechas o desde el resumen.
    */
   async function agregarCapitulo(nombre) {
-    const trimmed = nombre.trim();
-    if (!trimmed || capitulosActivos.find(c=>c.nombre===trimmed)) return;
+    const pid = presupuestoActivo?.id;
+    // EN QUÉ TÍTULO NACE (presupuestos/titulos.js): después del último capítulo
+    // del título elegido en el cuadro. Sin títulos, o si el título es nuevo,
+    // al final como siempre. Lo que no se puede —sin nombre, repetido— se dice
+    // en el cuadro en vez de no hacer nada.
+    if (tituloElegido === TITULO_NUEVO && !tituloEscrito.trim()) { setAvisoTitulo({ pid, donde: "nuevo", texto: "Escribí el nombre del título nuevo." }); return; }
+    const plan = capituloNuevoEn(capitulosActivos.map(c => c.nombre), tituloElegido === TITULO_NUEVO ? tituloEscrito : tituloElegido, nombre);
+    if (plan.error) { setAvisoTitulo({ pid, donde: "nuevo", texto: plan.error }); return; }
+    setAvisoTitulo(null);
     // Se vuelve a numerar la lista entera desde 1, sin huecos.
-    const reordenados = conCapituloNuevo(capitulosActivos, trimmed);
+    const porNombre = new Map(capitulosActivos.map(c => [c.nombre, c]));
+    const reordenados = plan.orden.map((n, i) => ({ ...(porNombre.get(n) ?? { nombre: n }), orden: i + 1 }));
     setCapitulosActivos(reordenados);
     // Los rubros llevan su capítulo codificado en el orden: si el capítulo se
     // mueve y ellos no, quedan en otro lado.
     await guardarOrden(numerar(reordenados, items));
     await guardarCapitulos(reordenados);
-    saveCapituloToDB(trimmed);
-    setNuevoCapitulo(""); setShowAddCap(false);
+    // A la lista de capítulos de la oficina va su nombre solo, sin el título.
+    saveCapituloToDB(sinTitulo(plan.nuevo));
+    setNuevoCapitulo(""); setShowAddCap(false); setTituloDelNuevo(null); setTituloEscrito("");
+    // Si no quedó último —entró en un título de más arriba—, se lo trae a la vista.
+    const lugar = plan.orden.indexOf(plan.nuevo) + 1;
+    if (lugar < plan.orden.length) setTimeout(() => document.getElementById(`capitulo-${lugar}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
   }
 
   async function eliminarCapitulo(nombre) {
@@ -1151,6 +1178,173 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     await guardarCapitulos(reordenados);
   }
 
+  // ── LOS TÍTULOS GENERALES ──
+  //
+  // Hernán, 7/12/2026: «el presupuesto tiene capítulos y unos títulos
+  // generales... esos también se deben poder arreglar, esos serían los títulos
+  // que pueden variarse o crear más, de ahí nacen los capítulos y
+  // subcapítulos». Un título es lo que va antes de « · » en el nombre de sus
+  // capítulos. Qué capítulos cambian de nombre y en qué orden queda todo lo
+  // decide presupuestos/titulos.js; acá se guarda y se muestra.
+  const titulosQueHay = titulosDe(capitulosActivos.map(c => c.nombre)).filter(Boolean);
+  // Donde entra un capítulo nuevo si no se elige otra cosa: en el título del
+  // último capítulo. Es donde entraba siempre: al final.
+  const tituloPorDefecto = bloqueDe(capitulosActivos[capitulosActivos.length - 1]?.nombre);
+  const tituloElegido = tituloDelNuevo === TITULO_NUEVO || tituloDelNuevo === "" || titulosQueHay.includes(tituloDelNuevo)
+    ? tituloDelNuevo : tituloPorDefecto;
+  const avisoDe = lugar => (avisoTitulo && avisoTitulo.pid === presupuestoActivo?.id && avisoTitulo.donde === lugar ? avisoTitulo.texto : null);
+  /** Lo que no se pudo hacer, en el lugar donde se intentó. Ocupa todo el ancho, debajo. */
+  const cartelDeTitulo = lugar => {
+    const texto = avisoDe(lugar);
+    return texto ? (
+      <div role="alert" className="aviso-de-titulo"
+        style={{order:9,flex:"1 1 100%",display:"flex",alignItems:"center",gap:8,background:"#fff",border:"1px solid var(--danger-border)",borderRadius:7,padding:"6px 10px",fontSize:12,fontWeight:600,color:"var(--danger)"}}>
+        <span style={{flex:1}}>{texto}</span>
+        <button onClick={()=>setAvisoTitulo(null)} style={{background:"none",border:"none",color:"var(--ink-soft)",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"var(--font)"}}>Entendido</button>
+      </div>
+    ) : null;
+  };
+  /** Abrir el cuadro de «Agregar capítulo» ya parado en un título (o en TITULO_NUEVO). */
+  function abrirAgregarCapitulo(titulo = null) {
+    setTituloDelNuevo(titulo); setTituloEscrito(""); setAvisoTitulo(null);
+    setShowAddCap(true); fetchCapitulosDB();
+    setTimeout(() => document.getElementById("agregar-capitulo")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+  }
+
+  // El cronograma que salió de este presupuesto guarda de qué capítulo vino
+  // cada barra, por su nombre. Si el nombre cambia acá y allá no, la barra
+  // pierde su capítulo y deja de saber cuánta plata lleva. Van las barras del
+  // cronograma del presupuesto y las del proyecto que se armó con él.
+  async function renombrarEnElCronograma(pid, renombres) {
+    const { data: suyos, error } = await supabase.from("leads").select("id").eq("crono_presupuesto_id", pid);
+    const deProyectos = (suyos || []).map(l => l.id);
+    const res = await Promise.all(renombres.flatMap(([viejo, nuevo]) => [
+      supabase.from("cronograma_actividades").update({ presupuesto_capitulo: nuevo }).eq("presupuesto_id", pid).eq("presupuesto_capitulo", viejo),
+      ...(deProyectos.length ? [supabase.from("cronograma_actividades").update({ presupuesto_capitulo: nuevo }).in("lead_id", deProyectos).eq("presupuesto_capitulo", viejo)] : []),
+    ]));
+    return error || res.find(r => r.error)?.error || null;
+  }
+
+  /**
+   * GUARDAR UN CAMBIO DE TÍTULOS: los capítulos que cambian de nombre y el
+   * orden en que quedan todos (un plan de presupuestos/titulos.js).
+   *
+   * El nombre del capítulo está escrito en cada rubro, así que renombrar un
+   * título es un guardado por capítulo. Si alguno falla, la pantalla y la lista
+   * guardada quedan con lo que DE VERDAD se guardó —unos capítulos con el
+   * título nuevo y otros con el viejo— y se avisa: volver a escribir el título
+   * termina el trabajo. Nunca se muestra un nombre que no se guardó.
+   *
+   * Parte de `capsRef` e `itemsRef`, no de lo que había al dibujar: también lo
+   * llama «Deshacer», unos segundos después.
+   *
+   * @returns true si se guardó todo
+   */
+  async function aplicarTitulos(plan, pid = presupuestoActivo?.id) {
+    if (!pid || !plan || plan.error || pidCargado.current !== pid || titulosEnCurso.current) return false;
+    const caps = capsRef.current, nombres = caps.map(c => c.nombre), rubros = itemsRef.current;
+    // El plan tiene que ser de ESTA lista. Si mientras tanto se agregó, se
+    // borró o se renombró un capítulo, no se aplica encima de otra cosa.
+    const suyo = new Map(plan.renombres);
+    const esperados = nombres.map(n => suyo.get(n) ?? n).sort(), pedidos = [...plan.orden].sort();
+    if (plan.renombres.some(([viejo]) => !nombres.includes(viejo)) || pedidos.length !== esperados.length || pedidos.some((n, i) => n !== esperados[i])) return false;
+    if (!plan.renombres.length && plan.orden.every((n, i) => n === nombres[i])) return true;
+    titulosEnCurso.current = true;
+    try {
+      const res = await Promise.all(plan.renombres.map(([viejo, nuevo]) =>
+        supabase.from("presupuesto_items").update({ capitulo: nuevo }).eq("presupuesto_id", pid).eq("capitulo", viejo)));
+      const hechos = plan.renombres.filter((_, k) => !res[k].error);
+      const fallo = res.find(r => r.error);
+      const mapa = new Map(hechos), nombre = n => mapa.get(n) ?? n;
+      // La lista, con lo que se guardó. Si mientras se guardaba se movió un
+      // capítulo, vale ese orden; si se abrió otro presupuesto, se termina de
+      // guardar este con lo que tenía y la pantalla no se toca.
+      const aLaVista = pidCargado.current === pid;
+      const frescos = aLaVista ? capsRef.current : caps;
+      const orden = frescos === caps ? loQueQuedo(nombres, plan, hechos) : juntarPorHoja(frescos.map(c => nombre(c.nombre)));
+      const porNombre = new Map(frescos.map(c => [nombre(c.nombre), { ...c, nombre: nombre(c.nombre) }]));
+      const lista = orden.filter(n => porNombre.has(n)).map((n, i) => ({ ...porNombre.get(n), orden: i + 1 }));
+      // Los rubros: con el nombre nuevo de su capítulo y su número, que lo
+      // llevan en el orden.
+      const deAhora = aLaVista ? itemsRef.current : rubros;
+      const ordenDeAntes = new Map(deAhora.map(i => [i.id, i.orden]));
+      const numerados = numerar(lista, deAhora.map(i => (mapa.has(i.capitulo) ? { ...i, capitulo: mapa.get(i.capitulo) } : i)));
+      if (aLaVista) {
+        // Los dos juntos: capítulos con el nombre nuevo y rubros con el viejo
+        // se verían, un instante, como capítulos vacíos.
+        setCapitulosActivos(lista); itemsRef.current = numerados; setItems(numerados);
+        // Y lo que tenía anotado el nombre de un capítulo.
+        setCapDestino(d => nombre(d));
+        setMoviendo(ms => ms.map(x => (mapa.has(x.capitulo) ? { ...x, capitulo: mapa.get(x.capitulo) } : x)));
+      }
+      const guardados = await Promise.all([
+        guardarCapitulos(lista, pid),
+        ...numerados.filter(i => ordenDeAntes.get(i.id) !== i.orden).map(i => supabase.from("presupuesto_items").update({ orden: i.orden }).eq("id", i.id)),
+      ]);
+      const sinOrden = guardados.find(r => r?.error);
+      const crono = hechos.length ? await renombrarEnElCronograma(pid, hechos) : null;
+      if (fallo) alert(`No se pudieron cambiar todos los capítulos: ${fallo.error.message}\n\nLos que faltan siguen como estaban. Volvé a intentarlo.`);
+      else if (sinOrden) alert("No se pudo guardar el orden: " + sinOrden.error.message);
+      else if (crono) alert("Los nombres se cambiaron, pero el cronograma de este presupuesto no se pudo poner al día: " + crono.message);
+      return !fallo && !sinOrden;
+    } finally { titulosEnCurso.current = false; }
+  }
+
+  // «Deshacer» de un cambio de títulos. Vale mientras la lista siga como la
+  // dejó ese cambio: si después se tocó otra cosa, deshacer pisaría eso.
+  const deshacerTitulos = (antes, plan, pid) => async () => {
+    const ahora = capsRef.current.map(c => c.nombre);
+    if (pidCargado.current !== pid || ahora.length !== plan.orden.length || ahora.some((n, i) => n !== plan.orden[i])) {
+      avisarAbajo("Ya cambió algo más: no se puede deshacer."); return;
+    }
+    if (await aplicarTitulos(planInverso(antes, plan), pid)) avisarAbajo("Quedó como estaba.");
+  };
+
+  /**
+   * Cambiarle el nombre a un título, ponérselo a los capítulos que no tienen
+   * (los de «Otros»), o quitarlo (`nuevo` vacío: los capítulos quedan).
+   * `suyos` son los capítulos que la banda tiene debajo.
+   */
+  async function renombrarTitulo(suyos, nuevo, lugar) {
+    const pid = presupuestoActivo?.id, antes = capitulosActivos.map(c => c.nombre);
+    const plan = cambiarTitulo(antes, suyos, nuevo);
+    if (plan.error) { setAvisoTitulo({ pid, donde: lugar, texto: plan.error }); return false; }
+    setAvisoTitulo(null);
+    if (!plan.renombres.length) return true;
+    if (!(await aplicarTitulos(plan, pid))) return false;
+    const de = bloqueDe(suyos[0]), a = bloqueDe(plan.renombres[0][1]), n = plan.renombres.length;
+    avisarAbajo(
+      !a ? `Se quitó el título «${de}»: ${n === 1 ? "su capítulo sigue ahí" : `sus ${n} capítulos siguen ahí`}, sin título.`
+        : !de ? `«${a}» es ahora el título de ${n === 1 ? "1 capítulo" : `${n} capítulos`}.`
+        : titulosDe(antes).includes(a) ? `Los capítulos de «${de}» pasaron al título «${a}».`
+        : `El título «${de}» ahora es «${a}».`,
+      deshacerTitulos(antes, plan, pid));
+    return true;
+  }
+
+  /** Cambiarle el nombre a un capítulo. Lo que se escribe es su nombre solo: el título se le conserva. */
+  async function renombrarCapitulo(viejo, nuevo) {
+    const pid = presupuestoActivo?.id;
+    const plan = cambiarNombre(capitulosActivos.map(c => c.nombre), viejo, nuevo);
+    if (plan.error) { setAvisoTitulo({ pid, donde: `capitulo:${viejo}`, texto: plan.error }); return false; }
+    setAvisoTitulo(null);
+    return plan.renombres.length ? aplicarTitulos(plan, pid) : true;
+  }
+
+  /**
+   * Pasar capítulos —los marcados en el resumen— a otro título, a uno nuevo o
+   * dejarlos sin título (""). Devuelve el texto de lo que no se pudo, o null.
+   */
+  async function pasarCapitulosATitulo(marcados, titulo) {
+    const pid = presupuestoActivo?.id, antes = capitulosActivos.map(c => c.nombre);
+    const plan = pasarATitulo(antes, marcados, titulo);
+    if (plan.error) return plan.error;
+    if (!plan.renombres.length || !(await aplicarTitulos(plan, pid))) return null;
+    const n = plan.renombres.length, a = bloqueDe(plan.renombres[0][1]);
+    avisarAbajo(a ? `${n === 1 ? "1 capítulo pasó" : `${n} capítulos pasaron`} al título «${a}».`
+      : `${n === 1 ? "1 capítulo quedó" : `${n} capítulos quedaron`} sin título.`, deshacerTitulos(antes, plan, pid));
+    return null;
+  }
   // ── TRAER DE OTRO PRESUPUESTO ──
   //
   // Un presupuesto nuevo casi nunca empieza de cero: la carpintería de la obra
@@ -2228,9 +2422,18 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   después de todos los capítulos, y en uno de diecinueve hay que
                   bajar media pantalla para encontrarlo. */}
               {!soloEsteP&&(
-                <button onClick={()=>{setShowAddCap(true);fetchCapitulosDB();setTimeout(()=>document.getElementById("agregar-capitulo")?.scrollIntoView({behavior:"smooth",block:"center"}),60);}}
+                <button onClick={()=>abrirAgregarCapitulo()}
                   style={{background:"var(--brand-soft)",border:"1px solid var(--border)",borderRadius:8,padding:"7px 12px",fontSize:12,fontWeight:600,color:"var(--brand)",cursor:"pointer",fontFamily:"var(--font)",whiteSpace:"nowrap"}}>
                   + Capítulo
+                </button>
+              )}
+              {/* Un título general nuevo. Nace con su primer capítulo: un título
+                  existe mientras tenga alguno. */}
+              {!soloEsteP&&(
+                <button className="agregar-titulo" onClick={()=>abrirAgregarCapitulo(TITULO_NUEVO)}
+                  title="Crear un título general nuevo, con su primer capítulo"
+                  style={{background:"#fff",border:"1px solid var(--border)",borderRadius:8,padding:"7px 12px",fontSize:12,fontWeight:600,color:"var(--brand)",cursor:"pointer",fontFamily:"var(--font)",whiteSpace:"nowrap"}}>
+                  + Título
                 </button>
               )}
             </div>
@@ -2301,7 +2504,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           {capitulosActivos.length>1&&!buscaArmar&&(
             <ResumenCapitulos capitulos={capitulosActivos} items={items}
               editable={puedeEditar&&!bloqueado} onUbicar={ubicarCapitulo} onReordenar={reordenarCapitulos}
-              onSoltarCapitulo={(p,despuesDe)=>traerCapitulo(p.nombre,p.rubros,despuesDe)}/>
+              onSoltarCapitulo={(p,despuesDe)=>traerCapitulo(p.nombre,p.rubros,despuesDe)} onPasarATitulo={pasarCapitulosATitulo}/>
           )}
 
           {/* LOS MARCADOS, SIEMPRE A LA VISTA. En un presupuesto de ciento
@@ -2358,18 +2561,52 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             const hojaAca = abreHoja ? tramoDe(capsEd, capIdx) : null;
             const ordenHojas = abreHoja ? hojasEnOrden(capitulosActivos.map(c=>c.nombre)) : [];
             const jHoja = ordenHojas.indexOf(bloqueDe(cap.nombre));
+            // Con títulos, un capítulo sube y baja dentro del suyo: el tope es
+            // el borde de su título, no el de la lista. A otro título se lo
+            // pasa desde el resumen, con «Pasar al título…».
+            const topeArriba = capIdx===0 || (!!hojasEd && bloqueDe(capitulosActivos[capIdx-1].nombre)!==bloqueDe(cap.nombre));
+            const topeAbajo = capIdx===capitulosActivos.length-1 || (!!hojasEd && bloqueDe(capitulosActivos[capIdx+1].nombre)!==bloqueDe(cap.nombre));
             const banda = abreHoja && hojaAca && (
               <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",margin:capIdx===0?"0 0 8px":"18px 0 8px",padding:"10px 14px",
                 background:"var(--brand)",color:"#fff",borderRadius:10}}>
                 {puedeEditar&&!bloqueado&&(
                   <span style={{display:"flex",flexDirection:"column",gap:1}}>
-                    <button disabled={jHoja<=0} onClick={()=>reordenarCapitulos(moverHoja(capitulosActivos.map(c=>c.nombre),bloqueDe(cap.nombre),-1))} title="Subir la hoja entera"
+                    <button disabled={jHoja<=0} onClick={()=>reordenarCapitulos(moverHoja(capitulosActivos.map(c=>c.nombre),bloqueDe(cap.nombre),-1))} title="Subir el título entero"
                       style={{background:"none",border:"none",padding:0,lineHeight:1,fontSize:10,color:jHoja<=0?"rgba(255,255,255,.35)":"#fff",cursor:jHoja<=0?"default":"pointer"}}>▲</button>
-                    <button disabled={jHoja>=ordenHojas.length-1} onClick={()=>reordenarCapitulos(moverHoja(capitulosActivos.map(c=>c.nombre),bloqueDe(cap.nombre),1))} title="Bajar la hoja entera"
+                    <button disabled={jHoja>=ordenHojas.length-1} onClick={()=>reordenarCapitulos(moverHoja(capitulosActivos.map(c=>c.nombre),bloqueDe(cap.nombre),1))} title="Bajar el título entero"
                       style={{background:"none",border:"none",padding:0,lineHeight:1,fontSize:10,color:jHoja>=ordenHojas.length-1?"rgba(255,255,255,.35)":"#fff",cursor:jHoja>=ordenHojas.length-1?"default":"pointer"}}>▼</button>
                   </span>
                 )}
-                <span style={{fontSize:14,fontWeight:800,letterSpacing:.4,flex:1,minWidth:0}}>{hojaAca.nombre}</span>
+                {/* EL TÍTULO GENERAL se cambia acá mismo (presupuestos/titulos.js).
+                    Los capítulos sin título se ven como «Otros»: escribirles
+                    uno se lo pone a todos los de esta banda. */}
+                {puedeEditar&&!bloqueado?(
+                  <input className="titulo-general" key={bloqueDe(cap.nombre)} defaultValue={bloqueDe(cap.nombre)}
+                    placeholder="Otros (sin título): escribí uno"
+                    aria-label={bloqueDe(cap.nombre)?"Nombre del título general":"Título para los capítulos que no tienen"}
+                    title={bloqueDe(cap.nombre)?"Cambiarle el nombre a este título general":"Estos capítulos no tienen título: escribí uno y queda para todos"}
+                    onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){e.currentTarget.value=bloqueDe(cap.nombre);e.currentTarget.blur();}}}
+                    onBlur={async e=>{
+                      const campo=e.currentTarget, antes=bloqueDe(cap.nombre), v=campo.value.trim();
+                      // Vacío no lo quita: para eso está «Quitar título».
+                      if(!v||v===antes){campo.value=antes;return;}
+                      if(!(await renombrarTitulo(hojaAca.capitulos,v,`titulo:${cap.nombre}`))) campo.value=antes;
+                    }}
+                    style={{flex:"1 1 180px",minWidth:0,background:"transparent",border:"none",borderBottom:"1.5px dashed rgba(255,255,255,.45)",outline:"none",color:"#fff",fontSize:14,fontWeight:800,letterSpacing:.4,fontFamily:"var(--font)",padding:"1px 0"}}/>
+                ):(
+                  <span style={{fontSize:14,fontWeight:800,letterSpacing:.4,flex:1,minWidth:0}}>{hojaAca.nombre}</span>
+                )}
+                {puedeEditar&&!bloqueado&&(
+                  <button className="capitulo-en-titulo" onClick={()=>abrirAgregarCapitulo(bloqueDe(cap.nombre))}
+                    title={bloqueDe(cap.nombre)?`Agregar un capítulo a «${bloqueDe(cap.nombre)}»`:"Agregar un capítulo sin título"}
+                    style={{background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.45)",borderRadius:6,padding:"3px 9px",color:"#fff",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"var(--font)",whiteSpace:"nowrap"}}>+ Capítulo</button>
+                )}
+                {puedeEditar&&!bloqueado&&bloqueDe(cap.nombre)&&(
+                  <button className="quitar-titulo" onClick={()=>renombrarTitulo(hojaAca.capitulos,"",`titulo:${cap.nombre}`)}
+                    title="Quitar este título: sus capítulos quedan, sin título"
+                    style={{background:"none",border:"1px solid rgba(255,255,255,.3)",borderRadius:6,padding:"3px 9px",color:"rgba(255,255,255,.85)",fontSize:11.5,cursor:"pointer",fontFamily:"var(--font)",whiteSpace:"nowrap"}}>Quitar título</button>
+                )}
+                {cartelDeTitulo(`titulo:${cap.nombre}`)}
                 <span style={{fontSize:11.5,opacity:.8}}>{hojaAca.capitulos.length} capítulos</span>
                 <span style={{fontSize:14,fontWeight:700}}>${fmt(hojaAca.subtotal)}</span>
               </div>
@@ -2410,33 +2647,34 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   <div style={{display:"flex",alignItems:"center",gap:8,flex:"1 1 320px",minWidth:0}}>
                     {/* Orden buttons */}
                     <div style={{display:"flex",flexDirection:"column",gap:1}}>
-                      <button onClick={()=>moverCapitulo(cap.nombre,-1)} disabled={capIdx===0}
-                        style={{background:"none",border:"none",color:capIdx===0?"var(--border)":"var(--muted)",cursor:capIdx===0?"default":"pointer",fontSize:10,padding:"0 2px",lineHeight:1}}>▲</button>
-                      <button onClick={()=>moverCapitulo(cap.nombre,1)} disabled={capIdx===capitulosActivos.length-1}
-                        style={{background:"none",border:"none",color:capIdx===capitulosActivos.length-1?"var(--border)":"var(--muted)",cursor:capIdx===capitulosActivos.length-1?"default":"pointer",fontSize:10,padding:"0 2px",lineHeight:1}}>▼</button>
+                      <button onClick={()=>moverCapitulo(cap.nombre,-1)} disabled={topeArriba}
+                        style={{background:"none",border:"none",color:topeArriba?"var(--border)":"var(--muted)",cursor:topeArriba?"default":"pointer",fontSize:10,padding:"0 2px",lineHeight:1}}>▲</button>
+                      <button onClick={()=>moverCapitulo(cap.nombre,1)} disabled={topeAbajo}
+                        style={{background:"none",border:"none",color:topeAbajo?"var(--border)":"var(--muted)",cursor:topeAbajo?"default":"pointer",fontSize:10,padding:"0 2px",lineHeight:1}}>▼</button>
                     </div>
                     <span style={{fontSize:12,fontWeight:700,color:"var(--brand)",marginRight:2}}>{cap.orden}.</span>
+                    {buscaArmar&&bloqueDe(cap.nombre)&&(
+                      <span className="titulo-del-capitulo" style={{fontSize:11.5,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"40%"}}>{bloqueDe(cap.nombre)} ·</span>
+                    )}
                     <input
-                      defaultValue={cap.nombre}
+                      // Su nombre solo: el título ya está en la banda de arriba, y se
+                      // le conserva al cambiarlo (presupuestos/titulos.js).
+                      defaultValue={sinTitulo(cap.nombre)}
+                      onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){e.currentTarget.value=sinTitulo(cap.nombre);e.currentTarget.blur();}}}
                       onBlur={async e=>{
-                        const nuevoNombre=e.target.value.trim();
-                        if(!nuevoNombre||nuevoNombre===cap.nombre) return;
-                        // Update items with old capitulo name
-                        await supabase.from("presupuesto_items").update({capitulo:nuevoNombre}).eq("presupuesto_id",presupuestoActivo.id).eq("capitulo",cap.nombre);
-                        const renombrada = capitulosActivos.map(c=>c.nombre===cap.nombre?{...c,nombre:nuevoNombre}:c);
-                        setCapitulosActivos(renombrada);
-                        setItems(prev=>prev.map(i=>i.capitulo===cap.nombre?{...i,capitulo:nuevoNombre}:i));
-                        // Y en la lista guardada. Sin esto quedaba con el
-                        // nombre viejo: al volver a abrir, el capítulo
-                        // renombrado no se reconocía, aparecía al final como
-                        // si fuera nuevo, y el nombre viejo seguía ahí como un
-                        // capítulo fantasma sin rubros.
-                        await guardarCapitulos(renombrada);
+                        const campo=e.currentTarget, antes=sinTitulo(cap.nombre), v=campo.value.trim();
+                        if(!v||v===antes){campo.value=antes;return;}
+                        // Cambia el nombre en sus rubros, en la lista guardada —si
+                        // no, al volver a abrir el capítulo aparecía al final como
+                        // nuevo y el nombre viejo seguía ahí, vacío— y en el
+                        // cronograma. Uno repetido no entra: se dice abajo.
+                        if(!(await renombrarCapitulo(cap.nombre,v))) campo.value=antes;
                       }}
                       title={cap.nombre}
                       style={{fontSize:13,fontWeight:700,color:"var(--brand)",background:"transparent",border:"none",borderBottom:"1.5px dashed var(--border)",outline:"none",flex:1,minWidth:0,width:"100%",fontFamily:"var(--font)"}}
                     />
                   </div>
+                  {cartelDeTitulo(`capitulo:${cap.nombre}`)}
                   <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0,marginLeft:"auto"}}>
                     {capEnCero>0&&(
                       <span className="capitulo-con-ceros" title={`${capEnCero} ${capEnCero===1?"rubro":"rubros"} con la cantidad o el precio en 0`}
@@ -2870,11 +3108,31 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           {/* Agregar capítulo */}
           <div id="agregar-capitulo" style={{marginBottom:16}}>
             {!showAddCap?(
-              <button onClick={()=>{setShowAddCap(true);fetchCapitulosDB();}} style={{width:"100%",background:"#fff",border:"1.5px dashed var(--border)",borderRadius:10,padding:"10px",color:"var(--muted)",fontSize:13,cursor:"pointer"}}>
+              <button onClick={()=>abrirAgregarCapitulo()} style={{width:"100%",background:"#fff",border:"1.5px dashed var(--border)",borderRadius:10,padding:"10px",color:"var(--muted)",fontSize:13,cursor:"pointer"}}>
                 + Agregar capítulo
               </button>
             ):(
               <div style={{background:"#fff",border:"1.5px solid var(--brand)",borderRadius:10,padding:14}}>
+                {/* EN QUÉ TÍTULO GENERAL NACE. Sale si el presupuesto tiene títulos o
+                    si se está creando uno: sin títulos, el cuadro es el de siempre. */}
+                {(titulosQueHay.length>0||tituloElegido===TITULO_NUEVO)&&(
+                  <div className="titulo-del-capitulo-nuevo" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:10}}>
+                    <span style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)"}}>Título general:</span>
+                    <select value={tituloElegido} onChange={e=>{setTituloDelNuevo(e.target.value);setAvisoTitulo(null);}}
+                      aria-label="Título general del capítulo nuevo" style={{...iS,width:"auto",flex:"0 1 260px"}}>
+                      {titulosQueHay.map(t=><option key={t} value={t}>{t}</option>)}
+                      <option value="">Sin título (Otros)</option>
+                      <option value={TITULO_NUEVO}>+ Título nuevo…</option>
+                    </select>
+                    {tituloElegido===TITULO_NUEVO&&(
+                      <input className="titulo-nuevo" autoFocus value={tituloEscrito} onChange={e=>setTituloEscrito(e.target.value)}
+                        placeholder="Nombre del título nuevo (ej: Obras exteriores)" style={{...iS,width:"auto",flex:"1 1 220px"}}/>
+                    )}
+                    {tituloElegido===TITULO_NUEVO&&(
+                      <span style={{flex:"1 1 100%",fontSize:11.5,color:"var(--muted)"}}>Un título nace con su primer capítulo: elegilo o escribilo acá abajo.</span>
+                    )}
+                  </div>
+                )}
                 <div style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",marginBottom:8}}>Selecciona de la base de datos o escribe uno nuevo:</div>
                 <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:12,maxHeight:120,overflowY:"auto"}}>
                   {capitulosDB.filter(c=>!capitulosActivos.find(ca=>ca.nombre===c)).map(c=>(
@@ -2892,8 +3150,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     placeholder="O escribe capítulo nuevo (ej: Piscina, Generador...)" style={{...iS,flex:1}}/>
                   <button onClick={()=>agregarCapitulo(nuevoCapitulo)} disabled={!nuevoCapitulo.trim()}
                     style={{background:nuevoCapitulo.trim()?"var(--brand)":"var(--neutral-soft)",border:"none",borderRadius:8,padding:"9px 14px",color:nuevoCapitulo.trim()?"#fff":"var(--muted)",fontSize:12,fontWeight:600,cursor:nuevoCapitulo.trim()?"pointer":"default",whiteSpace:"nowrap"}}>Agregar</button>
-                  <button onClick={()=>{setShowAddCap(false);setNuevoCapitulo("");}} style={{background:"var(--neutral-soft)",border:"none",borderRadius:8,padding:"9px 10px",color:"var(--ink-soft)",fontSize:12,cursor:"pointer"}}>×</button>
+                  <button onClick={()=>{setShowAddCap(false);setNuevoCapitulo("");setTituloDelNuevo(null);setTituloEscrito("");setAvisoTitulo(null);}} style={{background:"var(--neutral-soft)",border:"none",borderRadius:8,padding:"9px 10px",color:"var(--ink-soft)",fontSize:12,cursor:"pointer"}}>×</button>
                 </div>
+                {avisoDe("nuevo")&&<div style={{display:"flex",marginTop:8}}>{cartelDeTitulo("nuevo")}</div>}
               </div>
             )}
           </div>
@@ -3281,13 +3540,16 @@ function NoSeCotizan({ items, onMotivo, onQuitar, onPrecioCero }) {
   );
 }
 
+// Lo que se elige en una lista de títulos cuando no es ninguno de los que hay.
+const TITULO_NUEVO = "__titulo_nuevo__";
+const SIN_TITULO = "__sin_titulo__";
 // EL RESUMEN DE LOS CAPÍTULOS, ARRIBA DEL DETALLE.
 //
 // Es lo primero que se mira de un presupuesto: cuánto es cada capítulo y cuánto
 // pesa. Con extras, lo pedido y lo extra por separado. Tocar un capítulo lleva
 // hasta él, que en un presupuesto de quince capítulos es medio minuto de
 // scroll. Se puede plegar y queda así para la próxima.
-function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReordenar, onSoltarCapitulo }) {
+function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReordenar, onSoltarCapitulo, onPasarATitulo }) {
   // Arrastrar una fila la cambia de lugar; soltar un capítulo traído de otro
   // presupuesto lo pone después de la fila donde se suelta.
   const [arrastrada, setArrastrada] = useState(null);
@@ -3299,6 +3561,16 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
   const vigentes = marcados.filter(n => nombres.includes(n));
   const marcar = n => setMarcados(m => (m.includes(n) ? m.filter(x => x !== n) : [...m, n]));
   const mover = lista => onReordenar?.(lista);
+  // PASAR LOS MARCADOS A OTRO TÍTULO GENERAL (presupuestos/titulos.js), o a uno
+  // nuevo: `tituloNuevo` es lo que se va escribiendo, null si no se está creando.
+  const [tituloNuevo, setTituloNuevo] = useState(null);
+  const [errorTitulo, setErrorTitulo] = useState(null);
+  const titulos = titulosDe(nombres).filter(Boolean);
+  const pasar = async titulo => {
+    const error = await onPasarATitulo?.(vigentes, titulo);
+    setErrorTitulo(error || null);
+    if (!error) setTituloNuevo(null);
+  };
   const [abierto, setAbierto] = useState(() => { try { return localStorage.getItem("foreman_resumen_caps") !== "0"; } catch { return true; } });
   const alternar = () => setAbierto(a => { try { localStorage.setItem("foreman_resumen_caps", a ? "0" : "1"); } catch {} return !a; });
   const fmt = v => (Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -3327,15 +3599,40 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
             <strong>{vigentes.length}</strong> {vigentes.length === 1 ? "capítulo marcado" : "capítulos marcados"} — se mueven juntos
           </span>
           {[
-            // Con hojas, cada capítulo se mueve dentro de la suya.
-            [hojas ? "⤒ Al principio de su hoja" : "⤒ Al principio", () => mover(hojas ? llevarEnSuHoja(nombres, vigentes, "inicio") : llevarMarcados(nombres, vigentes, nombres.find(n => !vigentes.includes(n)) ?? null))],
+            // Con títulos, cada capítulo se mueve dentro del suyo.
+            [hojas ? "⤒ Al principio de su título" : "⤒ Al principio", () => mover(hojas ? llevarEnSuHoja(nombres, vigentes, "inicio") : llevarMarcados(nombres, vigentes, nombres.find(n => !vigentes.includes(n)) ?? null))],
             ["▲ Subir", () => mover(hojas ? correrEnSuHoja(nombres, vigentes, -1) : correrMarcados(nombres, vigentes, -1))],
             ["▼ Bajar", () => mover(hojas ? correrEnSuHoja(nombres, vigentes, 1) : correrMarcados(nombres, vigentes, 1))],
-            [hojas ? "⤓ Al final de su hoja" : "⤓ Al final", () => mover(hojas ? llevarEnSuHoja(nombres, vigentes, "final") : llevarMarcados(nombres, vigentes, null))],
+            [hojas ? "⤓ Al final de su título" : "⤓ Al final", () => mover(hojas ? llevarEnSuHoja(nombres, vigentes, "final") : llevarMarcados(nombres, vigentes, null))],
           ].map(([t, fn]) => (
             <button key={t} onClick={fn} style={{ background: "#fff", border: "1px solid var(--brand)", borderRadius: 6, padding: "3px 9px", color: "var(--brand)", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font)" }}>{t}</button>
           ))}
+          {/* A OTRO TÍTULO, o a uno nuevo: así se arma un título con capítulos
+              que ya están, y así nace el primero de un presupuesto sin títulos. */}
+          {onPasarATitulo && (tituloNuevo === null ? (
+            <select className="pasar-a-titulo" value="" aria-label="Pasar los capítulos marcados a un título general"
+              onChange={e => { const v = e.target.value; setErrorTitulo(null); if (v === TITULO_NUEVO) setTituloNuevo(""); else pasar(v === SIN_TITULO ? "" : v); }}
+              style={{ background: "#fff", border: "1px solid var(--brand)", borderRadius: 6, padding: "3px 6px", color: "var(--brand)", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font)", maxWidth: 220 }}>
+              <option value="" disabled>Pasar al título…</option>
+              {titulos.map(t => <option key={t} value={t}>{t}</option>)}
+              {titulos.length > 0 && <option value={SIN_TITULO}>Sin título (Otros)</option>}
+              <option value={TITULO_NUEVO}>+ Título nuevo…</option>
+            </select>
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+              <input className="titulo-nuevo-de-marcados" autoFocus value={tituloNuevo} onChange={e => setTituloNuevo(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter" && tituloNuevo.trim()) pasar(tituloNuevo); if (e.key === "Escape") { setTituloNuevo(null); setErrorTitulo(null); } }}
+                placeholder="Nombre del título nuevo" aria-label="Nombre del título nuevo"
+                style={{ background: "#fff", border: "1px solid var(--brand)", borderRadius: 6, padding: "3px 8px", color: "var(--ink)", fontSize: 12, fontFamily: "var(--font)", outline: "none", width: 190 }} />
+              <button onClick={() => pasar(tituloNuevo)} disabled={!tituloNuevo.trim()}
+                style={{ background: tituloNuevo.trim() ? "var(--brand)" : "var(--neutral-soft)", border: "none", borderRadius: 6, padding: "4px 10px", color: tituloNuevo.trim() ? "#fff" : "var(--muted)", fontSize: 11.5, fontWeight: 600, cursor: tituloNuevo.trim() ? "pointer" : "default", fontFamily: "var(--font)" }}>Pasar</button>
+              <button onClick={() => { setTituloNuevo(null); setErrorTitulo(null); }} style={{ background: "none", border: "none", color: "var(--muted)", fontSize: 11.5, cursor: "pointer", fontFamily: "var(--font)" }}>cancelar</button>
+            </span>
+          ))}
           <button onClick={() => setMarcados([])} style={{ background: "none", border: "none", color: "var(--muted)", fontSize: 11.5, cursor: "pointer", fontFamily: "var(--font)" }}>desmarcar</button>
+          {errorTitulo && (
+            <div role="alert" className="aviso-de-titulo" style={{ flex: "1 1 100%", background: "#fff", border: "1px solid var(--danger-border)", borderRadius: 7, padding: "6px 10px", fontSize: 12, fontWeight: 600, color: "var(--danger)" }}>{errorTitulo}</div>
+          )}
         </div>
       )}
       {abierto && (
@@ -3363,9 +3660,9 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                         const orden = hojasEnOrden(nombres), clave = bloqueDe(f.nombre), j = orden.indexOf(clave);
                         return (
                           <td style={{ ...td, textAlign: "left", padding: "3px 4px", borderBottom: "1px solid var(--border)" }}>
-                            <button disabled={j <= 0} onClick={() => mover(moverHoja(nombres, clave, -1))} title="Subir la hoja entera"
+                            <button disabled={j <= 0} onClick={() => mover(moverHoja(nombres, clave, -1))} title="Subir el título entero"
                               style={{ background: "none", border: "none", padding: "0 3px", cursor: j <= 0 ? "default" : "pointer", color: j <= 0 ? "var(--border)" : "var(--brand)", fontSize: 11, fontWeight: 700 }}>▲</button>
-                            <button disabled={j >= orden.length - 1} onClick={() => mover(moverHoja(nombres, clave, 1))} title="Bajar la hoja entera"
+                            <button disabled={j >= orden.length - 1} onClick={() => mover(moverHoja(nombres, clave, 1))} title="Bajar el título entero"
                               style={{ background: "none", border: "none", padding: "0 3px", cursor: j >= orden.length - 1 ? "default" : "pointer", color: j >= orden.length - 1 ? "var(--border)" : "var(--brand)", fontSize: 11, fontWeight: 700 }}>▼</button>
                           </td>
                         );
