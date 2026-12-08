@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, Fragment } from "react";
-import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
+import { esNoCotiza, motivoNoCotiza, porBloques, tramoDe, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
 import FijarPrecios from "./presupuestos/FijarPrecios";
 import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
@@ -2556,7 +2556,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             </div>
           )}
           {capitulosActivos.length>1&&!buscaArmar&&(
-            <ResumenCapitulos capitulos={capitulosActivos} items={items}
+            <ResumenCapitulos capitulos={capitulosActivos} items={items} iva={ivaRubros}
               editable={puedeEditar&&!bloqueado} onUbicar={ubicarCapitulo} onReordenar={reordenarCapitulos}
               onSoltarCapitulo={(p,despuesDe)=>traerCapitulo(p.nombre,p.rubros,despuesDe)}/>
           )}
@@ -2616,9 +2616,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           {capitulosActivos.map((cap,capIdx)=>{
             // LA HOJA DEL EXCEL, como una sección del presupuesto: su banda va
             // antes de su primer capítulo, con lo que suma y para moverla entera.
-            const hojasEd = porBloques(capitulosActivos.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) })));
+            const capsEd = capitulosActivos.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) }));
+            const hojasEd = porBloques(capsEd);
             const abreHoja = hojasEd && !buscaArmar && (capIdx===0 || bloqueDe(capitulosActivos[capIdx-1].nombre)!==bloqueDe(cap.nombre));
-            const hojaAca = abreHoja ? hojasEd.find(h=>h.nombre===(bloqueDe(cap.nombre)||"Otros")) : null;
+            // La banda dice lo que suman los capítulos que tiene debajo: su tramo (estructura.js).
+            const hojaAca = abreHoja ? tramoDe(capsEd, capIdx) : null;
             const ordenHojas = abreHoja ? hojasEnOrden(capitulosActivos.map(c=>c.nombre)) : [];
             const jHoja = ordenHojas.indexOf(bloqueDe(cap.nombre));
             const banda = abreHoja && hojaAca && (
@@ -2634,7 +2636,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                 )}
                 <span style={{fontSize:14,fontWeight:800,letterSpacing:.4,flex:1,minWidth:0}}>{hojaAca.nombre}</span>
                 <span style={{fontSize:11.5,opacity:.8}}>{hojaAca.capitulos.length} capítulos</span>
-                <span style={{fontSize:14,fontWeight:700}}>${fmt(hojaAca.subtotal)}</span>
+                <span className="hoja-total" style={{fontSize:14,fontWeight:700}}>${fmt(ivaRubros?ivaRubros.suma(items.filter(i=>hojaAca.capitulos.includes(i.capitulo))).conIva:hojaAca.subtotal)}{ivaRubros&&<span style={{fontSize:10.5,fontWeight:400,opacity:.8}}> con IVA</span>}</span>
               </div>
             );
             // Lo pedido primero y los extras al final, como sale impreso. Con
@@ -2715,11 +2717,12 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                         <span style={{width:7,height:7,borderRadius:"50%",background:"var(--danger)"}}/>{capEnCero} {capEnCero===1?"rubro":"rubros"} en 0
                       </span>
                     )}
-                    {capTotal>0&&<span style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(capTotal)}</span>}
-                    {/* Con el IVA en cada rubro, el capítulo también dice lo suyo con IVA. */}
+                    {/* CON EL IVA EN CADA RUBRO, EL TOTAL DEL CAPÍTULO ES CON IVA (Hernán,
+                        7/12/2026: «los valores totales y de resumen deben tener IVA»). */}
+                    {capTotal>0&&!ivaRubros&&<span style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(capTotal)}</span>}
                     {ivaRubros&&capTotal>0&&(
-                      <span className="capitulo-con-iva" title="Lo que suma el capítulo con el IVA de sus rubros"
-                        style={{fontSize:11,color:"var(--muted)",whiteSpace:"nowrap"}}>con IVA ${fmt(ivaRubros.suma(todosDelCap).conIva)}</span>
+                      <span className="capitulo-con-iva" title="Lo que suma el capítulo, con el IVA de sus rubros"
+                        style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(ivaRubros.suma(todosDelCap).conIva)}<span style={{fontSize:10.5,fontWeight:400,color:"var(--muted)"}}> con IVA</span></span>
                     )}
                     {/* Cuánto pesa el capítulo en el costo directo (sin honorarios ni IVA). */}
                     {capTotal>0&&costoDirecto>0&&(
@@ -3277,10 +3280,12 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           {items.length>0&&(
             <div style={{background:"#fff",border:"1px solid var(--border)",borderRadius:10,padding:16}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid var(--neutral-soft)",fontSize:13,color:"var(--ink-soft)"}}>
-                <span>Subtotal <span style={{fontSize:11,color:"var(--muted)"}}>· costo directo</span></span><span>${fmt(presupuestoActivo.subtotal)}</span>
+                {/* Con el IVA en cada rubro, al pie no se suma nada: cada línea ya lo trae. */}
+                <span>Subtotal <span style={{fontSize:11,color:"var(--muted)"}}>· {ivaRubros?"rubros con IVA":"costo directo"}</span></span><span className="subtotal-del-pie">${fmt(ivaRubros?ivaRubros.conIva:presupuestoActivo.subtotal)}</span>
               </div>
               <EditorHonorarios lista={lineasHonorarios(presupuestoActivo)} subtotal={presupuestoActivo.subtotal}
-                onCambiar={guardarHonorarios} onPasarACapitulo={honorariosACapitulo}/>
+                onCambiar={guardarHonorarios} onPasarACapitulo={honorariosACapitulo}
+                conIva={ivaRubros?{tasa:ivaRubros.tasa,lineas:ivaRubros.honorarios}:null}/>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid var(--neutral-soft)",fontSize:13,color:"var(--ink-soft)"}}>
                 <div style={{display:"flex",alignItems:"center",gap:6}}>
                   <span>IVA</span>
@@ -3298,7 +3303,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                       derecha no cambia con esto. */}
                   {selectorDeIva("pie")}
                 </div>
-                <span>${fmt(presupuestoActivo.iva_monto)}</span>
+                {ivaRubros
+                  ? <span className="iva-ya-incluido" style={{fontSize:11.5,color:"var(--muted)"}}>ya está en cada rubro</span>
+                  : <span>${fmt(presupuestoActivo.iva_monto)}</span>}
               </div>
               {avisoIva&&<div role="alert" style={{fontSize:11.5,color:"var(--danger)",padding:"4px 0"}}>{avisoIva}</div>}
               <div style={{display:"flex",justifyContent:"space-between",padding:"10px 0 0",fontSize:16,fontWeight:700,color:"var(--ink)"}}>
@@ -3318,9 +3325,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               {tieneEtapas(items)&&(
                 <div style={{marginTop:12,paddingTop:10,borderTop:"1px dashed var(--border)"}}>
                   <div style={{fontSize:10,fontWeight:700,letterSpacing:0.4,color:"var(--muted)",marginBottom:6}}>
-                    POR ETAPAS · costo directo
+                    POR ETAPAS · {ivaRubros?"con IVA":"costo directo"}
                   </div>
-                  {subtotalesPorEtapa(items).map(e=>(
+                  {subtotalesPorEtapa(items, ivaRubros?(i=>ivaRubros.de(i).conIva):undefined).map(e=>(
                     <div key={e.etapa} style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",
                       gap:10,padding:"3px 0",fontSize:12.5,
                       color:e.sinEtapa?"var(--warning)":"var(--ink)"}}>
@@ -3655,7 +3662,7 @@ function NoSeCotizan({ items, onMotivo, onQuitar, onPrecioCero }) {
 // pesa. Con extras, lo pedido y lo extra por separado. Tocar un capítulo lleva
 // hasta él, que en un presupuesto de quince capítulos es medio minuto de
 // scroll. Se puede plegar y queda así para la próxima.
-function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReordenar, onSoltarCapitulo }) {
+function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReordenar, onSoltarCapitulo, iva = null }) {
   // Arrastrar una fila la cambia de lugar; soltar un capítulo traído de otro
   // presupuesto lo pone después de la fila donde se suelta.
   const [arrastrada, setArrastrada] = useState(null);
@@ -3672,21 +3679,27 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
   const fmt = v => (Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const filas = [...capitulos].sort((a, b) => a.orden - b.orden).map(c => {
     const suyos = items.filter(i => i.capitulo === c.nombre);
-    const base = suyos.filter(i => !i.extra).reduce((s, i) => s + (Number(i.total) || 0), 0);
-    const extras = suyos.filter(i => i.extra).reduce((s, i) => s + (Number(i.total) || 0), 0);
-    // Sus subcapítulos, con el número y lo que suma cada uno (lo pedido).
-    return { ...c, base, extras, total: base + extras, rubros: suyos.length, subs: partesDelCapitulo(c.orden, c, suyos).subcapitulos };
+    // Con el IVA en cada rubro (`iva`), lo que suma cada capítulo se lee con IVA.
+    const suma = l => (iva ? iva.suma(l).conIva : l.reduce((s, i) => s + (Number(i.total) || 0), 0));
+    const base = suma(suyos.filter(i => !i.extra));
+    const extras = suma(suyos.filter(i => i.extra));
+    // Sus subcapítulos, con el número y lo que suma cada uno (lo pedido): con
+    // el IVA en cada rubro, también con IVA.
+    const subs = partesDelCapitulo(c.orden, c, suyos).subcapitulos
+      .map(s => (iva ? { ...s, subtotal: iva.suma(suyos.filter(i => !i.extra && subDe(i) === s.nombre)).conIva } : s));
+    return { ...c, base, extras, total: base + extras, rubros: suyos.length, subs };
   });
   const total = filas.reduce((s, f) => s + f.total, 0);
   const conX = filas.some(f => f.extras);
   // Las hojas del Excel original (si vino de varias): cuánto suma cada una.
-  const hojas = porBloques(filas.map(f => ({ nombre: f.nombre, subtotal: f.total, subtotalBase: f.base, subtotalExtras: f.extras })));
+  const capsDeHojas = filas.map(f => ({ nombre: f.nombre, subtotal: f.total, subtotalBase: f.base, subtotalExtras: f.extras }));
+  const hojas = porBloques(capsDeHojas);
   const th = { padding: "5px 8px", fontSize: 10, color: "var(--ink-soft)", fontWeight: 600, borderBottom: "1px solid var(--border)", textAlign: "right", whiteSpace: "nowrap" };
   const td = { padding: "5px 8px", fontSize: 12, textAlign: "right", whiteSpace: "nowrap", borderBottom: "1px solid var(--neutral-soft)" };
   return (
     <div style={{ marginBottom: 12, background: "#fff", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
       <button onClick={alternar} style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "9px 14px", background: "var(--bg)", border: "none", cursor: "pointer", fontFamily: "var(--font)" }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>Resumen de capítulos <span style={{ fontWeight: 400, color: "var(--muted)" }}>({filas.length})</span></span>
+        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>Resumen de capítulos <span style={{ fontWeight: 400, color: "var(--muted)" }}>({filas.length})</span>{iva && <span className="resumen-con-iva" style={{ fontWeight: 400, color: "var(--muted)", fontSize: 11 }}> · valores con IVA</span>}</span>
         <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>{!abierto && <strong>${fmt(total)} · </strong>}{abierto ? "ocultar ▴" : "ver ▾"}</span>
       </button>
       {abierto && editable && vigentes.length > 0 && (
@@ -3723,7 +3736,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                 <Fragment key={f.nombre}>
                 {/* La hoja del Excel original, con lo que suma, antes de sus capítulos. */}
                 {hojas && (k === 0 || bloqueDe(filas[k - 1].nombre) !== bloqueDe(f.nombre)) && (() => {
-                  const h = hojas.find(x => x.nombre === (bloqueDe(f.nombre) || "Otros"));
+                  const h = tramoDe(capsDeHojas, k);
                   return (
                     <tr style={{ background: "var(--bg)" }}>
                       {editable && (() => {
@@ -3822,7 +3835,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
               <tr>
                 {editable && <td style={{ ...td, borderBottom: "none" }} />}
                 <td style={{ ...td, borderBottom: "none" }} />
-                <td style={{ ...td, textAlign: "left", fontWeight: 700, borderBottom: "none" }}>TOTAL <span style={{ fontWeight: 400, color: "var(--muted)", fontSize: 11 }}>· costo directo, sin honorarios ni IVA</span></td>
+                <td style={{ ...td, textAlign: "left", fontWeight: 700, borderBottom: "none" }}>TOTAL <span style={{ fontWeight: 400, color: "var(--muted)", fontSize: 11 }}>· {iva ? "rubros con IVA, sin honorarios" : "costo directo, sin honorarios ni IVA"}</span></td>
                 {conX && <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(filas.reduce((s, f) => s + f.base, 0))}</td>}
                 {conX && <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(filas.reduce((s, f) => s + f.extras, 0))}</td>}
                 <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(total)}</td>

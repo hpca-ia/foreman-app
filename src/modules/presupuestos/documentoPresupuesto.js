@@ -40,7 +40,7 @@ import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
 // una prueba. Y había que poder probarla —se le escaparon la etapa y la nota
 // de cada rubro, y el PDF salió con la columna ETAPA en blanco sin que nada
 // avisara—.
-import { estructura, renglonesDe, noCotizados, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./estructura.js";
+import { estructura, renglonesDe, noCotizados, porBloques, tramoDe, bloqueDe, SEPARADOR_BLOQUE } from "./estructura.js";
 
 // El nombre del capítulo sin la hoja adelante, para mostrarlo debajo de su hoja.
 const sinHoja = (nombre, hojas) => (hojas && bloqueDe(nombre) ? nombre.slice(nombre.indexOf(SEPARADOR_BLOQUE) + SEPARADOR_BLOQUE.length) : nombre);
@@ -140,6 +140,21 @@ const muestraNota = (notasRubro, fuera) => r =>
 // va al final como siempre.
 const TITULOS_IVA = ["IVA", "Total con IVA"];
 
+// CON EL IVA EN CADA RUBRO, TODO TOTAL VA CON IVA Y AL PIE NO SE SUMA NADA
+// (Hernán, 7/12/2026: «los valores totales y de resumen deben tener IVA... no
+// la suma al final»). Esto arma lo que escriben el resumen y el cuadro de
+// totales: los capítulos, las hojas y los honorarios con su IVA adentro. Sin
+// el IVA en cada rubro devuelve lo de siempre.
+function conIvaAdentro(caps, tot, iva) {
+  if (!iva) return { adentro: false, caps, hojas: porBloques(caps), tot };
+  const de = rubros => iva.suma(rubros).conIva;
+  const con = caps.map(c => ({ ...c, subtotal: de(c.rubros), subtotalBase: de(c.rubros.filter(r => !r.extra)), subtotalExtras: de(c.rubros.filter(r => r.extra)) }));
+  return {
+    adentro: true, caps: con, hojas: porBloques(con),
+    tot: { ...tot, subtotal: iva.conIva, honorarios: iva.honorarios.map(h => ({ ...h, monto: h.conIva })), honorarios_monto: iva.honorariosConIva, iva: 0, total: iva.total },
+  };
+}
+
 function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas = null, iva = null) {
   const masIva = rubros => { const s = iva.suma(rubros); return [money(s.iva), money(s.conIva)]; };
   if (formato === "capitulos") {
@@ -170,7 +185,8 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
   // CADA HOJA DEL EXCEL, COMO UNA SECCIÓN: su nombre arriba de sus
   // capítulos y su subtotal abajo. Los capítulos van sin repetir la hoja.
   const deHoja = [], deSubHoja = [];
-  const hojaDe = c => hojas?.find(h => h.nombre === (bloqueDe(c.nombre) || "Otros"));
+  // Lo suyo es lo de su tramo: los capítulos que la hoja tiene debajo (estructura.js).
+  const hojaDe = c => (hojas ? tramoDe(caps, caps.indexOf(c)) : undefined);
   caps.forEach((c, k) => {
     if (hojas && (k === 0 || bloqueDe(caps[k - 1].nombre) !== bloqueDe(c.nombre))) {
       deHoja.push(filas.length);
@@ -252,6 +268,9 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   const nombreEmpresa = lineasMembrete[0] || "";
   const { base, version } = versionDe(presupuesto.nombre);
   const cotizar = formato === "cotizar";
+  // El IVA en cada rubro: solo si el documento lleva IVA y lleva precios.
+  const ivaRubros = ivaEnRubros && conIva && !cotizar ? ivaPorRubro(items, presupuesto) : null;
+  const V = conIvaAdentro(caps, tot, ivaRubros);
   const tituloDoc = titulo || FORMATOS[formato].titulo;
 
   // Texto con espacio entre letras, centrado o a la izquierda. jsPDF no suma
@@ -439,6 +458,9 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   // es a los capítulos, y el detalle se lee después para ver de dónde sale
   // cada número. Con extras, cada capítulo dice lo pedido y lo extra.
   if (resumen && !cotizar && formato !== "capitulos" && caps.length) {
+    // Con el IVA en cada rubro, el resumen dice lo de cada capítulo con IVA: acá
+    // adentro, `caps` y `hojasDoc` son los de conIvaAdentro.
+    const { caps, hojas: hojasDoc } = V;
     const conX = caps.some(c => c.hayExtras);
     if (y > H - 160) { doc.addPage(); y = 56; }
     doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(9.5); doc.setTextColor(...t.acento);
@@ -449,7 +471,7 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
     const cuerpo = [], deHoja = [];
     caps.forEach((c, k) => {
       if (hojasDoc && (k === 0 || bloqueDe(caps[k - 1].nombre) !== bloqueDe(c.nombre))) {
-        const h = hojasDoc.find(x => x.nombre === (bloqueDe(c.nombre) || "Otros"));
+        const h = tramoDe(caps, caps.indexOf(c));
         deHoja.push(cuerpo.length);
         cuerpo.push(conX
           ? ["", h.nombre.toUpperCase(), money(h.subtotalBase), h.subtotalExtras ? money(h.subtotalExtras) : "—", money(h.subtotal)]
@@ -465,7 +487,7 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
       : ["", "TOTAL", money(sum("subtotal"))]);
     autoTable(doc, {
       startY: y, margin: { left: M, right: M },
-      head: [conX ? ["N°", "Capítulo", "Presupuesto", "Extras", "Total"] : ["N°", "Capítulo", "Total"]],
+      head: [conX ? ["N°", "Capítulo", "Presupuesto", "Extras", V.adentro ? "Total con IVA" : "Total"] : ["N°", "Capítulo", V.adentro ? "Total con IVA" : "Total"]],
       body: cuerpo, theme: "plain",
       styles: { font: "helvetica", fontSize: 8.5, cellPadding: { top: 4, bottom: 4, left: 5, right: 5 }, textColor: t.texto,
         lineColor: t.linea, lineWidth: { bottom: 0.4 } },
@@ -492,8 +514,6 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   // ¿Este presupuesto se cobra por etapas? Lo dicen los rubros, no una opción:
   // si hay dos etapas puestas, el documento tiene que decirlo.
   const conEtapas = tieneEtapas(items);
-  // El IVA en cada rubro: solo si el documento lleva IVA y lleva precios.
-  const ivaRubros = ivaEnRubros && conIva && !cotizar ? ivaPorRubro(items, presupuesto) : null;
   const tb = tabla(caps, formato, muestraNota(notasRubro, new Set((notasFuera || []).map(String))), conEtapas, hojasDoc, ivaRubros);
   const soloCaps = formato === "capitulos";
   // CON LA COLUMNA DE ETAPA, TODO SE CORRE UNO. La descripción es la única que
@@ -617,12 +637,12 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   // leen en momentos distintos —uno para decidir qué se contrata ahora, el otro
   // para saber a cuánto se va la obra entera— y juntos en la misma columna se
   // confunden.
-  const porEtapa = conEtapas ? subtotalesPorEtapa(items) : [];
+  const porEtapa = conEtapas ? subtotalesPorEtapa(items, ivaRubros ? i => ivaRubros.de(i).conIva : undefined) : [];
   if (!cotizar && porEtapa.length > 1) {
     if (y > H - 150) { doc.addPage(); y = 56; }
     autoTable(doc, {
       startY: y, margin: { left: M, right: M },
-      head: [["POR ETAPAS", "Rubros", "Costo directo"]],
+      head: [["POR ETAPAS", "Rubros", ivaRubros ? "Con IVA" : "Costo directo"]],
       body: porEtapa.map(e => [e.etapa, String(e.rubros), money(e.total)]),
       theme: "plain",
       styles: { fontSize: 9, cellPadding: { top: 4, bottom: 4, left: 8, right: 8 }, textColor: t.texto },
@@ -641,6 +661,9 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
 
   // ── Totales, a la derecha ──
   if (!cotizar) {
+    // Con el IVA en cada rubro cada línea del cuadro ya lo trae, y al pie no se
+    // suma: acá adentro, `caps`, `tot` y `hojasDoc` son los de conIvaAdentro.
+    const { caps, tot, hojas: hojasDoc } = V;
     // Los extras suman aparte: se dice cuánto es lo pedido y cuánto lo extra
     // antes del subtotal, que es la suma de los dos.
     const extras = r2(caps.reduce((s, c) => s + (c.subtotalExtras || 0), 0));
@@ -650,7 +673,7 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
       ...(extras ? [["Presupuesto", money(r2(tot.subtotal - extras))], ["Extras", money(extras)]] : []),
       ["Subtotal", money(tot.subtotal)],
       ...tot.honorarios.map(h => [etiquetaHonorario(h), money(h.monto)]),
-      conIva && [`IVA (${cantidad(tot.iva_pct)} %)`, money(tot.iva)],
+      conIva && !V.adentro && [`IVA (${cantidad(tot.iva_pct)} %)`, money(tot.iva)],
       ["TOTAL", `$ ${money(tot.total)}`],
     ].filter(Boolean);
     // El cuadro de totales no se parte: el TOTAL solo en la hoja siguiente no
@@ -670,9 +693,10 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
       },
     });
     y = doc.lastAutoTable.finalY + 8;
-    if (!conIva) {
+    const notaDelIva = !conIva ? "Los valores no incluyen IVA." : V.adentro ? `Los valores incluyen IVA (${cantidad(tot.iva_pct)} %).` : "";
+    if (notaDelIva) {
       doc.setFont("helvetica", "italic"); doc.setFontSize(7.5); doc.setTextColor(...t.gris);
-      doc.text("Los valores no incluyen IVA.", W - M, y + 4, { align: "right" });
+      doc.text(notaDelIva, W - M, y + 4, { align: "right" });
       y += 10;
     }
     y += 16;
@@ -770,6 +794,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   // Lo que suman G y H para un grupo de celdas del total (F12 → G12, H12).
   const enG = celdas => celdas.map(x => x.replace("F", "G")).join("+");
   const enH = celdas => celdas.map(x => x.replace("F", "H")).join("+");
+  const V = conIvaAdentro(caps, tot, ivaRubros);
   const numero = (f, c) => { const x = ws.getCell(f, c); x.numFmt = "#,##0.00"; x.alignment = { horizontal: "right" }; };
   // Las notas de rubro que se dejan afuera de ESTE documento.
   const fuera = new Set((notasFuera || []).map(String));
@@ -849,12 +874,16 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
 
   // ── Resumen general: cuánto suma cada capítulo, antes del detalle ──
   if (resumen && !cotizar && !soloCapitulos && caps.length) {
+    // Con el IVA en cada rubro, el resumen dice lo de cada capítulo con IVA: acá
+    // adentro, `caps` y `hojasDoc` son los de conIvaAdentro.
+    const { caps, hojas: hojasDoc } = V;
     const conX = caps.some(c => c.hayExtras);
     ws.mergeCells(fila, 1, fila, 6);
     ws.getCell(fila, 1).value = "RESUMEN GENERAL";
     ws.getCell(fila, 1).font = fuente({ bold: true, color: { argb: PRIMARIO } });
     fila++;
-    const cols = conX ? ["N°", "Capítulo", "", "Presupuesto", "Extras", "Total"] : ["N°", "Capítulo", "", "", "", "Total"];
+    const tituloTotal = V.adentro ? "Total con IVA" : "Total";
+    const cols = conX ? ["N°", "Capítulo", "", "Presupuesto", "Extras", tituloTotal] : ["N°", "Capítulo", "", "", "", tituloTotal];
     const filaResumen = (valores, { cabeza = false, total = false } = {}) => {
       valores.forEach((v, i) => {
         const x = ws.getCell(fila, i + 1);
@@ -868,7 +897,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     filaResumen(cols, { cabeza: true });
     caps.forEach((c, k) => {
       if (hojasDoc && (k === 0 || bloqueDe(caps[k - 1].nombre) !== bloqueDe(c.nombre))) {
-        const h = hojasDoc.find(x => x.nombre === (bloqueDe(c.nombre) || "Otros"));
+        const h = tramoDe(caps, caps.indexOf(c));
         filaResumen(conX
           ? [null, h.nombre.toUpperCase(), null, h.subtotalBase, h.subtotalExtras || null, h.subtotal]
           : [null, h.nombre.toUpperCase(), null, null, null, h.subtotal], { total: true });
@@ -907,7 +936,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   caps.forEach((c, kCap) => {
     // LA HOJA DEL EXCEL ORIGINAL abre su sección.
     if (hojasDoc && !soloCapitulos && (kCap === 0 || bloqueDe(caps[kCap - 1].nombre) !== bloqueDe(c.nombre))) {
-      const h = hojasDoc.find(x => x.nombre === (bloqueDe(c.nombre) || "Otros"));
+      const h = tramoDe(caps, caps.indexOf(c));
       ws.mergeCells(fila, 1, fila, N);
       const x = ws.getCell(fila, 1);
       x.value = (h?.nombre || "").toUpperCase();
@@ -1043,7 +1072,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     });
     // Y la cierra con su subtotal: la suma de las celdas de sus capítulos.
     if (hojasDoc && !soloCapitulos && (kCap === caps.length - 1 || bloqueDe(caps[kCap + 1].nombre) !== bloqueDe(c.nombre))) {
-      const h = hojasDoc.find(x => x.nombre === (bloqueDe(c.nombre) || "Otros"));
+      const h = tramoDe(caps, caps.indexOf(c));
       const celdas = (h?.capitulos || []).flatMap(n => celdasDeCap.get(n) || []);
       ws.getCell(fila, 2).value = `SUBTOTAL ${(h?.nombre || "").toUpperCase()}`;
       ws.getCell(fila, 6).value = { formula: celdas.length ? celdas.join("+") : "0", result: cotizar ? 0 : (h?.subtotal || 0) };
@@ -1091,9 +1120,13 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
 
   // ── Totales: fórmulas, para que el Excel siga cuadrando si lo tocan ──
   fila++;
+  // Con el IVA en cada rubro el cuadro va debajo de la columna «Total con IVA»
+  // (la H), no de la del total sin IVA, y suma las celdas de esa columna.
+  const colT = V.adentro ? 8 : 6, letraT = V.adentro ? "H" : "F";
+  const enT = celdas => (V.adentro ? enH(celdas) : celdas.join("+"));
   const lineaTotal = (etiqueta, formula, result, { fuerte = false } = {}) => {
-    ws.mergeCells(fila, 3, fila, 5);
-    const e = ws.getCell(fila, 3), v = ws.getCell(fila, 6);
+    ws.mergeCells(fila, colT - 3, fila, colT - 1);
+    const e = ws.getCell(fila, colT - 3), v = ws.getCell(fila, colT);
     e.value = etiqueta;
     e.alignment = { horizontal: "right", vertical: "middle" };
     v.value = { formula, result };
@@ -1105,33 +1138,38 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
       [e, v].forEach(x => { if (t.totalFondo) x.fill = relleno(t.totalFondo); else x.border = { top: linea(PRIMARIO, "medium") }; });
       ws.getRow(fila).height = 22;
     }
-    return `F${fila++}`;
+    return `${letraT}${fila++}`;
   };
   // Lo que cuesta cada hoja del Excel original: la suma de sus capítulos.
   if (hojasDoc && !cotizar) {
-    hojasDoc.forEach(h => {
+    V.hojas.forEach(h => {
       const celdas = h.capitulos.flatMap(n => celdasDeCap.get(n) || []);
-      lineaTotal(h.nombre, celdas.length ? celdas.join("+") : "0", h.subtotal);
+      lineaTotal(h.nombre, celdas.length ? enT(celdas) : "0", h.subtotal);
     });
   }
   // Lo pedido y los extras, aparte, antes del subtotal que los suma.
   if (celdasExtras.length && !cotizar) {
-    const extras = r2(caps.reduce((s, c) => s + (c.subtotalExtras || 0), 0));
+    const extras = r2(V.caps.reduce((s, c) => s + (c.subtotalExtras || 0), 0));
     const base = celdasSubtotal.filter(x => !celdasExtras.includes(x));
-    lineaTotal("Presupuesto", base.length ? base.join("+") : "0", r2(tot.subtotal - extras));
-    lineaTotal("Extras", celdasExtras.join("+"), extras);
+    lineaTotal("Presupuesto", base.length ? enT(base) : "0", r2(V.tot.subtotal - extras));
+    lineaTotal("Extras", enT(celdasExtras), extras);
   }
-  const sub = lineaTotal("Subtotal", celdasSubtotal.length ? celdasSubtotal.join("+") : "0", cotizar ? 0 : tot.subtotal);
+  const sub = lineaTotal("Subtotal", celdasSubtotal.length ? enT(celdasSubtotal) : "0", cotizar ? 0 : V.tot.subtotal);
   // Un honorario en porcentaje es fórmula sobre el subtotal; uno fijo, su monto.
-  const hon = cotizar ? [] : tot.honorarios.map(h => lineaTotal(etiquetaHonorario(h), h.tipo === "monto" ? `${Number(h.valor) || 0}` : `${sub}*${Number(h.valor) || 0}/100`, h.monto));
+  // Con el IVA adentro, el porcentaje del subtotal con IVA ya es el honorario
+  // con IVA, y al fijo se le suma el suyo.
+  const hon = cotizar ? [] : V.tot.honorarios.map(h => lineaTotal(etiquetaHonorario(h),
+    h.tipo === "monto" ? `${Number(h.valor) || 0}${V.adentro ? `*(1+${tot.iva_pct}/100)` : ""}` : `${sub}*${Number(h.valor) || 0}/100`, h.monto));
   const baseIva = hon.length ? `(${[sub, ...hon].join("+")})` : sub;
-  const iva = conIva ? lineaTotal(`IVA (${cantidad(tot.iva_pct)} %)`, `${baseIva}*${tot.iva_pct}/100`, cotizar ? 0 : tot.iva) : null;
+  // El IVA al pie, solo si no va ya en cada rubro.
+  const iva = conIva && !V.adentro ? lineaTotal(`IVA (${cantidad(tot.iva_pct)} %)`, `${baseIva}*${tot.iva_pct}/100`, cotizar ? 0 : tot.iva) : null;
   lineaTotal("TOTAL", [sub, ...hon, iva].filter(Boolean).join("+"), cotizar ? 0 : tot.total, { fuerte: true });
-  if (!conIva) {
-    ws.mergeCells(fila, 3, fila, 6);
-    ws.getCell(fila, 3).value = "Los valores no incluyen IVA.";
-    ws.getCell(fila, 3).font = fuente({ size: 9, italic: true, color: { argb: GRIS } });
-    ws.getCell(fila, 3).alignment = { horizontal: "right" };
+  const notaDelIva = !conIva ? "Los valores no incluyen IVA." : V.adentro ? `Los valores incluyen IVA (${cantidad(tot.iva_pct)} %).` : "";
+  if (notaDelIva) {
+    ws.mergeCells(fila, colT - 3, fila, colT);
+    ws.getCell(fila, colT - 3).value = notaDelIva;
+    ws.getCell(fila, colT - 3).font = fuente({ size: 9, italic: true, color: { argb: GRIS } });
+    ws.getCell(fila, colT - 3).alignment = { horizontal: "right" };
     fila++;
   }
 

@@ -882,21 +882,22 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
           {conPrecio && validez && <div><span style={{ color: rgb(t.gris), display: "inline-block", width: 76 }}>Validez de la oferta</span><b>{validez}</b></div>}
         </div>
 
-        {/* El resumen general, como sale: un capítulo por renglón. */}
+        {/* El resumen general, como sale: un capítulo por renglón. Con el IVA
+            en cada rubro, lo de cada capítulo va con IVA, como en el documento. */}
         {resumen && caps.length > 0 && (
-          <div style={{ marginBottom: 10 }}>
-            <div style={{ fontSize: 7, fontWeight: 700, letterSpacing: 1, color: rgb(t.acento), marginBottom: 3 }}>RESUMEN GENERAL</div>
+          <div className="vista-resumen" style={{ marginBottom: 10 }}>
+            <div style={{ fontSize: 7, fontWeight: 700, letterSpacing: 1, color: rgb(t.acento), marginBottom: 3 }}>RESUMEN GENERAL{iva && <span style={{ fontWeight: 400, letterSpacing: 0, color: rgb(t.gris) }}> · total con IVA</span>}</div>
             {caps.slice(0, 4).map(c => (
               <div key={c.numero} style={{ display: "flex", gap: 6, fontSize: 7, padding: "2px 0", borderBottom: `1px solid ${rgb(t.linea)}` }}>
                 <span style={{ width: 16 }}>{c.numero}</span>
                 <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.nombre.toUpperCase()}</span>
-                {c.hayExtras && <span style={{ color: rgb(t.gris) }}>+ extras {money(c.subtotalExtras)}</span>}
-                <span style={{ width: 52, textAlign: "right" }}>{money(c.subtotal)}</span>
+                {c.hayExtras && <span style={{ color: rgb(t.gris) }}>+ extras {money(iva ? iva.suma(c.rubros.filter(r => r.extra)).conIva : c.subtotalExtras)}</span>}
+                <span style={{ width: 52, textAlign: "right" }}>{money(iva ? iva.suma(c.rubros).conIva : c.subtotal)}</span>
               </div>
             ))}
             {caps.length > 4 && <div style={{ fontSize: 6.5, color: rgb(t.gris), padding: "2px 0" }}>… y {caps.length - 4} capítulos más</div>}
             <div style={{ display: "flex", fontSize: 7, fontWeight: 700, color: rgb(t.capTexto), borderTop: `1px solid ${rgb(t.primario)}`, padding: "2px 0" }}>
-              <span style={{ flex: 1, paddingLeft: 22 }}>TOTAL</span><span>{money(caps.reduce((x, c) => x + c.subtotal, 0))}</span>
+              <span style={{ flex: 1, paddingLeft: 22 }}>TOTAL</span><span>{money(iva ? iva.conIva : caps.reduce((x, c) => x + c.subtotal, 0))}</span>
             </div>
           </div>
         )}
