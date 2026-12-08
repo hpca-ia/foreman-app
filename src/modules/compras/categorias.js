@@ -24,11 +24,19 @@
 /** Los estados de un pedido que ya tiene el visto. */
 export const YA_APROBADAS = ["aprobada", "comprada", "recibida"];
 
+// UNA APROBADA CON UN ANTICIPO NUEVO VUELVE A «POR APROBAR» (Hernán,
+// 8/12/2026: «debe volver a aprobación… si no, la info subida queda rezagada
+// en aprobados»). La orden no cambia de estado —sigue comprada, y el control
+// la sigue contando—: lo que espera el visto es ese pago. La lista le pone a
+// cada orden `espera_visto` con lo que espera (anticipos.js), y mientras lo
+// tenga está acá y no en «Aprobadas»: cada pedido sigue en una sola ficha.
+const esperaOtroVisto = s => YA_APROBADAS.includes(s?.estado) && !!s?.espera_visto;
+
 export const CATEGORIAS = [
-  { id: "por_aprobar", label: "Por aprobar", filtra: s => s?.estado === "pendiente_aprobacion" },
+  { id: "por_aprobar", label: "Por aprobar", filtra: s => s?.estado === "pendiente_aprobacion" || esperaOtroVisto(s) },
   { id: "devueltas",   label: "Devueltas",   filtra: s => s?.estado === "requiere_info" },
   { id: "anuladas",    label: "Anuladas",    filtra: s => s?.estado === "anulada" },
-  { id: "aprobadas",   label: "Aprobadas",   filtra: s => YA_APROBADAS.includes(s?.estado) },
+  { id: "aprobadas",   label: "Aprobadas",   filtra: s => YA_APROBADAS.includes(s?.estado) && !esperaOtroVisto(s) },
   { id: "todas",       label: "Todas",       filtra: () => true },
 ];
 

@@ -28,13 +28,14 @@ export async function leerProforma(archivo) {
     body: JSON.stringify({
       model: LECTURA, max_tokens: 700,
       system: `Eres NOVA. Lees proformas y cotizaciones de proveedores de construcción en Ecuador y devuelves SOLO JSON, sin markdown:
-{"proveedor":"","ruc":"","subtotal":null,"iva":null,"total":null,"validez":"","detalle":""}
+{"proveedor":"","ruc":"","subtotal":null,"iva":null,"total":null,"validez":"","detalle":"","es_factura":false}
 "proveedor" es la razón social o el nombre comercial de QUIEN COTIZA, nunca el cliente.
 Escríbelo tal como aparece en el membrete, completo, sin abreviar ni agregar nada.
 "subtotal", "iva" y "total" son los tres números del pie, COPIADOS TAL COMO ESTÁN IMPRESOS.
 No los calcules, no los completes y no los corrijas: el que no esté escrito va en null.
 "validez" es hasta cuándo vale el precio, en YYYY-MM-DD, o "" si no lo dice.
-"detalle" es en una línea qué se está cotizando.`,
+"detalle" es en una línea qué se está cotizando.
+"es_factura" es true solo si el papel NO es una cotización sino un documento ya emitido: dice FACTURA, NOTA DE VENTA o RECIBO y tiene su número de documento o su autorización del SRI. Una proforma, una cotización o un presupuesto es false. Si dudas, false.`,
       messages: [{
         role: "user",
         content: [
@@ -67,6 +68,9 @@ No los calcules, no los completes y no los corrijas: el que no esté escrito va 
       monto: montoDe(p),
       validez: p.validez || null,
       detalle: (p.detalle || "").trim(),
+      // Lo que NOVA cree que es el papel. No decide nada: quien sube elige
+      // «cotización» o «factura», y esto solo sirve para avisarle.
+      esFactura: p.es_factura === true,
     };
   } catch {
     return { error: "NOVA devolvió algo que no se entiende. Cargalo a mano." };

@@ -75,6 +75,9 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  * Lo que la fila dice de una orden con visto.
  *
  * @param conPendiente  alguien dejó un pendiente, o a su factura le falta el papel o el número
+ * @param anticipoPorPagar  { numero, monto } del anticipo con visto que todavía no se pagó (anticipos.js), o null.
+ *   Con él la fila dice cuál es —«Por pagar el anticipo N° 2»— y que le toca a compras: sin eso un anticipo
+ *   nuevo quedaba entre las aprobadas sin que nadie supiera que había algo por pagar (Hernán, 8/12/2026).
  * @returns null si la orden no tiene el visto todavía (o está anulada); si no
  *   { titulo, hecho, toca, completa, pago }
  *   · titulo   lo que falta: «Por comprar», «Por pagar y recibir»… o «Completa»
@@ -82,7 +85,7 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  *   · toca     a quién espera el paso que sigue, cuando es uno solo
  *   · completa comprada, pagada entera y recibida, sin nada pendiente
  */
-export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, segun = "pedido", conPendiente = false } = {}) {
+export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, segun = "pedido", conPendiente = false, anticipoPorPagar = null } = {}) {
   if (!CON_VISTO.includes(estado)) return null;
   const pago = pagoDe({ base, pagado, marcada, segun });
   const parte = pago === "parte" ? " · pagó una parte" : "";
@@ -93,13 +96,15 @@ export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, se
 
   const llego = estado === "recibida";
   const falta = [];
-  if (pago === "nada") falta.push("pagar");
-  if (pago === "parte") falta.push("pagar el saldo");
+  const delAnticipo = anticipoPorPagar?.numero != null && pago !== "entero" ? `pagar el anticipo N° ${anticipoPorPagar.numero}` : "";
+  if (delAnticipo) falta.push(delAnticipo);
+  else if (pago === "nada") falta.push("pagar");
+  else if (pago === "parte") falta.push("pagar el saldo");
   if (!llego) falta.push("recibir");
 
   const hecho = enLista(["comprada", pago === "entero" ? "pagada" : null, llego ? "recibida" : null].filter(Boolean)) + parte;
   const titulo = falta.length ? `Por ${falta.join(" y ")}` : conPendiente ? "Con pendiente" : "Completa";
   // Recibir lo dice quien la pidió. Si además falta pagar, son dos personas y no se nombra a ninguna.
-  const toca = falta.length === 1 && falta[0] === "recibir" ? "quien la pidió" : null;
+  const toca = falta.length !== 1 ? null : falta[0] === "recibir" ? "quien la pidió" : falta[0] === delAnticipo ? "compras" : null;
   return { titulo, hecho, toca, completa: !falta.length && !conPendiente, pago };
 }

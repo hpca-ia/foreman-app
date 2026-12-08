@@ -3,7 +3,9 @@ import { Plus, ShoppingCart, AlertTriangle, FileText } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
-import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras, decisionesDeLasCompras } from "./compras";
+import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras, decisionesDeLasCompras,
+  anticiposDeLasCompras } from "./compras";
+import { anticiposDeLaOrden, paraLaLista } from "./anticipos.js";
 import { decisionEnPalabras } from "./cuandoSeDecidio.js";
 import { enQueEsta } from "./enQueEsta.js";
 import { montoDelVisto } from "./montoDelVisto.js";
@@ -68,6 +70,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // Lo pagado de cada orden con visto, según el control de obra o el pedido.
   // Mientras no llega es null, y la fila no dice nada del pago: no se adivina.
   const [pagos, setPagos] = useState(null);
+  // Los anticipos de después del visto, por orden (migración 212). Sin ella, ninguno.
+  const [masAnticipos, setMasAnticipos] = useState({});
   // Cuándo se aprobó, se devolvió o se anuló cada una, y quién.
   const [decisiones, setDecisiones] = useState({});
   // La traza de cada orden: su TR, y la caja y la planilla de su factura.
@@ -106,6 +110,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     abiertosDe(ids).then(setPendientes, () => {});
     papelesDelControl((s || []).map(x => x.factura_id)).then(setPapeles, () => {});
     pagadoDeLasCompras(s || []).then(setPagos, () => setPagos({}));
+    anticiposDeLasCompras(s || []).then(setMasAnticipos, () => {});
     decisionesDeLasCompras(s || []).then(setDecisiones, () => {});
     trazasDeCompras(s || []).then(setTrazas, () => {});
     trUnidas().then(setUnidas, () => {});
@@ -169,17 +174,35 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // En qué está una orden con visto: lo que falta —comprar, pagar, recibir— y
   // lo que ya se hizo. El monto es el mismo contra el que el pedido, por
   // dentro, dice cuánto se le debe al proveedor.
+  // LOS ANTICIPOS DE CADA ORDEN CON VISTO (anticipos.js): cuál espera el
+  // visto —esa orden vuelve a «Por aprobar»— y cuál ya se puede pagar y no se
+  // pagó, que es lo que le toca a compras. La mayoría no tiene ninguno.
+  const SIN_ANTICIPOS = { esperaVisto: "", porPagar: null };
+  const anticiposEnLista = s => {
+    if (!YA_APROBADAS.includes(s.estado)) return SIN_ANTICIPOS;
+    if (!masAnticipos[s.id] && s.anticipo_pct == null && s.anticipo_monto == null) return SIN_ANTICIPOS;
+    return paraLaLista(anticiposDeLaOrden({
+      orden: s, filas: masAnticipos[s.id] || [],
+      base: montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null,
+      pagado: pagos?.[s.id]?.pagado ?? (s.pagado_at ? Number(s.pagado_monto) || 0 : 0),
+    }));
+  };
   const estaEn = s => (pagos ? enQueEsta({
     estado: s.estado,
     base: montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null,
     ...(pagos[s.id] || { pagado: s.pagado_at ? Number(s.pagado_monto) || 0 : 0, segun: "pedido" }),
     marcada: !!s.pagado_at, conPendiente: tienePendiente(s),
+    // Comprada o recibida: el anticipo con visto que falta pagar. En una aprobada sin comprar, compras ya la tiene.
+    anticipoPorPagar: s.estado === "aprobada" ? null : anticiposEnLista(s).porPagar,
   }) : null);
   const meToca = s => {
     // La devuelta que ya tiene su cotización nueva espera a quien la puede reactivar.
     if (leTocaReactivarla({ solicitud: s, conNueva: conNueva.has(s.id), esAdmin: esAdmin(currentUser?.role) })) return true;
     // Un pendiente de una compra hecha que se dejó para esta persona.
     if (pendientesDe(s).some(p => Number(p.para_id) === Number(currentUser.id))) return true;
+    // Un anticipo nuevo que espera el visto, a quien aprueba; el que ya lo tiene y falta pagar, a compras.
+    if (s.espera_visto) return apruebo;
+    if (s.estado !== "aprobada" && anticiposEnLista(s).porPagar) return comproYo;
     if (s.estado === "pendiente_aprobacion") return apruebo;
     if (s.estado === "aprobada") return comproYo;
     if (s.estado === "borrador" || s.estado === "requiere_info" || s.estado === "comprada") {
@@ -190,9 +213,14 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
 
   // Lo primero que se descarta es lo que esta persona no tiene por qué ver:
   // los filtros de abajo son de lectura, no de permisos.
+  // Y a cada una se le anota lo que espera un visto nuevo: con eso las fichas
+  // la ponen en «Por aprobar» y no en «Aprobadas» (categorias.js).
   const visibles = solicitudes.filter(s => veLaCompra({
     compra: s, usuarioId: currentUser.id, nivel: asignados.has(s.lead_id) ? "editar" : null, todasLasObras,
-  }));
+  })).map(s => {
+    const espera = anticiposEnLista(s).esperaVisto;
+    return espera ? { ...s, espera_visto: espera } : s;
+  });
 
   // El proyecto elegido. Se cuenta sobre lo que esta persona ve, y las fichas
   // de abajo cuentan lo de ese proyecto: si no, «Aprobadas 6» con la lista
@@ -237,7 +265,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const listas = porNumero.length ? [...porNumero, ...porTexto.filter(s => Number(s.id) !== elNumero)] : porTexto;
   const sumaListas = listas.reduce((t, s) => t + montoDe(s), 0);
 
-  const esParaMi = s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0) && meToca(s);
+  const esParaMi = s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0
+    || !!s.espera_visto || !!anticiposEnLista(s).porPagar) && meToca(s);
   // Lo que le toca y quedó fuera del proyecto elegido: se avisa, para que mirar una obra no esconda lo de las otras.
   const meTocanEnOtros = proyecto === TODOS ? 0 : visibles.filter(esParaMi).length - delElegido.filter(esParaMi).length;
   const filtrando = !!(busca?.texto || "").trim() || !!busca?.min || !!busca?.max;
@@ -377,7 +406,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
             const q = estaEn(s);
             const conVisto = YA_APROBADAS.includes(s.estado);
             return (
-              <div key={s.id} style={fila} onClick={() => setAbierta(s)}>
+              <div key={s.id} style={fila} onClick={() => setAbierta(solicitudes.find(x => x.id === s.id) || s)}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {s.urgente && <span style={{ color: colors.danger, fontSize: 9.5, fontWeight: 700, marginRight: 5 }}>URGENTE</span>}
@@ -415,7 +444,15 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                   {trazas[s.id] && <div><Traza t={trazas[s.id]} /></div>}
                 </div>
                 <div style={{ fontSize: 11.5, fontWeight: 700, color: q ? (q.completa ? colors.success : colors.ink) : e.color }}>
-                  {q ? (
+                  {s.espera_visto ? (
+                    <>
+                      {/* YA TENÍA EL VISTO Y PIDE OTRO: un anticipo más, o la
+                          factura que llegó por más (Hernán, 8/12/2026). */}
+                      <span className="espera-otro-visto" style={{ color: ESTADOS.pendiente_aprobacion.color }}>Espera el visto</span>
+                      <div className="que-espera" style={{ color: colors.ink, fontWeight: 600, fontSize: 10.5 }}>{s.espera_visto}</div>
+                      {q && <div className="lo-hecho" style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>{q.hecho}</div>}
+                    </>
+                  ) : q ? (
                     <>
                       {/* CON EL VISTO: el título dice lo que falta —comprar,
                           pagar, recibir— y debajo va lo que ya se hizo. Antes

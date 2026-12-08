@@ -101,15 +101,17 @@ test("EN LA VENTANA: lo pegado, lo del botón y lo elegido entran por el mismo l
   assert.match(modal, /onChange=\{ev => \{ const archivo = ev\.target\.files\?\.\[0\]; ev\.target\.value = ""; recibirCotizacion\(archivo\); \}\}/);
   assert.match(modal, /recibir\(conNombre\(archivo\)\);/);
   assert.match(modal, /recibirCotizacion\(r\.archivo\);/);
-  assert.equal(modal.split("async function recibirCotizacion(archivo)").length - 1, 1);
+  assert.equal(modal.split("async function recibirCotizacion(archivo, opciones = {})").length - 1, 1);
   // De a una: dos pegados seguidos no crean el pedido dos veces.
   assert.match(modal, /if \(recibiendo\.current\) \{ setAvisoPapel\(/);
-  assert.match(modal, /try \{ await subirLaQueLlego\(archivo\); \} finally \{ recibiendo\.current = false; \}/);
+  assert.match(modal, /try \{ await subirLaQueLlego\(archivo, opciones\); \} finally \{ recibiendo\.current = false; \}/);
+  // «Subir la factura» entra por el mismo lugar, con su marca (Hernán, 8/12/2026).
+  assert.match(modal, /recibirCotizacion\(archivo, \{ esFactura: true \}\)/);
   // Sin proyecto o sin descripción sigue quedando en espera, a la vista.
-  const recibir = modal.slice(modal.indexOf("async function recibirCotizacion(archivo)"), modal.indexOf("async function subirLaQueLlego(archivo)"));
+  const recibir = modal.slice(modal.indexOf("async function recibirCotizacion(archivo, opciones = {})"), modal.indexOf("async function subirLaQueLlego(archivo, opciones = {})"));
   assert.match(recibir, /setEnEspera\(l => \[\.\.\.l, archivo\]\)/);
   // Y una devuelta sigue volviendo sola al visto, también si la cotización se pegó.
-  const subir = modal.slice(modal.indexOf("async function subirLaQueLlego(archivo)"), modal.indexOf("async function pegarCotizacion()"));
+  const subir = modal.slice(modal.indexOf("async function subirLaQueLlego(archivo, opciones = {})"), modal.indexOf("async function pegarCotizacion()"));
   assert.match(subir, /vuelveSolaAlSubir\(\{ solicitud: sol \}\)/);
 });
 

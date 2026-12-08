@@ -1,0 +1,145 @@
+import { useState } from "react";
+import { Plus, Check, X } from "lucide-react";
+import { colors } from "../../theme/colors";
+import Button from "../../components/ui/Button";
+import { APROBADO, POR_APROBAR, NO_APROBADO, PROPUESTO, DIFERENCIA, nombreDe, anticipoNuevo } from "./anticipos.js";
+
+// LOS ANTICIPOS DE LA ORDEN, DE A UNO (Hernán, 8/12/2026: «se debería manejar
+// como segundo anticipo y debe volver a aprobación, para que [compras] lo
+// pueda ver y realizar el pago»).
+//
+// Cada uno en su renglón, diciendo en qué está: espera el visto, falta
+// pagarlo, pagado. Y el botón para pedir otro: si lo pide quien da el visto,
+// pasa directo a compras; si lo pide otra persona, espera el visto.
+//
+// Las cuentas están en anticipos.js; acá solo se dibuja y se pregunta.
+
+const plata = v => `$${(Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const dia = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
+
+function enQueEsta(a) {
+  if (a.estado === POR_APROBAR) return { texto: "espera el visto", color: colors.warning };
+  if (a.estado === NO_APROBADO) return { texto: "no se aprobó", color: colors.muted };
+  if (a.estado === PROPUESTO) return { texto: "se aprueba con el visto", color: colors.muted };
+  if (a.tipo === DIFERENCIA) return { texto: "aprobada", color: colors.success };
+  if (a.falta == null) return { texto: "aprobado", color: colors.inkSoft };
+  if (a.falta <= 0.005) return { texto: "pagado", color: colors.success };
+  return { texto: a.pagado > 0.005 ? `faltan pagar ${plata(a.falta)}` : "aprobado · falta pagarlo", color: colors.warning };
+}
+
+/**
+ * @param anticipos    lo de anticiposDeLaOrden
+ * @param base         el monto de la compra, o null
+ * @param puedePedir   esta persona puede pedir otro anticipo
+ * @param apruebo      esta persona da el visto
+ * @param ocupado      la ventana está guardando algo
+ * @param onPedir      ({ monto, nota }) => pide otro anticipo
+ * @param onResolver   (fila, { aprobar, motivo }) => da el visto, o no
+ * @param mini         el estilo de los campos de la ventana
+ */
+export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir = false, apruebo = false, ocupado = false, onPedir, onResolver, mini = {} }) {
+  const [pidiendo, setPidiendo] = useState(false);
+  const [monto, setMonto] = useState("");
+  const [nota, setNota] = useState("");
+  const [aviso, setAviso] = useState("");
+  // De cuál se está escribiendo por qué no: el id de la fila.
+  const [negando, setNegando] = useState(null);
+  const [motivo, setMotivo] = useState("");
+
+  const lista = anticipos?.lista || [];
+  if (!lista.length && !puedePedir) return null;
+
+  const esperan = (anticipos?.esperan || []).reduce((t, a) => t + (Number(a.monto) || 0), 0);
+  const pedir = async () => {
+    const r = anticipoNuevo({ escrito: monto, base, aprobado: anticipos?.aprobado || 0, esperan });
+    if (r.error) { setAviso(r.error); return; }
+    setAviso("");
+    const hecho = await onPedir?.({ monto: r.monto, nota });
+    if (hecho) { setPidiendo(false); setMonto(""); setNota(""); }
+  };
+  const decirQueNo = async a => {
+    if (!motivo.trim()) { setAviso("Para no aprobarlo hay que decir por qué."); return; }
+    setAviso("");
+    const hecho = await onResolver?.(a, { aprobar: false, motivo });
+    if (hecho) { setNegando(null); setMotivo(""); }
+  };
+
+  return (
+    <div className="anticipos-de-la-orden" style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 5 }}>
+      <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>ANTICIPOS</div>
+      {lista.map(a => {
+        const e = enQueEsta(a);
+        return (
+          <div key={a.id ?? `n${a.numero}`} className={`anticipo anticipo-${a.estado}`} style={{ display: "grid", gap: 3 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", fontSize: 12.5, color: colors.ink }}>
+              <span style={{ fontWeight: 600 }}>{nombreDe(a)}</span>
+              <span style={{ color: e.color, fontSize: 11.5, fontWeight: 600 }}>{e.texto}</span>
+              <span style={{ marginLeft: "auto", whiteSpace: "nowrap", fontWeight: 600,
+                textDecoration: a.estado === NO_APROBADO ? "line-through" : "none", color: a.estado === NO_APROBADO ? colors.muted : colors.ink }}>
+                {a.monto != null ? plata(a.monto) : a.pct != null ? `${a.pct} %` : ""}
+              </span>
+            </div>
+            {(a.nota || a.pidio || (a.quien && a.estado !== PROPUESTO)) && (
+              <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>
+                {[a.nota,
+                  a.estado === POR_APROBAR && a.pidio ? `lo pidió ${a.pidio}` : "",
+                  a.estado === APROBADO && a.quien ? `visto de ${a.quien}${a.cuando ? ` · ${dia(a.cuando)}` : ""}` : "",
+                  a.estado === NO_APROBADO && a.quien ? `lo decidió ${a.quien}` : "",
+                ].filter(Boolean).join(" · ")}
+              </div>
+            )}
+            {a.estado === POR_APROBAR && apruebo && a.id != null && (negando === a.id ? (
+              <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                <input value={motivo} onChange={ev => setMotivo(ev.target.value)} placeholder="¿Por qué no?" style={{ ...mini, flex: 1, minWidth: 150 }} />
+                <Button variant="danger" size="sm" disabled={ocupado} onClick={() => decirQueNo(a)}>No aprobar</Button>
+                <Button variant="outline" size="sm" disabled={ocupado} onClick={() => { setNegando(null); setMotivo(""); setAviso(""); }}>Volver</Button>
+              </div>
+            ) : (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <Button className="aprobar-anticipo" variant="primary" size="sm" disabled={ocupado} onClick={() => onResolver?.(a, { aprobar: true })}>
+                  <Check size={12} /> Aprobar y pasar a compras
+                </Button>
+                <Button variant="outline" size="sm" disabled={ocupado} onClick={() => { setNegando(a.id); setAviso(""); }}>
+                  <X size={12} /> No aprobar
+                </Button>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {anticipos?.hay && anticipos.despues != null && anticipos.despues > 0.005 && (
+        <div className="saldo-para-despues" style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12, color: colors.inkSoft,
+          borderTop: `1px solid ${colors.neutralSoft}`, paddingTop: 5 }}>
+          <span>Saldo, se paga después</span><span style={{ whiteSpace: "nowrap" }}>{plata(anticipos.despues)}</span>
+        </div>
+      )}
+
+      {puedePedir && (pidiendo ? (
+        <div className="otro-anticipo" style={{ display: "grid", gap: 6, background: colors.bg, borderRadius: 8, padding: "8px 9px", marginTop: 2 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "130px 1fr", gap: 6 }}>
+            <input type="number" step="0.01" value={monto} onChange={ev => setMonto(ev.target.value)} placeholder="¿Cuánto?" style={mini} />
+            <input value={nota} onChange={ev => setNota(ev.target.value)} placeholder="Para qué es (opcional)" style={mini} />
+          </div>
+          <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>
+            {apruebo
+              ? "Lo aprobás vos al pedirlo: le llega a compras como una tarea para pagar."
+              : "Vuelve a quien da el visto. Cuando lo apruebe, le llega a compras para pagar."}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <Button className="pedir-anticipo" variant="primary" size="sm" disabled={ocupado} onClick={pedir}>
+              {apruebo ? `Aprobar el anticipo N° ${anticipos?.siguiente ?? ""} y pasarlo a compras` : `Pedir el visto del anticipo N° ${anticipos?.siguiente ?? ""}`}
+            </Button>
+            <Button variant="outline" size="sm" disabled={ocupado} onClick={() => { setPidiendo(false); setAviso(""); }}>Cancelar</Button>
+          </div>
+        </div>
+      ) : (
+        <button className="mas-anticipo" onClick={() => setPidiendo(true)} disabled={ocupado}
+          style={{ justifySelf: "start", background: "none", border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "5px 10px",
+            color: colors.inkSoft, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
+          <Plus size={12} /> Otro anticipo
+        </button>
+      ))}
+      {aviso && <div role="alert" style={{ fontSize: 11, color: colors.danger, lineHeight: 1.45 }}>{aviso}</div>}
+    </div>
+  );
+}
