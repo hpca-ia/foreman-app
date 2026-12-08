@@ -153,6 +153,11 @@ export function totaliza(cot, r) {
  * del rubro al que apuntaba; y al que le sigue faltando le toca el de la
  * mayoría de su papel, que casi siempre es uno solo.
  *
+ * «SIN CAPÍTULO», DICHO A MANO (`sin_capitulo`), SE RESPETA (Hernán, 8/12/2026:
+ * lo elegía y «no agarra la opción»): antes un renglón vacío volvía solo al
+ * capítulo de la mayoría, así que la opción no quedaba nunca. Ese renglón va
+ * a «Sin capítulo todavía»: no se elige ni pasa al presupuesto.
+ *
  * @param capituloDeItem  id de rubro → nombre de su capítulo (para lo cargado antes)
  */
 export function renglonesDe(cot, capituloDeItem = null) {
@@ -167,7 +172,7 @@ export function renglonesDe(cot, capituloDeItem = null) {
     let filas = r?.fuera ? [] : [pedida].filter(f => !usadas.has(f) && usadas.add(f));
     if (!filas.length && !r?.fuera) { filas = [filaPropia(cot, k)]; usadas.add(filas[0]); }
     const deAntes = capituloDeItem ? (Array.isArray(r?.items) ? r.items : []).map(id => capituloDeItem(id)).find(Boolean) : null;
-    const capitulo = texto(r?.capitulo) || texto(deAntes);
+    const capitulo = r?.sin_capitulo === true ? SIN_CAPITULO : texto(r?.capitulo) || texto(deAntes);
     return queda === 1 ? { ...r, k, filas, capitulo, fuera: !!r?.fuera, esSuma }
       : { ...r, k, filas, capitulo, fuera: !!r?.fuera, esSuma, precio_unitario: r6(unitarioDe(r) * queda), total: r2(totalDelRenglon(r) * queda) };
   });
@@ -175,7 +180,7 @@ export function renglonesDe(cot, capituloDeItem = null) {
   const cuenta = new Map();
   dichos.forEach(r => { if (r.capitulo) cuenta.set(r.capitulo, (cuenta.get(r.capitulo) || 0) + 1); });
   const delPapel = texto(cot?.capitulo) || [...cuenta.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || SIN_CAPITULO;
-  return dichos.map(r => (r.capitulo ? r : { ...r, capitulo: delPapel }));
+  return dichos.map(r => (r.capitulo || r.sin_capitulo === true ? r : { ...r, capitulo: delPapel }));
 }
 
 /**
@@ -509,7 +514,12 @@ export function paraSacarLaFila(matriz, clave) {
 // ── PONER UNA COTIZACIÓN EN SU LUGAR ───────────────────────────────────────
 
 /** Toda la cotización a un capítulo: es lo de casi siempre. @returns sus renglones */
-export const alCapitulo = (renglones = [], capitulo = "") => (renglones || []).map(r => ({ ...r, capitulo: texto(capitulo) }));
+/**
+ * El capítulo que se le dice a un renglón, a mano. Vacío es «sin capítulo»: queda
+ * dicho (`sin_capitulo`), para que la matriz no lo devuelva al de la mayoría.
+ */
+export const capituloDicho = (capitulo = "") => ({ capitulo: texto(capitulo), sin_capitulo: !texto(capitulo) });
+export const alCapitulo = (renglones = [], capitulo = "") => (renglones || []).map(r => ({ ...r, ...capituloDicho(capitulo) }));
 
 /**
  * Las filas que ya ITEMIZÓ alguna empresa, para decirle a NOVA dónde ubicar
@@ -582,7 +592,8 @@ export function heredarFilas(nuevos = [], anteriores = []) {
     // Lo que se había sacado de la comparación sigue afuera: es la misma decisión sobre el mismo renglón.
     // Y el que totalizaba y se llama igual sigue siendo su total —en la misma fila—; el que era un ítem, un ítem.
     return previo ? { ...r, capitulo: texto(previo.capitulo), filas: tomar(previo.vivas?.length ? previo.vivas : previo.filas),
-      ...(previo.esSuma != null ? { suma: !!previo.esSuma } : {}), ...(previo.fuera ? { fuera: true } : {}) } : null;
+      ...(previo.esSuma != null ? { suma: !!previo.esSuma } : {}), ...(previo.fuera ? { fuera: true } : {}),
+      ...(previo.sin_capitulo === true ? { sin_capitulo: true } : {}) } : null;
   });
   return (nuevos || []).map((r, i) => heredados[i] || { ...r, filas: tomar(r.filas) });
 }
