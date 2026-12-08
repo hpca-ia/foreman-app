@@ -449,6 +449,34 @@ export function planDeAplicar({ matriz, elegidos = {}, items = [], enlaces = {} 
   };
 }
 
+// ── UNAS FILAS DE UNA EMPRESA Y OTRAS DE OTRA ──────────────────────────────
+//
+// Hernán, 7/12/2026: «aparte de escoger una ganadora y pasar al presupuesto
+// deseo poder escoger ciertos rubros de una y rubros de otra... por ejemplo un
+// proveedor hace las cocinas, otro los closets, según mejor convenga». Elegir
+// fila por fila ya se podía —tocando el precio—, pero no se veía que se podía
+// ni cuánto quedaba con cada empresa. Estas dos cuentas son para mostrarlo.
+
+/** De lo que una empresa cotizó en un capítulo: cuántas filas tiene elegidas, de cuántas, y cuánto suman. */
+export function elegidasEnElCapitulo(grupo, elegidos = {}, cotId) {
+  const suyas = (grupo?.filas || []).filter(f => f.celdas?.[cotId]);
+  const elegidas = suyas.filter(f => String(elegidos[f.clave]) === String(cotId));
+  return { filas: elegidas.length, de: suyas.length, total: r2(elegidas.reduce((t, f) => t + n(f.celdas[cotId].total), 0)) };
+}
+
+/** Lo elegido, empresa por empresa, en el orden en que aparecen: [{ cotizacion_id, proveedor, rubros, costo }]. @param rubros los de planDeAplicar() */
+export function repartoDeLoElegido(rubros = []) {
+  const por = new Map();
+  for (const x of rubros || []) {
+    const k = String(x.cotizacion_id ?? x.proveedor);
+    const a = por.get(k) || { cotizacion_id: x.cotizacion_id ?? null, proveedor: x.proveedor, rubros: 0, costo: 0 };
+    a.rubros += 1;
+    a.costo = r2(a.costo + n(x.costo));
+    por.set(k, a);
+  }
+  return [...por.values()];
+}
+
 /** Lo elegido, como se guarda: en cada cotización, las filas que se le adjudicaron. */
 export function elegidosPorCotizacion(elegidos = {}) {
   const out = {};
