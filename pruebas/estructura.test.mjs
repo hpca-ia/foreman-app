@@ -110,9 +110,17 @@ test("los capítulos se agrupan por la hoja de donde vinieron", () => {
   assert.equal(bloqueDe("PRELIMINARES"), "");
 });
 
-test("con una sola hoja no se agrupa", () => {
-  assert.equal(porBloques([{ nombre: "CASA · A", subtotal: 1 }, { nombre: "CASA · B", subtotal: 2 }]), null);
+// Se pedían dos hojas. Desde que los títulos se crean a mano (7/12/2026), el
+// primero tiene que verse apenas se crea.
+test("con un solo título ya se agrupa; sin ninguno, no", () => {
+  const uno = porBloques([{ nombre: "CASA · A", subtotal: 1 }, { nombre: "CASA · B", subtotal: 2 }]);
+  assert.deepEqual(uno.map(x => [x.nombre, x.capitulos, x.subtotal]), [["CASA", ["CASA · A", "CASA · B"], 3]]);
+  // Un título y capítulos sin título: los sin título van como «Otros».
+  const conOtros = porBloques([{ nombre: "A", subtotal: 1 }, { nombre: "CASA · B", subtotal: 2 }]);
+  assert.deepEqual(conOtros.map(x => [x.nombre, x.subtotal]), [["Otros", 1], ["CASA", 2]]);
   assert.equal(porBloques([{ nombre: "A", subtotal: 1 }]), null);
+  assert.equal(porBloques([{ nombre: "A", subtotal: 1 }, { nombre: "B", subtotal: 2 }]), null);
+  assert.equal(porBloques([]), null);
 });
 
 // Datos inventados. PISCINA entró después de las hojas, y dejó partida a INSTALACIONES.

@@ -161,16 +161,21 @@ export function bloqueDe(nombre) {
 }
 
 /**
- * Los capítulos agrupados por hoja, con lo que suma cada una. Solo si hay dos
- * hojas o más: con una sola, agrupar no dice nada. Los capítulos sin hoja
- * forman su propio grupo ("Otros").
+ * Los capítulos agrupados por hoja —su título general—, con lo que suma cada
+ * una. Los capítulos sin título forman su propio grupo ("Otros").
+ *
+ * ALCANZA CON UN TÍTULO. Se pedían dos, porque un presupuesto importado con
+ * una sola hoja no gana nada agrupado. Pero desde que los títulos se crean a
+ * mano (Hernán, 7/12/2026, presupuestos/titulos.js) el primero tiene que verse
+ * apenas se crea: si no, el capítulo quedaba con «TÍTULO · » pegado al nombre
+ * y nada más. Sin ningún título no se agrupa: da null.
  *
  * @param caps [{ nombre, subtotal, subtotalBase?, subtotalExtras? }] en su orden
  * @returns [{ nombre, capitulos: [nombres], subtotal, subtotalBase, subtotalExtras }] o null
  */
 export function porBloques(caps = []) {
   const nombres = [...new Set(caps.map(c => bloqueDe(c.nombre)))];
-  if (nombres.filter(Boolean).length < 2) return null;
+  if (!nombres.some(Boolean)) return null;
   return nombres.map(b => {
     const suyos = caps.filter(c => bloqueDe(c.nombre) === b);
     const suma = k => r2(suyos.reduce((s, c) => s + n(c[k] ?? (k === "subtotalBase" ? c.subtotal : 0)), 0));
