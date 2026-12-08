@@ -52,7 +52,7 @@ import { colors } from "../../theme/colors";
 import { guardarOriginal, listarOriginales, abrirOriginal } from "../../lib/archivosPresupuesto";
 import {
   matrizDeCotizaciones, elegir, planDeAplicar, elegidosPorCotizacion, elegidosDe, totalDelRenglon, filasParaUbicar, alCapitulo, paraSacarLaFila, SIN_CAPITULO,
-  anterioresDe, versionesDe, heredarFilas, elegidosAlActualizar, cambiosDeVersion,
+  anterioresDe, versionesDe, heredarFilas, elegidosAlActualizar, cambiosDeVersion, elegidasEnElCapitulo, repartoDeLoElegido,
 } from "./matrizDeCotizaciones.js";
 import { cuadreDeLaLectura, capitulosParaUbicar } from "./emparejarCotizacion.js";
 import {
@@ -126,6 +126,8 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
     return Object.fromEntries(Object.entries(elegidos).filter(([clave, c]) => matriz.celdaDe(clave, c) && !sinLugar.has(clave)));
   }, [elegidos, matriz]);
   const plan = useMemo(() => planDeAplicar({ matriz, elegidos: vigentes, items, enlaces }), [matriz, vigentes, items, enlaces]);
+  // Con filas de varias empresas elegidas, cuánto queda con cada una.
+  const reparto = useMemo(() => repartoDeLoElegido(plan.rubros), [plan]);
   const nombresDeCapitulos = useMemo(() => capitulosParaUbicar(capitulos).map(c => c.nombre), [capitulos]);
 
   // SE GUARDA SOLO, con el estado al lado.
@@ -348,6 +350,8 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
     const s = g.sub[e.id];
     const enFilas = g.filas.filter(f => f.celdas[e.id]);
     const todas = enFilas.length > 0 && enFilas.every(f => elegidaEn(f.clave, e.id));
+    // UNAS FILAS SÍ Y OTRAS NO: se dice cuántas y cuánto suman, para que mezclar empresas no sea a ciegas.
+    const parte = elegidasEnElCapitulo(g, vigentes, e.id);
     const afuera = g.fuera.filter(x => String(x.cotId) === String(e.id));
     // Si su papel también trae cosas de otro capítulo, esas se comparan en la matriz de ese capítulo.
     const otros = e.capitulos.filter(c => c !== g.capitulo && c !== SIN_CAPITULO);
@@ -370,8 +374,9 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
             {g.menor === String(e.id) && <span className="menor" style={pastilla(colors.success, colors.successSoft)}>MENOR</span>}
             {todas && <Check size={11} color={colors.brand} style={{ marginLeft: 4, verticalAlign: -1 }} />}
             {todas && <div style={{ ...chico, color: colors.brand, fontWeight: 600 }}>elegida para el capítulo</div>}
+            {!todas && parte.filas > 0 && <div className="filas-elegidas" style={{ ...chico, color: colors.brand, fontWeight: 600 }}>{parte.filas === 1 ? "1 fila elegida" : `${parte.filas} filas elegidas`} de {parte.de} · ${plata(parte.total)}</div>}
             {s.faltan > 0 && <div style={{ ...chico, color: colors.warning }}>no cotizó {s.faltan === 1 ? "1 fila" : `${s.faltan} filas`} que otra sí</div>}
-            {!todas && puedeEditar && !sinLugar && <div className="elegir-esta" style={{ ...chico, color: colors.brand, fontWeight: 600, textDecoration: "underline" }}>elegir</div>}
+            {!todas && puedeEditar && !sinLugar && <div className="elegir-esta" style={{ ...chico, color: colors.brand, fontWeight: 600, textDecoration: "underline" }}>{parte.filas > 0 ? "elegir todas" : "elegir"}</div>}
           </button>
         ) : (
           <div className="sin-nada-aca" style={{ fontSize: 14, fontWeight: 700, color: colors.muted, marginTop: 1 }}>
@@ -568,7 +573,8 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
         Subí las cotizaciones de cada empresa: quedan guardadas acá y <strong>no entran al presupuesto</strong> hasta que elijas.{" "}
         <strong>Cada capítulo tiene su matriz</strong>, con las empresas que lo cotizaron: arriba, el total de cada oferta; desplegala para ver el itemizado,
         fila por fila. La que totalizó se compara por su total, hasta que mande su versión itemizada. Para mandar una al presupuesto: tocá <strong>«elegir»</strong> bajo su total en el capítulo y después <strong>«Pasar lo elegido al presupuesto»</strong>,
-        debajo de las matrices: sus rubros entran al capítulo.
+        debajo de las matrices: sus rubros entran al capítulo.{" "}
+        <strong className="se-puede-mezclar">También podés tomar unas filas de una empresa y otras de otra</strong>: desplegá el capítulo y tocá el precio de cada fila que quieras.
       </div>
 
       {puedeEditar && (
@@ -625,7 +631,8 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
                             itemizadas.length ? `${itemizadas.length} ${itemizadas.length === 1 ? "fila itemizada" : "filas itemizadas"}` : "",
                             totales.length ? `${totales.length} ${totales.length === 1 ? "total" : "totales"}` : "",
                             g.fuera.length ? `${g.fuera.length} fuera de la comparación` : "",
-                            abierto ? "tocá para cerrar el itemizado" : "tocá para ver el itemizado"].filter(Boolean).join(" · ")}
+                            abierto ? (itemizadas.length && puedeEditar ? "tocá un precio para elegir esa fila" : "tocá para cerrar el itemizado")
+                              : itemizadas.length && puedeEditar ? "tocá para ver el itemizado y elegir fila por fila" : "tocá para ver el itemizado"].filter(Boolean).join(" · ")}
                       </div>
                     </th>
                     <th className="presupuesto-del-capitulo" style={{ ...th, minWidth: 118, width: ANCHO_DEL_PRESUPUESTO, color: colors.inkSoft, borderBottom: raya }}>
@@ -669,13 +676,21 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
                           const eraOtro = antes && Math.abs(antes.unitario - x.unitario) > 0.00005;
                           return (
                             <td key={e.id} style={{ ...td, padding: 3 }}>
-                              <button className="celda-cotizada" onClick={() => tocar(e.id, { fila: f.clave })} disabled={!puedeEditar || sinLugar}
+                              <button className="celda-cotizada" aria-pressed={elegida} onClick={() => tocar(e.id, { fila: f.clave })} disabled={!puedeEditar || sinLugar}
                                 title={elegida ? "Soltar esta fila" : f.suma ? `Elegir el total de ${e.proveedor}: es por todo el capítulo` : `Elegir a ${e.proveedor} para esta fila`}
                                 style={{ width: "100%", textAlign: "right", fontFamily: colors.font, cursor: puedeEditar && !sinLugar ? "pointer" : "default", borderRadius: 7, padding: "4px 6px",
                                   border: `1.5px solid ${elegida ? colors.brand : "transparent"}`, background: elegida ? colors.brandSoft : "transparent", color: colors.ink }}>
+                                {/* LA MARCA DE ELEGIR. Hernán, 7/12/2026: «deseo poder escoger ciertos rubros de una y rubros de otra».
+                                    Ya se podía, tocando el precio, pero el precio no parecía un botón. */}
+                                {(elegida || (puedeEditar && !sinLugar)) && (
+                                  <span className="marca-de-elegir" data-elegida={elegida ? "si" : "no"} aria-hidden="true"
+                                    style={{ float: "left", width: 15, height: 15, boxSizing: "border-box", borderRadius: "50%", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center",
+                                      border: `1.5px solid ${elegida ? colors.brand : colors.muted}`, background: elegida ? colors.brand : colors.surface }}>
+                                    {elegida && <Check size={10} color="#fff" strokeWidth={3} />}
+                                  </span>
+                                )}
                                 <span style={{ fontSize: 12, fontWeight: 600 }}>${plata(x.total)}</span>
                                 {f.menor === String(e.id) && <span className="menor" style={pastilla(colors.success, colors.successSoft)}>MENOR</span>}
-                                {elegida && <Check size={11} color={colors.brand} style={{ marginLeft: 4, verticalAlign: -1 }} />}
                                 <div style={chico}>{cant(x.cantidad)} {x.unidad} × ${plata(x.unitario)}{x.otraCantidad ? " · otra cantidad" : ""}</div>
                                 {eraOtro && <div className="antes" style={{ ...chico, color: x.unitario > antes.unitario ? colors.danger : colors.success }}>antes ${plata(antes.unitario)}</div>}
                               </button>
@@ -741,6 +756,11 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
           <div style={{ flex: 1, minWidth: 240, fontSize: 12.5, color: colors.ink }}>
             {plan.rubros.length
               ? <>Elegido: <strong>{plan.rubros.length} {plan.rubros.length === 1 ? "rubro" : "rubros"}</strong> de {[...new Set(plan.rubros.map(x => x.proveedor))].join(" y ")} · ${plata(plan.costo)} de costo
+                {reparto.length > 1 && (
+                  <div className="reparto-por-empresa" style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 2 }}>
+                    {reparto.map(x => `${x.proveedor}: ${x.rubros} ${x.rubros === 1 ? "rubro" : "rubros"}, $${plata(x.costo)}`).join(" · ")}
+                  </div>
+                )}
                 <div className="que-falta-pasar" style={{ fontSize: 11.5, color: plan.porPasar ? colors.warning : colors.success, marginTop: 2 }}>
                   {plan.porPasar === 0 ? "Todo lo elegido ya está así en el presupuesto."
                     : [plan.entran.length ? `${plan.entran.length} ${plan.entran.length === 1 ? "entra" : "entran"} al presupuesto` : "",
@@ -751,7 +771,7 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
                 </div></>
               : plan.quitan.length
                 ? <span className="que-falta-pasar" style={{ color: colors.warning }}>No hay nada elegido, y el presupuesto todavía tiene {plan.quitan.length} {plan.quitan.length === 1 ? "rubro que salió" : "rubros que salieron"} de esta comparativa.</span>
-                : <span className="como-se-pasa" style={{ color: colors.inkSoft }}><strong>Para mandar una cotización al presupuesto:</strong> tocá «elegir» bajo el total de la empresa en su capítulo. Después se pasa desde acá.</span>}
+                : <span className="como-se-pasa" style={{ color: colors.inkSoft }}><strong>Para mandar una cotización al presupuesto:</strong> tocá «elegir» bajo el total de la empresa en su capítulo, o desplegá el capítulo y tocá el precio de cada fila para tomar unas de una empresa y otras de otra. Después se pasa desde acá.</span>}
           </div>
           {puedeEditar && plan.porPasar > 0 && !previa && (
             <button className="ver-lo-que-entra" onClick={() => setPrevia(true)}

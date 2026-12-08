@@ -23,7 +23,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   matrizDeCotizaciones, totaliza, elegir, planDeAplicar, elegidosPorCotizacion, elegidosDe, totalDelRenglon, renglonesDe,
-  filasParaUbicar, alCapitulo, marcaDelRubro, paraSacarLaFila, SIN_CAPITULO,
+  filasParaUbicar, alCapitulo, marcaDelRubro, paraSacarLaFila, SIN_CAPITULO, elegidasEnElCapitulo, repartoDeLoElegido,
 } from "../src/modules/presupuestos/matrizDeCotizaciones.js";
 
 const VIDRIO = "HERRERÍA, ALUMINIO, VIDRIO";
@@ -421,4 +421,33 @@ test("LA PANTALLA: cada capítulo tiene su matriz, con las empresas de ESE capí
   // Y se corrige en los renglones de la empresa: totalizó, o es un ítem.
   assert.match(jsx, /className="es-un-total"[\s\S]{0,260}enRenglon\(enRevision, r\.k, \{ suma: true, filas: \[\] \}\)/);
   assert.match(jsx, /className="es-un-item"[\s\S]{0,260}enRenglon\(enRevision, r\.k, \{ suma: false, filas: \[\] \}\)/);
+});
+
+test("UNAS FILAS DE UNA EMPRESA Y OTRAS DE OTRA: se ve cuánto queda con cada una, y eso es lo que pasa al presupuesto", () => {
+  const m = armar([DEKORANDO, ALUVID]);
+  const g = m.grupos.find(x => x.capitulo === VIDRIO);
+  // Nada elegido todavía.
+  assert.deepEqual(elegidasEnElCapitulo(g, {}, 1), { filas: 0, de: 4, total: 0 });
+  // La V1 y la V16 de la segunda, que ahí cobra menos; la V3 y la V9 de la primera.
+  let e = elegir(m, {}, 3, { fila: "c1-0" });
+  e = elegir(m, e, 3, { fila: "c1-3" });
+  e = elegir(m, e, 1, { fila: "c1-1" });
+  e = elegir(m, e, 1, { fila: "c1-2" });
+  assert.deepEqual(e, { "c1-0": 3, "c1-3": 3, "c1-1": 1, "c1-2": 1 });
+  assert.deepEqual(elegidasEnElCapitulo(g, e, 1), { filas: 2, de: 4, total: 4027 });
+  assert.deepEqual(elegidasEnElCapitulo(g, e, 3), { filas: 2, de: 4, total: 7360 });
+  // Lo que pasa al presupuesto: dos rubros de cada una, y el reparto suma el costo del plan.
+  const plan = planDeAplicar({ matriz: m, elegidos: e, items: ITEMS });
+  const reparto = repartoDeLoElegido(plan.rubros);
+  assert.deepEqual(reparto, [
+    { cotizacion_id: 1, proveedor: DEKORANDO.proveedor, rubros: 2, costo: 4027 },
+    { cotizacion_id: 3, proveedor: ALUVID.proveedor, rubros: 2, costo: 7360 },
+  ]);
+  assert.equal(reparto.reduce((t, x) => t + x.costo, 0), plan.costo);
+  assert.deepEqual(plan.rubros.map(x => [x.cotizacion_id, x.costo]).sort((a, b) => a[1] - b[1]), [[3, 880], [1, 1266], [1, 2761], [3, 6480]]);
+  // Con una sola empresa, el reparto es ella sola; sin nada, vacío.
+  assert.deepEqual(repartoDeLoElegido(planDeAplicar({ matriz: m, elegidos: elegir(m, {}, 1, { capitulo: VIDRIO }), items: ITEMS }).rubros),
+    [{ cotizacion_id: 1, proveedor: DEKORANDO.proveedor, rubros: 4, costo: 11522 }]);
+  assert.deepEqual(repartoDeLoElegido([]), []);
+  assert.deepEqual(elegidasEnElCapitulo(null, e, 1), { filas: 0, de: 0, total: 0 });
 });
