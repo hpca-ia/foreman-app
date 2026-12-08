@@ -60,7 +60,10 @@ test("en un presupuesto que ya tiene capítulos, el nuevo va al final y los dem�
 
 test("la pantalla agrega el capítulo con esa regla, y no arriba", () => {
   const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
-  assert.match(s, /const reordenados = conCapituloNuevo\(capitulosActivos, trimmed\);/);
+  // Desde los títulos generales (7/12/2026) el lugar lo decide capituloNuevoEn (presupuestos/titulos.js):
+  // al final de su título y, sin título elegido, en el del último capítulo: al final, como siempre.
+  assert.match(s, /const plan = capituloNuevoEn\(capitulosActivos\.map\(c => c\.nombre\), tituloElegido === TITULO_NUEVO \? tituloEscrito : tituloElegido, nombre\);/);
+  assert.match(s, /const tituloPorDefecto = bloqueDe\(capitulosActivos\[capitulosActivos\.length - 1\]\?\.nombre\);/);
   assert.doesNotMatch(s, /\[\{ nombre:trimmed \}, \.\.\.capitulosActivos\]/);
 });
 
