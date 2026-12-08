@@ -2,6 +2,7 @@ import { useState } from "react";
 import { totalesPresupuesto } from "./presupuestos/honorarios";
 import { planDeLlenado } from "./presupuestos/llenarBase";
 import { divisionDe, hojaDe, seccionDe } from "./presupuestos/cotizacionDividida";
+import { cantidadCotizada, cotizadoEnCero } from "./presupuestos/cantidadCotizada";
 
 // La cotización de un proveedor, antes de meterla al presupuesto: a qué
 // capítulo va, con cuánta utilidad, y si sus precios quedan en la base de
@@ -103,11 +104,11 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
     }));
     setRevisado(false);
   }
-  const totalOpcion = tipo => r2(rubros.reduce((s, r) => s + n(r.cantidad || 1) * (r._pvp == null ? n(r.precio_unitario) : tipo === "pvp" ? r._pvp : r._desc), 0));
+  const totalOpcion = tipo => r2(rubros.reduce((s, r) => s + cantidadCotizada(r.cantidad) * (r._pvp == null ? n(r.precio_unitario) : tipo === "pvp" ? r._pvp : r._desc), 0));
 
   // ── La verificación ──
-  const leido = r2(rubros.reduce((s, r) => s + n(r.cantidad || 1) * n(r.precio_unitario), 0));
-  const conUtilidad = r2(rubros.reduce((s, r) => s + n(r.cantidad || 1) * final(r), 0));
+  const leido = r2(rubros.reduce((s, r) => s + cantidadCotizada(r.cantidad) * n(r.precio_unitario), 0));
+  const conUtilidad = r2(rubros.reduce((s, r) => s + cantidadCotizada(r.cantidad) * final(r), 0));
   const subEscrito = result.subtotal != null ? n(result.subtotal) : null;
   const restaDescuento = lectura.pctGeneral != null && precioElegido === "descuento" && subEscrito;
   const subDoc = restaDescuento
@@ -136,13 +137,15 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
     chequeo = { cuadra: null };
   }
   const falta = chequeo.cuadra === false && !revisado;
+  // Los que traen precio y la cantidad escrita en 0: no suman, y se dice cuáles.
+  const enCero = rubros.filter(cotizadoEnCero);
 
   // ── Llenar el presupuesto ──
   const plan = planDeLlenado(rubros.map(r => ({ ...r, precio: final(r) })), base);
   const cambioDe = new Map(plan.cambios.map(c => [c.id, c]));
   const baseDe = new Map(base.map(b => [b.id, b]));
   const repetido = id => plan.repetidos.includes(id);
-  const totalSueltos = r2(plan.sueltos.reduce((s, r) => s + n(r.cantidad || 1) * final(r), 0));
+  const totalSueltos = r2(plan.sueltos.reduce((s, r) => s + cantidadCotizada(r.cantidad) * final(r), 0));
   const entra = llenar ? r2(plan.entra + (agregarSueltos ? totalSueltos : 0)) : conUtilidad;
   // Entrando dividida, cada hoja dice su capítulo más abajo: este no hace falta.
   const haceFaltaCapitulo = !dividida && (!llenar || (agregarSueltos && plan.sueltos.length > 0));
@@ -303,11 +306,13 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
                   </td>
                 )}
                 <td style={{ padding: "4px 8px", color: "var(--ink-soft)" }}>{r.unidad}</td>
-                <td style={{ padding: "4px 6px" }}><input type="number" className="num-limpio" value={r.cantidad ?? 1} onChange={e => cambiar(i, "cantidad", e.target.value)} style={numS} /></td>
+                <td style={{ padding: "4px 6px" }}><input type="number" className="num-limpio" value={r.cantidad ?? 1} onChange={e => cambiar(i, "cantidad", e.target.value)}
+                  title={cotizadoEnCero(r) ? "La cotización trae este renglón con la cantidad en 0: no suma" : undefined}
+                  style={cotizadoEnCero(r) ? { ...numS, borderColor: "var(--warning)", color: "var(--warning)" } : numS} /></td>
                 <td style={{ padding: "4px 6px" }}><input type="number" className="num-limpio" value={r.precio_unitario ?? 0} onChange={e => cambiar(i, "precio_unitario", e.target.value)} style={numS} /></td>
                 <td style={{ padding: "4px 6px" }}><input type="number" className="num-limpio" value={r.utilidad_pct || 0} onChange={e => cambiar(i, "utilidad_pct", e.target.value)} style={numS} /></td>
                 <td style={{ padding: "4px 8px", fontWeight: 600, color: "var(--success)", textAlign: "right", whiteSpace: "nowrap" }}>${fmt(final(r))}</td>
-                <td style={{ padding: "4px 8px", fontWeight: 600, color: "var(--ink)", textAlign: "right", whiteSpace: "nowrap" }}>${fmt(c ? c.total : n(r.cantidad || 1) * final(r))}</td>
+                <td style={{ padding: "4px 8px", fontWeight: 600, color: "var(--ink)", textAlign: "right", whiteSpace: "nowrap" }}>${fmt(c ? c.total : cantidadCotizada(r.cantidad) * final(r))}</td>
                 <td style={{ padding: "4px 2px", textAlign: "center" }}>
                   <button onClick={() => quitar(i)} title="Quitar este rubro" style={{ background: "none", border: "none", color: "var(--danger)", cursor: "pointer", fontSize: 13, padding: 0 }}>✕</button>
                 </td>
@@ -321,6 +326,12 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
       <div style={{ background: "#fff", border: `1.5px solid ${chequeo.cuadra === false ? "var(--warning-border)" : "var(--border)"}`, borderRadius: 8, padding: 12, marginBottom: 12, fontSize: 12, color: "var(--ink-soft)" }}>
         <div style={{ fontSize: 11, fontWeight: 700, color: "var(--ink)", letterSpacing: 0.3, marginBottom: 6 }}>VERIFICACIÓN DEL TOTAL</div>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}><span>NOVA leyó {rubros.length} rubros por</span><strong style={{ color: "var(--ink)" }}>${fmt(leido)}</strong></div>
+        {enCero.length > 0 && (
+          <div className="cotizados-en-cero" style={{ color: "var(--warning)", marginTop: 4 }}>
+            {enCero.length === 1 ? "1 renglón trae precio pero la cantidad en 0" : `${enCero.length} renglones traen precio pero la cantidad en 0`} en la cotización: no {enCero.length === 1 ? "suma" : "suman"}.
+            {" "}Si {enCero.length === 1 ? "va" : "alguno va"}, poné su cantidad en la tabla de arriba.
+          </div>
+        )}
         {chequeo.cuadra === null && (
           <div style={{ color: "var(--muted)", marginTop: 4 }}>La cotización no trae un total escrito que se pueda comparar. Revísalo contra el documento.</div>
         )}

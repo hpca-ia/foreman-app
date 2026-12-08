@@ -26,6 +26,7 @@ import CotizacionPanel from "./CotizacionPanel";
 import MatrizCotizaciones from "./presupuestos/MatrizCotizaciones";
 import ActualizarDesdeExcel from "./presupuestos/ActualizarDesdeExcel";
 import { rubrosDeLaBase, pedidoDeEmparejar, emparejar } from "./presupuestos/llenarBase";
+import { cantidadCotizada, PEDIDO_DE_CANTIDAD } from "./presupuestos/cantidadCotizada";
 import { libroComoTexto, noEntraElTexto, NO_SON_RUBROS, leerEnPartes, avisoDeIncompleta } from "./presupuestos/leerCotizacionEntera";
 import { PEDIDO_DE_TITULOS, planDeEntrada } from "./presupuestos/cotizacionDividida";
 import ExportarPresupuesto from "./presupuestos/ExportarPresupuesto";
@@ -1605,7 +1606,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const base = presupuestoActivo ? rubrosDeLaBase({ capitulos: capitulosActivos, items: itemsRef.current }) : [];
     // Y de qué hoja y de qué sección es cada rubro, para que entre con sus
     // capítulos y subcapítulos (Hernán, 2/12/2026): cotizacionDividida.js.
-    const pedido = prompt + NO_SON_RUBROS + PEDIDO_DE_TITULOS + pedidoDeEmparejar(base);
+    const pedido = prompt + PEDIDO_DE_CANTIDAD + NO_SON_RUBROS + PEDIDO_DE_TITULOS + pedidoDeEmparejar(base);
     try {
       // EL PAPEL VA ENTERO, Y SE LEE HASTA EL FINAL (Hernán, 2/12/2026, con una
       // cotización de noventa rubros en tres hojas). El Excel se cortaba a
@@ -1679,9 +1680,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       const { data, error } = await supabase.from("presupuesto_items").insert(plan.filas.map(({ rubro: r, capitulo, subcapitulo, orden }) => ({
         presupuesto_id: presupuestoActivo.id, capitulo,
         ...(subcapitulo ? { subcapitulo } : {}),
-        descripcion: r.descripcion, unidad: r.unidad || "", cantidad: r.cantidad || 1,
+        descripcion: r.descripcion, unidad: r.unidad || "", cantidad: cantidadCotizada(r.cantidad),
         precio_unitario: centavos(r.precio_unitario_final || r.precio_unitario),
-        total: centavos((Number(r.cantidad) || 1) * centavos(r.precio_unitario_final || r.precio_unitario)),
+        total: centavos(cantidadCotizada(r.cantidad) * centavos(r.precio_unitario_final || r.precio_unitario)),
         orden,
       }))).select();
       if (error) {
@@ -1720,9 +1721,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
         capitulo:capN,
         descripcion:r.descripcion,
         unidad:r.unidad||"",
-        cantidad:r.cantidad||1,
+        // La cantidad que dice el papel: sin cantidad es un global (1); un 0 escrito es 0.
+        cantidad:cantidadCotizada(r.cantidad),
         precio_unitario:centavos(r.precio_unitario_final||r.precio_unitario),
-        total:centavos((Number(r.cantidad)||1)*centavos(r.precio_unitario_final||r.precio_unitario)),
+        total:centavos(cantidadCotizada(r.cantidad)*centavos(r.precio_unitario_final||r.precio_unitario)),
         orden:capOrden*1000+yaEnCap+idx
       }))).select();
       if (data) lista=[...lista,...data];
