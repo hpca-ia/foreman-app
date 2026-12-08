@@ -184,5 +184,5 @@ test("la pantalla: el nombre se nota editable, la anterior se pone al lado y se 
   assert.doesNotMatch(pantalla, /window\.confirm|\bconfirm\(/);
   // En el iPad, letra de 16 para que no haga zoom al tocar el nombre.
   const estilos = readFileSync(new URL("../src/theme/tokens.css", import.meta.url), "utf8");
-  assert.match(estilos, /\.nombre-de-cotizacion \{ font-size: 16px !important; \}/);
+  assert.match(estilos, /@media \(pointer: coarse\) \{\s+\.nombre-de-cotizacion \{ font-size: 16px !important; \}\s+\}/);
 });

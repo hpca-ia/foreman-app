@@ -357,6 +357,12 @@ input[type="number"]::-webkit-inner-spin-button,
 }
 @media print { .calculadora-flotante { display: none; } }
 
+/* Comparar cotizaciones: el nombre de cada cotización se cambia escribiendo
+   encima. En el iPad y el teléfono, letra de 16 para que no haga zoom al tocarlo. */
+@media (pointer: coarse) {
+  .nombre-de-cotizacion { font-size: 16px !important; }
+}
+
 /* El bloc de notas, también en todo FOREMAN. Su ícono va a la izquierda del
    de la calculadora y sube con ella. Con la calculadora abierta se corre al
    costado, para no quedar debajo; en el teléfono no hay lugar para las dos
@@ -378,7 +384,6 @@ input[type="number"]::-webkit-inner-spin-button,
    ventana ARRIBA, porque el teclado de la pantalla tapa la mitad de abajo. */
 @media (pointer: coarse) {
   .bloc-texto { font-size: 16px; }
-  .nombre-de-cotizacion { font-size: 16px !important; }
   .bloc-flotante.bloc-abierto { top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto !important; }
 }
 @media print { .bloc-flotante { display: none; } }
