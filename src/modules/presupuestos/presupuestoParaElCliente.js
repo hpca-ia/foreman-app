@@ -50,6 +50,7 @@
 import { matrizDeCotizaciones, planDeAplicar, SIN_CAPITULO } from "./matrizDeCotizaciones.js";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios.js";
 import { estructura, esNoCotiza } from "./estructura.js";
+import { nombresOpcionales } from "./opcionales.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -91,7 +92,9 @@ function conLoElegido(items, plan) {
 export function elegidosSinUtilidad({ capitulos = [], items = [], cotizaciones = [], elegidos = {} } = {}) {
   const matriz = matrizDeCotizaciones({ capitulos, items, cotizaciones });
   const plan = planDeAplicar({ matriz, elegidos: loVigente(matriz, elegidos), items });
-  return plan.rubros.filter(x => x.precio_unitario <= r2(x.precio_base)).length;
+  // Lo de un capítulo opcional no viaja: no hay nada que avisar de él.
+  const opcionales = nombresOpcionales(capitulos);
+  return plan.rubros.filter(x => !opcionales.has(x.capitulo || "") && x.precio_unitario <= r2(x.precio_base)).length;
 }
 
 /**
@@ -119,7 +122,14 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
   const plan = planDeAplicar({ matriz, elegidos: vigentes, items });
 
   // EL PRESUPUESTO, con lo elegido adentro.
-  const delPre = estructura({ capitulos, items: conLoElegido(items, plan) });
+  //
+  // LOS EXTRAS OPCIONALES NO VIAJAN (Hernán, 8/12/2026: sin marcarlo, el
+  // cliente no los ve). Se sacan acá, que es de donde sale todo lo demás de la
+  // foto: los capítulos, sus comparativas, las empresas y los totales. Tampoco
+  // viaja lo que se haya elegido de una cotización para un capítulo opcional.
+  const opcionales = nombresOpcionales(capitulos);
+  const esDelPresupuesto = x => !opcionales.has(x.capitulo || "");
+  const delPre = estructura({ capitulos: capitulos.filter(c => !opcionales.has(c.nombre)), items: conLoElegido(items, plan).filter(esDelPresupuesto) });
   const porId = new Map(conLoElegido(items, plan).map(i => [String(i.id), i]));
 
   // LA UTILIDAD: la de cada fila es la de su rubro elegido —precio sobre
@@ -199,7 +209,7 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
       subtotal: t.subtotal, honorarios: t.honorarios.map(h => ({ nombre: etiquetaHonorario(h), monto: h.monto })),
       honorarios_monto: t.honorarios_monto, iva_pct: t.iva_pct, iva: t.iva, total: t.total,
     },
-    elegidos: plan.rubros.length,
+    elegidos: plan.rubros.filter(esDelPresupuesto).length,
     cotizados: conCuadro.reduce((s, c) => s + c.comparativa.filas.length, 0),
   };
 }

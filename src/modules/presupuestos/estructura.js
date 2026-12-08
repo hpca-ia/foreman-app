@@ -43,8 +43,10 @@ export function motivoNoCotiza(nota) {
  * capítulo trae `subcapitulos` con lo que suma cada uno. Un subcapítulo sin
  * rubros no sale, igual que un capítulo vacío. La cuenta es la de
  * subcapitulos.js, la misma de la pantalla.
+ *
+ * @param desde  cuántos capítulos hay antes: el primero de acá es el desde + 1
  */
-export function estructura({ capitulos = [], items = [] }) {
+export function estructura({ capitulos = [], items = [], desde = 0 }) {
   const orden = [...capitulos].sort((a, b) => a.orden - b.orden).map(c => c.nombre);
   // Un rubro cuyo capítulo no está en la lista no se pierde: va al final.
   items.forEach(i => { if (i.capitulo && !orden.includes(i.capitulo)) orden.push(i.capitulo); });
@@ -56,7 +58,9 @@ export function estructura({ capitulos = [], items = [] }) {
     const delCap = items.filter(i => (i.capitulo || "") === nombre);
     if (!delCap.length) return;
     const suma = l => r2(l.reduce((s, i) => s + n(i.total), 0));
-    const num = salida.length + 1;
+    // `desde`: los extras opcionales siguen la cuenta de los capítulos del
+    // presupuesto (si son 6, el primer opcional es el 7), como en la pantalla.
+    const num = desde + salida.length + 1;
     const cap = capitulos.find(c => c.nombre === nombre) || { nombre };
     // Sin los subcapítulos que no tienen rubros: en el documento no existen,
     // y no se llevan un número. Un extra no cuenta: va con los extras.

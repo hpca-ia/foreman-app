@@ -29,6 +29,8 @@
 //
 // Sin base de datos: se le pasan los rubros, el presupuesto y sus renglones.
 
+import { nombresOpcionales } from "../presupuestos/opcionales.js";
+
 const n = v => Number(v) || 0;
 const c2 = v => Math.round(n(v) * 100) / 100;
 
@@ -85,9 +87,12 @@ export function cuadreConElPresupuesto({ rubros = [], presupuesto = null, items 
   }
   distintos.sort((a, b) => Math.abs(b.diferencia) - Math.abs(a.diferencia));
 
-  // Lo que está en el presupuesto y nunca bajó al control.
+  // Lo que está en el presupuesto y nunca bajó al control. Los extras
+  // opcionales (Hernán, 8/12/2026) no cuentan: van debajo del total, no suman
+  // y no bajan a la obra hasta que se los incluye en el presupuesto.
+  const opcionales = nombresOpcionales(presupuesto.capitulos);
   const sinRubro = (items || [])
-    .filter(i => !usados.has(String(i.id)) && Math.abs(n(i.total)) > TOLERANCIA_POR_RUBRO)
+    .filter(i => !usados.has(String(i.id)) && !opcionales.has(i.capitulo || "") && Math.abs(n(i.total)) > TOLERANCIA_POR_RUBRO)
     .map(i => ({ id: i.id, descripcion: i.descripcion || "", capitulo: i.capitulo || "", total: c2(i.total) }));
   // Sin `presupuesto_item_id` en ningún rubro no se sabe qué bajó y qué no.
   const sabeDeDondeVino = delContrato.some(r => r.presupuesto_item_id != null);

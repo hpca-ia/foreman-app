@@ -31,6 +31,7 @@ import { plataDelPlan } from "./plataDelPlan";
 import { fmt } from "../controlObra/calculos";
 import { numerosDeBarras } from "./numeros";
 import { capitulosComoAgrupaciones, planDelPresupuesto, presupuestoDeReferencia } from "./presupuestoComoObra";
+import { losQueSuman } from "../presupuestos/opcionales";
 import { dueno, filaDe, claveDe, esDePresupuesto, presupuestoComoDueno } from "./dueno";
 import { enganches } from "./copiaDeCronograma";
 import { copiarCronogramaDelPresupuesto } from "./cronogramaAObra";
@@ -411,7 +412,7 @@ export default function ModuloCronograma({ currentUser, puede, nivelProyecto, en
     if (!lead?.id || lead.obra_id || esDePresupuesto(lead)) return;
     (async () => {
       const [{ data }, ya] = await Promise.all([
-        supabase.from("presupuestos").select("id,nombre,estado,archivado_at,created_at,iva_pct,total")
+        supabase.from("presupuestos").select("id,nombre,estado,archivado_at,created_at,iva_pct,total,capitulos")
           .eq("lead_id", lead.id).order("created_at", { ascending: false }),
         // Sin la 123 no está la columna: se sigue sin saber cuál se usó.
         supabase.from("leads").select("crono_presupuesto_id").eq("id", lead.id).maybeSingle(),
@@ -436,7 +437,8 @@ export default function ModuloCronograma({ currentUser, puede, nivelProyecto, en
     if (!fuente) return [];
     const { data } = await supabase.from("presupuesto_items")
       .select("capitulo,descripcion,unidad,cantidad,total,orden,nota").eq("presupuesto_id", fuente.id).order("orden");
-    return capitulosComoAgrupaciones(data || [], fuente.iva_pct);
+    // Sin los extras opcionales: no son del presupuesto hasta que se incluyen.
+    return capitulosComoAgrupaciones(losQueSuman(data || [], fuente.capitulos), fuente.iva_pct);
   }
   // Una barra que salió de un capítulo, vista como si colgara de él: así lo
   // que mira el tamaño de cada barra (los días, lo que se aprende) lo

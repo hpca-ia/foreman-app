@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, Fragment } from "react";
 import { esNoCotiza, motivoNoCotiza, porBloques, tramoDe, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 // Los títulos generales: cambiarles el nombre, crear más, pasarles capítulos.
 import { cambiarTitulo, capituloNuevoEn, pasarATitulo, cambiarNombre, loQueQuedo, planInverso, sinTitulo, titulosDe } from "./presupuestos/titulos";
+import { esOpcional, hayOpcionales, losQueSuman, losOpcionales, estaPartida, partirOpcionales, conOpcional, valorDeOpcionales } from "./presupuestos/opcionales";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
 import FijarPrecios from "./presupuestos/FijarPrecios";
 import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
@@ -49,7 +50,7 @@ import { loQueEstaEnCero, avisoDeCero, cuantosEnCero } from "./presupuestos/rubr
 import { notaDelProveedor, renglonDelProveedor } from "./presupuestos/proveedorDelRubro";
 import ResultadosBase from "./presupuestos/ResultadosBase";
 import { puntaje } from "../lib/buscarRubros";
-import { lineasHonorarios, totalesPresupuesto } from "./presupuestos/honorarios";
+import { lineasHonorarios, totalesPresupuesto, etiquetaHonorario } from "./presupuestos/honorarios";
 import { ivaPorRubro, ivaEnRubros } from "./presupuestos/ivaPorRubro";
 import { guardarEleccion } from "./presupuestos/datosExportacion";
 import { CONTRATO, textoDeNova } from "../lib/modelos";
@@ -149,6 +150,12 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // Los capítulos de ahora, para lo que termina de guardarse un rato después
   // de pedido, o se deshace: que no parta de una lista vieja.
   const capsRef = useRef(capitulosActivos); capsRef.current = capitulosActivos;
+  // EXTRAS OPCIONALES (presupuestos/opcionales.js): capítulos que van debajo
+  // del total y no suman. Todo lo que suma en esta pantalla mira `itemsQueSuman`.
+  // Sin capítulos opcionales es la misma lista de rubros de siempre.
+  const conOpcionales = hayOpcionales(capitulosActivos);
+  const itemsQueSuman = losQueSuman(items, capitulosActivos);
+  const [nuevoOpcional, setNuevoOpcional] = useState("");
   const titulosEnCurso = useRef(false);
   const [showAdminBD, setShowAdminBD] = useState(false);
   // Comparando cotizaciones: la matriz ocupa el lugar del presupuesto.
@@ -268,9 +275,31 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   useEffect(() => {
     if (subVista !== "detalle" || !presupuestoActivo || !items.length) return;
     if (!items.every(i => i.presupuesto_id === presupuestoActivo.id)) return;
-    const suma = Math.round(items.reduce((s, i) => s + (Number(i.total) || 0), 0) * 100) / 100;
+    // Con los capítulos de OTRO presupuesto todavía en pantalla no se sabe cuáles son opcionales: se espera.
+    if (pidCargado.current !== presupuestoActivo.id) return;
+    const suma = Math.round(losQueSuman(items, capitulosActivos).reduce((s, i) => s + (Number(i.total) || 0), 0) * 100) / 100;
     if (Math.abs((Number(presupuestoActivo.subtotal) || 0) - suma) > 0.01) recalcTotales(items);
-  }, [items, presupuestoActivo?.id, presupuestoActivo?.subtotal, subVista]); // eslint-disable-line
+  }, [items, capitulosActivos, presupuestoActivo?.id, presupuestoActivo?.subtotal, subVista]); // eslint-disable-line
+
+  // LOS OPCIONALES, EN SU LUGAR: al final, debajo del total. Un capítulo nuevo
+  // entra al final de la lista —debajo de los opcionales—. En vez de
+  // enseñárselo a cada camino que agrega capítulos, se endereza acá, un
+  // momento después. Sin capítulos opcionales no hace nada.
+  useEffect(() => {
+    const pid = presupuestoActivo?.id;
+    if (subVista !== "detalle" || !pid || pidCargado.current !== pid || !puedeEditar || congelado(presupuestoActivo)) return;
+    if (estaPartida(capitulosActivos)) return;
+    const espera = setTimeout(async () => {
+      if (pidCargado.current !== pid || titulosEnCurso.current) return;
+      const caps = capsRef.current;
+      if (estaPartida(caps)) return;
+      const lista = partirOpcionales(caps);
+      setCapitulosActivos(lista);
+      await guardarOrden(numerar(lista, itemsRef.current));
+      await guardarCapitulos(lista, pid);
+    }, 400);
+    return () => clearTimeout(espera);
+  }, [capitulosActivos, presupuestoActivo?.id, subVista, puedeEditar]); // eslint-disable-line
 
   async function fetchPresupuestos() {
     const { data } = await supabase.from("presupuestos").select("*").order("created_at",{ascending:false});
@@ -311,8 +340,15 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
   async function duplicarPresupuesto(pre, nombreNuevo) {
     setDuplicando(pre.id);
+    // LA COPIA LLEVA SU LISTA DE CAPÍTULOS, que es donde dice cuáles son
+    // opcionales (y los subcapítulos, y los que todavía están vacíos). Sin
+    // ella, los extras opcionales de la v1 pasaban a sumar en la v2. Se lee de
+    // la base: la de la lista de presupuestos puede ser de antes de un cambio.
+    const { data: deLaBase } = await supabase.from("presupuestos").select("capitulos").eq("id", pre.id).maybeSingle();
+    const listaDeCapitulos = Array.isArray(deLaBase?.capitulos) ? deLaBase.capitulos : Array.isArray(pre.capitulos) ? pre.capitulos : null;
     const { data: nuevo, error } = await supabase.from("presupuestos").insert({
       nombre: nombreNuevo || `${pre.nombre} (copia)`,
+      ...(listaDeCapitulos?.length ? { capitulos: listaDeCapitulos } : {}),
       cliente_id: pre.cliente_id, cliente_nombre: pre.cliente_nombre,
       honorarios_pct: pre.honorarios_pct, iva_pct: pre.iva_pct,
       ...(Array.isArray(pre.honorarios) ? { honorarios: pre.honorarios } : {}),
@@ -695,7 +731,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // 1—, se juntan acá, en el orden en que aparece cada hoja.
     let juntadas = false;
     if (porBloques(lista.map(c => ({ nombre: c.nombre, subtotal: 0 })))) {
-      const juntos = juntarPorHoja(lista.map(c => c.nombre));
+      // Cada grupo por su lado: los que suman, y los opcionales, que van al final.
+      const juntos = [...juntarPorHoja(lista.filter(c => !esOpcional(c)).map(c => c.nombre)), ...juntarPorHoja(lista.filter(esOpcional).map(c => c.nombre))];
       if (juntos.some((n, i) => n !== lista[i].nombre)) {
         lista = juntos.map((n, i) => ({ ...lista.find(c => c.nombre === n), orden: i + 1 }));
         juntadas = true;
@@ -703,9 +740,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     }
     // Si se juntaron, hay que guardar aunque la numeración ya sea 1, 2, 3…: los
     // rubros llevan el número viejo de su capítulo.
+    // LOS OPCIONALES, AL FINAL: debajo del total.
+    if (!estaPartida(lista)) { lista = partirOpcionales(lista); juntadas = true; }
     const consecutivos = !juntadas && lista.every((c, i) => Number(c.orden) === i + 1);
     // Cada capítulo conserva la lista de sus subcapítulos (migración 207).
-    const enderezada = consecutivos ? lista : lista.map((c, i) => ({ nombre: c.nombre, orden: i + 1, ...(c.subcapitulos?.length ? { subcapitulos: c.subcapitulos } : {}) }));
+    const enderezada = consecutivos ? lista : lista.map((c, i) => ({ nombre: c.nombre, orden: i + 1, ...(c.subcapitulos?.length ? { subcapitulos: c.subcapitulos } : {}), ...(c.opcional ? { opcional: true } : {}) }));
     setCapitulosActivos(enderezada);
 
     if (!consecutivos) {
@@ -742,13 +781,15 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    * El error se avisa: un guardado que falla en silencio es indistinguible de
    * uno que funcionó, y el que lo ordenó se entera recién al día siguiente.
    */
-  async function guardarCapitulos(lista, pid = presupuestoActivo?.id) {
-    if (!pid || !Array.isArray(lista)) return;
+  async function guardarCapitulos(lista, pid = presupuestoActivo?.id, { callado = false } = {}) {
+    if (!pid || !Array.isArray(lista)) return null;
     // Con sus subcapítulos, en su orden: es donde viven los que todavía no
     // tienen rubros, igual que los capítulos vacíos.
-    const limpia = lista.map((c, k) => ({ nombre: c.nombre, orden: c.orden ?? k + 1, ...(c.subcapitulos?.length ? { subcapitulos: c.subcapitulos } : {}) }));
+    // Y con la marca de los opcionales (presupuestos/opcionales.js), que se guardan siempre al final.
+    const limpia = partirOpcionales(lista).map((c, k) => ({ nombre: c.nombre, orden: c.orden ?? k + 1, ...(c.subcapitulos?.length ? { subcapitulos: c.subcapitulos } : {}), ...(c.opcional ? { opcional: true } : {}) }));
     const { error } = await supabase.from("presupuestos").update({ capitulos: limpia }).eq("id", pid);
-    if (error) alert("No se pudo guardar el orden de los capítulos: " + error.message);
+    if (error && !callado) alert("No se pudo guardar el orden de los capítulos: " + error.message);
+    return error || null;
   }
   async function saveCapituloToDB(nombre) {
     if (!capitulosDB.includes(nombre)) {
@@ -1322,6 +1363,42 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     await guardarCapitulos(reordenados);
   }
 
+  // ── EXTRAS OPCIONALES ──
+  //
+  // PASAR UN CAPÍTULO A OPCIONAL, O INCLUIRLO EN EL PRESUPUESTO. Qué capítulo
+  // es opcional lo dice la lista de capítulos del presupuesto y nada más: es
+  // lo primero que se guarda, y si no se guarda no cambia nada en la pantalla.
+  async function ponerOpcional(nombre, si) {
+    const pid = presupuestoActivo?.id;
+    if (!pid || !puedeEditar || bloqueado || pidCargado.current !== pid || titulosEnCurso.current) return false;
+    const lista = conOpcional(capsRef.current, nombre, si);
+    if (lista === capsRef.current) return false;
+    const error = await guardarCapitulos(lista, pid, { callado: true });
+    if (error) { setAvisoTitulo({ pid, donde: `capitulo:${nombre}`, texto: "No se pudo cambiar: " + error.message }); return false; }
+    if (pidCargado.current !== pid) return false;
+    setAvisoTitulo(null);
+    const numerados = numerar(lista, itemsRef.current);
+    setCapitulosActivos(lista);
+    await guardarOrden(numerados);
+    await recalcTotales(numerados, {}, lista);
+    return true;
+  }
+  /** Un capítulo nuevo que nace opcional: debajo del total, al final. */
+  async function agregarCapituloOpcional(nombre) {
+    const pid = presupuestoActivo?.id, limpio = String(nombre || "").replace(/\s+/g, " ").trim();
+    if (!pid || !limpio || !puedeEditar || bloqueado || pidCargado.current !== pid) return false;
+    const caps = capsRef.current;
+    if (caps.some(c => String(c.nombre).toLowerCase() === limpio.toLowerCase())) { setAvisoTitulo({ pid, donde: "opcional", texto: `Ya hay un capítulo «${limpio}».` }); return false; }
+    const lista = [...caps, { nombre: limpio, orden: caps.length + 1, opcional: true }];
+    const error = await guardarCapitulos(lista, pid, { callado: true });
+    if (error) { setAvisoTitulo({ pid, donde: "opcional", texto: "No se pudo agregar: " + error.message }); return false; }
+    if (pidCargado.current !== pid) return false;
+    setAvisoTitulo(null); setNuevoOpcional("");
+    setCapitulosActivos(lista);
+    saveCapituloToDB(sinTitulo(limpio));
+    return true;
+  }
+
   // ── LOS TÍTULOS GENERALES ──
   //
   // Hernán, 7/12/2026: «el presupuesto tiene capítulos y unos títulos
@@ -1772,13 +1849,14 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     return null;
   }
 
-  async function recalcTotales(itemsList, overrides={}) {
+  async function recalcTotales(itemsList, overrides={}, caps=capsRef.current) {
     if (!presupuestoActivo) return;
     // La misma cuenta que el PDF y el Excel (honorarios.js), a centavos:
     // guardar 353,265 de IVA hacía que la pantalla y el documento redondearan
     // distinto.
     const conCambios={...presupuestoActivo,...overrides};
-    const t=totalesPresupuesto(itemsList.reduce((s,i)=>s+(Number(i.total)||0),0),{...conCambios,iva_pct:conCambios.iva_pct??12});
+    // Los capítulos opcionales van debajo del total: no entran en él.
+    const t=totalesPresupuesto(losQueSuman(itemsList,caps).reduce((s,i)=>s+(Number(i.total)||0),0),{...conCambios,iva_pct:conCambios.iva_pct??12});
     const subtotal=t.subtotal, honorarios_monto=t.honorarios_monto, iva_monto=t.iva, total=t.total;
     const upd={...conCambios,subtotal,honorarios_monto,iva_monto,total};
     setPresupuestoActivo(upd);
@@ -2205,7 +2283,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // El costo directo de lo que está en pantalla: la suma de los rubros, no el
   // subtotal guardado, que puede haber quedado atrás si algo cambió sin
   // recalcular.
-  const costoDirecto=items.reduce((s,i)=>s+(Number(i.total)||0),0);
+  const costoDirecto=itemsQueSuman.reduce((s,i)=>s+(Number(i.total)||0),0);
+  // Cada capítulo se dibuja con esta función, que se arma más abajo: los que suman en su lugar de
+  // siempre, y los opcionales debajo del total.
+  let dibujarCapitulo = null;
 
   // EL IVA, AL FINAL O EN CADA RUBRO (Hernán, 7/12/2026: «una columna al
   // lado, tener la opción de agregar en los rubros o al final»). Es cómo se
@@ -2213,7 +2294,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // presupuesto, junto a lo demás que decide cómo sale el documento, así que
   // el PDF y el Excel salen igual que la pantalla.
   const ivaRubros = presupuestoActivo && ivaEnRubros(presupuestoActivo)
-    ? ivaPorRubro(items, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }) : null;
+    ? ivaPorRubro(itemsQueSuman, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }) : null;
+  // Los opcionales llevan su IVA por rubro aparte: no entran en el cuadre del total.
+  const ivaOpcionales = ivaRubros && conOpcionales
+    ? ivaPorRubro(losOpcionales(items, capitulosActivos), { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }) : null;
+  const ivaDelGrupo = opcional => (opcional ? ivaOpcionales : ivaRubros);
   async function elegirDondeVaElIva(enRubros) {
     if (!presupuestoActivo || enRubros === !!ivaRubros) return;
     const id = presupuestoActivo.id, antes = presupuestoActivo.exportacion || null;
@@ -2606,7 +2691,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               archivos, y nadie puede ver el total de la obra sin sumar a
               mano—. Acá el presupuesto es uno y se lee de las dos maneras. */}
           {modoDetalle==="etapas"&&(
-            <PanelEtapas items={items} capitulos={capitulosActivos} soloLectura={bloqueado} iva={ivaRubros}
+            <PanelEtapas items={itemsQueSuman} capitulos={capitulosActivos.filter(c=>!esOpcional(c))} soloLectura={bloqueado} iva={ivaRubros}
               onEtapaEnLote={(ids,etapa)=>bloqueado?alert(motivoBloqueo):etapaEnLote(ids,etapa)}/>
           )}
 
@@ -2758,9 +2843,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               </button>
             </div>
           )}
-          {capitulosActivos.length>1&&!buscaArmar&&(
-            <ResumenCapitulos capitulos={capitulosActivos} items={items} iva={ivaRubros}
-              editable={puedeEditar&&!bloqueado} onUbicar={ubicarCapitulo} onReordenar={reordenarCapitulos}
+          {capitulosActivos.filter(c=>!esOpcional(c)).length>1&&!buscaArmar&&(
+            <ResumenCapitulos capitulos={capitulosActivos.filter(c=>!esOpcional(c))} items={itemsQueSuman} iva={ivaRubros}
+              editable={puedeEditar&&!bloqueado} onUbicar={ubicarCapitulo} onReordenar={ns=>reordenarCapitulos([...ns,...capitulosActivos.filter(esOpcional).map(c=>c.nombre)])}
               onSoltarCapitulo={(p,despuesDe)=>traerCapitulo(p.nombre,p.rubros,despuesDe)} onPasarATitulo={pasarCapitulosATitulo}/>
           )}
 
@@ -2816,21 +2901,25 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           })()}
           {avisoAbajo}
 
-          {capitulosActivos.map((cap,capIdx)=>{
+          {capitulosActivos.filter(c=>!esOpcional(c)).map(dibujarCapitulo=cap=>{
+            // LOS OPCIONALES SE DIBUJAN APARTE, debajo del total, con esta misma función:
+            // cada grupo con sus bandas, sus topes y su IVA por rubro.
+            const delGrupo = capitulosActivos.filter(c=>esOpcional(c)===esOpcional(cap)), capIdx = delGrupo.indexOf(cap);
+            const ivaRubros = ivaDelGrupo(esOpcional(cap));
             // LA HOJA DEL EXCEL, como una sección del presupuesto: su banda va
             // antes de su primer capítulo, con lo que suma y para moverla entera.
-            const capsEd = capitulosActivos.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) }));
+            const capsEd = delGrupo.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) }));
             const hojasEd = porBloques(capsEd);
-            const abreHoja = hojasEd && !buscaArmar && (capIdx===0 || bloqueDe(capitulosActivos[capIdx-1].nombre)!==bloqueDe(cap.nombre));
+            const abreHoja = hojasEd && !buscaArmar && (capIdx===0 || bloqueDe(delGrupo[capIdx-1].nombre)!==bloqueDe(cap.nombre));
             // La banda dice lo que suman los capítulos que tiene debajo: su tramo (estructura.js).
             const hojaAca = abreHoja ? tramoDe(capsEd, capIdx) : null;
-            const ordenHojas = abreHoja ? hojasEnOrden(capitulosActivos.map(c=>c.nombre)) : [];
+            const ordenHojas = abreHoja ? hojasEnOrden(delGrupo.map(c=>c.nombre)) : [];
             const jHoja = ordenHojas.indexOf(bloqueDe(cap.nombre));
             // Con títulos, un capítulo sube y baja dentro del suyo: el tope es
             // el borde de su título, no el de la lista. A otro título se lo
             // pasa desde el resumen, con «Pasar al título…».
-            const topeArriba = capIdx===0 || (!!hojasEd && bloqueDe(capitulosActivos[capIdx-1].nombre)!==bloqueDe(cap.nombre));
-            const topeAbajo = capIdx===capitulosActivos.length-1 || (!!hojasEd && bloqueDe(capitulosActivos[capIdx+1].nombre)!==bloqueDe(cap.nombre));
+            const topeArriba = capIdx===0 || (!!hojasEd && bloqueDe(delGrupo[capIdx-1].nombre)!==bloqueDe(cap.nombre));
+            const topeAbajo = capIdx===delGrupo.length-1 || (!!hojasEd && bloqueDe(delGrupo[capIdx+1].nombre)!==bloqueDe(cap.nombre));
             const banda = abreHoja && hojaAca && (
               <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",margin:capIdx===0?"0 0 8px":"18px 0 8px",padding:"10px 14px",
                 background:"var(--brand)",color:"#fff",borderRadius:10}}>
@@ -2955,6 +3044,15 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                         <span style={{width:7,height:7,borderRadius:"50%",background:"var(--danger)"}}/>{capEnCero} {capEnCero===1?"rubro":"rubros"} en 0
                       </span>
                     )}
+                    {/* OPCIONAL: va debajo del total y no suma. Acá se lo incluye, o se pasa a opcional uno que suma. */}
+                    {esOpcional(cap)&&<span className="capitulo-opcional" style={{fontSize:10.5,fontWeight:700,letterSpacing:.3,color:"var(--warning)",background:"var(--warning-soft)",border:"1px solid var(--warning-border)",borderRadius:10,padding:"1px 8px",whiteSpace:"nowrap"}}>OPCIONAL · no suma</span>}
+                    {puedeEditar&&!bloqueado&&!buscaArmar&&(
+                      <button className={esOpcional(cap)?"incluir-en-el-presupuesto":"pasar-a-opcionales"} onClick={()=>ponerOpcional(cap.nombre,!esOpcional(cap))}
+                        title={esOpcional(cap)?"Sube al presupuesto y empieza a sumar en el total":"Va debajo del total, como extra opcional: deja de sumar"}
+                        style={{background:"none",border:"none",padding:0,cursor:"pointer",fontFamily:"var(--font)",fontSize:11,color:"var(--brand)",textDecoration:"underline",whiteSpace:"nowrap"}}>
+                        {esOpcional(cap)?"incluir en el presupuesto":"pasar a opcionales"}
+                      </button>
+                    )}
                     {/* CON EL IVA EN CADA RUBRO, EL TOTAL DEL CAPÍTULO ES CON IVA (Hernán,
                         7/12/2026: «los valores totales y de resumen deben tener IVA»). */}
                     {capTotal>0&&!ivaRubros&&<span style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(capTotal)}</span>}
@@ -2963,7 +3061,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                         style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(ivaRubros.suma(todosDelCap).conIva)}<span style={{fontSize:10.5,fontWeight:400,color:"var(--muted)"}}> con IVA</span></span>
                     )}
                     {/* Cuánto pesa el capítulo en el costo directo (sin honorarios ni IVA). */}
-                    {capTotal>0&&costoDirecto>0&&(
+                    {capTotal>0&&costoDirecto>0&&!esOpcional(cap)&&(
                       <span title="Peso del capítulo en el costo directo, sin honorarios ni IVA"
                         style={{fontSize:11,fontWeight:700,color:"var(--ink)",background:"#fff",border:"1px solid var(--border)",borderRadius:10,padding:"1px 7px",whiteSpace:"nowrap"}}>
                         {(capTotal/costoDirecto*100).toLocaleString("es-EC",{maximumFractionDigits:1})} %
@@ -3623,6 +3721,45 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               </div>
             </div>
           )}
+          {/* EXTRAS OPCIONALES (Hernán, 7 y 8/12/2026): capítulos debajo del total, que no suman
+              «por si el cliente desea agregar esos extras». Funcionan igual que los demás.
+              Solo en la vista de armar, que es donde se dibujan los capítulos: en Etapas y
+              en Revisar no hay con qué dibujarlos (`dibujarCapitulo` nace con la lista de arriba). */}
+          {modoDetalle==="armar"&&dibujarCapitulo&&<>
+          {conOpcionales&&(
+            <div className="extras-opcionales" style={{margin:"22px 0 8px",padding:"10px 14px",background:"var(--warning-soft)",border:"1px solid var(--warning-border)",borderRadius:10}}>
+              <div style={{fontSize:12.5,fontWeight:700,letterSpacing:.3,color:"var(--warning)"}}>EXTRAS OPCIONALES <span style={{fontWeight:600,letterSpacing:0}}>· no suman al total</span></div>
+              <div style={{fontSize:11.5,color:"var(--ink-soft)",marginTop:2}}>Capítulos que el cliente puede agregar. No entran al total ni bajan a la obra hasta que toques «incluir en el presupuesto». Al exportar elegís si salen.</div>
+            </div>
+          )}
+          {capitulosActivos.filter(esOpcional).map(dibujarCapitulo)}
+          {conOpcionales&&!buscaArmar&&(()=>{
+            // CUÁNTO SERÍAN SI EL CLIENTE LOS AGREGA: con los mismos honorarios e IVA del presupuesto.
+            const v=valorDeOpcionales(items,capitulosActivos,{...presupuestoActivo,iva_pct:presupuestoActivo.iva_pct??12});
+            const linea={display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,padding:"5px 0",fontSize:13,color:"var(--ink-soft)"};
+            return (
+              <div className="valor-de-opcionales" style={{background:"#fff",border:"1px dashed var(--warning-border)",borderRadius:10,padding:"10px 16px",marginBottom:12}}>
+                <div style={linea}><span>Extras opcionales <span style={{fontSize:11,color:"var(--muted)"}}>· {v.rubros} {v.rubros===1?"rubro":"rubros"}, costo directo</span></span><span className="subtotal-de-opcionales">${fmt(v.subtotal)}</span></div>
+                {v.honorarios.map((h,k)=><div key={k} style={linea}><span>{etiquetaHonorario(h)}</span><span>${fmt(h.monto)}</span></div>)}
+                <div style={linea}><span>IVA {v.iva_pct} %</span><span>${fmt(v.iva)}</span></div>
+                <div style={{...linea,borderTop:"1px solid var(--neutral-soft)",fontWeight:700,color:"var(--ink)"}}><span>Si el cliente los agrega todos</span><span className="total-de-opcionales">${fmt(v.total)}</span></div>
+                <div style={{fontSize:11,color:"var(--muted)"}}>No está sumado en el total del presupuesto.</div>
+              </div>
+            );
+          })()}
+          {puedeEditar&&!bloqueado&&!buscaArmar&&(
+            <div className="agregar-capitulo-opcional" style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",margin:conOpcionales?"0 0 16px":"14px 0 16px"}}>
+              <input className="nombre-del-opcional" value={nuevoOpcional} onChange={e=>setNuevoOpcional(e.target.value)} placeholder="Capítulo de extras opcionales: va debajo del total y no suma"
+                onKeyDown={e=>{ if(e.key==="Enter"){ e.preventDefault(); agregarCapituloOpcional(nuevoOpcional); } }}
+                style={{flex:"1 1 260px",minWidth:0,background:"#fff",border:"1px solid var(--border)",borderRadius:7,padding:"7px 10px",fontSize:12.5,fontFamily:"var(--font)"}}/>
+              <button type="button" className="mas-capitulo-opcional" onClick={()=>agregarCapituloOpcional(nuevoOpcional)} disabled={!nuevoOpcional.trim()}
+                style={{background:"#fff",border:"1px solid var(--brand)",borderRadius:7,padding:"7px 12px",color:"var(--brand)",fontSize:12,fontWeight:600,cursor:nuevoOpcional.trim()?"pointer":"default",opacity:nuevoOpcional.trim()?1:.5,fontFamily:"var(--font)"}}>
+                + Capítulo opcional
+              </button>
+              {cartelDeTitulo("opcional")}
+            </div>
+          )}
+          </>}
           </fieldset>
         </div>
       )}

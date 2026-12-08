@@ -32,6 +32,7 @@ import { pieDePdf, momentoDeEmision } from "../../lib/piePdf";
 import { medible } from "../../lib/textoDelPdf.js";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios";
 import { ivaPorRubro } from "./ivaPorRubro.js";
+import { opcionalesDelDocumento } from "./opcionales.js";
 import { subtotalesPorEtapa, tieneEtapas, SIN_ETAPA } from "./etapas";
 import { etiquetaUnidad } from "../../lib/unidades";
 import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
@@ -252,7 +253,7 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
  * @param logo2  el logo de una colaboración: va al lado del primero
  */
 export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
-  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], carta = "", resumen = false, proyecto = "" }) {
+  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], carta = "", resumen = false, proyecto = "", opcionales = null }) {
   await cargarPDF();
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
@@ -271,6 +272,10 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   // El IVA en cada rubro: solo si el documento lleva IVA y lleva precios.
   const ivaRubros = ivaEnRubros && conIva && !cotizar ? ivaPorRubro(items, presupuesto) : null;
   const V = conIvaAdentro(caps, tot, ivaRubros);
+  // LOS EXTRAS OPCIONALES (Hernán, 8/12/2026), si se marcó que salgan: van
+  // debajo del total, sin sumar. `opcionales` es { capitulos, items }, o null.
+  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros, conPrecio: !cotizar, desde: caps.length });
+  const VO = O && conIvaAdentro(O.caps, O.tot, O.iva);
   const tituloDoc = titulo || FORMATOS[formato].titulo;
 
   // Texto con espacio entre letras, centrado o a la izquierda. jsPDF no suma
@@ -521,7 +526,7 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   // números que baila se lee mal.
   // Con subcapítulos el número tiene tres partes (12.10.12) y en 36 se parte
   // en dos renglones: la columna se ensancha, y la descripción cede ese lugar.
-  const anchoN = caps.some(c => c.subcapitulos?.length) ? 46 : 36;
+  const anchoN = [...caps, ...(O?.caps || [])].some(c => c.subcapitulos?.length) ? 46 : 36;
   //
   // CON EL IVA EN CADA RUBRO SON DOS COLUMNAS MÁS en la misma hoja: las de
   // números se angostan y la letra baja medio punto, para que la descripción
@@ -548,7 +553,10 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
           4: { cellWidth: 56, halign: "right" }, 5: { cellWidth: 62, halign: "right" }, 6: { cellWidth: 72, halign: "right" } }
       : { 0: { cellWidth: anchoN }, 2: { cellWidth: 44, halign: "center" }, 3: { cellWidth: 56, halign: "right" },
           4: { cellWidth: 66, halign: "right" }, 5: { cellWidth: 76, halign: "right" } });
-  autoTable(doc, {
+  // El cuadro de rubros es una función porque se dibuja dos veces cuando
+  // salen los extras opcionales: el del presupuesto y, debajo del total, el
+  // de ellos, con las mismas columnas.
+  const dibujarRubros = tb => autoTable(doc, {
     startY: y, head: [tb.columnas], body: tb.filas, margin: { left: M, right: M, bottom: 56 },
     styles: { font: "helvetica", fontSize: apretada ? 7.5 : 8,
       cellPadding: { top: 4.5, bottom: 4.5, left: apretada ? 4 : 5, right: apretada ? 4 : 5 }, textColor: t.texto,
@@ -608,6 +616,7 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
       }
     },
   });
+  dibujarRubros(tb);
   y = doc.lastAutoTable.finalY + 12;
 
   // ── Los rubros que no se cotizan, al pie del cuadro, con el porqué ──
@@ -659,6 +668,28 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
     y = doc.lastAutoTable.finalY + 12;
   }
 
+  // El cuadro de totales, a la derecha. Lo usan el total del presupuesto y el
+  // de los extras opcionales. La última línea es la del total.
+  const cuadroDeTotales = filas => {
+    // No se parte: el TOTAL solo en la hoja siguiente no se encuentra. Se
+    // mide con sus renglones, que ahora pueden ser más.
+    if (y > H - 70 - filas.length * 21) { doc.addPage(); y = 56; }
+    autoTable(doc, {
+      // Ancho para "Honorarios de diseño arquitectónico" en una sola línea.
+      startY: y, body: filas, theme: "plain", margin: { left: W - M - 340, right: M },
+      styles: { fontSize: 9, cellPadding: { top: 4, bottom: 4, left: 8, right: 5 }, textColor: t.texto },
+      columnStyles: { 0: { halign: "right", textColor: t.gris }, 1: { halign: "right", cellWidth: 110 } },
+      didParseCell: d => {
+        if (d.row.index !== filas.length - 1) return;
+        d.cell.styles.fontStyle = "bold"; d.cell.styles.fontSize = 10.5;
+        d.cell.styles.textColor = t.totalTexto;
+        if (t.totalFondo) d.cell.styles.fillColor = t.totalFondo;
+        else { d.cell.styles.lineWidth = { top: 1 }; d.cell.styles.lineColor = t.primario; }
+      },
+    });
+    y = doc.lastAutoTable.finalY + 8;
+  };
+
   // ── Totales, a la derecha ──
   if (!cotizar) {
     // Con el IVA en cada rubro cada línea del cuadro ya lo trae, y al pie no se
@@ -676,23 +707,7 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
       conIva && !V.adentro && [`IVA (${cantidad(tot.iva_pct)} %)`, money(tot.iva)],
       ["TOTAL", `$ ${money(tot.total)}`],
     ].filter(Boolean);
-    // El cuadro de totales no se parte: el TOTAL solo en la hoja siguiente no
-    // se encuentra. Se mide con sus renglones, que ahora pueden ser más.
-    if (y > H - 70 - filas.length * 21) { doc.addPage(); y = 56; }
-    autoTable(doc, {
-      // Ancho para "Honorarios de diseño arquitectónico" en una sola línea.
-      startY: y, body: filas, theme: "plain", margin: { left: W - M - 340, right: M },
-      styles: { fontSize: 9, cellPadding: { top: 4, bottom: 4, left: 8, right: 5 }, textColor: t.texto },
-      columnStyles: { 0: { halign: "right", textColor: t.gris }, 1: { halign: "right", cellWidth: 110 } },
-      didParseCell: d => {
-        if (d.row.index !== filas.length - 1) return;
-        d.cell.styles.fontStyle = "bold"; d.cell.styles.fontSize = 10.5;
-        d.cell.styles.textColor = t.totalTexto;
-        if (t.totalFondo) d.cell.styles.fillColor = t.totalFondo;
-        else { d.cell.styles.lineWidth = { top: 1 }; d.cell.styles.lineColor = t.primario; }
-      },
-    });
-    y = doc.lastAutoTable.finalY + 8;
+    cuadroDeTotales(filas);
     const notaDelIva = !conIva ? "Los valores no incluyen IVA." : V.adentro ? `Los valores incluyen IVA (${cantidad(tot.iva_pct)} %).` : "";
     if (notaDelIva) {
       doc.setFont("helvetica", "italic"); doc.setFontSize(7.5); doc.setTextColor(...t.gris);
@@ -702,6 +717,38 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
     y += 16;
   } else {
     y += 10;
+  }
+
+  // ── EXTRAS OPCIONALES: debajo del total, sin sumar ──
+  //
+  // Hernán, 8/12/2026. Capítulos que se le ofrecen al cliente por si los quiere
+  // agregar. Van después del TOTAL, que no los cuenta, con el mismo cuadro de
+  // rubros y su valor aparte: lo que serían con los mismos honorarios e IVA
+  // del presupuesto. Solo salen si se marcó al exportar.
+  if (O) {
+    if (y > H - 190) { doc.addPage(); y = 56; }
+    y += 4;
+    doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(9.5); doc.setTextColor(...t.acento);
+    espaciado("EXTRAS OPCIONALES", M, y, { espacio: 1.2 });
+    y += 11;
+    doc.setFont("helvetica", "italic"); doc.setFontSize(7.5); doc.setTextColor(...t.gris);
+    doc.text(cotizar ? "Se cotizan aparte." : "No están incluidos en el total del presupuesto.", M, y);
+    y += 8;
+    dibujarRubros(tabla(O.caps, formato, muestraNota(notasRubro, new Set((notasFuera || []).map(String))), conEtapas, porBloques(O.caps), O.iva));
+    y = doc.lastAutoTable.finalY + 12;
+    if (!cotizar) {
+      cuadroDeTotales([
+        ["Subtotal de los extras opcionales", money(VO.tot.subtotal)],
+        ...VO.tot.honorarios.map(h => [etiquetaHonorario(h), money(h.monto)]),
+        conIva && !VO.adentro && [`IVA (${cantidad(VO.tot.iva_pct)} %)`, money(VO.tot.iva)],
+        ["TOTAL DE LOS EXTRAS OPCIONALES", `$ ${money(VO.tot.total)}`],
+      ].filter(Boolean));
+      doc.setFont("helvetica", "italic"); doc.setFontSize(7.5); doc.setTextColor(...t.gris);
+      doc.text("Este valor no está sumado en el total del presupuesto.", W - M, y + 4, { align: "right" });
+      y += 26;
+    } else {
+      y += 10;
+    }
   }
 
   // ── Notas y condiciones, numeradas ──
@@ -777,7 +824,7 @@ const argb = c => "FF" + c.map(v => v.toString(16).padStart(2, "0")).join("").to
  * ExcelJS se carga recién al exportar: pesa, y el resto de la app no lo usa.
  */
 export async function excelPresupuesto({ presupuesto, capitulos, items, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
-  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], resumen = false, proyecto = "" }) {
+  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], resumen = false, proyecto = "", opcionales = null }) {
   const ExcelJS = (await import("exceljs")).default;
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
   const caps = estructura({ capitulos, items });
@@ -795,6 +842,10 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   const enG = celdas => celdas.map(x => x.replace("F", "G")).join("+");
   const enH = celdas => celdas.map(x => x.replace("F", "H")).join("+");
   const V = conIvaAdentro(caps, tot, ivaRubros);
+  // LOS EXTRAS OPCIONALES (Hernán, 8/12/2026), si se marcó que salgan: van
+  // debajo del total, sin sumar. `opcionales` es { capitulos, items }, o null.
+  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros, conPrecio: !cotizar, desde: caps.length });
+  const VO = O && conIvaAdentro(O.caps, O.tot, O.iva);
   const numero = (f, c) => { const x = ws.getCell(f, c); x.numFmt = "#,##0.00"; x.alignment = { horizontal: "right" }; };
   // Las notas de rubro que se dejan afuera de ESTE documento.
   const fuera = new Set((notasFuera || []).map(String));
@@ -933,7 +984,10 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
 
   const celdasSubtotal = [], celdasExtras = [];
   const celdasDeCap = new Map();   // las celdas que suman cada capítulo (lo pedido y sus extras)
-  caps.forEach((c, kCap) => {
+  // LOS CAPÍTULOS CON SUS RUBROS. Es una función porque se escriben dos veces
+  // cuando salen los extras opcionales: los del presupuesto y, debajo del
+  // total, los de ellos, con sus propias celdas para sumar.
+  const escribirCapitulos = (caps, hojasDoc, ivaRubros, celdasSubtotal, celdasExtras, celdasDeCap) => caps.forEach((c, kCap) => {
     // LA HOJA DEL EXCEL ORIGINAL abre su sección.
     if (hojasDoc && !soloCapitulos && (kCap === 0 || bloqueDe(caps[kCap - 1].nombre) !== bloqueDe(c.nombre))) {
       const h = tramoDe(caps, caps.indexOf(c));
@@ -1090,6 +1144,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
       fila += 2;
     }
   });
+  escribirCapitulos(caps, hojasDoc, ivaRubros, celdasSubtotal, celdasExtras, celdasDeCap);
 
   // ── Los rubros que no se cotizan, al pie del cuadro, con el porqué ──
   const sinCotizar = cotizar ? [] : noCotizados({ capitulos, items });
@@ -1171,6 +1226,33 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     ws.getCell(fila, colT - 3).font = fuente({ size: 9, italic: true, color: { argb: GRIS } });
     ws.getCell(fila, colT - 3).alignment = { horizontal: "right" };
     fila++;
+  }
+
+  // ── EXTRAS OPCIONALES: debajo del total, sin sumar ──
+  // Los mismos renglones y las mismas fórmulas, con sus propias celdas: el
+  // TOTAL de arriba no las cuenta.
+  if (O) {
+    fila++;
+    ws.mergeCells(fila, 1, fila, N);
+    const titulo = ws.getCell(fila, 1);
+    titulo.value = cotizar ? "EXTRAS OPCIONALES · se cotizan aparte" : "EXTRAS OPCIONALES · no incluidos en el total del presupuesto";
+    titulo.font = fuente({ name: letraTitulo, bold: true, color: { argb: ACENTO } });
+    fila++;
+    const celdasO = [];
+    escribirCapitulos(O.caps, porBloques(O.caps), O.iva, celdasO, [], new Map());
+    if (!cotizar) {
+      fila++;
+      const subO = lineaTotal("Subtotal de opcionales", celdasO.length ? enT(celdasO) : "0", VO.tot.subtotal);
+      const honO = VO.tot.honorarios.map(h => lineaTotal(etiquetaHonorario(h), `${subO}*${Number(h.valor) || 0}/100`, h.monto));
+      const baseO = honO.length ? `(${[subO, ...honO].join("+")})` : subO;
+      const ivaO = conIva && !VO.adentro ? lineaTotal(`IVA (${cantidad(VO.tot.iva_pct)} %)`, `${baseO}*${VO.tot.iva_pct}/100`, VO.tot.iva) : null;
+      lineaTotal("TOTAL DE OPCIONALES", [subO, ...honO, ivaO].filter(Boolean).join("+"), VO.tot.total, { fuerte: true });
+      ws.mergeCells(fila, colT - 3, fila, colT);
+      ws.getCell(fila, colT - 3).value = "No está sumado en el total del presupuesto.";
+      ws.getCell(fila, colT - 3).font = fuente({ size: 9, italic: true, color: { argb: GRIS } });
+      ws.getCell(fila, colT - 3).alignment = { horizontal: "right" };
+      fila++;
+    }
   }
 
   // ── Notas y condiciones ──

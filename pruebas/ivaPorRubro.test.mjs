@@ -156,7 +156,8 @@ test("la pantalla, con el IVA en cada rubro: capítulo, hoja, resumen y pie con 
   // La franja de la hoja, lo mismo.
   assert.match(pantalla, /className="hoja-total"[^\n]*ivaRubros\?ivaRubros\.suma\(items\.filter\(i=>hojaAca\.capitulos\.includes\(i\.capitulo\)\)\)\.conIva:hojaAca\.subtotal/);
   // El resumen de capítulos recibe la cuenta y suma con ella.
-  assert.match(pantalla, /<ResumenCapitulos capitulos=\{capitulosActivos\} items=\{items\} iva=\{ivaRubros\}/);
+  // Desde los extras opcionales (8/12/2026) el resumen recibe solo lo que suma: los opcionales van debajo del total.
+  assert.match(pantalla, /<ResumenCapitulos capitulos=\{capitulosActivos\.filter\(c=>!esOpcional\(c\)\)\} items=\{itemsQueSuman\} iva=\{ivaRubros\}/);
   assert.match(pantalla, /const suma = l => \(iva \? iva\.suma\(l\)\.conIva : /);
   // El pie: los rubros con IVA, los honorarios con el suyo y ninguna suma de IVA.
   assert.match(pantalla, /className="subtotal-del-pie">\$\{fmt\(ivaRubros\?ivaRubros\.conIva:presupuestoActivo\.subtotal\)\}/);
@@ -170,7 +171,7 @@ test("la pantalla, con el IVA en cada rubro: capítulo, hoja, resumen y pie con 
   // El aviso de borrar un capítulo dice lo que suma igual que su título.
   assert.match(pantalla, /\(\$\{fmt\(ivaRubros\?ivaRubros\.suma\(todosDelCap\)\.conIva:capTotal\)\}\{ivaRubros\?" con IVA":""\}\)<\/>\}\? No se puede deshacer\./);
   // Y la vista de Etapas: cada etapa, cada capítulo, cada rubro y toda la obra.
-  assert.match(pantalla, /<PanelEtapas items=\{items\} capitulos=\{capitulosActivos\} soloLectura=\{bloqueado\} iva=\{ivaRubros\}/);
+  assert.match(pantalla, /<PanelEtapas items=\{itemsQueSuman\} capitulos=\{capitulosActivos\.filter\(c=>!esOpcional\(c\)\)\} soloLectura=\{bloqueado\} iva=\{ivaRubros\}/);
   const etapas = readFileSync(new URL("../src/modules/presupuestos/PanelEtapas.jsx", import.meta.url), "utf8");
   assert.match(etapas, /const vale = i => \(iva \? iva\.de\(i\)\.conIva : Number\(i\.total\) \|\| 0\);/);
   assert.match(etapas, /subtotalesPorEtapa\(items, iva \? vale : undefined\)/);

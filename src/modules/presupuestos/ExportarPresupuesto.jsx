@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { FileText, FileSpreadsheet, Plus, X, Check, Loader2 } from "lucide-react";
 import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
@@ -10,6 +10,7 @@ import { FORMATOS, PLANTILLAS, NOTAS_COTIZAR, estructura, noCotizados, totalesDe
 import { renglonesDe } from "./estructura.js";
 import { leerCatalogo, guardarNota, retirarNota, leerPredeterminados, guardarPredeterminados, guardarEleccion } from "./datosExportacion";
 import { ivaPorRubro } from "./ivaPorRubro";
+import { esOpcional, losQueSuman, losOpcionales, valorDeOpcionales, opcionalesDelDocumento } from "./opcionales";
 import { segundoLogo, alElegirElPrimero } from "./logosDelMembrete";
 import NotasExportacion from "./NotasExportacion";
 import { compararVersiones, renglonesDeCambios, PROMPT_MEMORIA } from "./compararVersiones";
@@ -33,7 +34,19 @@ const DE_FABRICA = {
   membrete: ["", "", ""], firma: { nombre: "", cargo: "" }, aceptacion: true,
 };
 
-export default function ExportarPresupuesto({ presupuesto, capitulos, items, currentUser, onCerrar, onGuardado }) {
+export default function ExportarPresupuesto({ presupuesto, capitulos: todosLosCapitulos, items: todosLosItems, currentUser, onCerrar, onGuardado }) {
+  // LOS EXTRAS OPCIONALES NO SON DEL PRESUPUESTO (Hernán, 8/12/2026): son
+  // capítulos que se le ofrecen al cliente, debajo del total y sin sumar. De
+  // acá para abajo `capitulos` e `items` son solo los que suman: el documento,
+  // sus totales, el resumen y las notas salen de ellos. Los opcionales van
+  // aparte, y solo si se marca la casilla.
+  const capitulos = useMemo(() => (todosLosCapitulos || []).filter(c => !esOpcional(c)), [todosLosCapitulos]);
+  const items = useMemo(() => losQueSuman(todosLosItems, todosLosCapitulos), [todosLosItems, todosLosCapitulos]);
+  const capitulosOpcionales = useMemo(() => (todosLosCapitulos || []).filter(esOpcional), [todosLosCapitulos]);
+  const itemsOpcionales = useMemo(() => losOpcionales(todosLosItems, todosLosCapitulos), [todosLosItems, todosLosCapitulos]);
+  // Sin marcar no salen: el cliente no los ve. Queda con el presupuesto, como
+  // lo demás que se elige acá.
+  const [conOpcionales, setConOpcionales] = useState(false);
   const empresa = loadFromStorage("foreman_empresa", {}) || {};
   const [cargado, setCargado] = useState(false);
   const [catalogo, setCatalogo] = useState([]);
@@ -129,6 +142,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
       const propia = presupuesto.exportacion || {};
       setLogo2Sel(typeof propia.logo2 === "string" ? propia.logo2 : "");
       setIvaRubros(propia.ivaEnRubros === true);
+      setConOpcionales(propia.conOpcionales === true);
       setMarcadas(Array.isArray(propia.notas) ? propia.notas : cat.notas.filter(x => x.marcada && x.activa !== false).map(x => x.id));
       setTextos(propia.textos || {});
       if (propia.particulares != null) setParticulares(propia.particulares);
@@ -210,6 +224,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     carta, conCarta, desdeId,
     ...(logo2Sel ? { logo2: logo2Sel } : {}),
     ...(ivaRubros ? { ivaEnRubros: true } : {}),
+    ...(conOpcionales ? { conOpcionales: true } : {}),
     ...(notasCliente != null ? { notasCliente, origenNotas } : {}),
     ...(conResumen != null ? { conResumen } : {}),
   });
@@ -248,7 +263,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line
-  }, [cargado, plantilla, formato, logoSel, logo2Sel, titulo, tituloTocado, validez, conIva, ivaRubros, membrete, firma, aceptacion, marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera, carta, conCarta, desdeId, notasCliente, origenNotas, conResumen]);
+  }, [cargado, plantilla, formato, logoSel, logo2Sel, titulo, tituloTocado, validez, conIva, ivaRubros, conOpcionales, membrete, firma, aceptacion, marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera, carta, conCarta, desdeId, notasCliente, origenNotas, conResumen]);
 
   async function nuevoLogo(e, cual = "primero") {
     const file = e.target.files?.[0];
@@ -338,10 +353,14 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
         : delCliente ? lineas(notasCliente)
         : [...catalogo.filter(x => marcadas.includes(x.id)).map(x => textos[x.id] ?? x.texto), ...lineas(particulares), ...(conM2 && notaM2 ? [notaM2] : [])];
 
+  // Los extras opcionales que salen en el documento: ninguno si no se marcó.
+  const opcionales = conOpcionales && itemsOpcionales.length ? { capitulos: capitulosOpcionales, items: itemsOpcionales } : null;
+  const valorOpcionales = itemsOpcionales.length ? valorDeOpcionales(itemsOpcionales, capitulosOpcionales, presupuesto, conIva) : null;
   const opciones = { presupuesto, capitulos, items, formato, plantilla, empresa, titulo, validez, conIva, ivaEnRubros: ivaRubros, notas, firma, aceptacion, membrete, notasRubro, notasFuera, resumen, proyecto: proyectoNombre,
     // Al que cotiza no se le cuenta qué negoció el cliente en la versión
     // anterior: es información de la otra mesa.
-    carta: conCarta && formato !== "cotizar" ? carta : "" };
+    carta: conCarta && formato !== "cotizar" ? carta : "",
+    opcionales };
   // Los rubros que tienen nota propia, para elegir una por una cuáles salen.
   // Los de "NO COTIZA" no: su nota no va debajo del rubro, va al pie con el porqué.
   const sinCotizar = noCotizados({ capitulos, items });
@@ -552,6 +571,25 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
               )}
             </div>
           </div>
+
+          {/* ── Extras opcionales: salen debajo del total solo si se marca ── */}
+          {valorOpcionales && (
+            <div style={seccion} className="exportar-opcionales">
+              <div style={etiqueta}>EXTRAS OPCIONALES</div>
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12,
+                color: conOpcionales ? colors.ink : colors.muted, background: colors.bg, borderRadius: colors.radiusSm,
+                padding: "7px 9px", cursor: "pointer", lineHeight: 1.4 }}>
+                <input type="checkbox" className="incluir-opcionales" checked={conOpcionales} onChange={e => setConOpcionales(e.target.checked)} style={{ marginTop: 2 }} />
+                <span>
+                  <strong>Incluir los extras opcionales</strong> — {capitulosOpcionales.filter(c => itemsOpcionales.some(i => i.capitulo === c.nombre)).length === 1 ? "1 capítulo" : `${capitulosOpcionales.filter(c => itemsOpcionales.some(i => i.capitulo === c.nombre)).length} capítulos`}
+                  {formato !== "cotizar" && <>, que sumarían $ {money(valorOpcionales.total)}{conIva ? "" : " sin IVA"}</>}.{" "}
+                  {conOpcionales
+                    ? "Salen debajo del total, con su valor aparte: el total del presupuesto no los cuenta."
+                    : "Sin marcar, el documento no los muestra."}
+                </span>
+              </label>
+            </div>
+          )}
 
           {/* ── Firma ── */}
           <div style={seccion}>
@@ -765,7 +803,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
 
         <Vista presupuesto={presupuesto} capitulos={capitulos} items={items} formato={formato} plantilla={plantilla} logo={logoA} logo2={logoB}
           empresa={empresa} titulo={titulo} validez={validez} conIva={conIva} ivaEnRubros={ivaRubros} notas={notas} firma={firma} aceptacion={aceptacion} membrete={membrete}
-          resumen={resumen && formato !== "cotizar" && formato !== "capitulos"} />
+          resumen={resumen && formato !== "cotizar" && formato !== "capitulos"} opcionales={opcionales} />
       </div>
       )}
 
@@ -790,7 +828,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos, items, cur
 }
 
 /** Cómo va a salir la primera hoja, con los colores de la plantilla. */
-function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 = null, empresa, titulo, validez, conIva, ivaEnRubros = false, notas, firma, aceptacion, membrete = [], resumen = false }) {
+function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 = null, empresa, titulo, validez, conIva, ivaEnRubros = false, notas, firma, aceptacion, membrete = [], resumen = false, opcionales = null }) {
   const lineasMembrete = membrete.map(x => String(x || "").trim()).filter(Boolean);
   const t = PLANTILLAS[plantilla] || PLANTILLAS.clasica;
   const caps = estructura({ capitulos, items });
@@ -799,6 +837,8 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
   const conPrecio = formato !== "cotizar";
   // El IVA en cada rubro: las mismas dos columnas que salen en el documento.
   const iva = ivaEnRubros && conIva && conPrecio ? ivaPorRubro(items, presupuesto) : null;
+  // Los extras opcionales, como salen: debajo del total y con su valor aparte.
+  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros, conPrecio, desde: caps.length });
   const serif = "Georgia, 'Times New Roman', serif";
   const fTitulo = t.fuenteTitulo === "times" ? serif : "Helvetica, Arial, sans-serif";
   const filas = [];
@@ -942,6 +982,28 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
               background: t.totalFondo ? rgb(t.totalFondo) : "transparent", color: rgb(t.totalTexto), borderTop: t.totalFondo ? "none" : `1px solid ${rgb(t.primario)}` }}>
               TOTAL $ {money(tot.total)}{!conIva && <span style={{ fontWeight: 400, fontStyle: "italic" }}> · sin IVA</span>}
             </div>
+          </div>
+        )}
+
+        {O && (
+          <div className="vista-opcionales" style={{ marginTop: 10 }}>
+            <div style={{ fontFamily: fTitulo, fontWeight: 700, fontSize: 7.5, letterSpacing: 1, color: rgb(t.acento) }}>EXTRAS OPCIONALES</div>
+            <div style={{ fontSize: 6.5, fontStyle: "italic", color: rgb(t.gris), marginBottom: 3 }}>{conPrecio ? "No están incluidos en el total del presupuesto." : "Se cotizan aparte."}</div>
+            {O.caps.slice(0, 3).map(c => (
+              <div key={c.numero} style={{ display: "flex", gap: 6, fontSize: 7, padding: "2px 0", borderBottom: `1px solid ${rgb(t.linea)}` }}>
+                <span style={{ width: 16 }}>{c.numero}</span>
+                <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.nombre.toUpperCase()}</span>
+                {conPrecio && <span style={{ width: 52, textAlign: "right" }}>{money(O.iva ? O.iva.suma(c.rubros).conIva : c.subtotal)}</span>}
+              </div>
+            ))}
+            {O.caps.length > 3 && <div style={{ fontSize: 6.5, color: rgb(t.gris), padding: "2px 0" }}>… y {O.caps.length - 3} capítulos más</div>}
+            {conPrecio && (
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+                <div className="vista-total-opcionales" style={{ fontSize: 7.5, fontWeight: 700, padding: "3px 8px", textAlign: "right", color: rgb(t.totalTexto), borderTop: `1px solid ${rgb(t.primario)}` }}>
+                  TOTAL DE LOS EXTRAS OPCIONALES $ {money(O.tot.total)}{!conIva && <span style={{ fontWeight: 400, fontStyle: "italic" }}> · sin IVA</span>}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
