@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { ivaPorRubro, ivaEnRubros } from "../src/modules/presupuestos/ivaPorRubro.js";
 import { totalesPresupuesto } from "../src/modules/presupuestos/honorarios.js";
@@ -90,4 +91,14 @@ test("al final o en cada rubro: lo dice lo que eligió el presupuesto, y por def
   assert.equal(ivaEnRubros({ exportacion: { conIva: true } }), false);
   assert.equal(ivaEnRubros({}), false);
   assert.equal(ivaEnRubros(null), false);
+});
+
+
+test("el selector del IVA está arriba, junto al total, y también al pie: es el mismo", () => {
+  const pantalla = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
+  // Escrito una sola vez…
+  assert.equal(pantalla.split('className="donde-va-el-iva"').length - 1, 1);
+  // …y puesto en los dos lugares: al lado del total de arriba y al lado del % del pie.
+  assert.match(pantalla, /Total: \$\{fmt\(presupuestoActivo\.total\)\}<\/span>[\s\S]{0,400}selectorDeIva\("arriba"\)/);
+  assert.match(pantalla, /<span style=\{\{fontSize:11\}\}>%<\/span>[\s\S]{0,400}selectorDeIva\("pie"\)/);
 });
