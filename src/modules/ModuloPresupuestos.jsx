@@ -27,6 +27,7 @@ import MatrizCotizaciones from "./presupuestos/MatrizCotizaciones";
 import ActualizarDesdeExcel from "./presupuestos/ActualizarDesdeExcel";
 import { rubrosDeLaBase, pedidoDeEmparejar, emparejar } from "./presupuestos/llenarBase";
 import { cantidadCotizada, PEDIDO_DE_CANTIDAD } from "./presupuestos/cantidadCotizada";
+import { planDeSueltos, PEDIDO_DE_CAPITULO } from "./presupuestos/sueltosEnSuCapitulo";
 import { libroComoTexto, noEntraElTexto, NO_SON_RUBROS, leerEnPartes, avisoDeIncompleta } from "./presupuestos/leerCotizacionEntera";
 import { PEDIDO_DE_TITULOS, planDeEntrada } from "./presupuestos/cotizacionDividida";
 import ExportarPresupuesto from "./presupuestos/ExportarPresupuesto";
@@ -1606,7 +1607,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const base = presupuestoActivo ? rubrosDeLaBase({ capitulos: capitulosActivos, items: itemsRef.current }) : [];
     // Y de qué hoja y de qué sección es cada rubro, para que entre con sus
     // capítulos y subcapítulos (Hernán, 2/12/2026): cotizacionDividida.js.
-    const pedido = prompt + PEDIDO_DE_CANTIDAD + NO_SON_RUBROS + PEDIDO_DE_TITULOS + pedidoDeEmparejar(base);
+    // Y bajo qué título está cada renglón en el papel: los que no estén en el presupuesto
+    // entran en ese capítulo, no todos mezclados en uno (sueltosEnSuCapitulo.js).
+    const pedido = prompt + PEDIDO_DE_CANTIDAD + PEDIDO_DE_CAPITULO + NO_SON_RUBROS + PEDIDO_DE_TITULOS + pedidoDeEmparejar(base);
     try {
       // EL PAPEL VA ENTERO, Y SE LEE HASTA EL FINAL (Hernán, 2/12/2026, con una
       // cotización de noventa rubros en tres hojas). El Excel se cortaba a
@@ -1703,6 +1706,26 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       const conOtroLugar = enFila.filter((x, k) => x.orden !== conNuevos[k].orden);
       if (conOtroLugar.length) await Promise.all(conOtroLugar.map(x => supabase.from("presupuesto_items").update({ orden: x.orden }).eq("id", x.id)));
       lista = enFila;
+    } else if (alCapitulo.length && llenado) {
+      // LO QUE NO ESTABA EN EL PRESUPUESTO ENTRA EN SU CAPÍTULO, como viene en el papel
+      // (Hernán, 7/12/2026: «los ingresa como un capítulo de rubros mezclados»). Al que ya
+      // existe con ese nombre, al final de sus rubros; si no, a uno nuevo, que entra al
+      // final. Primero los rubros: si la base no los recibe, no queda ningún capítulo vacío.
+      const sueltos = planDeSueltos({ sueltos: alCapitulo, capitulos: capitulosActivos, items: lista, resto: capNombre });
+      const { data, error } = await supabase.from("presupuesto_items").insert(sueltos.filas.map(({ rubro: r, capitulo, orden }) => ({
+        presupuesto_id: presupuestoActivo.id, capitulo,
+        descripcion: r.descripcion, unidad: r.unidad || "", cantidad: cantidadCotizada(r.cantidad),
+        precio_unitario: centavos(r.precio_unitario_final || r.precio_unitario),
+        total: centavos(cantidadCotizada(r.cantidad) * centavos(r.precio_unitario_final || r.precio_unitario)),
+        orden,
+      }))).select();
+      if (error) {
+        itemsRef.current = lista; setItems(lista); recalcTotales(lista);
+        setCotizacionResult(p => ({ ...p, error: "Los precios entraron a sus rubros, pero los renglones que no estaban no se pudieron agregar: " + error.message }));
+        return;
+      }
+      if (sueltos.nuevos.length) { setCapitulosActivos(sueltos.capitulos); await guardarCapitulos(sueltos.capitulos); }
+      if (data) lista = [...lista, ...data];
     } else if (alCapitulo.length) {
       const capN = capNombre||"COTIZACIÓN PROVEEDOR";
       // Al capítulo que ya existe, a continuación de sus rubros; si es

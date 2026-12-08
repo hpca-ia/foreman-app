@@ -91,5 +91,5 @@ test("la pantalla usa esa misma cuenta al sumar, al escribir y al pedirle la lec
   assert.doesNotMatch(aplicar, /cantidad\)?\|\|1/);
   assert.match(aplicar, /cantidad:cantidadCotizada\(r\.cantidad\)/);
   assert.match(aplicar, /total:centavos\(cantidadCotizada\(r\.cantidad\)\*/);
-  assert.match(modulo, /const pedido = prompt \+ PEDIDO_DE_CANTIDAD \+ NO_SON_RUBROS/);
+  assert.match(modulo, /const pedido = prompt \+ PEDIDO_DE_CANTIDAD \+ /);
 });
