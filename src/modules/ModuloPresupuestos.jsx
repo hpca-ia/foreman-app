@@ -2033,6 +2033,19 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const err = await guardarEleccion(id, e);
     if (err) { poner(antes); setAvisoIva("No se pudo guardar: " + err); }
   }
+  // El mismo par de botones va en dos lugares. Arriba, junto al total, que es donde
+  // se busca: al pie de un presupuesto largo no se encontraba (Hernán, 7/12/2026:
+  // «no veo el IVA»). Y al pie, al lado del %, donde estuvo siempre.
+  const selectorDeIva = lugar => (
+    <div className="donde-va-el-iva" data-lugar={lugar} role="group" aria-label="Dónde se muestra el IVA"
+      style={{display:"inline-flex",gap:3,background:"var(--neutral-soft)",borderRadius:7,padding:3,marginLeft:lugar==="pie"?8:0}}>
+      {[[false,"al final"],[true,"en cada rubro"]].map(([v,l])=>(
+        <button key={l} aria-pressed={!!ivaRubros===v} onClick={()=>elegirDondeVaElIva(v)}
+          style={{padding:"3px 10px",borderRadius:5,border:"none",cursor:"pointer",fontFamily:"var(--font)",fontSize:11.5,fontWeight:600,
+            background:!!ivaRubros===v?"#fff":"transparent",color:!!ivaRubros===v?"var(--ink)":"var(--ink-soft)"}}>{l}</button>
+      ))}
+    </div>
+  );
 
   // Dos o más personas pueden trabajar el mismo presupuesto a la vez.
   //
@@ -2088,6 +2101,13 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                 </button>
               )}
               <span style={{color:"var(--muted)"}}>· {presupuestoActivo.cliente_nombre} · Total: ${fmt(presupuestoActivo.total)}</span>
+              {/* DÓNDE SE VE EL IVA, a la vista: al lado del total. */}
+              {items.length>0&&!comparando&&(
+                <span className="iva-a-la-vista" style={{display:"inline-flex",alignItems:"center",gap:6,color:"var(--muted)",flexWrap:"wrap"}}>
+                  · IVA {selectorDeIva("arriba")}
+                  {avisoIva&&<span role="alert" style={{fontSize:11.5,color:"var(--danger)"}}>{avisoIva}</span>}
+                </span>
+              )}
             </div>
           )}
           {subVista==="detalle"&&presupuestoActivo&&cambiandoProyecto&&(
@@ -3276,14 +3296,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   {/* DÓNDE SE VE EL IVA. Al final, como siempre, o en cada
                       rubro: dos columnas al lado del total. El número de la
                       derecha no cambia con esto. */}
-                  <div className="donde-va-el-iva" role="group" aria-label="Dónde se muestra el IVA"
-                    style={{display:"inline-flex",gap:3,background:"var(--neutral-soft)",borderRadius:7,padding:3,marginLeft:8}}>
-                    {[[false,"al final"],[true,"en cada rubro"]].map(([v,l])=>(
-                      <button key={l} aria-pressed={!!ivaRubros===v} onClick={()=>elegirDondeVaElIva(v)}
-                        style={{padding:"3px 10px",borderRadius:5,border:"none",cursor:"pointer",fontFamily:"var(--font)",fontSize:11.5,fontWeight:600,
-                          background:!!ivaRubros===v?"#fff":"transparent",color:!!ivaRubros===v?"var(--ink)":"var(--ink-soft)"}}>{l}</button>
-                    ))}
-                  </div>
+                  {selectorDeIva("pie")}
                 </div>
                 <span>${fmt(presupuestoActivo.iva_monto)}</span>
               </div>
