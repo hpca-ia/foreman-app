@@ -84,6 +84,7 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
                 {[a.nota,
                   a.estado === POR_APROBAR && a.pidio ? `lo pidió ${a.pidio}` : "",
                   a.estado === APROBADO && a.quien ? `visto de ${a.quien}${a.cuando ? ` · ${dia(a.cuando)}` : ""}` : "",
+                  a.estado === NO_APROBADO && a.motivo ? `por qué: ${a.motivo}` : "",
                   a.estado === NO_APROBADO && a.quien ? `lo decidió ${a.quien}` : "",
                 ].filter(Boolean).join(" · ")}
               </div>

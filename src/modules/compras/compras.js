@@ -16,7 +16,7 @@ import { DEL_HISTORIAL, decisionesDeLasOrdenes } from "./cuandoSeDecidio.js";
 import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
 import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
 import { anotarCambio } from "../../lib/cambiosDeTR";
-import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, anticiposDeLaOrden, nombreDe, enCorto, notaAlPedir, notaAlResolver,
+import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, anticiposDeLaOrden, nombreDe, paraElTitulo, notaAlPedir, notaAlResolver,
   tareasCumplidas, esACuenta, asignacionesAlCambiarElTotal } from "./anticipos.js";
 
 // El flujo de una compra, de punta a punta.
@@ -254,15 +254,20 @@ export async function anticiposDeLasCompras(solicitudes = []) {
   return res;
 }
 
-/** La tarea de un anticipo: «Aprobar…» para quien da el visto, «Pagar…» para compras. */
-async function tareaDelAnticipo(solicitud, { titulo, paraQuien, quien, esVisto }) {
+/**
+ * La tarea de un anticipo: «Aprobar…» para quien da el visto, «Pagar…» para
+ * compras, y «No se aprobó…» para quien lo pidió.
+ *
+ * @param paso  lo que el tablero dice de esa tarea: el estado de compra que le corresponde
+ */
+async function tareaDelAnticipo(solicitud, { titulo, paraQuien, quien, paso, nota = "" }) {
   if (!paraQuien) return null;
   const fila = {
     title: titulo, lead_id: leadDeLaTarea(solicitud.lead_id), assignee_id: paraQuien,
     due_date: null, priority: solicitud.urgente ? "urgente" : "media", status: "en-progreso", type: "Compra",
-    // El tablero dice el paso: «esperando visto», o «aprobada» —le toca a compras—.
-    compra_id: solicitud.id, compra_estado: esVisto ? "pendiente_aprobacion" : "aprobada",
-    notes: `Gestión de compras · ${solicitud.descripcion}`, created_by: quien?.id ?? null,
+    // El tablero dice el paso: «esperando visto», «aprobada» —le toca a compras— o «devuelta».
+    compra_id: solicitud.id, compra_estado: paso,
+    notes: `Gestión de compras · ${solicitud.descripcion}${nota ? `\n${nota}` : ""}`, created_by: quien?.id ?? null,
   };
   let { data } = await supabase.from("tasks").insert(fila).select().single();
   if (!data) {
@@ -279,7 +284,7 @@ async function tareaDelAnticipo(solicitud, { titulo, paraQuien, quien, esVisto }
 }
 
 const cerrarTarea = id => (id ? supabase.from("tasks").update({ status: "listo" }).eq("id", id) : null);
-const tituloDe = (paso, a, s) => `${paso} ${enCorto(a)} · N° ${s.id}${Number(s.tr) > 0 ? ` · TR${Number(s.tr)}` : ""}: ${s.descripcion || ""}`.trim();
+const tituloDe = (paso, a, s) => `${paso} ${paraElTitulo(a)} · N° ${s.id}${Number(s.tr) > 0 ? ` · TR${Number(s.tr)}` : ""}: ${s.descripcion || ""}`.trim();
 
 /**
  * Otro pago que necesita un visto: un anticipo más, o la diferencia de una
@@ -315,8 +320,8 @@ export async function pedirAnticipo(solicitud, pedido, quien, equipo = {}) {
 
   // Una diferencia aprobada no es algo que pagar hoy por sí sola: destraba el pago de la compra.
   const tarea = await tareaDelAnticipo(solicitud, aprobado
-    ? { titulo: tituloDe("Pagar", a, solicitud), paraQuien: equipo.paraPagar, quien, esVisto: false }
-    : { titulo: tituloDe("Aprobar", a, solicitud), paraQuien: equipo.paraAprobar, quien, esVisto: true });
+    ? { titulo: tituloDe("Pagar", a, solicitud), paraQuien: equipo.paraPagar, quien, paso: "aprobada" }
+    : { titulo: tituloDe("Aprobar", a, solicitud), paraQuien: equipo.paraAprobar, quien, paso: "pendiente_aprobacion" });
   if (tarea?.id) await supabase.from("compras_anticipos").update({ tarea_id: tarea.id }).eq("id", fila.id);
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, notaAlPedir(a, { aprobado, despues: equipo.despues ?? null }));
   return { fila: { ...fila, tarea_id: tarea?.id ?? null } };
@@ -326,7 +331,7 @@ export async function pedirAnticipo(solicitud, pedido, quien, equipo = {}) {
  * El visto de ese pago: sí o no. Con el sí, la tarea le llega a compras.
  *
  * @param fila    la de compras_anticipos
- * @param equipo  { paraPagar, paraAvisar }  a quién avisarle el no: quien lo pidió
+ * @param equipo  { paraPagar }  el no se le avisa a quien lo pidió (`fila.pedido_por`)
  * @returns { ok } o { error }
  */
 export async function resolverAnticipo(solicitud, fila, { aprobar, motivo = "" }, quien, equipo = {}) {
@@ -340,8 +345,13 @@ export async function resolverAnticipo(solicitud, fila, { aprobar, motivo = "" }
   if (!data?.length) return { error: `${nombreDe(fila)} ya se decidió desde otra pantalla. Cerrá esta ventana y volvé a abrir la orden.` };
   await cerrarTarea(fila.tarea_id);
   if (aprobar) {
-    const tarea = await tareaDelAnticipo(solicitud, { titulo: tituloDe("Pagar", fila, solicitud), paraQuien: equipo.paraPagar, quien, esVisto: false });
+    const tarea = await tareaDelAnticipo(solicitud, { titulo: tituloDe("Pagar", fila, solicitud), paraQuien: equipo.paraPagar, quien, paso: "aprobada" });
     if (tarea?.id) await supabase.from("compras_anticipos").update({ tarea_id: tarea.id }).eq("id", fila.id);
+  } else if (fila.pedido_por != null && String(fila.pedido_por) !== String(quien?.id)) {
+    // El no tiene que llegarle a quien lo pidió: la orden no cambia de estado,
+    // y sin esto se entera solo si vuelve a abrirla.
+    await tareaDelAnticipo(solicitud, { titulo: tituloDe("No se aprobó el", fila, solicitud), paraQuien: fila.pedido_por, quien,
+      paso: "requiere_info", nota: `No se aprobó: ${motivo.trim()}` });
   }
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, notaAlResolver(fila, { aprobado: aprobar, motivo: motivo.trim() }));
   return { ok: true };
@@ -357,10 +367,12 @@ export async function cerrarAnticiposPagados(solicitud, base = null) {
   const { filas } = await anticiposDe(solicitud.id);
   if (!filas.some(f => f.tarea_id != null && f.estado === APROBADO)) return;
   const { data: ahora } = await supabase.from("compras_solicitudes")
-    .select("id,estado,factura_id,pagado_at,pagado_monto,anticipo_pct,anticipo_monto").eq("id", solicitud.id).maybeSingle();
+    .select("id,estado,monto,factura_id,pagado_at,pagado_monto,anticipo_pct,anticipo_monto").eq("id", solicitud.id).maybeSingle();
   const orden = { ...solicitud, ...(ahora || {}) };
-  const { pagado } = await pagadoDeLaCompra(orden);
-  for (const t of tareasCumplidas(anticiposDeLaOrden({ orden, filas, base, pagado }))) {
+  const { pagado, documento } = await pagadoDeLaCompra(orden);
+  // Lo que vale la compra hoy: su factura, si ya está en el control.
+  const total = documento && !documento.aCuenta ? documento.total : Number(orden.monto) || base;
+  for (const t of tareasCumplidas(anticiposDeLaOrden({ orden, filas, base, pagado }), { total, pagado })) {
     await cerrarTarea(t.tarea_id);
     await supabase.from("compras_anticipos").update({ tarea_id: null }).eq("id", t.id);
   }

@@ -169,8 +169,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // Lo pagado, según el control si el documento ya está ahí.
   const [loPagado, setLoPagado] = useState(null);
   // Los anticipos de después del visto (migración 212). `sinTabla`: la base
-  // todavía no los tiene, o esta orden todavía no se miró.
-  const [masAnticipos, setMasAnticipos] = useState({ filas: [], sinTabla: true });
+  // todavía no los tiene, o esta orden todavía no se miró (`mirando`).
+  const [masAnticipos, setMasAnticipos] = useState({ filas: [], sinTabla: true, mirando: true });
   // La factura que llegó después de comprar: lo que NOVA leyó de ella, hasta
   // que alguien lo mira y la carga al control.
   const [llego, setLlego] = useState(null);
@@ -526,7 +526,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
 
   // EL ANTICIPO: sobre qué monto, quién lo puede tocar y cómo quedaría.
   // Quien pide lo propone hasta que hay visto; después solo lo cambia quien aprueba.
-  const puedeEditarAnticipo = conAnticipo && !congelada
+  //
+  // COMPRADA LA ORDEN, «CUÁNTO SE PAGA AL COMPRAR» YA NO SE CAMBIA (Hernán,
+  // 8/12/2026). Para darle más plata al proveedor se escribió encima del
+  // anticipo —400 pasó a 1.000—: la orden no volvió a ningún visto, compras no
+  // se enteró y el control siguió diciendo «al día». Más plata antes de la
+  // factura es OTRO anticipo, con su visto: va por «Otro anticipo», abajo.
+  const elAnticipoYaPaso = estado === "comprada" && (masAnticipos.mirando || !masAnticipos.sinTabla);
+  const puedeEditarAnticipo = conAnticipo && !congelada && !elAnticipoYaPaso
     && (apruebo || (esMia && ["borrador", "requiere_info", "pendiente_aprobacion"].includes(estado)));
   const delVisto = montoDelVisto({ ...(viva || {}), monto_estimado: form.monto_estimado === "" ? null : form.monto_estimado }, proformas);
   const baseDelAnticipo = cuenta?.parcial ? cuenta.total : (delVisto?.monto ?? null);
@@ -1319,6 +1326,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     }
     setViva(v => ({ ...v, factura_id: r.factura.id, monto: total, proveedor }));
     setLlego(null);
+    // El documento del control cambió de total: lo pagado y lo que falta se vuelven a leer.
+    await pagadoDeLaCompra({ ...viva, factura_id: r.factura.id }).then(setLoPagado, () => {});
+    if (r.sinDestino) setAvisoPapel("La factura quedó en el control, pero la orden no dice contra qué rubro va: asigná la diferencia en el control de obra.");
     await cargarPapeles();
     await cargarAnticipos();
     historialDe(viva.id).then(setHistorial);

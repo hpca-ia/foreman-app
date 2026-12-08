@@ -25,6 +25,7 @@
 
 import { montoDelVisto } from "../compras/montoDelVisto.js";
 import { pagoDe, pagadoDeLasOrdenes } from "../compras/enQueEsta.js";
+import { esACuenta } from "../compras/anticipos.js";
 
 const n = v => Number(v) || 0;
 const c2 = v => Math.round(n(v) * 100) / 100;
@@ -36,6 +37,7 @@ export const FALTA_DE_LA_ORDEN = {
   sin_documento: "falta cargar su documento al control",
   anticipo: "tiene solo el anticipo: falta la factura",
   proforma: "tiene solo la proforma: falta la factura",
+  a_cuenta: "lo cargado es un pago a cuenta, sin número ni RUC: falta la factura",
 };
 
 /**
@@ -63,20 +65,24 @@ export function ordenesPorPagarSinDocumento({ solicitudes = [], adjuntos = [], f
     // Sin un monto cierto no se puede decir cuánto se debe: no se inventa.
     if (base == null) continue;
     const f = s.factura_id != null ? doc.get(Number(s.factura_id)) : null;
-    // Con su documento final cargado, la deuda ya la cuenta ese documento.
-    if (f && !A_CUENTA.includes(f.clase)) continue;
-    // El anticipo o la proforma que ya tiene su factura: la cuenta la factura.
-    if (f && f.facturada_con_id) continue;
+    // Con su documento final cargado, la deuda ya la cuenta ese documento. Y el
+    // anticipo o la proforma que ya tiene su factura: la cuenta la factura.
+    //
+    // «A cuenta» es también lo que entró como factura sin número y sin RUC: el
+    // anticipo cargado con la clase equivocada. Con eso solo, Proveedores decía
+    // «al día» de una compra a la que le faltaba pagar más de la mitad
+    // (Hernán, 8/12/2026: «no está al día… información errónea»).
+    if (f && !esACuenta(f)) continue;
 
     const { pagado, segun } = deLaOrden[s.id];
     if (pagoDe({ base, pagado, marcada: !!s.pagado_at, segun }) === "entero") continue;
     const saldo = Math.max(0, c2(base) - pagado);
-    // Lo que Proveedores ya cuenta por el anticipo mismo: lo que falte pagar de él. La proforma no cuenta como deuda.
-    const yaContado = f && f.clase === "anticipo" ? Math.max(0, n(f.total) - (pagadoDe.get(Number(f.id)) || 0)) : 0;
+    // Lo que Proveedores ya cuenta por ese documento mismo: lo que falte pagar de él. La proforma no cuenta como deuda.
+    const yaContado = f && f.clase !== "proforma" ? Math.max(0, n(f.total) - (pagadoDe.get(Number(f.id)) || 0)) : 0;
     const monto = c2(saldo - yaContado);
     if (monto <= 0.005) continue;
 
-    const motivo = f ? f.clase : "sin_documento";
+    const motivo = !f ? "sin_documento" : A_CUENTA.includes(f.clase) ? f.clase : "a_cuenta";
     lista.push({
       id: s.id, numero: `N° ${s.id}`, descripcion: s.descripcion || "", estado: s.estado, leadId: s.lead_id,
       obraId: f?.obra_id ?? s.obra_id ?? null,

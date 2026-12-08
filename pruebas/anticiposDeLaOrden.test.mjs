@@ -10,7 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { POR_APROBAR, APROBADO, NO_APROBADO, PROPUESTO, DIFERENCIA, anticiposDeLaOrden, nombreDe, enCorto, anticipoNuevo,
-  notaAlPedir, notaAlResolver, tareasCumplidas, paraLaLista, topeParaPagar, esACuenta, claseAlCargar,
+  notaAlPedir, notaAlResolver, tareasCumplidas, paraLaLista, topeParaPagar, esACuenta, claseAlCargar, paraElTitulo,
   asignacionesAlCambiarElTotal, diferenciaPorAprobar } from "../src/modules/compras/anticipos.js";
 import { enQueEsta } from "../src/modules/compras/enQueEsta.js";
 import { CATEGORIAS } from "../src/modules/compras/categorias.js";
@@ -115,6 +115,30 @@ test("la tarea de pagar se cierra cuando el anticipo quedó pagado", () => {
   assert.deepEqual(tareasCumplidas(listo), [{ id: 71, tarea_id: 500 }]);
 });
 
+test("la tarea de pagar una diferencia se cierra cuando la compra quedó pagada entera", () => {
+  const entera = { id: 12, estado: "comprada" };
+  const dif = { id: 80, solicitud_id: 12, tipo: "diferencia", numero: null, monto: 45, estado: APROBADO, tarea_id: 600 };
+  const a = anticiposDeLaOrden({ orden: entera, filas: [dif], base: 345, pagado: 300 });
+  assert.deepEqual(tareasCumplidas(a, { total: 345, pagado: 300 }), []);
+  assert.deepEqual(tareasCumplidas(a, { total: 345, pagado: 345 }), [{ id: 80, tarea_id: 600 }]);
+  // Sin saber cuánto vale la compra no se cierra nada sola.
+  assert.deepEqual(tareasCumplidas(a), []);
+});
+
+test("el título de la tarea dice de qué es", () => {
+  assert.equal(liso(paraElTitulo({ tipo: "anticipo", numero: 2, monto: 600 })), "anticipo N° 2 · $600,00");
+  assert.equal(liso(paraElTitulo({ tipo: "diferencia", monto: 45 })), "la diferencia de la factura · $45,00");
+});
+
+test("el motivo del no queda a la vista", () => {
+  const no = { id: 72, solicitud_id: 9, tipo: "anticipo", numero: 2, monto: 600, estado: NO_APROBADO, resuelto_nombre: "Dora", resuelto_nota: "Ya se le adelantó bastante." };
+  const a = anticiposDeLaOrden({ orden, filas: [no], base: 1300, pagado: 400 });
+  assert.equal(a.lista[1].motivo, "Ya se le adelantó bastante.");
+  // El que no se aprobó no cuenta como aprobado ni queda por pagar.
+  assert.equal(a.aprobado, 400);
+  assert.equal(a.porPagar, null);
+});
+
 test("hasta cuánto se puede pagar hoy", () => {
   const a = anticiposDeLaOrden({ orden, filas: [segundo], base: 1300, pagado: 400 });
   assert.equal(topeParaPagar({ estado: "comprada", base: 1300, pagado: 400, anticipos: a }), 600);
@@ -213,6 +237,31 @@ test("el saldo de una orden con solo el anticipo en el control suma a lo por pag
   assert.deepEqual(ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [factura], pagos: [{ factura_id: 30, monto: 400 }] }), []);
 });
 
+test("el anticipo que entró al control como «factura», sin número ni RUC, no deja la compra «al día»", () => {
+  // Hernán, 8/12/2026, con Proveedores abierto: «no está al día, se agregó el
+  // documento y se puso nuevo anticipo, información errónea». El anticipo
+  // estaba cargado con la clase «factura»: pagado entero, y del resto nada.
+  const s = { id: 9, estado: "comprada", lead_id: 4, monto: 1300, proveedor: "Taller Los Arupos", factura_id: 30, anticipo_monto: 1000 };
+  const pagos = [{ factura_id: 30, monto: 400 }];
+  const malCargado = { id: 30, clase: "factura", total: 400, razon_social: "Taller Los Arupos", ruc: null, numero_factura: null, obra_id: 2 };
+  const lista = ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [malCargado], pagos });
+  assert.equal(lista.length, 1);
+  assert.equal(lista[0].monto, 900);
+  assert.equal(lista[0].motivo, "a_cuenta");
+  assert.match(lista[0].falta, /falta la factura/);
+  // Si a ese documento le falta pagar algo, Proveedores ya lo cuenta: no se suma dos veces.
+  assert.equal(ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [{ ...malCargado, total: 500 }], pagos })[0].monto, 800);
+  // Una factura de verdad —con número, con RUC o con la clave del SRI— cierra la compra…
+  for (const dato of [{ numero_factura: "001-001-000000123" }, { ruc: "1790000000001" }, { clave_acceso: "0812202601179000000000120010010000001231234567813" }]) {
+    assert.deepEqual(ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [{ ...malCargado, ...dato }], pagos }), [], JSON.stringify(dato));
+  }
+  // …y también el recibo de un maestro, que no tiene ni número ni RUC y es el papel final.
+  assert.deepEqual(ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [{ ...malCargado, clase: "recibo" }], pagos }), []);
+  assert.equal(esACuenta(malCargado), true);
+  assert.equal(esACuenta({ ...malCargado, clase: "recibo" }), false);
+  assert.equal(esACuenta({ ...malCargado, clase: "nota_venta" }), false);
+});
+
 test("la pantalla usa las cuentas de acá, y la migración crea lo que el código pide", () => {
   const sql = codigoDe("../supabase/migrations/212_anticipos_de_la_orden.sql");
   assert.match(sql, /create table if not exists public\.compras_anticipos/);
@@ -222,4 +271,14 @@ test("la pantalla usa las cuentas de acá, y la migración crea lo que el códig
   assert.match(base, /from\("compras_anticipos"\)/);
   assert.match(base, /asignacionesAlCambiarElTotal/);
   assert.match(base, /esACuenta/);
+  // El «no» le llega a quien lo pidió: la orden no cambia de estado.
+  assert.match(base, /tituloDe\("No se aprobó el", fila, solicitud\), paraQuien: fila\.pedido_por/);
+});
+
+test("en una orden comprada no se pisa el primer anticipo: se pide otro", () => {
+  const modal = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
+  assert.match(modal, /const elAnticipoYaPaso = estado === "comprada"/);
+  assert.match(modal, /const puedeEditarAnticipo = conAnticipo && !congelada && !elAnticipoYaPaso/);
+  // Después de cargar la factura se vuelve a leer lo pagado: el total del documento cambió.
+  assert.match(modal, /pagadoDeLaCompra\(\{ \.\.\.viva, factura_id: r\.factura\.id \}\)\.then\(setLoPagado/);
 });

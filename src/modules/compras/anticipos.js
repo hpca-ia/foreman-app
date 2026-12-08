@@ -71,6 +71,7 @@ export function anticiposDeLaOrden({ orden = {}, filas = [], base = null, pagado
       id: f.id, numero: n(f.numero), tipo: ANTICIPO, monto: c2(f.monto), pct: null, estado: f.estado || POR_APROBAR,
       nota: f.nota || "", pidio: f.pedido_nombre || null,
       quien: f.resuelto_nombre || null, cuando: f.resuelto_at || f.created_at || null, tarea_id: f.tarea_id ?? null,
+      motivo: f.resuelto_nota || "",
     }));
 
   // Lo pagado, repartido en orden entre los que ya tienen el visto.
@@ -86,6 +87,7 @@ export function anticiposDeLaOrden({ orden = {}, filas = [], base = null, pagado
     id: f.id, numero: null, tipo: DIFERENCIA, monto: c2(f.monto), pct: null, estado: f.estado || POR_APROBAR,
     nota: f.nota || "", pidio: f.pedido_nombre || null,
     quien: f.resuelto_nombre || null, cuando: f.resuelto_at || f.created_at || null, tarea_id: f.tarea_id ?? null,
+    motivo: f.resuelto_nota || "",
     pagado: 0, falta: 0,
   }));
 
@@ -114,6 +116,9 @@ export const nombreDe = a => (a?.tipo === DIFERENCIA ? "Diferencia de la factura
 export const enCorto = a => (a?.tipo === DIFERENCIA
   ? `la factura llegó por ${plata(a.monto)} más`
   : `anticipo N° ${a?.numero}${a?.monto != null ? ` · ${plata(a.monto)}` : ""}`);
+
+/** En el título de la tarea: «Aprobar anticipo N° 2 · $600,00», «Aprobar la diferencia de la factura · $122,50». */
+export const paraElTitulo = a => (a?.tipo === DIFERENCIA ? `la diferencia de la factura · ${plata(a.monto)}` : enCorto(a));
 
 /**
  * El anticipo nuevo que alguien escribió: ¿se puede pedir?
@@ -162,14 +167,21 @@ export function notaAlResolver(a, { aprobado, motivo = "" } = {}) {
 
 /**
  * Las tareas de «pagar» que ya se cumplieron: los anticipos con visto que
- * quedaron pagados enteros y todavía tienen su tarea abierta.
+ * quedaron pagados enteros y todavía tienen su tarea abierta. La de una
+ * diferencia se cumple cuando la compra quedó pagada entera: esa plata es lo
+ * último que se paga.
  *
  * @param anticipos  lo de anticiposDeLaOrden
+ * @param compra     { total, pagado }  lo que vale la compra hoy y lo pagado
  * @returns [{ id, tarea_id }]
  */
-export const tareasCumplidas = (anticipos = {}) => (anticipos.lista || [])
-  .filter(a => a.id != null && a.tarea_id != null && a.estado === APROBADO && a.tipo === ANTICIPO && a.falta != null && a.falta <= 0.005)
-  .map(a => ({ id: a.id, tarea_id: a.tarea_id }));
+export const tareasCumplidas = (anticipos = {}, { total = null, pagado = 0 } = {}) => {
+  const todaPagada = n(total) > 0 && c2(pagado) >= c2(total) - 0.005;
+  return (anticipos.lista || [])
+    .filter(a => a.id != null && a.tarea_id != null && a.estado === APROBADO
+      && (a.tipo === DIFERENCIA ? todaPagada : a.falta != null && a.falta <= 0.005))
+    .map(a => ({ id: a.id, tarea_id: a.tarea_id }));
+};
 
 /**
  * Lo que la lista de órdenes tiene que decir de los anticipos de una orden.
@@ -215,7 +227,12 @@ const A_CUENTA = ["anticipo", "proforma"];
  * equivocada (así entró el primero, y por eso Proveedores decía «al día»).
  */
 export const esACuenta = doc => !!doc && !doc.facturada_con_id
-  && (A_CUENTA.includes(doc.clase) || (!String(doc.numero_factura || "").trim() && !String(doc.ruc || "").trim() && !String(doc.clave_acceso || "").trim()));
+  && (A_CUENTA.includes(doc.clase) || facturaSinDatos(doc));
+
+// Solo la que dice ser FACTURA: un recibo o una nota de venta sin número ni
+// RUC es un recibo de verdad —el de un maestro— y cierra la compra.
+const facturaSinDatos = doc => (doc.clase || "factura") === "factura"
+  && !String(doc.numero_factura || "").trim() && !String(doc.ruc || "").trim() && !String(doc.clave_acceso || "").trim();
 
 /**
  * Con qué clase entra al control lo que compras carga al pagar.
