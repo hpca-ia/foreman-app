@@ -49,8 +49,8 @@
 //     las otras y ahí sí se compara fila por fila.
 //
 //   · SE ELIGE por capítulo —todo lo que esa empresa cotizó ahí— o fila por
-//     fila. Un total es por todo el capítulo: elegirlo suelta lo de las otras
-//     en ese capítulo, y elegir filas de otra lo suelta a él.
+//     fila. Cada fila es de una sola empresa, y elegir una fila no toca las
+//     demás: se arma con unas de una empresa y otras de otra.
 //
 //   · LO ELEGIDO ALIMENTA EL CAPÍTULO: los renglones de la proforma elegida
 //     entran como rubros de ese capítulo, con sus palabras, su cantidad y su
@@ -328,10 +328,15 @@ export function matrizDeCotizaciones({ capitulos = [], items = [], cotizaciones 
  * Elegir —o soltar, si ya estaba— una fila para una empresa, o todo lo que
  * cotizó en un capítulo. @param que  { fila } o { capitulo }
  *
- * UN TOTAL ES POR TODO EL CAPÍTULO. Elegir el total de una empresa suelta lo
- * que hubiera elegido de las otras en ese capítulo; y elegir filas de una
- * empresa suelta el total de otra. Si no, al presupuesto entrarían las 28
- * ventanas de una y, encima, la ventanería completa de la otra.
+ * ELEGIR UNA FILA NO BORRA LO ELEGIDO DE OTRA EMPRESA (Hernán, 8/12/2026:
+ * «no funciona seleccionar rubros de distintos proveedores… selecciono de uno
+ * y se borra la selección del otro»). Antes, un renglón que totaliza se tomaba
+ * como el total de todo el capítulo: elegirlo soltaba lo de las otras, y
+ * elegir una fila de otra lo soltaba a él. Pero un global no es el capítulo
+ * entero —un turco, un cobertor, la instalación—, y con sus cotizaciones de
+ * verdad se borraba lo elegido en 16 de 26 combinaciones. Lo único que una
+ * fila no admite es dos empresas: elegir otra en la misma fila la reemplaza.
+ * Qué entra al presupuesto se ve antes de confirmar, rubro por rubro.
  */
 export function elegir(matriz, elegidos = {}, cotId, que = {}) {
   const grupo = que.capitulo != null ? matriz.grupos.find(g => g.capitulo === que.capitulo)
@@ -342,13 +347,6 @@ export function elegir(matriz, elegidos = {}, cotId, que = {}) {
   const yaEstaban = claves.every(f => String(elegidos[f]) === String(cotId));
   const out = { ...elegidos };
   claves.forEach(f => { if (yaEstaban) delete out[f]; else out[f] = cotId; });
-  if (yaEstaban) return out;
-  const eligeUnTotal = claves.some(f => matriz.celdaDe(f, cotId)?.tipo === "suma");
-  for (const f of grupo?.filas || []) {
-    const deQuien = out[f.clave];
-    if (deQuien == null || String(deQuien) === String(cotId)) continue;
-    if (eligeUnTotal || matriz.celdaDe(f.clave, deQuien)?.tipo === "suma") delete out[f.clave];
-  }
   return out;
 }
 
@@ -605,14 +603,9 @@ export function elegidosAlActualizar({ capitulos = [], items = [], otras = [], n
   const deOtra = new Set(vigentes.flatMap(c => (Array.isArray(c.elegidos) ? c.elegidos : []).map(String)));
   const siguen = {};
   (elegidosAntes || []).map(String).forEach(f => { if (!deOtra.has(f) && matriz.celdaDe(f, ID)) siguen[f] = ID; });
-  // UN TOTAL ES POR TODO EL CAPÍTULO: no vuelve encima de lo que mientras tanto se eligió de otra
-  // empresa ahí, ni vuelven filas sueltas encima del total elegido de otra.
-  const deLasOtras = elegidosDe(vigentes);
-  return Object.keys(siguen).filter(clave => {
-    const grupo = matriz.grupos.find(g => g.filas.some(x => x.clave === clave));
-    const ajenas = (grupo?.filas || []).map(x => matriz.celdaDe(x.clave, deLasOtras[x.clave])).filter(Boolean);
-    return !ajenas.length || (matriz.celdaDe(clave, ID).tipo !== "suma" && !ajenas.some(x => x.tipo === "suma"));
-  });
+  // Lo que otra empresa tenga elegido en el mismo capítulo no lo impide: cada fila es de una sola
+  // empresa, y unas pueden ser de una y otras de otra (ver elegir()).
+  return Object.keys(siguen);
 }
 
 /**

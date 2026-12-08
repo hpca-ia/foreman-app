@@ -182,7 +182,7 @@ test("a NOVA se le dice qué filas ya cotizaron las otras, para que ubique la co
   assert.deepEqual(filasParaUbicar(armar([])), []);
 });
 
-test("SE ELIGE POR CAPÍTULO —«una de ellas iría al presupuesto»— o fila por fila; y un total es por todo el capítulo", () => {
+test("SE ELIGE POR CAPÍTULO —«una de ellas iría al presupuesto»— o fila por fila; y elegir de una empresa no borra lo elegido de otra", () => {
   const m = armar([DEKORANDO, ALUVID]);
   // Tocar el total de Dekorando en el capítulo: todas sus filas.
   let e = elegir(m, {}, 1, { capitulo: VIDRIO });
@@ -196,14 +196,16 @@ test("SE ELIGE POR CAPÍTULO —«una de ellas iría al presupuesto»— o fila 
   // Volver a tocar lo que ya está, lo suelta.
   assert.equal("c1-1" in elegir(m, e, 1, { fila: "c1-1" }), false);
   assert.deepEqual(elegir(m, elegir(m, {}, 3, { capitulo: VIDRIO }), 3, { capitulo: VIDRIO }), {});
-  // UN TOTAL ES POR TODO EL CAPÍTULO: elegirlo suelta lo que se había elegido de la otra...
+  // ELEGIR DE UNA NO BORRA LO DE LA OTRA (Hernán, 8/12/2026: «selecciono de uno y se borra la selección del otro»),
+  // tampoco cuando una totalizó: un global no es el capítulo entero. Quedan las dos, cada una en sus filas...
   const conTotal = armar([DEKORANDO, WINDOW]);
   const deDekorando = elegir(conTotal, {}, 1, { capitulo: VIDRIO });
   assert.deepEqual(deDekorando, { "c1-0": 1, "c1-1": 1, "c1-2": 1, "c1-3": 1 });
-  assert.deepEqual(elegir(conTotal, deDekorando, 2, { capitulo: VIDRIO }), { "c2-0": 2 });
-  assert.deepEqual(elegir(conTotal, deDekorando, 2, { fila: "c2-0" }), { "c2-0": 2 });
-  // ...y elegir una fila de la otra lo suelta a él: al presupuesto no entran las ventanas de una y, encima, la ventanería completa de la otra.
-  assert.deepEqual(elegir(conTotal, { "c2-0": 2 }, 1, { fila: "c1-0" }), { "c1-0": 1 });
+  assert.deepEqual(elegir(conTotal, deDekorando, 2, { capitulo: VIDRIO }), { ...deDekorando, "c2-0": 2 });
+  assert.deepEqual(elegir(conTotal, deDekorando, 2, { fila: "c2-0" }), { ...deDekorando, "c2-0": 2 });
+  assert.deepEqual(elegir(conTotal, { "c2-0": 2 }, 1, { fila: "c1-0" }), { "c2-0": 2, "c1-0": 1 });
+  // ...y para cambiar de empresa se suelta la anterior: tocar su total, cuando está toda elegida, la suelta entera.
+  assert.deepEqual(elegir(conTotal, { ...deDekorando, "c2-0": 2 }, 1, { capitulo: VIDRIO }), { "c2-0": 2 });
   // Las filas de quien itemizó no son de la que totalizó: no hay nada suyo que elegir ahí.
   assert.deepEqual(elegir(conTotal, deDekorando, 2, { fila: "c1-2" }), deDekorando);
   // Una empresa que no cotizó ahí no cambia nada.
@@ -232,8 +234,11 @@ test("«LOS RUBROS DE LA PROFORMA ALIMENTARÍAN EL CAPÍTULO»: cada renglón el
   assert.deepEqual(m2.grupos[0].filas[0].referencia, { unitario: 929, total: 929, deQuien: "Dekorando", paquete: false });
   assert.deepEqual(m2.grupos[0].referencia, { total: 11522, rubros: 6 });
 
-  // SE VUELVE A ESCOGER: ahora Window World, que totalizó. Entra SU renglón —uno solo, marcado con su fila—, y los cuatro de Dekorando se quitan.
-  const elB = elegir(m2, elegir(m2, {}, 1, { capitulo: VIDRIO }), 2, { capitulo: VIDRIO });
+  // SE VUELVE A ESCOGER: ahora Window World, que totalizó. Elegirla no suelta a Dekorando: quedan las dos, y se ve.
+  const lasDos = elegir(m2, elegir(m2, {}, 1, { capitulo: VIDRIO }), 2, { capitulo: VIDRIO });
+  assert.deepEqual(lasDos, { "c1-0": 1, "c1-1": 1, "c1-2": 1, "c1-3": 1, "c2-0": 2 });
+  // Se suelta a Dekorando. Entra el renglón de Window World —uno solo, marcado con su fila—, y los cuatro de Dekorando se quitan.
+  const elB = elegir(m2, lasDos, 1, { capitulo: VIDRIO });
   const planB = planDeAplicar({ matriz: m2, elegidos: elB, items: pasado });
   assert.deepEqual(elB, { "c2-0": 2 });
   assert.deepEqual(planB.entran.map(x => [x.descripcion, x.cantidad, x.precio_base, x.costo, x.suma, x.comparativa_fila]),

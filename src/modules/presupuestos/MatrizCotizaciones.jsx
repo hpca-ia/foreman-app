@@ -728,7 +728,7 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
                           return (
                             <td key={e.id} style={{ ...td, padding: 3 }}>
                               <button className="celda-cotizada" aria-pressed={elegida} onClick={() => tocar(e.id, { fila: f.clave })} disabled={!puedeEditar || sinLugar}
-                                title={elegida ? "Soltar esta fila" : f.suma ? `Elegir el total de ${e.proveedor}: es por todo el capítulo` : `Elegir a ${e.proveedor} para esta fila`}
+                                title={elegida ? "Soltar esta fila" : f.suma ? `Elegir el total de ${e.proveedor}: entra como un solo rubro` : `Elegir a ${e.proveedor} para esta fila`}
                                 style={{ width: "100%", textAlign: "right", fontFamily: colors.font, cursor: puedeEditar && !sinLugar ? "pointer" : "default", borderRadius: 7, padding: "4px 6px",
                                   border: `1.5px solid ${elegida ? colors.brand : "transparent"}`, background: elegida ? colors.brandSoft : "transparent", color: colors.ink }}>
                                 {/* LA MARCA DE ELEGIR. Hernán, 7/12/2026: «deseo poder escoger ciertos rubros de una y rubros de otra».
