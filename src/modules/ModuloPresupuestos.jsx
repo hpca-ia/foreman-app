@@ -2203,7 +2203,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               archivos, y nadie puede ver el total de la obra sin sumar a
               mano—. Acá el presupuesto es uno y se lee de las dos maneras. */}
           {modoDetalle==="etapas"&&(
-            <PanelEtapas items={items} capitulos={capitulosActivos} soloLectura={bloqueado}
+            <PanelEtapas items={items} capitulos={capitulosActivos} soloLectura={bloqueado} iva={ivaRubros}
               onEtapaEnLote={(ids,etapa)=>bloqueado?alert(motivoBloqueo):etapaEnLote(ids,etapa)}/>
           )}
 
@@ -2557,7 +2557,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                       borderTop:"1px solid var(--danger-border)",borderBottom:"1px solid var(--danger-border)",fontSize:12.5,color:"var(--ink)"}}>
                     <span style={{flex:"1 1 280px",lineHeight:1.5}}>
                       ¿Borrar el capítulo <strong>{cap.nombre}</strong> con {todosDelCap.length===1?<strong>su rubro</strong>:<>sus <strong>{todosDelCap.length} rubros</strong></>}
-                      {capTotal>0&&<> (${fmt(capTotal)})</>}? No se puede deshacer.
+                      {capTotal>0&&<> (${fmt(ivaRubros?ivaRubros.suma(todosDelCap).conIva:capTotal)}{ivaRubros?" con IVA":""})</>}? No se puede deshacer.
                     </span>
                     <button className="si-borrar-capitulo" onClick={()=>borrarCapituloEntero(cap.nombre)}
                       style={{background:"var(--danger)",border:"none",borderRadius:8,padding:"7px 14px",color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"var(--font)"}}>
@@ -2920,7 +2920,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                 {!buscaArmar&&(
                   <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",padding:"7px 14px",borderTop:"1px dashed var(--border)"}}>
                     <span style={{fontSize:11,color:"var(--muted)"}}>
-                      {hayExtras?<>Extras del capítulo: <strong style={{color:"var(--ink-soft)"}}>${fmt(capExtras)}</strong>, aparte de lo pedido.</>:"Sin extras en este capítulo."}
+                      {hayExtras?<>Extras del capítulo: <strong className="extras-del-capitulo" style={{color:"var(--ink-soft)"}}>${fmt(ivaRubros?ivaRubros.suma(todosDelCap.filter(i=>i.extra)).conIva:capExtras)}</strong>{ivaRubros?" con IVA":""}, aparte de lo pedido.</>:"Sin extras en este capítulo."}
                     </span>
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"manual",extra:true});setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});}}
                       style={{background:"#fff",border:"1px solid var(--brand)",borderRadius:6,padding:"4px 11px",color:"var(--brand)",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"var(--font)"}}>

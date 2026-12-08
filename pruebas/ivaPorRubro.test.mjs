@@ -165,6 +165,19 @@ test("la pantalla, con el IVA en cada rubro: capítulo, hoja, resumen y pie con 
   assert.equal(pantalla.split("fmt(presupuestoActivo.iva_monto)").length - 1, 1);
   // Las etapas del pie, también con IVA.
   assert.match(pantalla, /subtotalesPorEtapa\(items, ivaRubros\?\(i=>ivaRubros\.de\(i\)\.conIva\):undefined\)/);
+  // Los extras del capítulo, al pie de su tabla.
+  assert.match(pantalla, /className="extras-del-capitulo"[^\n]*\$\{fmt\(ivaRubros\?ivaRubros\.suma\(todosDelCap\.filter\(i=>i\.extra\)\)\.conIva:capExtras\)\}/);
+  // El aviso de borrar un capítulo dice lo que suma igual que su título.
+  assert.match(pantalla, /\(\$\{fmt\(ivaRubros\?ivaRubros\.suma\(todosDelCap\)\.conIva:capTotal\)\}\{ivaRubros\?" con IVA":""\}\)<\/>\}\? No se puede deshacer\./);
+  // Y la vista de Etapas: cada etapa, cada capítulo, cada rubro y toda la obra.
+  assert.match(pantalla, /<PanelEtapas items=\{items\} capitulos=\{capitulosActivos\} soloLectura=\{bloqueado\} iva=\{ivaRubros\}/);
+  const etapas = readFileSync(new URL("../src/modules/presupuestos/PanelEtapas.jsx", import.meta.url), "utf8");
+  assert.match(etapas, /const vale = i => \(iva \? iva\.de\(i\)\.conIva : Number\(i\.total\) \|\| 0\);/);
+  assert.match(etapas, /subtotalesPorEtapa\(items, iva \? vale : undefined\)/);
+  assert.match(etapas, /const total = iva \? iva\.conIva : /);
+  assert.match(etapas, /monto: iva \? iva\.suma\(suyos\)\.conIva : /);
+  assert.match(etapas, /\$\{fmt\(vale\(i\)\)\}/);
+  assert.doesNotMatch(etapas, /fmt\(i\.total\)/);
 });
 
 test("el PDF y el Excel, con el IVA en cada rubro: resumen y totales con IVA, sin la línea del IVA al final", () => {
