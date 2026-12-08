@@ -34,8 +34,12 @@ const clave = (it, k) => (it?.id != null ? `id:${it.id}` : `pos:${k}`);
 /**
  * El IVA y el total con IVA de cada rubro.
  *
- * Los honorarios del pie no entran: no son rubros, y su IVA se sigue viendo
- * al final con ellos.
+ * CON EL IVA EN CADA RUBRO, TODO TOTAL VA CON IVA Y AL PIE NO SE SUMA NADA
+ * (Hernán, 7/12/2026: «si escojo que el IVA se sume en cada rubro, los valores
+ * totales y de resumen deben tener IVA... no la suma al final»). Por eso los
+ * honorarios del pie también salen con el suyo: es lo que le falta a los
+ * rubros para llegar al total del presupuesto, que es el mismo de siempre. Si
+ * son varios, cada uno lleva su parte y los centavos van al más grande.
  *
  * @param items        los rubros del presupuesto, con su `total` sin IVA
  * @param presupuesto  de acá sale la tasa (`iva_pct`)
@@ -44,6 +48,9 @@ const clave = (it, k) => (it?.id != null ? `id:${it.id}` : `pos:${k}`);
  *   iva, conIva,       lo que suman todos los rubros
  *   de(rubro),         { iva, conIva } de un rubro (por su id)
  *   suma(rubros),      { total, iva, conIva } de varios: un capítulo, sus extras
+ *   honorarios,        los del pie: [{ ...el honorario, monto, iva, conIva }]
+ *   honorariosConIva,  lo que suman con su IVA
+ *   total,             rubros más honorarios, todo con IVA: el total del presupuesto
  * }
  */
 export function ivaPorRubro(items = [], presupuesto = {}) {
@@ -60,5 +67,17 @@ export function ivaPorRubro(items = [], presupuesto = {}) {
     return { total: r2(s.total + n(r.total)), iva: r2(s.iva + x.iva), conIva: r2(s.conIva + x.conIva) };
   }, { total: 0, iva: 0, conIva: 0 });
 
-  return { tasa: t.iva_pct, iva: t.iva, conIva: t.total, de, suma };
+  // Los honorarios, con su IVA. El del presupuesto se calcula sobre rubros más
+  // honorarios: lo que no es de los rubros es de ellos.
+  const todo = totalesPresupuesto(sub, presupuesto, true);
+  const honorarios = todo.honorarios.map(h => ({ ...h, iva: r2(h.monto * todo.iva_pct / 100) }));
+  const falta = r2(r2(todo.iva - t.iva) - honorarios.reduce((s, h) => s + h.iva, 0));
+  if (falta && honorarios.length) {
+    const mayor = honorarios.reduce((m, h) => (Math.abs(h.monto) > Math.abs(m.monto) ? h : m), honorarios[0]);
+    mayor.iva = r2(mayor.iva + falta);
+  }
+  honorarios.forEach(h => { h.conIva = r2(h.monto + h.iva); });
+  const honorariosConIva = r2(honorarios.reduce((s, h) => s + h.conIva, 0));
+
+  return { tasa: t.iva_pct, iva: t.iva, conIva: t.total, de, suma, honorarios, honorariosConIva, total: todo.total };
 }
