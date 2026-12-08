@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, Fragment } from "react";
-import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
+import { esNoCotiza, motivoNoCotiza, porBloques, tramoDe, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
 import FijarPrecios from "./presupuestos/FijarPrecios";
 import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
@@ -2351,9 +2351,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           {capitulosActivos.map((cap,capIdx)=>{
             // LA HOJA DEL EXCEL, como una sección del presupuesto: su banda va
             // antes de su primer capítulo, con lo que suma y para moverla entera.
-            const hojasEd = porBloques(capitulosActivos.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) })));
+            const capsEd = capitulosActivos.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) }));
+            const hojasEd = porBloques(capsEd);
             const abreHoja = hojasEd && !buscaArmar && (capIdx===0 || bloqueDe(capitulosActivos[capIdx-1].nombre)!==bloqueDe(cap.nombre));
-            const hojaAca = abreHoja ? hojasEd.find(h=>h.nombre===(bloqueDe(cap.nombre)||"Otros")) : null;
+            // La banda dice lo que suman los capítulos que tiene debajo: su tramo (estructura.js).
+            const hojaAca = abreHoja ? tramoDe(capsEd, capIdx) : null;
             const ordenHojas = abreHoja ? hojasEnOrden(capitulosActivos.map(c=>c.nombre)) : [];
             const jHoja = ordenHojas.indexOf(bloqueDe(cap.nombre));
             const banda = abreHoja && hojaAca && (
@@ -3309,7 +3311,8 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
   const total = filas.reduce((s, f) => s + f.total, 0);
   const conX = filas.some(f => f.extras);
   // Las hojas del Excel original (si vino de varias): cuánto suma cada una.
-  const hojas = porBloques(filas.map(f => ({ nombre: f.nombre, subtotal: f.total, subtotalBase: f.base, subtotalExtras: f.extras })));
+  const capsDeHojas = filas.map(f => ({ nombre: f.nombre, subtotal: f.total, subtotalBase: f.base, subtotalExtras: f.extras }));
+  const hojas = porBloques(capsDeHojas);
   const th = { padding: "5px 8px", fontSize: 10, color: "var(--ink-soft)", fontWeight: 600, borderBottom: "1px solid var(--border)", textAlign: "right", whiteSpace: "nowrap" };
   const td = { padding: "5px 8px", fontSize: 12, textAlign: "right", whiteSpace: "nowrap", borderBottom: "1px solid var(--neutral-soft)" };
   return (
@@ -3352,7 +3355,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                 <Fragment key={f.nombre}>
                 {/* La hoja del Excel original, con lo que suma, antes de sus capítulos. */}
                 {hojas && (k === 0 || bloqueDe(filas[k - 1].nombre) !== bloqueDe(f.nombre)) && (() => {
-                  const h = hojas.find(x => x.nombre === (bloqueDe(f.nombre) || "Otros"));
+                  const h = tramoDe(capsDeHojas, k);
                   return (
                     <tr style={{ background: "var(--bg)" }}>
                       {editable && (() => {

@@ -134,3 +134,31 @@ export function porBloques(caps = []) {
     };
   });
 }
+
+/**
+ * La hoja de un capítulo contando solo SU TRAMO: los capítulos seguidos que
+ * son de la misma hoja. Es lo que se escribe en la banda de la hoja y en su
+ * subtotal: lo que suman los capítulos que tiene debajo.
+ *
+ * Con cada hoja junta —lo normal— el tramo es la hoja entera y da lo mismo que
+ * porBloques. Pero un capítulo que entra al final, después de las hojas, deja
+ * partida a la suya, y la banda volvía a salir encima de ese solo capítulo con
+ * la suma de la hoja completa (Hernán, 7/12/2026: «PISCINA está en un capítulo
+ * que dice otro y suma 473.000»). Ahora cada parte dice lo suyo.
+ *
+ * @param caps los mismos que recibe porBloques, en su orden
+ * @param k    el lugar del capítulo en esa lista
+ * @returns { nombre, capitulos: [nombres], subtotal, subtotalBase, subtotalExtras, desde, hasta }
+ */
+export function tramoDe(caps = [], k = 0) {
+  const b = bloqueDe(caps[k]?.nombre);
+  let desde = k, hasta = k;
+  while (desde > 0 && bloqueDe(caps[desde - 1].nombre) === b) desde--;
+  while (hasta < caps.length - 1 && bloqueDe(caps[hasta + 1].nombre) === b) hasta++;
+  const suyos = caps.slice(Math.max(0, desde), hasta + 1);
+  const suma = campo => r2(suyos.reduce((s, c) => s + n(c[campo] ?? (campo === "subtotalBase" ? c.subtotal : 0)), 0));
+  return {
+    nombre: b || "Otros", capitulos: suyos.map(c => c.nombre), desde, hasta,
+    subtotal: suma("subtotal"), subtotalBase: suma("subtotalBase"), subtotalExtras: suma("subtotalExtras"),
+  };
+}

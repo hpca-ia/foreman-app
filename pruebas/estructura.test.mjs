@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { estructura } from "../src/modules/presupuestos/estructura.js";
 
@@ -95,7 +96,7 @@ test("una nota cualquiera no marca al rubro como NO COTIZA", () => {
 });
 
 // LAS HOJAS DEL EXCEL: cuánto cuesta cada una.
-import { porBloques, bloqueDe } from "../src/modules/presupuestos/estructura.js";
+import { porBloques, bloqueDe, tramoDe } from "../src/modules/presupuestos/estructura.js";
 
 test("los capítulos se agrupan por la hoja de donde vinieron", () => {
   const caps = [
@@ -112,4 +113,56 @@ test("los capítulos se agrupan por la hoja de donde vinieron", () => {
 test("con una sola hoja no se agrupa", () => {
   assert.equal(porBloques([{ nombre: "CASA · A", subtotal: 1 }, { nombre: "CASA · B", subtotal: 2 }]), null);
   assert.equal(porBloques([{ nombre: "A", subtotal: 1 }]), null);
+});
+
+// Datos inventados. PISCINA entró después de las hojas, y dejó partida a INSTALACIONES.
+const partida = [
+  { nombre: "PRELIMINARES", subtotal: 100 },
+  { nombre: "ESTRUCTURA", subtotal: 200, subtotalBase: 180, subtotalExtras: 20 },
+  { nombre: "INSTALACIONES · AGUA", subtotal: 30 },
+  { nombre: "INSTALACIONES · LUZ", subtotal: 40 },
+  { nombre: "PISCINA", subtotal: 7 },
+  { nombre: "INSTALACIONES · GAS", subtotal: 5 },
+  { nombre: "EXTERIORES · JARDINES", subtotal: 9 },
+];
+
+test("con cada hoja junta, el tramo es la hoja entera: lo mismo que antes", () => {
+  const caps = [
+    { nombre: "CASA PRINCIPAL · PRELIMINARES", subtotal: 100, subtotalBase: 100, subtotalExtras: 0 },
+    { nombre: "CASA PRINCIPAL · OBRA GRIS", subtotal: 300, subtotalBase: 250, subtotalExtras: 50 },
+    { nombre: "VIVIENDA CUIDADOR · OBRA GRIS", subtotal: 80, subtotalBase: 80, subtotalExtras: 0 },
+  ];
+  const hojas = porBloques(caps);
+  caps.forEach((c, k) => {
+    const t = tramoDe(caps, k), h = hojas.find(x => x.nombre === bloqueDe(c.nombre));
+    assert.deepEqual([t.nombre, t.capitulos, t.subtotal, t.subtotalBase, t.subtotalExtras],
+      [h.nombre, h.capitulos, h.subtotal, h.subtotalBase, h.subtotalExtras]);
+  });
+});
+
+test("una hoja partida: cada banda dice lo que suman los capítulos que tiene debajo, no la hoja completa", () => {
+  // Los capítulos sin hoja son tres y suman 307, pero están en dos partes.
+  assert.equal(porBloques(partida).find(h => h.nombre === "Otros").subtotal, 307);
+  const arriba = tramoDe(partida, 0);
+  assert.deepEqual([arriba.nombre, arriba.capitulos, arriba.subtotal, arriba.subtotalBase, arriba.subtotalExtras, arriba.desde, arriba.hasta],
+    ["Otros", ["PRELIMINARES", "ESTRUCTURA"], 300, 280, 20, 0, 1]);
+  assert.deepEqual(tramoDe(partida, 1), arriba);
+  // PISCINA sola: su banda dice 7, no 307.
+  const piscina = tramoDe(partida, 4);
+  assert.deepEqual([piscina.nombre, piscina.capitulos, piscina.subtotal, piscina.desde, piscina.hasta], ["Otros", ["PISCINA"], 7, 4, 4]);
+  // Y la hoja que quedó cortada por PISCINA también dice cada parte lo suyo.
+  assert.deepEqual([tramoDe(partida, 2).capitulos, tramoDe(partida, 2).subtotal], [["INSTALACIONES · AGUA", "INSTALACIONES · LUZ"], 70]);
+  assert.deepEqual([tramoDe(partida, 5).capitulos, tramoDe(partida, 5).subtotal], [["INSTALACIONES · GAS"], 5]);
+  // Entre todos los tramos suman lo mismo que el presupuesto.
+  const inicios = partida.map((_, k) => tramoDe(partida, k)).filter((t, k) => t.desde === k);
+  assert.equal(inicios.reduce((s, t) => s + t.subtotal, 0), partida.reduce((s, c) => s + c.subtotal, 0));
+});
+
+test("la pantalla, el PDF y el Excel escriben la hoja por tramo: ninguno busca la suma de la hoja completa", () => {
+  const leer = r => readFileSync(new URL(r, import.meta.url), "utf8");
+  const pantalla = leer("../src/modules/ModuloPresupuestos.jsx"), documento = leer("../src/modules/presupuestos/documentoPresupuesto.js");
+  for (const fuente of [pantalla, documento]) assert.doesNotMatch(fuente, /\.find\(\w+ ?=> ?\w+\.nombre ?=== ?\(bloqueDe\(/);
+  assert.match(pantalla, /const hojaAca = abreHoja \? tramoDe\(capsEd, capIdx\) : null;/);
+  assert.match(pantalla, /const h = tramoDe\(capsDeHojas, k\);/);
+  assert.equal(documento.split("tramoDe(caps, caps.indexOf(c))").length - 1, 5);
 });

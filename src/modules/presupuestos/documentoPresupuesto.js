@@ -39,7 +39,7 @@ import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
 // una prueba. Y había que poder probarla —se le escaparon la etapa y la nota
 // de cada rubro, y el PDF salió con la columna ETAPA en blanco sin que nada
 // avisara—.
-import { estructura, noCotizados, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./estructura.js";
+import { estructura, noCotizados, porBloques, tramoDe, bloqueDe, SEPARADOR_BLOQUE } from "./estructura.js";
 
 // El nombre del capítulo sin la hoja adelante, para mostrarlo debajo de su hoja.
 const sinHoja = (nombre, hojas) => (hojas && bloqueDe(nombre) ? nombre.slice(nombre.indexOf(SEPARADOR_BLOQUE) + SEPARADOR_BLOQUE.length) : nombre);
@@ -158,7 +158,8 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
   // CADA HOJA DEL EXCEL, COMO UNA SECCIÓN: su nombre arriba de sus
   // capítulos y su subtotal abajo. Los capítulos van sin repetir la hoja.
   const deHoja = [], deSubHoja = [];
-  const hojaDe = c => hojas?.find(h => h.nombre === (bloqueDe(c.nombre) || "Otros"));
+  // Lo suyo es lo de su tramo: los capítulos que la hoja tiene debajo (estructura.js).
+  const hojaDe = c => (hojas ? tramoDe(caps, caps.indexOf(c)) : undefined);
   caps.forEach((c, k) => {
     if (hojas && (k === 0 || bloqueDe(caps[k - 1].nombre) !== bloqueDe(c.nombre))) {
       deHoja.push(filas.length);
@@ -419,7 +420,7 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
     const cuerpo = [], deHoja = [];
     caps.forEach((c, k) => {
       if (hojasDoc && (k === 0 || bloqueDe(caps[k - 1].nombre) !== bloqueDe(c.nombre))) {
-        const h = hojasDoc.find(x => x.nombre === (bloqueDe(c.nombre) || "Otros"));
+        const h = tramoDe(caps, caps.indexOf(c));
         deHoja.push(cuerpo.length);
         cuerpo.push(conX
           ? ["", h.nombre.toUpperCase(), money(h.subtotalBase), h.subtotalExtras ? money(h.subtotalExtras) : "—", money(h.subtotal)]
@@ -796,7 +797,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     filaResumen(cols, { cabeza: true });
     caps.forEach((c, k) => {
       if (hojasDoc && (k === 0 || bloqueDe(caps[k - 1].nombre) !== bloqueDe(c.nombre))) {
-        const h = hojasDoc.find(x => x.nombre === (bloqueDe(c.nombre) || "Otros"));
+        const h = tramoDe(caps, caps.indexOf(c));
         filaResumen(conX
           ? [null, h.nombre.toUpperCase(), null, h.subtotalBase, h.subtotalExtras || null, h.subtotal]
           : [null, h.nombre.toUpperCase(), null, null, null, h.subtotal], { total: true });
@@ -833,7 +834,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   caps.forEach((c, kCap) => {
     // LA HOJA DEL EXCEL ORIGINAL abre su sección.
     if (hojasDoc && !soloCapitulos && (kCap === 0 || bloqueDe(caps[kCap - 1].nombre) !== bloqueDe(c.nombre))) {
-      const h = hojasDoc.find(x => x.nombre === (bloqueDe(c.nombre) || "Otros"));
+      const h = tramoDe(caps, caps.indexOf(c));
       ws.mergeCells(fila, 1, fila, 6);
       const x = ws.getCell(fila, 1);
       x.value = (h?.nombre || "").toUpperCase();
@@ -916,7 +917,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     });
     // Y la cierra con su subtotal: la suma de las celdas de sus capítulos.
     if (hojasDoc && !soloCapitulos && (kCap === caps.length - 1 || bloqueDe(caps[kCap + 1].nombre) !== bloqueDe(c.nombre))) {
-      const h = hojasDoc.find(x => x.nombre === (bloqueDe(c.nombre) || "Otros"));
+      const h = tramoDe(caps, caps.indexOf(c));
       const celdas = (h?.capitulos || []).flatMap(n => celdasDeCap.get(n) || []);
       ws.getCell(fila, 2).value = `SUBTOTAL ${(h?.nombre || "").toUpperCase()}`;
       ws.getCell(fila, 6).value = { formula: celdas.length ? celdas.join("+") : "0", result: cotizar ? 0 : (h?.subtotal || 0) };
