@@ -565,15 +565,22 @@ const mismoTexto = t => String(t || "").toLowerCase().normalize("NFD").replace(/
  *                    (renglonesDe): con sus filas y su capítulo ya resueltos
  */
 export function heredarFilas(nuevos = [], anteriores = []) {
-  const deAntes = new Map();
+  // DOS RENGLONES QUE SE LLAMAN IGUAL (8/12/2026: dos de sus cotizaciones los traen, con otra unidad
+  // y otro precio): van en orden, el primero con el primero y el segundo con el segundo. Antes los dos
+  // buscaban al primero, el segundo caía en una fila nueva y salía como «ya no cotiza» y «ahora cotiza»
+  // sin haber cambiado. Si la nueva trae más de los que había, los de más siguen al primero, como antes.
+  const deAntes = new Map(), enOrden = new Map();
   (anteriores || []).forEach(r => {
     const k = mismoTexto(r.descripcion);
-    if (k && !deAntes.has(k)) deAntes.set(k, r);
+    if (!k) return;
+    if (!deAntes.has(k)) deAntes.set(k, r);
+    enOrden.set(k, [...(enOrden.get(k) || []), r]);
   });
   const usadas = new Set();
   const tomar = filas => (filas || []).map(String).filter(f => !usadas.has(f) && usadas.add(f));
   const heredados = (nuevos || []).map(r => {
-    const previo = deAntes.get(mismoTexto(r.descripcion));
+    const k = mismoTexto(r.descripcion);
+    const previo = enOrden.get(k)?.shift() || deAntes.get(k);
     // Lo que se había sacado de la comparación sigue afuera: es la misma decisión sobre el mismo renglón.
     // Y el que totalizaba y se llama igual sigue siendo su total —en la misma fila—; el que era un ítem, un ítem.
     return previo ? { ...r, capitulo: texto(previo.capitulo), filas: tomar(previo.vivas?.length ? previo.vivas : previo.filas),
@@ -647,4 +654,62 @@ export function cambiosDeVersion({ matriz, anterior, cotId, anteriorId } = {}) {
   const total = (m, id) => n(m?.empresas.find(e => String(e.id) === String(id))?.comparado);
   const antes = total(anterior, anteriorId), ahora = total(matriz, cotId);
   return { filas, antes, ahora, diferencia: r2(ahora - antes) };
+}
+
+// ── DOS COTIZACIONES DEL MISMO PROVEEDOR, LADO A LADO ──────────────────────
+//
+// Hernán, 8/12/2026: «se debe poder comparar cotizaciones de un mismo
+// proveedor. También modificar su nombre para poner Vol 1 o 2. Se debe poder
+// escoger por rubros».
+//
+// Hay dos caminos para tener dos columnas del mismo proveedor: subir otra
+// cotización suya como una más, o poner al lado la versión anterior de una que
+// se actualizó. En los dos, la que entra lleva «Vol N» en el nombre para que
+// no queden dos columnas que se llamen igual. El nombre se cambia a mano.
+
+// «Vol 2», «· Vol. 2», «(volumen 2)», al final y como palabra aparte: «Revol 2» no es un volumen.
+const VOLUMEN = /(?:^|[\s·(\-–—]+)vol(?:umen)?\.?\s*(\d+)\s*\)?\s*$/i;
+const volumenDe = nombre => Number(texto(nombre).match(VOLUMEN)?.[1]) || null;
+/** El nombre sin su «Vol N» del final. */
+export const sinVolumen = nombre => texto(nombre).replace(VOLUMEN, "").trim();
+
+/**
+ * El nombre con que entra una cotización a la matriz. Si ya hay a la vista una
+ * del mismo proveedor, lleva el «Vol» que sigue; si no, el suyo, sin tocar.
+ * La que ya estaba no se renombra.
+ */
+export function nombreParaOtra(proveedor, cotizaciones = []) {
+  const base = sinVolumen(proveedor), k = mismoTexto(base);
+  const iguales = k ? (cotizaciones || []).filter(c => !c.reemplazada_at && mismoTexto(sinVolumen(c.proveedor)) === k) : [];
+  if (!iguales.length) return texto(proveedor);
+  const usados = iguales.map(c => volumenDe(c.proveedor) || 1);
+  // Si su papel ya trae un «Vol» que nadie usa, es el suyo.
+  const suyo = volumenDe(proveedor);
+  if (suyo && !usados.includes(suyo)) return texto(proveedor);
+  return `${base} Vol ${Math.max(iguales.length, ...usados) + 1}`;
+}
+
+/** La versión anterior de una cotización, si está guardada. */
+export const laAnteriorDe = (cot, cotizaciones = []) =>
+  (cot?.reemplaza_a != null && (cotizaciones || []).find(c => String(c.id) === String(cot.reemplaza_a))) || null;
+
+/** ¿Es una versión anterior puesta al lado de la que la reemplazó? Está a la vista y otra dice que la reemplaza. */
+export const esAnteriorALaVista = (cot, cotizaciones = []) =>
+  !!cot && !cot.reemplazada_at && (cotizaciones || []).some(c => c.reemplaza_a != null && String(c.reemplaza_a) === String(cot.id));
+
+/**
+ * PONER LA VERSIÓN ANTERIOR AL LADO DE LA NUEVA, como una columna más: comparten
+ * las filas, así que en cada una se elige de cuál de las dos. Vuelve sin nada
+ * elegido —lo elegido lo tiene la nueva— y, si se llaman igual, con su «Vol».
+ *
+ * @returns { id, campos } lo que cambia en la anterior, o null si no hay una guardada y oculta
+ */
+export function paraVerLaAnterior(cot, cotizaciones = []) {
+  const anterior = laAnteriorDe(cot, cotizaciones);
+  if (!anterior || !anterior.reemplazada_at) return null;
+  const seLlamanIgual = mismoTexto(anterior.proveedor) === mismoTexto(cot.proveedor);
+  return { id: anterior.id, campos: {
+    reemplazada_at: null, elegidos: [],
+    ...(seLlamanIgual ? { proveedor: `${sinVolumen(anterior.proveedor)} Vol ${n(anterior.version) || 1}`.trim() } : {}),
+  } };
 }

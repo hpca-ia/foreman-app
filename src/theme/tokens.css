@@ -378,6 +378,7 @@ input[type="number"]::-webkit-inner-spin-button,
    ventana ARRIBA, porque el teclado de la pantalla tapa la mitad de abajo. */
 @media (pointer: coarse) {
   .bloc-texto { font-size: 16px; }
+  .nombre-de-cotizacion { font-size: 16px !important; }
   .bloc-flotante.bloc-abierto { top: calc(64px + env(safe-area-inset-top, 0px)); bottom: auto !important; }
 }
 @media print { .bloc-flotante { display: none; } }
