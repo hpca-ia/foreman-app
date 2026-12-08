@@ -25,6 +25,7 @@ import CotizacionPanel from "./CotizacionPanel";
 import MatrizCotizaciones from "./presupuestos/MatrizCotizaciones";
 import ActualizarDesdeExcel from "./presupuestos/ActualizarDesdeExcel";
 import { rubrosDeLaBase, pedidoDeEmparejar, emparejar } from "./presupuestos/llenarBase";
+import { cantidadCotizada, PEDIDO_DE_CANTIDAD } from "./presupuestos/cantidadCotizada";
 import { libroComoTexto, noEntraElTexto, NO_SON_RUBROS, leerEnPartes, avisoDeIncompleta } from "./presupuestos/leerCotizacionEntera";
 import ExportarPresupuesto from "./presupuestos/ExportarPresupuesto";
 import ImportarObra from "./controlObra/ImportarObra";
@@ -1448,7 +1449,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // cada renglón de la cotización: así el precio puede ir a su rubro en vez
     // de a un capítulo aparte.
     const base = presupuestoActivo ? rubrosDeLaBase({ capitulos: capitulosActivos, items: itemsRef.current }) : [];
-    const pedido = prompt + NO_SON_RUBROS + pedidoDeEmparejar(base);
+    const pedido = prompt + PEDIDO_DE_CANTIDAD + NO_SON_RUBROS + pedidoDeEmparejar(base);
     try {
       // EL PAPEL VA ENTERO, Y SE LEE HASTA EL FINAL (Hernán, 2/12/2026, con una
       // cotización de noventa rubros en tres hojas). El Excel se cortaba a
@@ -1530,9 +1531,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
         capitulo:capN,
         descripcion:r.descripcion,
         unidad:r.unidad||"",
-        cantidad:r.cantidad||1,
+        // La cantidad que dice el papel: sin cantidad es un global (1); un 0 escrito es 0.
+        cantidad:cantidadCotizada(r.cantidad),
         precio_unitario:centavos(r.precio_unitario_final||r.precio_unitario),
-        total:centavos((Number(r.cantidad)||1)*centavos(r.precio_unitario_final||r.precio_unitario)),
+        total:centavos(cantidadCotizada(r.cantidad)*centavos(r.precio_unitario_final||r.precio_unitario)),
         orden:capOrden*1000+yaEnCap+idx
       }))).select();
       if (data) lista=[...lista,...data];

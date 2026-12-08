@@ -11,6 +11,7 @@
 // cotización se usan únicamente donde el presupuesto no tiene ninguna.
 
 import { estructura } from "./estructura.js";
+import { cantidadCotizada } from "./cantidadCotizada.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(v * 100) / 100;
@@ -73,7 +74,8 @@ export function planDeLlenado(rubros, base) {
     const b = r.base_id != null ? porId.get(r.base_id) : null;
     if (!b) { sueltos.push(r); return; }
     // La cantidad del presupuesto manda; la de la cotización solo si no hay.
-    const cantidad = b.cantidad > 0 ? b.cantidad : n(r.cantidad) || 1;
+    // Y la de la cotización es la que está escrita: un 0 es un 0 (cantidadCotizada.js).
+    const cantidad = b.cantidad > 0 ? b.cantidad : cantidadCotizada(r.cantidad);
     const precio = r2(n(r.precio));
     cambios.push({
       id: b.id, numero: b.numero, descripcion: b.descripcion,
