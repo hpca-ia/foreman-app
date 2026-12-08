@@ -2,6 +2,7 @@ import { useState } from "react";
 import { totalesPresupuesto } from "./presupuestos/honorarios";
 import { planDeLlenado } from "./presupuestos/llenarBase";
 import { cantidadCotizada, cotizadoEnCero } from "./presupuestos/cantidadCotizada";
+import { planDeSueltos } from "./presupuestos/sueltosEnSuCapitulo";
 
 // La cotización de un proveedor, antes de meterla al presupuesto: a qué
 // capítulo va, con cuánta utilidad, y si sus precios quedan en la base de
@@ -118,13 +119,18 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
   const enCero = rubros.filter(cotizadoEnCero);
 
   // ── Llenar el presupuesto ──
-  const plan = planDeLlenado(rubros.map(r => ({ ...r, precio: final(r) })), base);
+  const plan = planDeLlenado(rubros.map((r, i) => ({ ...r, precio: final(r), _i: i })), base);
   const cambioDe = new Map(plan.cambios.map(c => [c.id, c]));
   const baseDe = new Map(base.map(b => [b.id, b]));
   const repetido = id => plan.repetidos.includes(id);
   const totalSueltos = r2(plan.sueltos.reduce((s, r) => s + cantidadCotizada(r.cantidad) * final(r), 0));
+  // A DÓNDE VA CADA UNO DE LOS QUE NO ESTÁN: a su capítulo, como viene en el papel, y no todos
+  // mezclados en uno (Hernán, 7/12/2026). La cuenta está en presupuestos/sueltosEnSuCapitulo.js.
+  const sueltos = planDeSueltos({ sueltos: plan.sueltos, capitulos: capitulosActivos || [], resto: capNombre });
+  const destinoDelSuelto = new Map(sueltos.filas.map(f => [f.rubro._i, f]));
   const entra = llenar ? r2(plan.entra + (agregarSueltos ? totalSueltos : 0)) : conUtilidad;
-  const haceFaltaCapitulo = !llenar || (agregarSueltos && plan.sueltos.length > 0);
+  // El capítulo se pregunta solo por los que no traen título: los demás ya tienen el suyo.
+  const haceFaltaCapitulo = !llenar || (agregarSueltos && sueltos.sinTitulo > 0);
 
   // ── Cómo queda el presupuesto ──
   const totalCon = sub => totalesPresupuesto(sub, presupuesto || {}).total;
@@ -189,15 +195,30 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
           {llenar && plan.sueltos.length > 0 && (
             <label style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, cursor: "pointer", fontSize: 12, color: "var(--ink)" }}>
               <input type="checkbox" checked={agregarSueltos} onChange={e => setAgregarSueltos(e.target.checked)} />
-              {plan.sueltos.length === 1 ? "Hay 1 renglón que no está" : `Hay ${plan.sueltos.length} renglones que no están`} en tu presupuesto (${fmt(totalSueltos)}): agregar{plan.sueltos.length === 1 ? "lo" : "los"} en un capítulo
+              {plan.sueltos.length === 1 ? "Hay 1 renglón que no está" : `Hay ${plan.sueltos.length} renglones que no están`} en tu presupuesto (${fmt(totalSueltos)}): agregar{plan.sueltos.length === 1 ? "lo" : "los"}
+              {sueltos.conTitulo === 0 ? " en un capítulo" : plan.sueltos.length === 1 ? " en su capítulo" : ", cada uno en su capítulo"}
             </label>
+          )}
+          {/* CADA UNO EN SU CAPÍTULO, COMO VIENE EN EL PAPEL. Antes de aplicar se ve a dónde va cada grupo. */}
+          {llenar && agregarSueltos && sueltos.conTitulo > 0 && (
+            <div className="sueltos-por-capitulo" style={{ fontSize: 11, color: "var(--ink-soft)", margin: "6px 0 0 22px", lineHeight: 1.6 }}>
+              {sueltos.grupos.map(g => (
+                <div key={g.capitulo} className="grupo-de-sueltos" data-capitulo={g.capitulo} data-nuevo={g.nuevo ? "si" : "no"}>
+                  <strong style={{ color: "var(--ink)" }}>{g.capitulo}</strong>
+                  {" · "}{g.rubros.length === 1 ? "1 renglón" : `${g.rubros.length} renglones`}
+                  {" · "}${fmt(r2(g.rubros.reduce((t, r) => t + cantidadCotizada(r.cantidad) * final(r), 0)))}
+                  {" · "}{g.nuevo ? <span style={{ color: "var(--warning)" }}>capítulo nuevo, entra al final</span> : "al final de ese capítulo, que ya tenés"}
+                  {g.sinTitulo > 0 && <span style={{ color: "var(--muted)" }}> · {g.sinTitulo === g.rubros.length ? "no traen título en la cotización" : `${g.sinTitulo} no ${g.sinTitulo === 1 ? "trae" : "traen"} título`}</span>}
+                </div>
+              ))}
+            </div>
           )}
         </div>
       )}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10, marginBottom: 12 }}>
         {haceFaltaCapitulo && <div>
-          <label style={{ fontSize: 11, color: "var(--ink-soft)", display: "block", marginBottom: 3 }}>{llenar ? "A qué capítulo van los que no están" : "A qué capítulo va"}</label>
+          <label style={{ fontSize: 11, color: "var(--ink-soft)", display: "block", marginBottom: 3 }}>{!llenar ? "A qué capítulo va" : sueltos.conTitulo > 0 ? "A qué capítulo van los que no traen título" : "A qué capítulo van los que no están"}</label>
           <select value={destino} onChange={e => setDestino(e.target.value)} style={{ ...iS, width: "100%", boxSizing: "border-box", marginBottom: destino ? 0 : 6 }}>
             <option value="">Capítulo nuevo…</option>
             {capitulosActivos.map(c => <option key={c.nombre} value={c.nombre}>{c.orden}. {c.nombre}</option>)}
@@ -234,6 +255,11 @@ export default function CotizacionPanel({ result, clientes, capitulosActivos, pr
                       {base.map(x => <option key={x.id} value={x.id}>{x.numero} {x.descripcion}</option>)}
                     </select>
                     {b && repetido(b.id) && <div style={{ fontSize: 10, color: "var(--danger)", marginTop: 2 }}>Otro renglón apunta a este mismo rubro</div>}
+                    {!b && agregarSueltos && destinoDelSuelto.get(i) && (
+                      <div className="destino-del-suelto" style={{ fontSize: 10, color: "var(--ink-soft)", marginTop: 2 }}>
+                        Entra en: {destinoDelSuelto.get(i).capitulo}{sueltos.nuevos.includes(destinoDelSuelto.get(i).capitulo) ? " (capítulo nuevo)" : ""}
+                      </div>
+                    )}
                     {c && n(r.cantidad) > 0 && b.cantidad > 0 && n(r.cantidad) !== b.cantidad && <div style={{ fontSize: 10, color: "var(--warning)", marginTop: 2 }}>Tu presupuesto dice {b.cantidad} {b.unidad}; cotizó {n(r.cantidad)}. Queda {b.cantidad}.</div>}
                     {c && c.precioAntes > 0 && <div style={{ fontSize: 10, color: "var(--warning)", marginTop: 2 }}>Ya tenía precio: ${fmt(c.precioAntes)}. Se reemplaza.</div>}
                   </td>
