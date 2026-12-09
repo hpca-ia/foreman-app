@@ -11,6 +11,13 @@ import { simulacionesDe, guardarSimulacion, borrarSimulacion } from "./simulacio
 import { liquidacion, subtotalesDeLiquidacion, modalidadDe, MODALIDADES, claveDe, seMide, costosDe, cantidadEscrita } from "./liquidacion.js";
 import { cargarEjecutado, anotarEjecutado, guardarModalidad } from "./ejecutado.js";
 import DiferenciasDeCantidad from "./DiferenciasDeCantidad";
+import SubirLiquidacionDeProveedor from "./SubirLiquidacionDeProveedor";
+import {
+  POR_DECIDIR, SE_COBRA, ANULADA, OTRO_PRECIO, destinosDe, rubrosDeLasLiquidaciones, sumaDeNuevos, rubrosEnDiscusion, rubrosCambiados, resumenDe,
+} from "./liquidacionDeProveedor.js";
+import {
+  cargarLiquidaciones, papelesDe, decidirRenglon, guardarPctDelRenglon, guardarPctDeLaLiquidacion, anularLiquidacion,
+} from "./liquidacionesDeProveedor.js";
 import { useArrastrarParaRecorrer } from "../../lib/arrastrarParaRecorrer.js";
 
 // EL PRESUPUESTO ACTUALIZADO, EN PANTALLA.
@@ -37,6 +44,13 @@ import { useArrastrarParaRecorrer } from "../../lib/arrastrarParaRecorrer.js";
 // ejecutó, y con eso sale lo que se liquida, según cómo se contrató la obra
 // (liquidacion.js). Eso sí es real y se guarda al salir de la casilla: no es
 // parte de ninguna proyección.
+//
+// Y LA LIQUIDACIÓN DE UN PROVEEDOR (Hernán, 8/12/2026). Además de las órdenes
+// de cambio y de lo que se escribe a mano, se sube el papel del proveedor: lo
+// que es igual al presupuesto actualiza lo ejecutado, y lo que viene a otro
+// precio o no está entra en la matriz como rubro nuevo, en otro color, hasta
+// que se decide si se cobra o se anula (liquidacionDeProveedor.js). No pasa
+// por una orden de cambio.
 
 const th = { padding: "5px 6px", fontSize: 9.5, color: colors.muted, letterSpacing: 0.3, fontWeight: 700, whiteSpace: "nowrap" };
 const td = { padding: "5px 6px", fontSize: 11.5, verticalAlign: "top" };
@@ -45,6 +59,9 @@ const num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace
 const borde = { borderLeft: `1px solid ${colors.border}` };
 const VIOLETA = "#6D28D9";
 const VERDE = "#0F766E";
+// El color de lo que espera una decisión: los rubros nuevos de una liquidación.
+const AMBAR = "#B45309";
+const FONDO_AMBAR = "#FEF3C7";
 
 const Mov = ({ v, color }) => (!v ? null : (
   <span style={{ color: v < 0 ? colors.danger : (color || colors.ink) }}>{v > 0 ? "+" : "−"}{fmt(Math.abs(v))}</span>
@@ -84,6 +101,14 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   const [sinEjecutado, setSinEjecutado] = useState(false);
   const [modalidad, setModalidad] = useState(modalidadDeAfuera || modalidadDe(obra));
   const [guardadoEj, setGuardadoEj] = useState({ estado: "", error: "", hora: null });
+  // Las liquidaciones de los proveedores, el enlace a cada papel, lo que se
+  // está escribiendo en una casilla de porcentaje y lo último que pasó.
+  const [liquidaciones, setLiquidaciones] = useState([]);
+  const [sinLiquidaciones, setSinLiquidaciones] = useState("");
+  const [papeles, setPapeles] = useState({});
+  const [escritoPct, setEscritoPct] = useState({});
+  const [avisoLiq, setAvisoLiq] = useState({ texto: "", error: false });
+  const [porAnular, setPorAnular] = useState(null);
   // SE RECORRE AGARRÁNDOLO, COMO EL CRONOGRAMA. Hernán, 18/11/2026: «en el
   // presupuesto actualizado quiero poder panear para navegar todo el archivo,
   // así como los cronogramas». La matriz tiene quince columnas y no entra en
@@ -109,10 +134,13 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
       // guardada. Si la matriz se abriera antes de que llegue la proyección,
       // lo que se escribiera en ese rato lo pisaría la guardada al llegar —o
       // nacería una segunda proyección al lado de la primera—.
-      const [r, lista, ej] = await Promise.all([cargarOrdenes(obra.id), cargarSimulaciones(), cargarEjecutado(obra.id)]);
+      const [r, lista, ej, lq] = await Promise.all([cargarOrdenes(obra.id), cargarSimulaciones(), cargarEjecutado(obra.id), cargarLiquidaciones(obra.id)]);
       if (!vivo) return;
       setOrdenes(r.ordenes || []); setLineas(r.lineas || {});
       setEjecutado(ej.ejecutado || {}); setSinEjecutado(!!ej.sinTabla); setEscritoEj({});
+      setLiquidaciones(lq.liquidaciones || []); setSinLiquidaciones(lq.error || ""); setEscritoPct({});
+      setAvisoLiq({ texto: "", error: false }); setPorAnular(null);
+      papelesDe(lq.liquidaciones || []).then(m => { if (vivo) setPapeles(m || {}); }, () => {});
       // AL ENTRAR SE ABRE LA ÚLTIMA PROYECCIÓN. Arrancar en blanco y dejar la
       // guardada escondida en una lista es lo mismo que no haberla guardado.
       const s = lista[0] || null;
@@ -134,15 +162,30 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   // se lo busca: después de los bloques de las órdenes y antes del pie. Esos
   // renglones se dibujan aparte —son campos para escribir, no una lectura—,
   // así que acá se sacan los de la matriz y se deja la marca de dónde van.
+  // Los rubros nuevos de las liquidaciones van antes, después de los bloques
+  // de las órdenes: son reales, no una proyección.
   const filasDeLaTabla = useMemo(() => {
     const sin = renglones.filter(r => !(r.tipo === "bloque" && r.manual) && !r.proyectada);
     const pie = sin.findIndex(r => r.tipo === "pie");
-    return pie < 0 ? [...sin, { tipo: "proyectados" }] : [...sin.slice(0, pie), { tipo: "proyectados" }, ...sin.slice(pie)];
+    const propios = [{ tipo: "deProveedor" }, { tipo: "proyectados" }];
+    return pie < 0 ? [...sin, ...propios] : [...sin.slice(0, pie), ...propios, ...sin.slice(pie)];
   }, [renglones]);
   const t = matriz.totales;
-  // LA LIQUIDACIÓN: lo vigente con lo ejecutado. No mira el ajuste a mano, que
-  // es una proyección; mira lo que ya es contrato.
-  const liq = useMemo(() => liquidacion({ matriz, ejecutado, modalidad, costos: costosDe(rubros) }), [matriz, ejecutado, modalidad, rubros]);
+  // LO QUE DEJARON LAS LIQUIDACIONES DE LOS PROVEEDORES: contra qué renglones
+  // se puede liquidar, los rubros nuevos que entraron y los del contrato que
+  // tienen uno de otro precio esperando decisión.
+  const { destinos, claveDelRubro } = useMemo(
+    () => destinosDe({ matriz, rubros, ordenes, lineasDeOrdenes: lineas }), [matriz, rubros, ordenes, lineas]);
+  const nuevosDeProveedor = useMemo(() => rubrosDeLasLiquidaciones(liquidaciones), [liquidaciones]);
+  const sumaNuevos = useMemo(() => sumaDeNuevos(nuevosDeProveedor), [nuevosDeProveedor]);
+  const enDiscusion = useMemo(() => rubrosEnDiscusion(liquidaciones), [liquidaciones]);
+  // Los del contrato que se cambiaron por un rubro nuevo: dejan de cobrarse acá.
+  const cambiados = useMemo(() => rubrosCambiados(liquidaciones), [liquidaciones]);
+  // LA LIQUIDACIÓN: lo vigente con lo ejecutado, más lo nuevo de los
+  // proveedores que ya se decidió cobrar. No mira el ajuste a mano, que es una
+  // proyección; mira lo que ya es contrato.
+  const liq = useMemo(() => liquidacion({ matriz, ejecutado, modalidad, costos: costosDe(rubros), deProveedor: nuevosDeProveedor, cambiados }),
+    [matriz, ejecutado, modalidad, rubros, nuevosDeProveedor, cambiados]);
   const subsLiq = useMemo(() => subtotalesDeLiquidacion(filasDeLaTabla, liq), [filasDeLaTabla, liq]);
   // El pie de la liquidación, en el orden de los renglones del pie: sin IVA, el IVA y el total.
   const piesLiq = matriz.iva > 0 ? [liq.totales.liquidacion, liq.totales.iva, liq.totales.conIva] : [liq.totales.liquidacion];
@@ -164,6 +207,84 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
     setEscritoEj(x => { const y = { ...x }; delete y[clave]; return y; });
     setGuardadoEj({ estado: "guardado", error: "", hora: new Date() });
     onEjecutado?.(mapa);
+  }
+
+  // ── LA LIQUIDACIÓN DE UN PROVEEDOR ──────────────────────────────────────
+  // Lo ejecutado que cambió una liquidación, puesto en pantalla y avisado.
+  const ponerCambios = cambios => {
+    if (!cambios || !Object.keys(cambios).length) return;
+    const mapa = { ...ejecutado };
+    for (const [clave, cantidad] of Object.entries(cambios)) { if (cantidad == null) delete mapa[clave]; else mapa[clave] = cantidad; }
+    setEjecutado(mapa);
+    setEscritoEj(x => { const y = { ...x }; for (const clave of Object.keys(cambios)) delete y[clave]; return y; });
+    onEjecutado?.(mapa);
+  };
+  const destinoDe = clave => destinos.find(d => String(d.clave) === String(clave)) || null;
+  const comoQuedoElRubro = (clave, cambios) => {
+    const d = destinoDe(clave);
+    if (!d || !(String(clave) in (cambios || {}))) return "";
+    const q = cambios[String(clave)];
+    return ` El rubro ${d.numero} del presupuesto quedó ${q == null ? "sin medir, como estaba" : `con ${fmt(q)} ${d.unidad} ejecutados`}.`;
+  };
+
+  function liquidacionGuardada({ liquidacion: q, cambios, aviso }) {
+    setLiquidaciones(l => [...l, q]);
+    ponerCambios(cambios);
+    papelesDe([q]).then(m => setPapeles(x => ({ ...x, ...(m || {}) })), () => {});
+    const r = resumenDe(q);
+    setAvisoLiq({ error: !!aviso, texto: aviso || `Liquidación aplicada: ${r.aplicadas} ${r.aplicadas === 1 ? "renglón actualizó" : "renglones actualizaron"} lo ejecutado`
+      + (r.porDecidir ? ` y ${r.porDecidir} ${r.porDecidir === 1 ? "entró como rubro nuevo" : "entraron como rubros nuevos"}, por decidir: ${r.porDecidir === 1 ? "está" : "están"} en otro color, al final de la matriz.` : ".") });
+  }
+
+  async function decidir(x, estado) {
+    const q = liquidaciones.find(l => l.id === x.liquidacionId);
+    if (!q) return;
+    setAvisoLiq({ texto: "Guardando…", error: false });
+    const r = await decidirRenglon({ obra, liquidacion: q, linea: x.linea, estado, quien: currentUser });
+    if (!r.lineas) { setAvisoLiq({ texto: `No se guardó: ${r.error}`, error: true }); return; }
+    setLiquidaciones(l => l.map(k => (k.id === q.id ? { ...k, lineas: r.lineas } : k)));
+    ponerCambios(r.cambios);
+    // Qué pasó, también con el rubro del contrato cuando el nuevo es ese mismo a otro precio.
+    const d = x.clase === OTRO_PRECIO ? destinoDe(x.clave) : null;
+    const que = estado === SE_COBRA ? (d ? `Se cambia: se cobra el rubro nuevo ${x.numero}, y el rubro ${d.numero} del contrato deja de cobrarse.` : `Se cobra el rubro nuevo ${x.numero}.`)
+      : estado === ANULADA ? `El rubro nuevo ${x.numero} quedó anulado: no se cobra.`
+      : `${x.numero} volvió a quedar por decidir.${d && x.estado === SE_COBRA ? ` El rubro ${d.numero} del contrato vuelve a cobrarse.` : ""}`;
+    setAvisoLiq({ error: !!r.error, texto: r.error ? `${que} Pero no se pudo anotar lo ejecutado: ${r.error}` : que + comoQuedoElRubro(x.clave, r.cambios) });
+  }
+
+  // El porcentaje propio de un rubro nuevo, al salir de su casilla. Sin
+  // tocarla no se guarda nada; vacía, vuelve a valer el de la liquidación.
+  async function guardarPct(x, valor) {
+    if (valor === undefined) return;
+    const limpiar = () => setEscritoPct(e => { const y = { ...e }; delete y[x.id]; return y; });
+    if (String(valor) === (x.pctPropio ? String(x.pct) : "")) { limpiar(); return; }
+    const e = await guardarPctDelRenglon(x.linea, valor);
+    if (e) { setAvisoLiq({ texto: `No se guardó el porcentaje: ${e}`, error: true }); return; }
+    const pct = valor === "" ? null : Number(String(valor).replace(",", "."));
+    setLiquidaciones(l => l.map(k => (k.id === x.liquidacionId ? { ...k, lineas: k.lineas.map(f => (f.id === x.id ? { ...f, pct } : f)) } : k)));
+    limpiar();
+    setAvisoLiq({ texto: `Porcentaje de ${x.numero} guardado.`, error: false });
+  }
+
+  async function guardarPctGeneral(q, valor) {
+    if (valor === "" || Number(valor) === Number(q.pct)) { setEscritoPct(e => { const y = { ...e }; delete y[`q${q.id}`]; return y; }); return; }
+    const e = await guardarPctDeLaLiquidacion(q, valor);
+    if (e) { setAvisoLiq({ texto: `No se guardó el porcentaje: ${e}`, error: true }); return; }
+    setLiquidaciones(l => l.map(k => (k.id === q.id ? { ...k, pct: Number(String(valor).replace(",", ".")) } : k)));
+    setEscritoPct(e2 => { const y = { ...e2 }; delete y[`q${q.id}`]; return y; });
+    setAvisoLiq({ texto: "Porcentaje de la liquidación guardado: vale para sus rubros nuevos que no tienen uno propio.", error: false });
+  }
+
+  // Una liquidación subida por error no se borra: se anula, y se puede volver a poner.
+  async function anular(q, si = true) {
+    setPorAnular(null); setAvisoLiq({ texto: "Guardando…", error: false });
+    const r = await anularLiquidacion({ obra, liquidacion: q, anular: si, quien: currentUser });
+    if (r.error && !r.cambios) { setAvisoLiq({ texto: `No se guardó: ${r.error}`, error: true }); return; }
+    setLiquidaciones(l => l.map(k => (k.id === q.id ? { ...k, anulada: si, anulada_nombre: si ? currentUser?.name || null : null } : k)));
+    ponerCambios(r.cambios);
+    setAvisoLiq({ error: !!r.error, texto: r.error ? `Quedó ${si ? "anulada" : "puesta de nuevo"}, pero no se pudo anotar lo ejecutado: ${r.error}`
+      : si ? "Liquidación anulada: sus rubros nuevos ya no cuentan y lo ejecutado volvió a como estaba antes de ella."
+        : "La liquidación volvió a contar, con las decisiones que tenía." });
   }
 
   async function cambiarModalidad(m) {
@@ -397,6 +518,104 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
     </Fragment>
   );
 
+  // ── LOS RUBROS NUEVOS DE LOS PROVEEDORES, EN LA MATRIZ ──────────────────
+  // Van como rubros, donde se los busca, y en otro color mientras esperan una
+  // decisión: «de tal manera de poder tomar la alerta y decidir si se cambia o
+  // se anula». Solo tienen cantidad y monto en EJECUTADO · LIQUIDACIÓN: no
+  // son del contrato ni de ninguna orden.
+  const enlace = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11, textDecoration: "underline" };
+  const botonDeDecidir = color => ({ cursor: "pointer", fontFamily: colors.font, fontSize: 11.5, fontWeight: 600, borderRadius: 6,
+    padding: "3px 10px", border: `1px solid ${color}`, background: "#fff", color });
+  const pastilla = (texto, color, fondo) => (
+    <span style={{ marginLeft: 8, fontSize: 9.5, fontWeight: 700, borderRadius: 9, padding: "1px 6px", color, background: fondo, whiteSpace: "nowrap" }}>{texto}</span>
+  );
+  const avisoDeLiquidacion = avisoLiq.texto ? (
+    <div role="status" className="aviso-de-liquidacion" style={{ fontSize: 11.5, fontWeight: 600, marginTop: 4, lineHeight: 1.5,
+      color: avisoLiq.error ? colors.danger : VERDE }}>{avisoLiq.texto}</div>
+  ) : null;
+  const seccionDeProveedor = nuevosDeProveedor.length === 0 ? null : (
+    <Fragment key="deProveedor">
+      <tr className="bloque-de-proveedores" style={{ background: FONDO_AMBAR, borderTop: `2px solid ${AMBAR}` }}>
+        <td colSpan={4} style={{ ...td, fontWeight: 700, fontSize: 11, color: colors.ink, letterSpacing: 0.2 }}>
+          LIQUIDACIÓN DE PROVEEDORES · rubros nuevos, sin orden de cambio
+          {sumaNuevos.cuantosPorDecidir > 0 && pastilla(`${sumaNuevos.cuantosPorDecidir} POR DECIDIR`, AMBAR, "#fff")}
+          <div style={{ fontWeight: 400, fontSize: 10.5, color: colors.inkSoft, marginTop: 2, lineHeight: 1.45, maxWidth: 560 }}>
+            Lo que un proveedor liquidó a otro precio, o que no estaba en el presupuesto. Cada uno se cobra a lo del proveedor más
+            su porcentaje, sin IVA. Mientras está por decidir no suma a la liquidación.
+          </div>
+          {avisoDeLiquidacion}
+        </td>
+        <td colSpan={7} style={{ ...td, ...borde }} />
+        <td style={{ ...td, ...borde }} />
+        <td style={{ ...td, ...num, fontWeight: 700, fontSize: 11, color: VERDE }}>{sumaNuevos.seCobra ? fmt(sumaNuevos.seCobra) : ""}</td>
+        <td colSpan={7} style={{ ...td, ...borde }} />
+      </tr>
+      {nuevosDeProveedor.map(x => {
+        const porDecidir = x.estado === POR_DECIDIR;
+        const anulado = x.estado === ANULADA;
+        const d = x.clave != null ? destinoDe(x.clave) : null;
+        const deOtroPrecio = x.clase === OTRO_PRECIO;
+        return (
+          <tr key={`lp${x.id}`} className={`rubro-de-proveedor ${x.estado}`}
+            style={{ borderTop: `1px solid ${colors.neutralSoft}`, background: porDecidir ? "#FFFBEB" : anulado ? "transparent" : "#F0FDFA" }}>
+            <td style={{ ...td, color: colors.muted, whiteSpace: "nowrap", borderLeft: `3px solid ${porDecidir ? AMBAR : anulado ? colors.border : VERDE}` }}>{x.numero}</td>
+            <td style={{ ...td, minWidth: 220, color: anulado ? colors.muted : colors.ink }}>
+              <span style={{ textDecoration: anulado ? "line-through" : "none" }}>{x.descripcion}</span>
+              {porDecidir ? pastilla("POR DECIDIR", AMBAR, FONDO_AMBAR) : anulado ? pastilla("ANULADO", colors.muted, colors.neutralSoft) : pastilla("SE COBRA", VERDE, "#CCFBF1")}
+              <div style={{ fontSize: 10.5, color: anulado ? colors.muted : colors.inkSoft, marginTop: 2, lineHeight: 1.6 }}>
+                {x.proveedor || "Proveedor"} ·{" "}
+                {deOtroPrecio && d
+                  ? <>es el rubro {d.numero}{d.costo != null ? `, que tenía a $${fmt(d.costo)}` : ""}: lo liquida a ${fmt(x.costo)}</>
+                  : <>no estaba en el presupuesto: lo liquida a ${fmt(x.costo)}</>}
+                {!anulado && (
+                  <>
+                    {" "}+{" "}
+                    <input type="number" min="0" step="any" aria-label={`Porcentaje de beneficio de ${x.descripcion}`}
+                      value={escritoPct[x.id] ?? (x.pctPropio ? x.pct : "")} placeholder={String(x.pct)}
+                      onChange={e => setEscritoPct(v => ({ ...v, [x.id]: e.target.value }))}
+                      onBlur={() => guardarPct(x, escritoPct[x.id])}
+                      title="Porcentaje de beneficio de este rubro. Vacío: vale el de su liquidación."
+                      style={{ width: 52, padding: "1px 4px", fontSize: 11, textAlign: "right", fontFamily: colors.font,
+                        border: `1px solid ${x.pctPropio ? AMBAR : colors.border}`, borderRadius: 5, outline: "none", background: "#fff" }} /> %
+                  </>
+                )}
+              </div>
+              <div style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+                {porDecidir ? (
+                  <>
+                    <button onClick={() => decidir(x, SE_COBRA)} style={botonDeDecidir(VERDE)}>{deOtroPrecio ? "Se cambia" : "Se cobra"}</button>
+                    <button onClick={() => decidir(x, ANULADA)} style={botonDeDecidir(colors.danger)}>Se anula</button>
+                    <span style={{ fontSize: 10.5, color: colors.inkSoft, lineHeight: 1.45 }}>
+                      {deOtroPrecio
+                        ? "Se cambia: se cobra este, y el del contrato deja de cobrarse. Se anula: vale el del contrato, por esta cantidad."
+                        : "Se cobra: entra a la liquidación. Se anula: no se cobra."}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span style={{ fontSize: 10.5, color: colors.muted }}>
+                      {anulado ? "No se cobra como rubro nuevo" : "Entra a la liquidación"}{x.decididoNombre ? ` · lo decidió ${x.decididoNombre}` : ""}
+                    </span>
+                    <button onClick={() => decidir(x, POR_DECIDIR)} style={{ ...enlace, color: colors.muted }}>volver a dejarlo por decidir</button>
+                  </>
+                )}
+              </div>
+            </td>
+            <td style={{ ...td, textAlign: "center", color: colors.muted }}>{x.unidad}</td>
+            <td style={{ ...td, ...num, color: colors.muted }}>{anulado ? "" : fmt(x.precio)}</td>
+            <td colSpan={7} style={{ ...td, ...borde }} />
+            <td style={{ ...td, ...num, ...borde, color: anulado ? colors.muted : colors.ink }}>{fmt(x.cantidad)}</td>
+            <td className="se-liquida" style={{ ...td, ...num, fontWeight: 700, color: porDecidir ? AMBAR : VERDE }}>
+              {anulado ? "" : fmt(x.total)}
+              {porDecidir && <div style={{ fontSize: 9.5, fontWeight: 600 }}>por decidir: no suma</div>}
+            </td>
+            <td colSpan={7} style={{ ...td, ...borde }} />
+          </tr>
+        );
+      })}
+    </Fragment>
+  );
+
   return (
     <div style={{ fontFamily: colors.font }}>
       <div style={caja}>
@@ -606,12 +825,80 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
             El que no tenga cantidad todavía no se midió y se liquida por lo vigente.
             {" "}Van {liq.totales.medidos} de {liq.totales.medidos + liq.totales.sinMedir} medidos.
             {" "}<strong style={{ color: colors.ink }}>A liquidar hoy: {plata(liq.totales.liquidacion)}</strong> sin IVA, {plata(liq.totales.conIva)} con IVA
-            {liq.totales.diferencia !== 0 && (
-              <> — <strong style={{ color: liq.totales.diferencia < 0 ? colors.danger : VERDE }}>{plata(liq.totales.diferencia)}</strong> contra el vigente
-                {liq.totales.honorarios !== 0 && <>, {plata(liq.totales.honorarios)} de eso en honorarios</>}</>
+            {liq.totales.contraElVigente !== 0 && (
+              <> — <strong style={{ color: liq.totales.contraElVigente < 0 ? colors.danger : VERDE }}>{plata(liq.totales.contraElVigente)}</strong> contra el vigente
+                {liq.totales.honorarios + liq.totales.honorariosDeNuevos !== 0
+                  && <>, {plata(liq.totales.honorarios + liq.totales.honorariosDeNuevos)} de eso en honorarios</>}</>
             )}.
+            {sumaNuevos.cuantosSeCobran > 0 && (
+              <> Incluye <strong style={{ color: VERDE }}>{plata(liq.totales.nuevos)}</strong> de{" "}
+                {sumaNuevos.cuantosSeCobran === 1 ? "un rubro nuevo" : `${sumaNuevos.cuantosSeCobran} rubros nuevos`} de proveedores
+                {liq.totales.reemplazado > 0 && <>, que {sumaNuevos.cuantosSeCobran === 1 ? "reemplaza" : "reemplazan"} {plata(liq.totales.reemplazado)} del contrato</>}.</>
+            )}
+            {sumaNuevos.cuantosPorDecidir > 0 && (
+              <div className="por-decidir" style={{ color: AMBAR, fontWeight: 600 }}>
+                Por decidir: {plata(liq.totales.porDecidir)} sin IVA{matriz.iva > 0 ? `, ${plata(liq.totales.porDecidirConIva)} con IVA` : ""}, en{" "}
+                {sumaNuevos.cuantosPorDecidir === 1 ? "un rubro nuevo" : `${sumaNuevos.cuantosPorDecidir} rubros nuevos`} de proveedores.
+                No está en el total de arriba: se suma cuando decidas cada uno, al final de la matriz.
+              </div>
+            )}
           </div>
         )}
+        {/* LA LIQUIDACIÓN DE UN PROVEEDOR: subirla, mirarla y aplicarla. Y la
+            lista de las que ya se subieron, cada una con su papel. */}
+        {!sinEjecutado && (
+          <SubirLiquidacionDeProveedor obra={obra} rubros={rubros} destinos={destinos} claveDelRubro={claveDelRubro}
+            ejecutado={ejecutado} currentUser={currentUser} bloqueado={sinLiquidaciones} onGuardada={liquidacionGuardada} />
+        )}
+        {liquidaciones.length > 0 && (
+          <div className="liquidaciones-de-proveedores" style={{ marginTop: 9, paddingTop: 7, borderTop: `1px dashed ${colors.border}` }}>
+            {liquidaciones.map(q => {
+              const r = resumenDe(q);
+              return (
+                <div key={q.id} className="liquidacion-de-proveedor" style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap",
+                  fontSize: 11.5, color: q.anulada ? colors.muted : colors.inkSoft, padding: "3px 0" }}>
+                  <strong style={{ color: q.anulada ? colors.muted : colors.ink, textDecoration: q.anulada ? "line-through" : "none" }}>
+                    {q.proveedor || q.titulo || "Liquidación"}
+                  </strong>
+                  {papeles[q.id] && <a href={papeles[q.id]} target="_blank" rel="noreferrer" style={{ color: colors.brand }}>ver el papel</a>}
+                  {q.anulada ? (
+                    <span>anulada{q.anulada_nombre ? ` por ${q.anulada_nombre}` : ""}: no cuenta</span>
+                  ) : (
+                    <>
+                      <span>
+                        {r.renglones} renglones · {r.aplicadas} {r.aplicadas === 1 ? "actualizó" : "actualizaron"} lo ejecutado
+                        {r.porDecidir > 0 && <> · <strong style={{ color: AMBAR }}>{r.porDecidir} por decidir</strong></>}
+                        {r.seCobran > 0 && <> · {r.seCobran} {r.seCobran === 1 ? "se cobra" : "se cobran"}</>}
+                        {r.anuladas > 0 && <> · {r.anuladas} {r.anuladas === 1 ? "anulado" : "anulados"}</>}
+                      </span>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        beneficio
+                        <input type="number" min="0" step="any" aria-label={`Porcentaje de beneficio de la liquidación de ${q.proveedor || "proveedor"}`}
+                          value={escritoPct[`q${q.id}`] ?? Number(q.pct)}
+                          onChange={e => setEscritoPct(v => ({ ...v, [`q${q.id}`]: e.target.value }))}
+                          onBlur={e => guardarPctGeneral(q, e.target.value)}
+                          title="El porcentaje de sus rubros nuevos que no tienen uno propio"
+                          style={{ ...inputStyle, padding: "2px 5px", fontSize: 11.5, width: 56, textAlign: "right" }} /> %
+                      </label>
+                    </>
+                  )}
+                  {porAnular === q.id ? (
+                    <>
+                      <span style={{ color: colors.danger }}>¿Anularla? Sus rubros nuevos dejan de contar y lo ejecutado vuelve a como estaba.</span>
+                      <button onClick={() => anular(q, true)} style={{ ...enlace, color: colors.danger, fontWeight: 700 }}>Sí, anular</button>
+                      <button onClick={() => setPorAnular(null)} style={{ ...enlace, color: colors.muted }}>No</button>
+                    </>
+                  ) : q.anulada ? (
+                    <button onClick={() => anular(q, false)} style={{ ...enlace, color: colors.muted }}>volver a ponerla</button>
+                  ) : (
+                    <button onClick={() => setPorAnular(q.id)} style={{ ...enlace, color: colors.muted }}>anular</button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {avisoDeLiquidacion}
       </div>
 
       <div className="como-se-recorre" style={{ fontSize: 10.5, color: colors.muted, margin: "0 2px 5px" }}>
@@ -648,6 +935,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
           <tbody>
             {filasDeLaTabla.map((r, i) => {
               if (r.tipo === "proyectados") return seccionProyectados;
+              if (r.tipo === "deProveedor") return seccionDeProveedor;
               if (r.tipo === "capitulo" || r.tipo === "bloque") {
                 const e = { ...td, ...num, fontWeight: 700, fontSize: 11, color: colors.inkSoft };
                 return (
@@ -711,6 +999,18 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                   <td style={{ ...td, color: colors.muted, whiteSpace: "nowrap" }}>{r.numero}</td>
                   <td style={{ ...td, color: colors.ink, minWidth: 220 }}>
                     {r.descripcion}
+                    {cambiados[clave] && (
+                      <div className="lo-reemplaza" style={{ fontSize: 10, color: VERDE, fontWeight: 600 }}>
+                        {l?.reemplazado
+                          ? `se cambió por ${cambiados[clave].numeros.join(", ")}: se cobra el rubro nuevo, abajo, y este no.`
+                          : `una parte se cambió por ${cambiados[clave].numeros.join(", ")}, abajo: acá queda lo que el proveedor liquidó al precio del contrato.`}
+                      </div>
+                    )}
+                    {enDiscusion[clave] && (
+                      <div className="en-discusion" style={{ fontSize: 10, color: AMBAR, fontWeight: 600 }}>
+                        en discusión: {enDiscusion[clave]} lo liquidó a otro precio. Se decide abajo, en la liquidación de proveedores.
+                      </div>
+                    )}
                     {r.proyectada && !r.manual.total && (
                       <div style={{ fontSize: 10, color: colors.warning }}>falta el precio: todavía no suma</div>
                     )}
@@ -728,7 +1028,9 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                   <td style={{ ...td, ...num, ...borde }}>{r.vigente.cantidad ? fmt(r.vigente.cantidad) : ""}</td>
                   <td style={{ ...td, ...num, fontWeight: 600 }}>{r.vigente.total ? fmt(r.vigente.total) : ""}</td>
                   <td style={{ ...td, ...num, ...borde }}>
-                    {medible && (
+                    {/* El que se cambió por un rubro nuevo no se escribe a mano: manda la liquidación del proveedor. */}
+                    {medible && cambiados[clave] && <span style={{ color: colors.muted }}>{fmt(l?.ejecutada || 0)}</span>}
+                    {medible && !cambiados[clave] && (
                       <input type="number" min="0" step="any" aria-label={`Ejecutado de ${r.descripcion}`}
                         value={escritoEj[clave] ?? (ejecutado[clave] ?? "")} placeholder={fmt(r.vigente.cantidad)}
                         onChange={e => setEscritoEj(x => ({ ...x, [clave]: e.target.value }))}

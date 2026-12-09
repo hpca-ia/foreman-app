@@ -63,13 +63,21 @@ export const seMide = fila => !!fila && !fila.honorario && !fila.proyectada
  * @param ejecutado  { [clave]: cantidad }: solo lo que ya se midió
  * @param modalidad  "rubros" | "llave_en_mano"
  * @param costos     { [clave]: costo unitario sin IVA }, de los rubros que lo tienen
+ * @param deProveedor  los rubros nuevos que dejó la liquidación de un proveedor
+ *                   (liquidacionDeProveedor.js): [{ estado, total }]. El que «se
+ *                   cobra» suma a la liquidación; el que está por decidir se
+ *                   dice aparte y no suma.
+ * @param cambiados  los rubros del contrato que un rubro nuevo reemplaza
+ *                   (rubrosCambiados): { [clave]: { conCantidad } }. No se
+ *                   cobran por lo vigente: solo por la parte que el papel del
+ *                   proveedor trajo al precio del contrato, si trajo alguna.
  * @returns {{
  *   modalidad, porFila, honorarios, diferencias, deltas, totales }}
  *   `porFila`     { [clave]: { vigente, medida, ejecutada, deltaCantidad, deltaCobro, cobra, efecto } }
  *   `diferencias` los renglones medidos cuya cantidad no es la vigente
  *   `deltas`      { [clave]: ± cantidad } de esos renglones: lo usa Beneficios
  */
-export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", costos = {} } = {}) {
+export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", costos = {}, deProveedor = [], cambiados = {} } = {}) {
   const porRubros = modalidad !== "llave_en_mano";
   const filas = [
     ...(matriz?.capitulos || []).flatMap(c => c.filas),
@@ -78,13 +86,19 @@ export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", cost
   const porFila = {};
   const diferencias = [];
   const deltas = {};
-  let movido = 0, medidos = 0, sinMedir = 0, efecto = 0, sinCosto = 0;
+  let movido = 0, medidos = 0, sinMedir = 0, efecto = 0, sinCosto = 0, reemplazado = 0;
 
   for (const f of filas) {
     if (!seMide(f)) continue;
     const clave = claveDe(f);
     const vigente = { cantidad: c4(f.vigente.cantidad), total: c2(f.vigente.total) };
-    const escrita = cantidadEscrita(ejecutado[clave]);
+    // EL RUBRO QUE SE CAMBIÓ POR UNO NUEVO de la liquidación de un proveedor
+    // nunca está «sin medir»: cobrarlo por lo vigente sería cobrar dos veces
+    // el mismo trabajo. Vale la cantidad que el papel trajo al precio del
+    // contrato; sin ninguna, cero —y lo que hubiera escrito a mano no cuenta
+    // mientras el rubro nuevo lo reemplace—.
+    const cambiado = cambiados?.[clave] || null;
+    const escrita = cambiado ? (cambiado.conCantidad ? cantidadEscrita(ejecutado[clave]) ?? 0 : 0) : cantidadEscrita(ejecutado[clave]);
     const medida = escrita != null;
     if (medida) medidos++; else sinMedir++;
     const ejecutada = medida ? escrita : vigente.cantidad;
@@ -92,7 +106,10 @@ export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", cost
     // AL PRECIO PACTADO, sobre la diferencia: así lo que no cambió queda en el
     // mismo centavo que el contrato. Con cero ejecutado no se cobra nada,
     // aunque cantidad por precio no dé exacto el total del renglón.
-    const deltaCobro = !porRubros || !medida ? 0 : ejecutada === 0 ? c2(-vigente.total) : c2(deltaCantidad * n(f.precio));
+    // El reemplazado entero no se cobra en ninguna de las dos modalidades.
+    const loReemplazan = !!cambiado && ejecutada === 0;
+    const deltaCobro = loReemplazan ? c2(-vigente.total)
+      : !porRubros || !medida ? 0 : ejecutada === 0 ? c2(-vigente.total) : c2(deltaCantidad * n(f.precio));
     const costo = costos[clave] != null && n(costos[clave]) > 0 ? n(costos[clave]) : null;
     const loQueHace = !deltaCantidad ? 0 : costo == null ? null
       : porRubros ? c2((n(f.precio) - costo) * deltaCantidad) : c2(-costo * deltaCantidad);
@@ -100,6 +117,10 @@ export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", cost
     // Lo que las órdenes aprobadas le sumaron a este rubro del contrato: en el
     // control vive en los rubros de esas órdenes, no en el del contrato.
     if (f.sumadoPorOrdenes) porFila[clave].sumado = f.sumadoPorOrdenes;
+    if (cambiado) porFila[clave].cambiado = true;
+    // Lo reemplazado no es una diferencia de cantidad: se cuenta con lo nuevo
+    // del proveedor, que es lo que lo explica.
+    if (loReemplazan) { porFila[clave].reemplazado = true; reemplazado += vigente.total; continue; }
     movido += deltaCobro;
     if (medida && deltaCantidad) {
       deltas[clave] = deltaCantidad;
@@ -111,6 +132,7 @@ export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", cost
     }
   }
   movido = c2(movido);
+  reemplazado = c2(reemplazado);
 
   // EL HONORARIO SE MUEVE CON LO EJECUTADO, con el porcentaje del contrato,
   // como se mueve con cada orden y con cada ajuste. Solo por rubros: llave en
@@ -122,10 +144,22 @@ export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", cost
   // que mover; y si lo tiene, no puede quedar en menos que cero.
   const honorariosDelta = porRubros && pct > 0 && deHonorarios.length
     ? Math.max(-honorariosVigente, c2(movido * pct / 100)) : 0;
+  // LOS RUBROS NUEVOS DE LA LIQUIDACIÓN DE UN PROVEEDOR. No son del contrato
+  // ni de ninguna orden de cambio: entran a lo que se cobra cuando se decide
+  // cobrarlos, en las dos modalidades —es trabajo que el contrato no tenía—.
+  // Arrastran honorario como cualquier otro trabajo. Los que esperan una
+  // decisión no suman: van aparte. Y el que reemplaza a un rubro del contrato
+  // suma lo suyo y saca lo de ese rubro: cuenta la diferencia.
+  const sumaDe = estado => c2((deProveedor || []).filter(x => x?.estado === estado).reduce((t, x) => t + n(x.total), 0));
+  const nuevos = sumaDe("se_cobra");
+  const porDecidir = sumaDe("por_decidir");
+  const netoDeNuevos = c2(nuevos - reemplazado);
+  const honorariosDeNuevos = pct > 0 && deHonorarios.length
+    ? Math.max(-c2(honorariosVigente + honorariosDelta), c2(netoDeNuevos * pct / 100)) : 0;
   deHonorarios.forEach((f, i) => {
     const total = c2(f.vigente.total);
     // Todo el movimiento va al primer renglón de honorarios, que es donde el cliente lo busca.
-    const delta = i === 0 ? honorariosDelta : 0;
+    const delta = i === 0 ? c2(honorariosDelta + honorariosDeNuevos) : 0;
     porFila[claveDe(f)] = { vigente: { cantidad: c4(f.vigente.cantidad), total }, medida: false, ejecutada: null,
       deltaCantidad: 0, deltaCobro: delta, cobra: c2(total + delta), efecto: 0, honorario: true };
   });
@@ -134,16 +168,27 @@ export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", cost
   const diferencia = c2(movido + honorariosDelta);
   const vigente = c2(matriz?.totales?.vigente);
   const ivaVigente = c2(matriz?.ivas?.vigente);
-  const ivaDeLaDiferencia = iva > 0 ? c2(diferencia * iva / 100) : 0;
+  // Lo que se cobra de más o de menos contra el vigente: la diferencia de
+  // cantidades y, aparte, lo nuevo del proveedor —menos lo del contrato que
+  // reemplaza—. `diferencia` sigue siendo solo la de cantidades, que es lo
+  // que explican las diferencias de abajo.
+  const deNuevos = c2(netoDeNuevos + honorariosDeNuevos);
+  const ivaDeLaDiferencia = iva > 0 ? c2((diferencia + deNuevos) * iva / 100) : 0;
   return {
     modalidad: porRubros ? "rubros" : "llave_en_mano",
     porFila, diferencias, deltas,
     honorarios: { vigente: honorariosVigente, delta: honorariosDelta, pct },
     totales: {
       vigente, enRubros: movido, honorarios: honorariosDelta, diferencia,
-      liquidacion: c2(vigente + diferencia),
+      liquidacion: c2(vigente + diferencia + deNuevos),
       iva: c2(ivaVigente + ivaDeLaDiferencia),
-      conIva: c2(n(matriz?.totalesConIva?.vigente) + diferencia + ivaDeLaDiferencia),
+      conIva: c2(n(matriz?.totalesConIva?.vigente) + diferencia + deNuevos + ivaDeLaDiferencia),
+      // Lo nuevo del proveedor: lo que ya se cobra, lo del contrato que eso
+      // reemplaza, el honorario de la diferencia, y lo que espera una
+      // decisión, que no está en ningún total de arriba.
+      nuevos, reemplazado, honorariosDeNuevos, deNuevos,
+      contraElVigente: c2(diferencia + deNuevos),
+      porDecidir, porDecidirConIva: iva > 0 ? c2(porDecidir * (1 + iva / 100)) : porDecidir,
       medidos, sinMedir,
       // Lo que las diferencias le hacen al beneficio, de los renglones con costo.
       efecto: c2(efecto), sinCosto,
