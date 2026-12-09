@@ -10,7 +10,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   pctEfectivo, hayEfectivo, leerPorcentaje, conPorcentaje, parteEnEfectivo, renglonesDePago, porcentajeDice, NOTA_REFERENCIAL,
+  esEnEfectivo, cuadroDePago, comoSePaga, MARCA_EN_EFECTIVO,
 } from "../src/modules/presupuestos/efectivoYFactura.js";
+import { estructura } from "../src/modules/presupuestos/estructura.js";
+import { copiaDelRubro } from "../src/modules/presupuestos/duplicarRubro.js";
+import { opcionalesDelDocumento } from "../src/modules/presupuestos/opcionales.js";
 import { totalesPresupuesto } from "../src/modules/presupuestos/honorarios.js";
 import { fotoParaElCliente, mismaFoto } from "../src/modules/presupuestos/presupuestoParaElCliente.js";
 import { fotoParaMandar } from "../api/_presupuestoCompartido.js";
@@ -73,9 +77,10 @@ test("la parte en efectivo sale capítulo por capítulo, y lo demás va con fact
   assert.equal(p.hay, true);
   assert.equal(p.subtotal, 16000);
   assert.deepEqual(p.capitulos, [
-    { nombre: "ESTRUCTURA", subtotal: 10000, pct: 30, efectivo: 3000, factura: 7000 },
-    { nombre: "JARDINES", subtotal: 1000, pct: 100, efectivo: 1000, factura: 0 },
+    { nombre: "ESTRUCTURA", subtotal: 10000, rubros: 0, marcados: 0, pct: 30, efectivo: 3000, factura: 7000 },
+    { nombre: "JARDINES", subtotal: 1000, rubros: 0, marcados: 0, pct: 100, efectivo: 1000, factura: 0 },
   ]);
+  assert.equal(p.conRubros, false);
   assert.equal(p.efectivo, 4000);
   assert.equal(p.factura, 12000);
 });
@@ -250,4 +255,114 @@ test("un presupuesto con parte en efectivo todavía no se activa como obra", () 
   const a = fuente("src/modules/controlObra/ActivarObra.jsx");
   assert.match(a, /if \(enEfectivo\.hay\) \{ setError\(NO_CON_EFECTIVO\); return; \}/);
   assert.match(a, /disabled=\{guardando \|\| !lead\.id \|\| enEfectivo\.hay\}/);
+});
+
+// ── RUBROS SUELTOS EN EFECTIVO (Hernán, 9/12/2026: «sí se necesita marcar o
+//    bien todo el capítulo o también rubros sueltos») ──
+
+test("un rubro marcado va entero en efectivo, y el porcentaje del capítulo se aplica sobre los demás", () => {
+  const caps = [{ nombre: "ESTRUCTURA", efectivo_pct: 30 }, { nombre: "ACABADOS" }, { nombre: "JARDINES" }];
+  const items = [
+    { id: 1, capitulo: "ESTRUCTURA", total: 6000 },
+    { id: 2, capitulo: "ESTRUCTURA", total: 4000, en_efectivo: true },
+    { id: 3, capitulo: "ACABADOS", total: 5000 },
+    { id: 4, capitulo: "ACABADOS", total: 800, en_efectivo: true },
+    { id: 5, capitulo: "JARDINES", total: 1000 },
+  ];
+  const p = parteEnEfectivo(items, caps);
+  assert.deepEqual(p.capitulos, [
+    // 4000 del rubro marcado, más el 30 % de los otros 6000.
+    { nombre: "ESTRUCTURA", subtotal: 10000, rubros: 1, marcados: 4000, pct: 30, efectivo: 5800, factura: 4200 },
+    // Sin porcentaje: solo su rubro marcado.
+    { nombre: "ACABADOS", subtotal: 5800, rubros: 1, marcados: 800, pct: 0, efectivo: 800, factura: 5000 },
+  ]);
+  assert.equal(p.conRubros, true);
+  assert.equal(p.efectivo, 6600);
+  assert.equal(p.factura, 10200);
+  const t = totalesPresupuesto(p.subtotal, { iva_pct: 15 }, true, p.efectivo);
+  assert.equal(t.iva, 1530);
+  assert.equal(t.total, 18330);
+  assert.equal(t.total_factura + t.efectivo, t.total);
+});
+
+test("todo el capítulo en efectivo: con 100 %, o con todos sus rubros marcados, da lo mismo", () => {
+  const items = [{ capitulo: "A", total: 333.33 }, { capitulo: "A", total: 666.67 }];
+  const conCien = parteEnEfectivo(items, [{ nombre: "A", efectivo_pct: 100 }]);
+  const marcados = parteEnEfectivo(items.map(i => ({ ...i, en_efectivo: true })), [{ nombre: "A" }]);
+  assert.equal(conCien.efectivo, 1000);
+  assert.equal(marcados.efectivo, 1000);
+  assert.equal(conCien.capitulos[0].factura, 0);
+  assert.equal(marcados.capitulos[0].factura, 0);
+});
+
+test("solo cuenta la marca de verdad, y la de un capítulo opcional no cuenta", () => {
+  assert.equal(esEnEfectivo({ en_efectivo: true }), true);
+  [{ en_efectivo: "true" }, { en_efectivo: 1 }, { en_efectivo: null }, {}, null].forEach(r => assert.equal(esEnEfectivo(r), false));
+  const p = parteEnEfectivo([{ capitulo: "EXTRAS", total: 500, en_efectivo: true }, { capitulo: "A", total: 100 }], [{ nombre: "A" }, { nombre: "EXTRAS", opcional: true }]);
+  assert.equal(p.hay, false);
+  // Un rubro marcado en un capítulo que no está en la lista también cuenta.
+  const q = parteEnEfectivo([{ capitulo: "SUELTO", total: 250, en_efectivo: true }], []);
+  assert.deepEqual(q.capitulos.map(c => [c.nombre, c.efectivo]), [["SUELTO", 250]]);
+});
+
+test("el cuadro del documento: sin rubros marcados dice el porcentaje y el valor; con ellos, lo que suman y el porcentaje del resto", () => {
+  const sin = cuadroDePago(parteEnEfectivo(ITEMS, CAPS));
+  assert.deepEqual(sin.columnas, ["Capítulo", "% en efectivo", "Valor", "En efectivo", "Con factura"]);
+  const con = cuadroDePago(parteEnEfectivo(ITEMS.map(i => (i.id === 3 ? { ...i, en_efectivo: true } : i)), CAPS));
+  assert.deepEqual(con.columnas, ["Capítulo", "Rubros en efectivo", "% del resto", "En efectivo", "Con factura"]);
+  assert.deepEqual(con.filas.map(f => f.nombre), ["ESTRUCTURA", "ACABADOS", "JARDINES"]);
+  assert.equal(comoSePaga({ rubros: 2, pct: 30 }), "2 rubros y 30 % del resto");
+  assert.equal(comoSePaga({ rubros: 1, pct: 0 }), "1 rubro");
+  assert.equal(comoSePaga({ rubros: 0, pct: 12.5 }), "12,5 %");
+});
+
+test("la marca viaja con el rubro: al documento, a su copia, y no a los opcionales ni al que cotiza", () => {
+  const caps = [{ nombre: "A", orden: 1 }];
+  const items = [{ id: 1, capitulo: "A", descripcion: "Uno", total: 10, cantidad: 1, precio_unitario: 10, orden: 1000, en_efectivo: true },
+    { id: 2, capitulo: "A", descripcion: "Dos", total: 20, cantidad: 2, precio_unitario: 10, orden: 2000, en_efectivo: false }];
+  const rubros = estructura({ capitulos: caps, items })[0].rubros;
+  assert.equal(rubros[0].en_efectivo, true);
+  assert.equal("en_efectivo" in rubros[1], false);
+  assert.equal(copiaDelRubro(items[0], { presupuestoId: 9, capitulo: "A", orden: 5 }).en_efectivo, true);
+  assert.equal("en_efectivo" in copiaDelRubro(items[1], { presupuestoId: 9, capitulo: "A", orden: 5 }), false);
+  const O = opcionalesDelDocumento({ capitulos: caps, items }, { iva_pct: 15 });
+  assert.equal(O.caps[0].rubros.some(r => r.en_efectivo), false);
+  const d = fuente("src/modules/presupuestos/documentoPresupuesto.js");
+  assert.equal(d.split('formato === "cotizar" ? sinMarcaDePago(estructura({ capitulos, items }))').length - 1, 2);
+  assert.match(d, /r\.en_efectivo \? `\$\{r\.descripcion\} \$\{MARCA_EN_EFECTIVO\}`/);
+  assert.equal(MARCA_EN_EFECTIVO, "(en efectivo)");
+});
+
+test("lo que ve el cliente: el rubro marcado lo dice, y su capítulo cuenta cuántos son", () => {
+  const caps = [{ nombre: "ESTRUCTURA", orden: 1, efectivo_pct: 30 }, { nombre: "ACABADOS", orden: 2 }];
+  const items = RUBROS.map(r => (r.id === 2 || r.id === 3 ? { ...r, en_efectivo: true } : r));
+  const foto = fotoParaElCliente({ presupuesto: PRE, capitulos: caps, items, cotizaciones: [], elegidos: {} });
+  assert.deepEqual(foto.capitulos.flatMap(c => c.rubros).map(r => r.enEfectivo === true), [false, true, true]);
+  const t = foto.totales;
+  // Estructura: 4000 marcados + 30 % de 6000 = 5800. Acabados: 5000 marcados.
+  assert.equal(t.efectivo, 10800);
+  assert.equal(t.facturado, 4200);
+  assert.equal(t.iva, 630);
+  assert.equal(t.total, 15630);
+  assert.deepEqual(t.pago, [
+    { nombre: "ESTRUCTURA", pct: 30, efectivo: 5800, factura: 4200, rubros: 1 },
+    { nombre: "ACABADOS", pct: 0, efectivo: 5000, factura: 0, rubros: 1 },
+  ]);
+  const enviado = fotoParaMandar(foto);
+  assert.deepEqual(enviado.totales.pago, t.pago);
+  assert.deepEqual(enviado.capitulos.flatMap(c => c.rubros).map(r => r.enEfectivo === true), [false, true, true]);
+  // Sin marcas, los rubros de la foto no traen el campo.
+  const sin = fotoParaElCliente({ presupuesto: PRE, capitulos: caps, items: RUBROS, cotizaciones: [], elegidos: {} });
+  assert.equal(sin.capitulos.flatMap(c => c.rubros).some(r => "enEfectivo" in r), false);
+});
+
+test("la pantalla: cada rubro tiene su botón, guarda la marca y rehace los totales", () => {
+  const m = fuente("src/modules/ModuloPresupuestos.jsx");
+  assert.match(m, /async function ponerRubroEnEfectivo\(id, si\)/);
+  assert.match(m, /update\(\{ en_efectivo: !!si \}\)\.eq\("id", id\)/);
+  assert.match(m, /await recalcTotales\(updated\);\n  \}\n\n  \/\*\*\n   \* Marcar como NO COTIZA/);
+  assert.match(m, /className="rubro-en-efectivo" aria-pressed=\{esEnEfectivo\(item\)\}/);
+  // La migración existe y no toca ningún rubro de hoy.
+  const sql = fuente("supabase/migrations/214_rubros_en_efectivo.sql");
+  assert.match(sql, /alter table presupuesto_items add column if not exists en_efectivo boolean not null default false;/);
 });

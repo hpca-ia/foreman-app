@@ -156,6 +156,8 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
         // Solo si lo tiene: la foto de un presupuesto sin subcapítulos queda
         // igual, letra por letra, a la que ya se compartió.
         ...(r.subcapitulo ? { subcapitulo: r.subcapitulo } : {}),
+        // El rubro que se paga entero en efectivo (efectivoYFactura.js): solo si lo está.
+        ...(item.en_efectivo === true && !noCotiza ? { enEfectivo: true } : {}),
       };
     });
     // Los subcapítulos, con lo que suma cada uno de lo que el cliente ve.
@@ -194,9 +196,9 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
   });
 
   const subtotal = r2(caps.reduce((t, c) => t + c.total, 0));
-  // LA PARTE EN EFECTIVO (Hernán, 9/12/2026): el porcentaje de cada capítulo,
-  // sobre lo que ese capítulo vale acá. No lleva IVA.
-  const pago = parteEnEfectivo(caps.map(c => ({ capitulo: c.nombre, total: c.total })), capitulos);
+  // LA PARTE EN EFECTIVO (Hernán, 9/12/2026): los rubros marcados, enteros, y
+  // el porcentaje de cada capítulo sobre los demás, con lo que valen acá. No lleva IVA.
+  const pago = parteEnEfectivo(caps.flatMap(c => c.rubros.map(r => ({ capitulo: c.nombre, total: r.total, en_efectivo: r.enEfectivo === true }))), capitulos);
   const t = totalesPresupuesto(subtotal, presupuesto, true, pago.efectivo);
   const conCuadro = caps.filter(c => c.comparativa);
   const empresas = !conComparativa ? [] : matriz.empresas
@@ -215,7 +217,7 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
       // Solo si hay una parte en efectivo: sin ella la foto es la de siempre.
       ...(pago.hay ? {
         efectivo: t.efectivo, facturado: t.facturado, total_factura: t.total_factura,
-        pago: pago.capitulos.map(c => ({ nombre: c.nombre, pct: c.pct, efectivo: c.efectivo, factura: c.factura })),
+        pago: pago.capitulos.map(c => ({ nombre: c.nombre, pct: c.pct, efectivo: c.efectivo, factura: c.factura, ...(c.rubros > 0 ? { rubros: c.rubros } : {}) })),
       } : {}),
     },
     elegidos: plan.rubros.filter(esDelPresupuesto).length,

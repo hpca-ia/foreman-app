@@ -33,7 +33,7 @@ import { medible } from "../../lib/textoDelPdf.js";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios";
 import { ivaPorRubro } from "./ivaPorRubro.js";
 import { opcionalesDelDocumento } from "./opcionales.js";
-import { parteEnEfectivo, renglonesDePago, porcentajeDice, NOTA_REFERENCIAL } from "./efectivoYFactura.js";
+import { parteEnEfectivo, renglonesDePago, porcentajeDice, cuadroDePago, MARCA_EN_EFECTIVO, NOTA_REFERENCIAL } from "./efectivoYFactura.js";
 import { subtotalesPorEtapa, tieneEtapas, SIN_ETAPA } from "./etapas";
 import { etiquetaUnidad } from "../../lib/unidades";
 import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
@@ -112,9 +112,12 @@ export function totalesDe(items, presupuesto = {}, conIva = true, capitulos = []
   return totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto, conIva, parteEnEfectivo(items, capitulos).efectivo);
 }
 
-/** El título y la cabecera del cuadro que dice, capítulo por capítulo, la parte en efectivo. */
+/** El título del cuadro que dice, capítulo por capítulo, la parte en efectivo. Sus columnas: cuadroDePago(). */
 export const TITULO_DE_PAGO = "FORMA DE PAGO POR CAPÍTULO";
-export const COLUMNAS_DE_PAGO = ["Capítulo", "% en efectivo", "Valor", "En efectivo", "Con factura"];
+
+// AL QUE COTIZA NO SE LE CUENTA CÓMO PAGA EL CLIENTE: en ese formato los
+// rubros salen sin la marca de «en efectivo».
+const sinMarcaDePago = caps => caps.map(c => ({ ...c, rubros: c.rubros.map(({ en_efectivo, ...r }) => r) }));
 
 const fechaLarga = () => new Date().toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" });
 const contacto = e => [e?.ciudad, e?.telefono, e?.email, e?.web].filter(Boolean);
@@ -124,7 +127,11 @@ const lugarYFecha = e => `${e?.ciudad ? e.ciudad.split(",")[0] + ", " : ""}${fec
 /** Las filas de la tabla principal según el formato: [celdas], y cuáles son de capítulo. */
 // La nota de un rubro va con su descripción, no en una columna aparte: es una
 // advertencia sobre ese rubro y tiene que leerse pegada a él.
-const conNota = (r, incluir, marca = "⚠") => (incluir && String(r.nota || "").trim() ? `${r.descripcion}\n${marca} ${String(r.nota).trim()}` : r.descripcion);
+// Y el rubro que se paga entero en efectivo lo dice al lado de su nombre.
+const conNota = (r, incluir, marca = "⚠") => {
+  const descripcion = r.en_efectivo ? `${r.descripcion} ${MARCA_EN_EFECTIVO}` : r.descripcion;
+  return incluir && String(r.nota || "").trim() ? `${descripcion}\n${marca} ${String(r.nota).trim()}` : descripcion;
+};
 // En el PDF, "Nota:". La letra del PDF no tiene el ⚠: salía un "&" y el resto
 // de la nota con las letras separadas, ilegible.
 const MARCA_PDF = "Nota:";
@@ -265,7 +272,7 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const M = 48;
-  const caps = estructura({ capitulos, items });
+  const caps = formato === "cotizar" ? sinMarcaDePago(estructura({ capitulos, items })) : estructura({ capitulos, items });
   // Las hojas del Excel original, si vino de varias: cuánto cuesta cada una.
   const hojasDoc = porBloques(caps);
   // LA PARTE EN EFECTIVO (Hernán, 9/12/2026): no lleva IVA, y con ella el IVA
@@ -735,14 +742,18 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
       doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(9.5); doc.setTextColor(...t.acento);
       espaciado(TITULO_DE_PAGO, M, y, { espacio: 1.2 });
       y += 8;
+      const cuadro = cuadroDePago(pago);
       autoTable(doc, {
-        startY: y, head: [COLUMNAS_DE_PAGO], margin: { left: M, right: M, bottom: 56 },
-        body: pago.capitulos.map(c => [c.nombre, porcentajeDice(c.pct), money(c.subtotal), money(c.efectivo), money(c.factura)]),
+        startY: y, head: [cuadro.columnas], margin: { left: M, right: M, bottom: 56 },
+        // Con rubros marcados: lo que suman y el porcentaje sobre lo demás.
+        body: cuadro.filas.map(c => (cuadro.conRubros
+          ? [c.nombre, c.rubros > 0 ? money(c.marcados) : "", c.pct > 0 ? porcentajeDice(c.pct) : "", money(c.efectivo), money(c.factura)]
+          : [c.nombre, porcentajeDice(c.pct), money(c.subtotal), money(c.efectivo), money(c.factura)])),
         styles: { font: "helvetica", fontSize: 8, cellPadding: { top: 4, bottom: 4, left: 5, right: 5 }, textColor: t.texto,
           lineColor: t.linea, lineWidth: { bottom: 0.4 }, valign: "middle" },
         headStyles: { fillColor: t.cabeceraFondo || false, textColor: t.cabeceraTexto, fontStyle: "bold", fontSize: 7.5,
           lineColor: t.primario, lineWidth: t.cabeceraFondo ? 0 : { top: 0.8, bottom: 0.8 } },
-        columnStyles: { 1: { halign: "right", cellWidth: 70 }, 2: { halign: "right", cellWidth: 82 }, 3: { halign: "right", cellWidth: 82 }, 4: { halign: "right", cellWidth: 82 } },
+        columnStyles: { 1: { halign: "right", cellWidth: cuadro.conRubros ? 92 : 70 }, 2: { halign: "right", cellWidth: cuadro.conRubros ? 70 : 82 }, 3: { halign: "right", cellWidth: 82 }, 4: { halign: "right", cellWidth: 82 } },
         didParseCell: d => { if (d.section === "head" && d.column.index >= 1) d.cell.styles.halign = "right"; },
       });
       y = doc.lastAutoTable.finalY + 12;
@@ -862,7 +873,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], resumen = false, proyecto = "", opcionales = null }) {
   const ExcelJS = (await import("exceljs")).default;
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
-  const caps = estructura({ capitulos, items });
+  const caps = formato === "cotizar" ? sinMarcaDePago(estructura({ capitulos, items })) : estructura({ capitulos, items });
   // Las hojas del Excel original, si vino de varias: cuánto cuesta cada una.
   const hojasDoc = porBloques(caps);
   // La parte en efectivo: no lleva IVA, y con ella el IVA va al pie (como en el PDF).
@@ -1021,6 +1032,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
 
   const celdasSubtotal = [], celdasExtras = [];
   const celdasDeCap = new Map();   // las celdas que suman cada capítulo (lo pedido y sus extras)
+  const celdasEnEfectivo = new Map();   // las de los rubros que se pagan enteros en efectivo, por capítulo
   // LOS CAPÍTULOS CON SUS RUBROS. Es una función porque se escriben dos veces
   // cuando salen los extras opcionales: los del presupuesto y, debajo del
   // total, los de ellos, con sus propias celdas para sumar.
@@ -1135,6 +1147,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
         return;
       }
       const r = ren.r;
+      if (r.en_efectivo && !r.noCotiza) celdasEnEfectivo.set(c.nombre, [...(celdasEnEfectivo.get(c.nombre) || []), `F${fila}`]);
       // NO COTIZA: en su lugar, sin precio, y el texto donde iría el total
       // (la suma del capítulo no cuenta un texto).
       const valores = r.noCotiza
@@ -1265,12 +1278,14 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     // abajo que las que la usan; se sabe cuál es porque los renglones van seguidos.
     const lleva = conIva && Number(tot.iva_pct) > 0;
     const celdaEfectivo = `${letraT}${fila + (lleva ? 3 : 1)}`;
-    const deCapitulo = c => `ROUND((${(celdasDeCap.get(c.nombre) || []).join("+") || "0"})*${c.pct}/100,2)`;
     const de = Object.fromEntries(renglonesDePago(tot).map(r => [r.k, r]));
     const factura = lineaTotal(de.factura.etiqueta, `${baseIva}-${celdaEfectivo}`, de.factura.monto);
-    const ivaF = lleva ? lineaTotal(de.iva.etiqueta, `${factura}*${tot.iva_pct}/100`, de.iva.monto) : null;
+    // El IVA, redondeado a centavos como en la pantalla: así cada celda del pie
+    // es un número exacto y la suma no puede bailar un centavo.
+    const ivaF = lleva ? lineaTotal(de.iva.etiqueta, `ROUND(${factura}*${tot.iva_pct}/100,2)`, de.iva.monto) : null;
     const totalF = lleva ? lineaTotal(de.totalFactura.etiqueta, `${factura}+${ivaF}`, de.totalFactura.monto) : factura;
-    const efectivo = lineaTotal(de.efectivo.etiqueta, pago.capitulos.map(deCapitulo).join("+") || "0", de.efectivo.monto);
+    // Su fórmula es la suma del cuadro por capítulo, que se escribe más abajo.
+    const efectivo = lineaTotal(de.efectivo.etiqueta, "0", de.efectivo.monto);
     celdaDelEfectivo = efectivo;
     lineaTotal(de.total.etiqueta, `${totalF}+${efectivo}`, de.total.monto, { fuerte: true });
   } else {
@@ -1298,7 +1313,10 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     tituloPago.font = fuente({ name: letraTitulo, bold: true, color: { argb: ACENTO } });
     fila++;
     // El nombre ocupa A y B; el porcentaje va en C, el valor en D, el efectivo
-    // en E y lo facturado en F, debajo de la columna del total.
+    // en E y lo facturado en F, debajo de la columna del total. Con rubros
+    // marcados, C es lo que suman ellos y D el porcentaje sobre lo demás.
+    const cuadro = cuadroDePago(pago);
+    const colPct = cuadro.conRubros ? 2 : 1;
     const renglonDePago = (celdas, { cabecera = false } = {}) => {
       ws.mergeCells(fila, 1, fila, 2);
       [1, 3, 4, 5, 6].forEach((col, k) => {
@@ -1307,18 +1325,24 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
         x.font = fuente(cabecera ? { bold: true, size: 9, color: { argb: GRIS } } : {});
         // Un valor más ancho que su columna se achica: no sale como «####».
         x.alignment = { horizontal: k === 0 ? "left" : "right", vertical: "middle", wrapText: cabecera || k === 0, shrinkToFit: !cabecera && k > 0 };
-        if (!cabecera && k > 0) x.numFmt = k === 1 ? '0.##" %"' : "#,##0.00";
+        if (!cabecera && k > 0) x.numFmt = k === colPct ? '0.##" %"' : "#,##0.00";
         x.border = { bottom: linea(cabecera ? PRIMARIO : LINEA) };
       });
       if (cabecera) ws.getRow(fila).height = 28;
       fila++;
     };
-    renglonDePago(COLUMNAS_DE_PAGO, { cabecera: true });
+    renglonDePago(cuadro.columnas, { cabecera: true });
     const enEfectivo = [];
-    pago.capitulos.forEach(c => {
+    cuadro.filas.forEach(c => {
       const suma = (celdasDeCap.get(c.nombre) || []).join("+") || "0";
       const f = fila;
       enEfectivo.push(`E${f}`);
+      if (cuadro.conRubros) {
+        const suyas = celdasEnEfectivo.get(c.nombre) || [];
+        renglonDePago([c.nombre, suyas.length ? { formula: suyas.join("+"), result: c.marcados } : null, c.pct > 0 ? c.pct : null,
+          { formula: `ROUND(C${f}+((${suma})-C${f})*D${f}/100,2)`, result: c.efectivo }, { formula: `(${suma})-E${f}`, result: c.factura }]);
+        return;
+      }
       renglonDePago([c.nombre, c.pct, { formula: suma, result: c.subtotal },
         { formula: `ROUND(D${f}*C${f}/100,2)`, result: c.efectivo }, { formula: `D${f}-E${f}`, result: c.factura }]);
     });

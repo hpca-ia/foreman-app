@@ -52,7 +52,7 @@ import ResultadosBase from "./presupuestos/ResultadosBase";
 import { puntaje } from "../lib/buscarRubros";
 import { lineasHonorarios, totalesPresupuesto, etiquetaHonorario } from "./presupuestos/honorarios";
 import { ivaPorRubro, ivaEnRubros } from "./presupuestos/ivaPorRubro";
-import { pctEfectivo, parteEnEfectivo, conPorcentaje, renglonesDePago, porcentajeDice, NOTA_REFERENCIAL } from "./presupuestos/efectivoYFactura";
+import { pctEfectivo, parteEnEfectivo, conPorcentaje, renglonesDePago, porcentajeDice, esEnEfectivo, comoSePaga, NOTA_REFERENCIAL } from "./presupuestos/efectivoYFactura";
 import { guardarEleccion } from "./presupuestos/datosExportacion";
 import { CONTRATO, textoDeNova } from "../lib/modelos";
 import { subtotalesPorEtapa, etapasUsadas, tieneEtapas, SIN_ETAPA,
@@ -1756,6 +1756,29 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   }
 
   /**
+   * UN RUBRO ENTERO EN EFECTIVO, o de vuelta con factura (Hernán, 9/12/2026:
+   * «sí se necesita marcar o bien todo el capítulo o también rubros sueltos»).
+   * El rubro marcado no lleva IVA, y el porcentaje de su capítulo pasa a
+   * aplicarse sobre los demás. Cambia el IVA: se rehacen los totales.
+   */
+  async function ponerRubroEnEfectivo(id, si) {
+    if (!puedeEditar || bloqueado) return;
+    const antes = itemsRef.current;
+    const updated = antes.map(i => (i.id === id ? { ...i, en_efectivo: !!si } : i));
+    itemsRef.current = updated;
+    setItems(updated);
+    const { error } = await supabase.from("presupuesto_items").update({ en_efectivo: !!si }).eq("id", id);
+    if (error) {
+      itemsRef.current = antes; setItems(antes);
+      alert(/column|schema cache/i.test(error.message)
+        ? "Para marcar un rubro en efectivo falta correr en Supabase la migración 214 (rubros en efectivo)."
+        : "No se pudo cambiar: " + error.message);
+      return;
+    }
+    await recalcTotales(updated);
+  }
+
+  /**
    * Marcar como NO COTIZA los rubros seleccionados. La nota que ya tuvieran
    * queda como su motivo —casi siempre es justo eso: "lo provee el cliente"—
    * y se corrige abajo, en el cuadro de los que no se cotizan.
@@ -3094,7 +3117,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                         Se guarda sola al salir de la casilla. Al lado, cuánta plata es.
                         Los opcionales no suman, así que no la llevan. */}
                     {!esOpcional(cap)&&(puedeEditar&&!bloqueado&&!buscaArmar?(
-                      <label className="efectivo-del-capitulo" title="Qué parte de este capítulo se paga en efectivo, sin IVA. Es una referencia: lo real se ve en el control de obra."
+                      <label className="efectivo-del-capitulo" title="Qué parte de este capítulo se paga en efectivo, sin IVA. Para todo el capítulo, 100. Si hay rubros marcados en efectivo, el porcentaje va sobre los demás. Es una referencia: lo real se ve en el control de obra."
                         style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,color:pctEfectivo(cap)>0?"var(--ink)":"var(--muted)",whiteSpace:"nowrap"}}>
                         <span>efectivo</span>
                         <input key={`efectivo-${presupuestoActivo.id}-${cap.nombre}-${pctEfectivo(cap)}`} defaultValue={pctEfectivo(cap)||""} placeholder="0"
@@ -3107,7 +3130,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                       <span className="efectivo-del-capitulo" style={{fontSize:11,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>efectivo {porcentajeDice(pctEfectivo(cap))}</span>
                     ))}
                     {pagoDelCapitulo(cap.nombre)&&(
-                      <span className="efectivo-en-plata" title="Esta parte se paga en efectivo y no lleva IVA"
+                      <span className="efectivo-en-plata" title={`En efectivo, sin IVA: ${comoSePaga(pagoDelCapitulo(cap.nombre))}`}
                         style={{fontSize:11.5,fontWeight:600,color:"var(--success)",whiteSpace:"nowrap",marginLeft:-4}}>= ${fmt(pagoDelCapitulo(cap.nombre).efectivo)}</span>
                     )}
                     {/* CON EL IVA EN CADA RUBRO, EL TOTAL DEL CAPÍTULO ES CON IVA (Hernán,
@@ -3514,6 +3537,17 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                 style={{background:"none",border:"none",padding:"1px 4px",fontSize:10,color:item.extra?"var(--brand)":"var(--muted)",cursor:"pointer",fontFamily:"var(--font)"}}>
                                 {item.extra?"← sacar de extras":"→ extras"}
                               </button>
+                              {/* EL RUBRO ENTERO EN EFECTIVO, sin IVA (Hernán, 9/12/2026). Los
+                                  opcionales no suman, así que no la llevan. */}
+                              {!esOpcional(cap)&&(
+                                <button className="rubro-en-efectivo" aria-pressed={esEnEfectivo(item)} onClick={()=>ponerRubroEnEfectivo(item.id,!esEnEfectivo(item))}
+                                  title={esEnEfectivo(item)?"Este rubro se paga entero en efectivo, sin IVA. Tocá para volverlo a factura.":"Marcar este rubro para pagarlo entero en efectivo, sin IVA"}
+                                  style={esEnEfectivo(item)
+                                    ?{background:"var(--success)",border:"1px solid var(--success)",borderRadius:20,padding:"0 7px",fontSize:10,fontWeight:700,color:"#fff",cursor:"pointer",fontFamily:"var(--font)"}
+                                    :{background:"none",border:"none",padding:"1px 4px",fontSize:10,color:"var(--muted)",cursor:"pointer",fontFamily:"var(--font)"}}>
+                                  {esEnEfectivo(item)?"✓ en efectivo":"$ efectivo"}
+                                </button>
+                              )}
                             </div>
                               </div>
                             </div>

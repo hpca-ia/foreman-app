@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { colors } from "../theme/colors";
-import { renglonesDePago, porcentajeDice, NOTA_REFERENCIAL } from "../modules/presupuestos/efectivoYFactura";
+import { renglonesDePago, comoSePaga, NOTA_REFERENCIAL } from "../modules/presupuestos/efectivoYFactura";
 
 // EL PRESUPUESTO Y LA COMPARATIVA, COMO LOS VE EL CLIENTE EN SU ENLACE.
 //
@@ -176,6 +176,7 @@ function Capitulo({ c, empresas }) {
                 <div style={chico}>
                   {r.cantidad > 0 ? `${cant(r.cantidad)} ${r.unidad || ""} × $${plata(r.unitario)}` : "Sin cantidad todavía"}
                   {r.deQuien ? ` · de ${r.deQuien}` : ""}
+                  {r.enEfectivo ? <span className="rubro-en-efectivo" style={{ color: colors.ink, fontWeight: 600 }}> · en efectivo</span> : null}
                 </div>
               )}
             </div>
@@ -227,7 +228,7 @@ export default function PresupuestoCompartido({ p, onContestar, enviando = false
             {(t.pago || []).length > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink, marginBottom: 3 }}>Parte en efectivo, por capítulo</div>}
             {(t.pago || []).map((c, i) => (
               <div key={i} className="pago-del-capitulo" style={{ display: "flex", gap: 8, alignItems: "baseline", fontSize: 12.5, color: colors.inkSoft, padding: "2px 0" }}>
-                <div style={{ flex: 1, overflowWrap: "anywhere" }}>{c.nombre} <span style={{ color: colors.muted }}>· {porcentajeDice(c.pct)}</span></div>
+                <div style={{ flex: 1, overflowWrap: "anywhere" }}>{c.nombre} <span style={{ color: colors.muted }}>· {comoSePaga(c)}</span></div>
                 <div style={{ whiteSpace: "nowrap", fontWeight: 600, color: colors.ink }}>${plata(c.efectivo)}</div>
               </div>
             ))}

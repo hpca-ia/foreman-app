@@ -50,6 +50,7 @@ export function fotoParaMandar(f) {
         cantidad: num(r?.cantidad), unitario: num(r?.unitario), total: num(r?.total), noCotiza: !!r?.noCotiza,
         deQuien: limpio(r?.deQuien) || null,
         ...(limpio(r?.subcapitulo) ? { subcapitulo: limpio(r.subcapitulo) } : {}),
+        ...(r?.enEfectivo === true ? { enEfectivo: true } : {}),
       })),
       comparativa: c?.comparativa && Array.isArray(c.comparativa.filas) ? {
         empresas: lista(c.comparativa.empresas).map(e => ({ id: e?.id ?? null, total: num(e?.total), faltan: num(e?.faltan), estimado: !!e?.estimado, elegidas: num(e?.elegidas) })),
@@ -69,7 +70,7 @@ export function fotoParaMandar(f) {
       // La parte en efectivo, si el presupuesto la tiene (presupuestos/efectivoYFactura.js).
       ...(num(t.efectivo) > 0 ? {
         efectivo: num(t.efectivo), facturado: num(t.facturado), total_factura: num(t.total_factura),
-        pago: lista(t.pago).map(c => ({ nombre: limpio(c?.nombre), pct: num(c?.pct), efectivo: num(c?.efectivo), factura: num(c?.factura) })),
+        pago: lista(t.pago).map(c => ({ nombre: limpio(c?.nombre), pct: num(c?.pct), efectivo: num(c?.efectivo), factura: num(c?.factura), ...(num(c?.rubros) > 0 ? { rubros: num(c.rubros) } : {}) })),
       } : {}),
     },
     elegidos: num(f.elegidos), cotizados: num(f.cotizados),

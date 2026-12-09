@@ -22,12 +22,19 @@
 // El porcentaje vive en la lista de capítulos del presupuesto
 // (`presupuestos.capitulos[].efectivo_pct`) y ESE ES EL ÚNICO LUGAR donde se
 // dice, igual que la marca de los opcionales: no hay dos datos que puedan
-// dejar de coincidir ni migración que correr.
+// dejar de coincidir.
 //
-// LA PARTE EN EFECTIVO SE DICE POR CAPÍTULO, NUNCA RUBRO POR RUBRO. El
-// porcentaje es del capítulo y es aproximado: repartirlo entre sus rubros
-// sería escribir, al lado de cada precio, un número que nadie dio. Por eso
-// con una parte en efectivo el IVA no puede ir «en cada rubro»: va al pie.
+// Y RUBROS SUELTOS (Hernán, 9/12/2026: «sí se necesita marcar o bien todo el
+// capítulo o también rubros sueltos»). Un rubro marcado
+// (`presupuesto_items.en_efectivo`, migración 214) va ENTERO en efectivo, y el
+// porcentaje del capítulo se aplica sobre lo que queda: los demás rubros. Para
+// todo el capítulo se escribe 100.
+//
+// EL PORCENTAJE SE DICE POR CAPÍTULO, NUNCA SE REPARTE RUBRO POR RUBRO. Es
+// aproximado: repartirlo entre los rubros sería escribir, al lado de cada
+// precio, un número que nadie dio. Por eso con una parte en efectivo el IVA
+// no puede ir «en cada rubro»: va al pie. El rubro marcado sí se dice, porque
+// eso lo eligió alguien.
 //
 // Un presupuesto sin parte en efectivo no cambia en nada: todo vale lo mismo
 // que antes y estas funciones no agregan ningún renglón.
@@ -73,32 +80,77 @@ export function conPorcentaje(capitulos = [], nombre, pct) {
   });
 }
 
+/** ¿Este rubro está marcado para pagarse entero en efectivo? */
+export const esEnEfectivo = rubro => rubro?.en_efectivo === true;
+
 /**
  * CUÁNTO VA EN EFECTIVO Y CUÁNTO CON FACTURA, capítulo por capítulo.
  *
- * Cada capítulo redondea lo suyo a centavos y el total en efectivo es la suma
- * de esos redondeos: así el cuadro de capítulos suma lo que dice el pie.
+ * De cada capítulo: sus rubros marcados van enteros, y sobre los demás se
+ * aplica el porcentaje del capítulo. Cada capítulo redondea lo suyo a centavos
+ * y el total en efectivo es la suma de esos redondeos: así el cuadro de
+ * capítulos suma lo que dice el pie.
  *
  * @param items      los rubros QUE SUMAN (sin los de capítulos opcionales), con su `total` sin IVA
  * @param capitulos  la lista de capítulos del presupuesto
- * @returns { hay, subtotal, efectivo, factura,
- *            capitulos: [{ nombre, subtotal, pct, efectivo, factura }] } — solo los que tienen parte en efectivo
+ * @returns { hay, conRubros, subtotal, efectivo, factura,
+ *            capitulos: [{ nombre, subtotal, rubros, marcados, pct, efectivo, factura }] }
+ *          — solo los capítulos que tienen parte en efectivo. `rubros` es cuántos
+ *          están marcados y `marcados` lo que suman; `conRubros`, si hay alguno.
  */
 export function parteEnEfectivo(items = [], capitulos = []) {
-  const subtotal = r2((items || []).reduce((s, i) => s + n(i.total), 0));
+  const todos = items || [];
+  const subtotal = r2(todos.reduce((s, i) => s + n(i.total), 0));
+  const lista = capitulos || [];
+  // Un capítulo opcional no suma en el presupuesto: tampoco lleva parte en efectivo.
+  const opcionales = new Set(lista.filter(c => c?.opcional).map(c => c.nombre));
+  // Los de la lista, en su orden; y después cualquier otro que tengan los rubros.
+  const nombres = [...new Set([...lista.map(c => c.nombre), ...todos.map(i => i.capitulo || "")])].filter(x => !opcionales.has(x));
   const filas = [];
-  for (const c of capitulos || []) {
-    // Un capítulo opcional no suma en el presupuesto: tampoco lleva parte en efectivo.
-    const pct = c?.opcional ? 0 : pctEfectivo(c);
-    if (!(pct > 0)) continue;
-    const delCap = r2((items || []).filter(i => (i.capitulo || "") === c.nombre).reduce((s, i) => s + n(i.total), 0));
-    if (!delCap) continue;
-    const efectivo = r2(delCap * pct / 100);
-    filas.push({ nombre: c.nombre, subtotal: delCap, pct, efectivo, factura: r2(delCap - efectivo) });
+  for (const nombre of nombres) {
+    const suyos = todos.filter(i => (i.capitulo || "") === nombre);
+    const delCap = r2(suyos.reduce((s, i) => s + n(i.total), 0));
+    const enteros = suyos.filter(esEnEfectivo);
+    const marcados = r2(enteros.reduce((s, i) => s + n(i.total), 0));
+    const pct = pctEfectivo(lista.find(c => c.nombre === nombre));
+    const efectivo = r2(marcados + (delCap - marcados) * pct / 100);
+    if (!efectivo) continue;
+    filas.push({ nombre, subtotal: delCap, rubros: enteros.length, marcados, pct, efectivo, factura: r2(delCap - efectivo) });
   }
   const efectivo = r2(filas.reduce((s, f) => s + f.efectivo, 0));
-  return { hay: efectivo !== 0, subtotal, efectivo, factura: r2(subtotal - efectivo), capitulos: filas };
+  return { hay: efectivo !== 0, conRubros: filas.some(f => f.rubros > 0), subtotal, efectivo, factura: r2(subtotal - efectivo), capitulos: filas };
 }
+
+/**
+ * EL CUADRO «FORMA DE PAGO POR CAPÍTULO» del documento: sus columnas y sus
+ * renglones, iguales en el PDF y en el Excel. Sin rubros marcados dice el
+ * porcentaje y el valor del capítulo; con rubros marcados, cuánto suman ellos
+ * y qué porcentaje va sobre lo demás.
+ *
+ * @returns { conRubros, columnas: [5 títulos], filas: [{ nombre, rubros, marcados, pct, subtotal, efectivo, factura }] }
+ */
+export function cuadroDePago(pago) {
+  const conRubros = !!pago?.conRubros;
+  return {
+    conRubros,
+    columnas: conRubros
+      ? ["Capítulo", "Rubros en efectivo", "% del resto", "En efectivo", "Con factura"]
+      : ["Capítulo", "% en efectivo", "Valor", "En efectivo", "Con factura"],
+    filas: pago?.capitulos || [],
+  };
+}
+
+/** Cómo se lee, en una línea, la parte en efectivo de un capítulo: «2 rubros y 30 % del resto». */
+export function comoSePaga(fila) {
+  const r = n(fila?.rubros), p = n(fila?.pct);
+  const rubros = r === 1 ? "1 rubro" : `${r} rubros`;
+  if (r > 0 && p > 0) return `${rubros} y ${tasa(p)} % del resto`;
+  if (r > 0) return rubros;
+  return `${tasa(p)} %`;
+}
+
+/** Lo que se le agrega a la descripción de un rubro marcado, en el documento. */
+export const MARCA_EN_EFECTIVO = "(en efectivo)";
 
 const tasa = v => n(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });
 

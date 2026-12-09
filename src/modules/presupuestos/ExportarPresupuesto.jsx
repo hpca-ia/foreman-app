@@ -10,7 +10,7 @@ import { FORMATOS, PLANTILLAS, NOTAS_COTIZAR, estructura, noCotizados, totalesDe
 import { renglonesDe } from "./estructura.js";
 import { leerCatalogo, guardarNota, retirarNota, leerPredeterminados, guardarPredeterminados, guardarEleccion } from "./datosExportacion";
 import { ivaPorRubro } from "./ivaPorRubro";
-import { parteEnEfectivo, renglonesDePago } from "./efectivoYFactura";
+import { parteEnEfectivo, renglonesDePago, MARCA_EN_EFECTIVO } from "./efectivoYFactura";
 import { esOpcional, losQueSuman, losOpcionales, valorDeOpcionales, opcionalesDelDocumento } from "./opcionales";
 import { segundoLogo, alElegirElPrimero } from "./logosDelMembrete";
 import NotasExportacion from "./NotasExportacion";
@@ -870,7 +870,8 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
       }
       const r = x.r;
       vistos++;
-      filas.push({ cap: false, n: r.numero, d: r.descripcion, u: r.unidad, c: r.cantidad, pu: conPrecio ? money(r.precio_unitario) : "", t: conPrecio ? money(r.total) : "",
+      // El rubro que se paga entero en efectivo lo dice, como en el documento (no al que cotiza).
+      filas.push({ cap: false, n: r.numero, d: r.en_efectivo && conPrecio ? `${r.descripcion} ${MARCA_EN_EFECTIVO}` : r.descripcion, u: r.unidad, c: r.cantidad, pu: conPrecio ? money(r.precio_unitario) : "", t: conPrecio ? money(r.total) : "",
         iva: iva && !r.noCotiza ? iva.de(r) : null });
     });
   });
