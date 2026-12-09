@@ -19,7 +19,10 @@ const sinTildes = t => texto(t).normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 export const ESTADOS = {
   en_curso:   { dice: "En curso",   tono: "muted",   nota: "Subida, todavía no se le mostró a nadie de afuera" },
-  compartido: { dice: "Compartido", tono: "warning", nota: "Se compartió para revisar o aprobar" },
+  // Hernán, 9/12/2026: «Compartir» sonaba a mandárselo a alguien, y no manda
+  // nada: es la marca de que el plano ya puede salir de la oficina. El equipo
+  // lo ve desde que se sube; liberarlo es lo que se lo deja ver a los externos.
+  compartido: { dice: "Liberado", tono: "warning", nota: "Ya lo ven los externos que lo tienen elegido" },
   aprobado:   { dice: "Aprobado",   tono: "success", nota: "Es la que vale" },
   archivado:  { dice: "Archivado",  tono: "inkSoft", nota: "Ya no se usa. Queda guardada" },
 };
@@ -32,7 +35,7 @@ export const ORDEN_DE_ESTADOS = ["en_curso", "compartido", "aprobado", "archivad
 // revisión nueva, que es justo lo que este módulo viene a ordenar. Y de
 // archivado no se sale: se sube otra revisión.
 const PASOS = {
-  en_curso:   [{ a: "compartido", dice: "Compartir" }, { a: "archivado", dice: "Archivar" }],
+  en_curso:   [{ a: "compartido", dice: "Liberar para externos" }, { a: "archivado", dice: "Archivar" }],
   compartido: [{ a: "aprobado", dice: "Marcar aprobada" }, { a: "en_curso", dice: "Volver a En curso" }, { a: "archivado", dice: "Archivar" }],
   aprobado:   [{ a: "archivado", dice: "Archivar" }],
   archivado:  [],
@@ -42,7 +45,7 @@ const PASOS = {
 export const pasosDesde = estado => PASOS[estado] || [];
 /** ¿Se puede pasar de un estado al otro? */
 export const puedePasar = (de, a) => pasosDesde(de).some(p => p.a === a);
-/** «Compartido», o el texto tal cual si es un estado que no se conoce. */
+/** «Liberado», o el texto tal cual si es un estado que no se conoce. */
 export const estadoDice = estado => ESTADOS[estado]?.dice || texto(estado) || "—";
 
 // ── Las revisiones ──────────────────────────────────────────────────────────
@@ -194,6 +197,13 @@ const CLASES = [
 ];
 /** cad | pdf | imagen | hoja | otro */
 export const claseDeArchivo = nombre => (CLASES.find(([re]) => re.test(texto(nombre)))?.[1]) || "otro";
+
+/**
+ * ¿Esta revisión se puede VER en el navegador? Un PDF o una imagen, sí; un CAD
+ * o un modelo, solo si se le subió su PDF al lado. Lo demás se descarga: un
+ * botón «Ver» que baja un DWG no es ver (Hernán, 9/12/2026).
+ */
+export const seVe = revision => !!revision?.vista || ["pdf", "imagen"].includes(revision?.archivo?.tipo);
 
 /** «3,4 MB», «812 KB». */
 export function pesoDice(bytes) {

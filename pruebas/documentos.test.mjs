@@ -87,7 +87,7 @@ test("la vigente es la que nadie reemplazó, y la lista va de la más nueva a la
 
 // ── Los estados ──
 
-test("los estados van En curso → Compartido → Aprobado → Archivado, de a un paso", () => {
+test("los estados van En curso → Liberado → Aprobado → Archivado, de a un paso", () => {
   assert.deepEqual(ORDEN_DE_ESTADOS, ["en_curso", "compartido", "aprobado", "archivado"]);
   assert.equal(puedePasar("en_curso", "compartido"), true);
   assert.equal(puedePasar("compartido", "aprobado"), true);
@@ -213,7 +213,7 @@ test("lo archivado no estorba: sale solo si se lo pide", () => {
 test("la historia se lee en frases", () => {
   assert.equal(movimientoDice({ que: "creado", a: "A" }), "Creó el documento con la revisión A");
   assert.equal(movimientoDice({ que: "revision", de: "A", a: "B" }), "Subió la revisión B, que reemplaza a la A");
-  assert.equal(movimientoDice({ que: "estado", revision: "B", de: "en_curso", a: "compartido" }), "Pasó la revisión B de En curso a Compartido");
+  assert.equal(movimientoDice({ que: "estado", revision: "B", de: "en_curso", a: "compartido" }), "Pasó la revisión B de En curso a Liberado");
   assert.equal(movimientoDice({ que: "aprobacion", revision: "B" }), "Le pidió al cliente que apruebe la revisión B");
 });
 
@@ -823,4 +823,17 @@ test("la 507: aprobar pide el permiso en la base, y la respuesta del cliente nun
   const permisos = readFileSync(new URL("../src/lib/permisos.js", import.meta.url), "utf8");
   assert.match(permisos, /id: "cde\.aprobar"/);
   assert.doesNotMatch(permisos, /"cde\.aprobar": true/, "apagado de fábrica: aprueba solo el Director");
+});
+
+test("el botón dice lo que hace: liberar para externos; y «Ver» solo está si se puede ver", async () => {
+  const { pasosDesde, estadoDice, seVe } = await import("../src/modules/documentos/reglas.js");
+  assert.equal(pasosDesde("en_curso").find(p => p.a === "compartido").dice, "Liberar para externos");
+  assert.equal(estadoDice("compartido"), "Liberado");
+  assert.equal(seVe({ archivo: { tipo: "pdf" } }), true);
+  assert.equal(seVe({ archivo: { tipo: "imagen" } }), true);
+  // Un DWG solo no se ve; con su PDF al lado, sí. Un Word o un Excel se descargan.
+  assert.equal(seVe({ archivo: { tipo: "cad" } }), false);
+  assert.equal(seVe({ archivo: { tipo: "cad" }, vista: { id: 9 } }), true);
+  assert.equal(seVe({ archivo: { tipo: "otro" } }), false);
+  assert.equal(seVe(null), false);
 });

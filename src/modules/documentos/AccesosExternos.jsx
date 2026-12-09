@@ -116,7 +116,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
     </div>
     {alc.veTodo && (
       <div className="ve-todo" style={{ fontSize: 12, color: colors.inkSoft, background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "9px 11px", lineHeight: 1.55 }}>
-        Ve todos los documentos del proyecto, también los que se suban después. Cada uno le aparece cuando tiene una revisión compartida.
+        Ve todos los documentos del proyecto, también los que se suban después. Cada uno le aparece cuando tiene una revisión liberada.
         Los restringidos a ciertos cargos no entran: si querés que vea alguno, pasá a «Solo lo que elija» y tildalo.
       </div>
     )}
@@ -156,7 +156,7 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
                 <b style={{ color: colors.brand, fontSize: 11.5 }}>{d.codigo}</b>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.titulo}</span>
                 {restringido && !lista.includes(d.id) && <span style={{ fontSize: 10.5, color: colors.warning, whiteSpace: "nowrap" }}>restringido: solo si lo tildás</span>}
-                {!sale && !sinArchivo && tildado && <span style={{ fontSize: 10.5, color: colors.brand, whiteSpace: "nowrap" }}>pasa a Compartido al guardar</span>}
+                {!sale && !sinArchivo && tildado && <span style={{ fontSize: 10.5, color: colors.brand, whiteSpace: "nowrap" }}>se libera al guardar</span>}
               </label>
             );
           })}

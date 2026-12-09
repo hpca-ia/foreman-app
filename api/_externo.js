@@ -261,7 +261,7 @@ export default async function handler(req, res) {
   const revision = revisionQueSale(documento, todo.revisiones);
 
   if (que === "archivo") {
-    if (!revision) return res.status(404).json({ error: "Ese documento todavía no tiene una revisión compartida." });
+    if (!revision) return res.status(404).json({ error: "Ese documento todavía no tiene una revisión disponible." });
     const id = req.body?.cual === "pdf" && revision.vista_archivo_id ? revision.vista_archivo_id : revision.archivo_id;
     const archivo = (await json(await rest(`proyecto_archivos?id=eq.${id}&select=storage_path,nombre`)))[0];
     // Se pidió uno solo: se toma el que vuelva, sin depender de cómo el depósito escribe la ruta al contestar.

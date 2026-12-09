@@ -5,7 +5,7 @@ import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
 import { abrirArchivo, descargarArchivo } from "../../lib/archivos";
-import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice, porQueNoAnula, aprobacionesDe, pasosPara } from "./reglas";
+import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice, porQueNoAnula, aprobacionesDe, pasosPara, seVe } from "./reglas";
 import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
 import Comentarios from "./Comentarios";
 import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente, anularRevision } from "./datos";
@@ -130,6 +130,7 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
             {r.archivo?.nombre || "Archivo"}{r.archivo?.tamano ? ` · ${pesoDice(r.archivo.tamano)}` : ""} · {r.subida_nombre || "—"} · {fecha(r.created_at)}
           </div>
           {r.nota && <div style={{ fontSize: 12, color: colors.ink, marginTop: 5, lineHeight: 1.5 }}>{r.nota}</div>}
+          {esVigente && r.archivo?.tipo === "cad" && !r.vista && <div className="sin-pdf" style={{ fontSize: 11.5, color: colors.muted, marginTop: 5, lineHeight: 1.5 }}>Es un archivo de CAD: se descarga. Para verlo acá, subí una revisión con su PDF al lado.</div>}
           {aprobacionesDe(r).map(f => (
             <div key={f.quien} className="firma" style={{ fontSize: 12, color: colors.success, marginTop: 4, display: "flex", alignItems: "center", gap: 5 }}>
               <UserCheck size={12} /> <b>{f.dice}</b> · {fecha(f.cuando)}
@@ -137,7 +138,7 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           ))}
           {r.anulada_at && <div className="motivo-de-anulacion" style={{ fontSize: 12, color: colors.danger, marginTop: 5, lineHeight: 1.5 }}>Anulada por {r.anulada_nombre || "—"} el {fecha(r.anulada_at)}: {r.anulada_motivo}</div>}
           <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-            <Button variant="outline" size="sm" onClick={() => abrir(r.vista || r.archivo)}><Eye size={12} /> Ver</Button>
+            {seVe(r) && <Button variant="outline" size="sm" onClick={() => abrir(r.vista || r.archivo)}><Eye size={12} /> Ver</Button>}
             {r.archivo && <Button variant="outline" size="sm" onClick={() => descargar(r, r.archivo)}><Download size={12} /> {r.vista ? "Descargar el original" : "Descargar"}</Button>}
             {r.vista && <Button variant="outline" size="sm" onClick={() => descargar(r, r.vista)}><Download size={12} /> Descargar el PDF</Button>}
           </div>
