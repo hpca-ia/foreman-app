@@ -39,8 +39,10 @@
 // decirle a la cuenta lo que ya es cierto.
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { porQueNoEsLaDelCde } from "./soloLaBaseDelCde.mjs";
 
 const DIR = "supabase/migrations";
 
@@ -110,12 +112,19 @@ if (desde === "") {
   console.log("Falta el número: npm run migrar -- --dale --desde 500");
   process.exit(1);
 }
-// --solo-pruebas: no entra a ninguna base que no sea la de pruebas. Lo usa
-// `npm run cde-en-pruebas`, para que ese comando no pueda escribir en producción
-// aunque alguien lo corra en la carpeta equivocada.
-if (process.argv.includes("--solo-pruebas") && !/kmjvowggbuvukzskyopz/.test(url)) {
-  console.log("Esta conexión no es la de la base de pruebas (foreman-pruebas). No hago nada.");
-  process.exit(1);
+// --solo-pruebas: no entra a ninguna base que no sea la del CDE (foreman-cde).
+// Lo usa `npm run cde-en-pruebas`, para que ese comando no pueda escribir en
+// producción ni en la base de pruebas de ADMIN aunque alguien lo corra en la
+// carpeta equivocada. El identificador sale de scripts/bases.sh
+// (soloLaBaseDelCde.mjs); si no se puede comprobar, no se escribe.
+if (process.argv.includes("--solo-pruebas")) {
+  const bases = join(dirname(fileURLToPath(import.meta.url)), "bases.sh");
+  const motivo = porQueNoEsLaDelCde(url, existsSync(bases) ? readFileSync(bases, "utf8") : "");
+  if (motivo) {
+    console.log(motivo);
+    process.exit(1);
+  }
+  console.log("Base: foreman-cde (CDE)");
 }
 
 const cliente = new pg.Client({ connectionString: url, ssl: { rejectUnauthorized: false } });

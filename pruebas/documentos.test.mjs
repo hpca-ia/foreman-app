@@ -268,11 +268,30 @@ test("la historia de un documento solo se agrega: no hay regla que deje corregir
   assert.deepEqual(reglas.sort(), ["insert", "select"]);
 });
 
-test("cde-en-pruebas corre solo las migraciones del CDE y solo en la base de pruebas", () => {
+test("cde-en-pruebas corre solo las migraciones del CDE y solo en la base del CDE", async () => {
   const paquete = JSON.parse(leer("../package.json"));
   assert.equal(paquete.scripts["cde-en-pruebas"], "node scripts/migrar.mjs --dale --desde 500 --solo-pruebas");
   const migrar = leer("../scripts/migrar.mjs");
-  assert.match(migrar, /--solo-pruebas"\) && !\/kmjvowggbuvukzskyopz\/\.test\(url\)/);
+  // El candado está antes de conectarse, y no tiene ningún identificador escrito: salen de bases.sh.
+  assert.ok(migrar.indexOf("porQueNoEsLaDelCde(url") < migrar.indexOf("new pg.Client("));
+  assert.doesNotMatch(migrar, /qxoincfvscvbqvoxamdi|kmjvowggbuvukzskyopz|embwpnyrwpqrdlrawaup/);
+  const { porQueNoEsLaDelCde, refDe } = await import("../scripts/soloLaBaseDelCde.mjs");
+  const bases = leer("../scripts/bases.sh");
+  const [prod, admin, cde] = ["REF_PRODUCCION", "REF_ADMIN", "REF_CDE"].map(n => refDe(n, bases));
+  assert.ok(prod && admin && cde && new Set([prod, admin, cde]).size === 3);
+  const con = ref => `postgresql://postgres.${ref}:clave@aws-0-us-east-1.pooler.supabase.com:5432/postgres`;
+  assert.equal(porQueNoEsLaDelCde(con(cde), bases), "");
+  assert.equal(porQueNoEsLaDelCde(`postgresql://postgres:clave@db.${cde}.supabase.co:5432/postgres`, bases), "");
+  assert.match(porQueNoEsLaDelCde(con(prod), bases), /PRODUCCIÓN/);
+  assert.match(porQueNoEsLaDelCde(con(admin), bases), /foreman-pruebas, la base de pruebas de ADMIN/);
+  assert.match(porQueNoEsLaDelCde(con("otroproyectocualquiera"), bases), /no es la de la base del CDE/);
+  // Aunque el identificador del CDE aparezca en otra parte de la conexión, a producción no entra.
+  assert.match(porQueNoEsLaDelCde(`${con(prod)}?application_name=${cde}`, bases), /PRODUCCIÓN/);
+  assert.match(porQueNoEsLaDelCde(`postgresql://postgres.${prod}:postgres.${cde}:@x/postgres`, bases), /PRODUCCIÓN/);
+  // Si no se puede comprobar, la respuesta es no.
+  assert.match(porQueNoEsLaDelCde(con(cde), ""), /No encuentro el identificador/);
+  assert.match(porQueNoEsLaDelCde("", bases), /no es la de la base del CDE/);
+  assert.match(porQueNoEsLaDelCde(undefined, bases), /no es la de la base del CDE/);
 });
 
 test("lo descargado lleva el código y la revisión adelante, sin repetir el código", async () => {
