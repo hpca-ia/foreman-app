@@ -1,4 +1,4 @@
-import { renglonesDeLaMatriz, columnasQueSeVen } from "./presupuestoActualizado.js";
+import { renglonesDeLaMatriz, columnasQueSeVen, sinLoPendiente } from "./presupuestoActualizado.js";
 import { claveDe, subtotalesDeLiquidacion } from "./liquidacion.js";
 
 // LO QUE LLEVA EL PAPEL DEL PRESUPUESTO CON ÓRDENES: el PDF y el Excel.
@@ -11,10 +11,15 @@ import { claveDe, subtotalesDeLiquidacion } from "./liquidacion.js";
 // estaba en el documento.
 //
 // Acá se arma, sin dibujar nada, lo mismo que muestra la pantalla: los grupos
-// de columnas —siempre los mismos, en el mismo orden (Hernán, 9/12/2026: «ese
-// formato se usaría siempre»)—, los renglones con su liquidación y su
-// proyectado, y los totales de arriba. El PDF y el Excel leen de acá, así
-// dicen lo mismo.
+// de columnas —base, órdenes aprobadas, contrato vigente y liquidación, siempre
+// y en el mismo orden (Hernán, 9/12/2026: «ese formato se usaría siempre»)—,
+// los renglones con su liquidación y los totales de arriba. El PDF y el Excel
+// leen de acá, así dicen lo mismo.
+//
+// LO POR APROBAR Y EL PROYECTADO VAN SOLO SI SE PIDEN (Hernán, 9/12/2026:
+// «que se vean con un botón. No es necesario verlas siempre»): `proyeccion`
+// es ese botón. Apagado, el papel no lleva esas columnas ni sus totales, ni
+// los bloques de las órdenes que esperan aprobación.
 //
 // EL ORDEN DE LAS PRIMERAS COLUMNAS ES EL DE UN PRESUPUESTO: unidad, cantidad,
 // precio unitario y precio total (Hernán, 9/12/2026).
@@ -45,13 +50,13 @@ export function hayLiquidacion(liq, deProveedor = []) {
 }
 
 /** Los grupos de columnas del papel, en orden, con sus encabezados. */
-export function gruposDelPapel(matriz, { conLiquidacion = false } = {}) {
-  const ve = columnasQueSeVen(matriz);
+export function gruposDelPapel(matriz, { conLiquidacion = false, proyeccion = false } = {}) {
+  const ve = columnasQueSeVen(matriz, { proyeccion });
   return [
     { k: "fijo", titulo: "", columnas: ["N°", "DESCRIPCIÓN", "UND"] },
     { k: "base", titulo: "PRESUPUESTO BASE", columnas: ["CANT", "P. UNIT", "TOTAL"] },
     ve.aprobadas && { k: "aprobado", titulo: "ÓRDENES APROBADAS", columnas: ["± CANT", "± TOTAL", "ORDEN"] },
-    ve.aprobadas && { k: "vigente", titulo: "CONTRATO VIGENTE", columnas: ["CANT", "TOTAL"] },
+    ve.vigente && { k: "vigente", titulo: "CONTRATO VIGENTE", columnas: ["CANT", "TOTAL"] },
     conLiquidacion && { k: "liquidacion", titulo: "LIQUIDACIÓN", columnas: ["EJECUTADO", "SE LIQUIDA"] },
     ve.porAprobar && { k: "porAprobar", titulo: "ÓRDENES POR APROBAR", columnas: ["± CANT", "± TOTAL", "ORDEN"] },
     ve.ajuste && { k: "manual", titulo: "AJUSTE A MANO", columnas: ["± CANT", "± TOTAL"] },
@@ -66,13 +71,16 @@ export const BLOQUE_DE_NUEVOS = "ADICIONALES · trabajos que no estaban en el pr
  * antes del pie los rubros nuevos que ya se cobran.
  *
  * @param proyectado  lo que devuelve proyectadoReal; sin él vale el proyectado de la matriz
+ * @param proyeccion  se pidió ver lo por aprobar y el proyectado; si no, los
+ *                    bloques de las órdenes que esperan aprobación no van
  * @returns [{ tipo: "capitulo" | "bloque" | "fila" | "pie", ..., liquidacion }]
  *   en una fila, `liquidacion` es { cantidad, total, delta } o null si no se mide;
  *   en un capítulo o bloque, su subtotal; en el pie, el total de esa línea.
  *   El `proyectado` de cada renglón —y el de `sub` y `valores`— es el de las cantidades reales.
  */
-export function renglonesDelPapel({ matriz, liq = null, deProveedor = [], proyectado = null }) {
-  const de = renglonesDeLaMatriz(matriz);
+export function renglonesDelPapel({ matriz, liq = null, deProveedor = [], proyectado = null, proyeccion = false }) {
+  const todos = renglonesDeLaMatriz(matriz);
+  const de = columnasQueSeVen(matriz, { proyeccion }).porAprobar ? todos : sinLoPendiente(todos);
   const subs = liq ? subtotalesDeLiquidacion(de, liq) : {};
   const pies = !liq ? [] : n(matriz?.iva) > 0
     ? [liq.totales.liquidacion, liq.totales.iva, liq.totales.conIva] : [liq.totales.liquidacion];
@@ -127,8 +135,8 @@ export function renglonesDelPapel({ matriz, liq = null, deProveedor = [], proyec
  *
  * @returns [{ k, etiqueta, nota, sinIva, conIva, fuerte }]
  */
-export function totalesDelPapel({ matriz, liq = null, conLiquidacion = false, proyectado = null }) {
-  const ve = columnasQueSeVen(matriz);
+export function totalesDelPapel({ matriz, liq = null, conLiquidacion = false, proyectado = null, proyeccion = false }) {
+  const ve = columnasQueSeVen(matriz, { proyeccion });
   const t = matriz?.totales || {};
   const con = matriz?.totalesConIva || {};
   const linea = (k, etiqueta, nota) => ({ k, etiqueta, nota, sinIva: c2(t[k]), conIva: c2(con[k]) });
@@ -136,7 +144,7 @@ export function totalesDelPapel({ matriz, liq = null, conLiquidacion = false, pr
   return [
     linea("base", "PRESUPUESTO BASE", "el contrato firmado"),
     ve.aprobadas && linea("aprobado", `ÓRDENES APROBADAS · ${matriz.ordenesAprobadas?.cuantas || 0}`, ""),
-    ve.aprobadas && linea("vigente", "CONTRATO VIGENTE", "base + órdenes aprobadas"),
+    ve.vigente && linea("vigente", "CONTRATO VIGENTE", "base + órdenes aprobadas"),
     conLiquidacion && liq && { k: "liquidacion", etiqueta: "A LIQUIDAR HOY", nota: "con las cantidades ejecutadas", fuerte: true,
       sinIva: c2(liq.totales.liquidacion), conIva: c2(liq.totales.conIva) },
     ve.porAprobar && linea("porAprobar", `POR APROBAR · ${matriz.porAprobar?.length || 0}`, "no suma hasta que se apruebe"),
@@ -148,10 +156,10 @@ export function totalesDelPapel({ matriz, liq = null, conLiquidacion = false, pr
 }
 
 /** Lo que hay que explicarle a quien lee el papel, según lo que el papel lleva. */
-export function notasDelPapel({ matriz, liq = null, conLiquidacion = false, hayNuevos = false }) {
-  const ve = columnasQueSeVen(matriz);
+export function notasDelPapel({ matriz, liq = null, conLiquidacion = false, hayNuevos = false, proyeccion = false }) {
+  const ve = columnasQueSeVen(matriz, { proyeccion });
   const conAjuste = ve.ajuste;
-  const contrato = ve.aprobadas ? "el contrato vigente" : "la base";
+  const contrato = ve.vigente ? "el contrato vigente" : "la base";
   return [
     "BASE es el presupuesto contratado."
       + (ve.aprobadas ? " APROBADAS es lo que cada orden de cambio aprobada aumentó o redujo en ese rubro. CONTRATO VIGENTE es la base más las aprobadas: el contrato de hoy." : ""),

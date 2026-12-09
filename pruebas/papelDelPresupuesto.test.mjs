@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { presupuestoActualizado, renglonesDeLaMatriz, columnasQueSeVen } from "../src/modules/controlObra/presupuestoActualizado.js";
+import { presupuestoActualizado, renglonesDeLaMatriz, columnasQueSeVen, sinLoPendiente } from "../src/modules/controlObra/presupuestoActualizado.js";
 import { liquidacion, proyectadoReal, subtotalesDeLiquidacion, costosDe } from "../src/modules/controlObra/liquidacion.js";
 import { rubrosDeLasLiquidaciones, rubrosCambiados } from "../src/modules/controlObra/liquidacionDeProveedor.js";
 import {
@@ -50,34 +50,41 @@ const armar = ({ ordenes = [], ajustes = {}, nuevos = [], ejecutado = {}, liquid
 };
 const titulos = (matriz, conLiquidacion) => gruposDelPapel(matriz, { conLiquidacion }).map(g => g.titulo).filter(Boolean);
 
-// ── EL FORMATO ES SIEMPRE EL MISMO ───────────────────────────────────────
-// Hernán, 9/12/2026: «que se vea la columna de ODC… ese formato se usaría siempre».
+// ── EL FORMATO ────────────────────────────────────────────────────────────
+// Hernán, 9/12/2026: «que se vea la columna de ODC… ese formato se usaría
+// siempre». Y al verlo: «órdenes por aprobar y presupuesto proyectado que se
+// vean con un botón. No es necesario verlas siempre».
 
-const FIJO = ["PRESUPUESTO BASE", "ÓRDENES APROBADAS", "CONTRATO VIGENTE", "ÓRDENES POR APROBAR", "PROYECTADO"];
-const CON_LIQUIDACION = ["PRESUPUESTO BASE", "ÓRDENES APROBADAS", "CONTRATO VIGENTE", "LIQUIDACIÓN", "ÓRDENES POR APROBAR", "PROYECTADO"];
+const SIEMPRE = ["PRESUPUESTO BASE", "ÓRDENES APROBADAS", "CONTRATO VIGENTE"];
+const CON_LIQUIDACION = [...SIEMPRE, "LIQUIDACIÓN"];
+const LA_PROYECCION = ["ÓRDENES POR APROBAR", "PROYECTADO"];
+const conBoton = (matriz, conLiquidacion) => gruposDelPapel(matriz, { conLiquidacion, proyeccion: true }).map(g => g.titulo).filter(Boolean);
 
-test("una obra sin órdenes de cambio muestra igual las columnas de las órdenes", () => {
+test("una obra sin órdenes de cambio muestra igual las columnas de las órdenes aprobadas", () => {
   const { matriz } = armar();
-  assert.deepEqual(columnasQueSeVen(matriz), { aprobadas: true, vigente: true, porAprobar: true, ajuste: false, proyectado: true });
-  assert.deepEqual(titulos(matriz, false), FIJO);
+  assert.deepEqual(columnasQueSeVen(matriz), { aprobadas: true, vigente: true, porAprobar: false, ajuste: false, proyectado: false });
+  assert.deepEqual(titulos(matriz, false), SIEMPRE);
   assert.deepEqual(titulos(matriz, true), CON_LIQUIDACION);
 });
 
-test("con órdenes aprobadas o por aprobar el formato no cambia", () => {
-  assert.deepEqual(titulos(armar({ ordenes: [APROBADA] }).matriz, true), CON_LIQUIDACION);
-  assert.deepEqual(titulos(armar({ ordenes: [ENVIADA] }).matriz, true), CON_LIQUIDACION);
-  assert.deepEqual(titulos(armar({ ordenes: [APROBADA, ENVIADA] }).matriz, false), FIJO);
+test("lo por aprobar y el proyectado van con su botón, aunque haya órdenes esperando", () => {
+  const { matriz } = armar({ ordenes: [APROBADA, ENVIADA] });
+  assert.deepEqual(titulos(matriz, true), CON_LIQUIDACION);
+  assert.deepEqual(columnasQueSeVen(matriz, { proyeccion: true }), { aprobadas: true, vigente: true, porAprobar: true, ajuste: false, proyectado: true });
+  assert.deepEqual(conBoton(matriz, true), [...CON_LIQUIDACION, ...LA_PROYECCION]);
+  assert.deepEqual(conBoton(matriz, false), [...SIEMPRE, ...LA_PROYECCION]);
+  // En una obra sin órdenes, prendido, salen igual: vacías.
+  assert.deepEqual(conBoton(armar().matriz, true), [...CON_LIQUIDACION, ...LA_PROYECCION]);
 });
 
-test("lo único que aparece y desaparece es el ajuste a mano", () => {
+test("el ajuste a mano es parte de la proyección: trae lo por aprobar y el proyectado", () => {
   const limpio = armar().matriz;
   assert.equal(columnasQueSeVen(limpio).ajuste, false);
-  assert.equal(columnasQueSeVen(limpio, { proyectando: true }).ajuste, true);
-  assert.equal(columnasQueSeVen(armar({ ajustes: { 3: 10 } }).matriz).ajuste, true);
+  assert.deepEqual(columnasQueSeVen(limpio, { proyectando: true }), { aprobadas: true, vigente: true, porAprobar: true, ajuste: true, proyectado: true });
   assert.equal(columnasQueSeVen(armar({ nuevos: [{ id: "n1", descripcion: "Letrero", unidad: "u", cantidad: 1, precio: 850 }] }).matriz).ajuste, true);
+  // Con un ajuste guardado se ve todo, sin tocar el botón.
   const { matriz } = armar({ ordenes: [APROBADA, ENVIADA], ajustes: { 3: 10 } });
-  assert.deepEqual(titulos(matriz, true),
-    ["PRESUPUESTO BASE", "ÓRDENES APROBADAS", "CONTRATO VIGENTE", "LIQUIDACIÓN", "ÓRDENES POR APROBAR", "AJUSTE A MANO", "PROYECTADO"]);
+  assert.deepEqual(titulos(matriz, true), [...CON_LIQUIDACION, "ÓRDENES POR APROBAR", "AJUSTE A MANO", "PROYECTADO"]);
 });
 
 test("primero unidad, cantidad, precio unitario y precio total", () => {
@@ -85,10 +92,38 @@ test("primero unidad, cantidad, precio unitario y precio total", () => {
   const g = gruposDelPapel(armar().matriz, { conLiquidacion: true });
   assert.deepEqual(g[0].columnas, ["N°", "DESCRIPCIÓN", "UND"]);
   assert.deepEqual(g[1].columnas, ["CANT", "P. UNIT", "TOTAL"]);
-  // 3 + 3 + 3 + 2 + 2 + 3 + 2 = 18; con el ajuste a mano, 20.
-  assert.equal(g.reduce((t, x) => t + x.columnas.length, 0), 18);
-  const conAjuste = gruposDelPapel(armar({ ajustes: { 3: 10 } }).matriz, { conLiquidacion: true });
-  assert.equal(conAjuste.reduce((t, x) => t + x.columnas.length, 0), 20);
+  const cuantas = x => x.reduce((t, y) => t + y.columnas.length, 0);
+  // 3 + 3 + 3 + 2 + 2 = 13; con la proyección, 3 + 2 más: 18; y con el ajuste a mano, 20.
+  assert.equal(cuantas(g), 13);
+  assert.equal(cuantas(gruposDelPapel(armar().matriz, { conLiquidacion: true, proyeccion: true })), 18);
+  assert.equal(cuantas(gruposDelPapel(armar({ ajustes: { 3: 10 } }).matriz, { conLiquidacion: true })), 20);
+});
+
+test("con la proyección apagada, los bloques de las órdenes que esperan aprobación no van", () => {
+  const d = armar({ ordenes: [APROBADA, ENVIADA], ejecutado: { 4: 28 } });
+  const todos = renglonesDeLaMatriz(d.matriz);
+  const bloques = x => x.filter(r => r.tipo === "bloque").map(r => r.estado);
+  assert.deepEqual(bloques(todos), ["APROBADA", "POR APROBAR"]);
+  const sin = sinLoPendiente(todos);
+  assert.deepEqual(bloques(sin), ["APROBADA"]);
+  // Se van el bloque y sus rubros; el contrato, lo aprobado y el pie quedan como estaban.
+  const pendientes = d.matriz.bloques.filter(b => b.orden.columna !== "aprobado").reduce((t, b) => t + 1 + b.filas.length, 0);
+  assert.ok(pendientes > 1);
+  assert.equal(sin.length, todos.length - pendientes);
+  assert.deepEqual(sin.filter(r => r.tipo === "pie"), todos.filter(r => r.tipo === "pie"));
+  assert.deepEqual(sin.filter(r => r.tipo === "capitulo"), todos.filter(r => r.tipo === "capitulo"));
+  // El papel hace lo mismo, y la liquidación no cambia: lo pendiente no se liquida.
+  const apagado = renglonesDelPapel({ matriz: d.matriz, liq: d.liq, deProveedor: [] });
+  const prendido = renglonesDelPapel({ matriz: d.matriz, liq: d.liq, deProveedor: [], proyeccion: true });
+  assert.deepEqual(bloques(apagado), ["APROBADA"]);
+  assert.deepEqual(bloques(prendido), ["APROBADA", "POR APROBAR"]);
+  const pie = x => x.filter(r => r.tipo === "pie").map(r => r.liquidacion);
+  assert.deepEqual(pie(apagado), pie(prendido));
+  const subs = x => x.filter(r => r.tipo === "capitulo" || (r.tipo === "bloque" && r.estado === "APROBADA")).map(r => r.liquidacion);
+  assert.deepEqual(subs(apagado), subs(prendido));
+  // Los subtotales que quedan siguen sumando el total de la liquidación.
+  const suma = c2(apagado.filter(r => r.tipo === "capitulo" || r.tipo === "bloque").reduce((t, r) => t + r.liquidacion, 0));
+  assert.ok(Math.abs(suma - d.liq.totales.liquidacion) <= 0.01, `${suma} contra ${d.liq.totales.liquidacion}`);
 });
 
 // ── LA LIQUIDACIÓN EN EL PAPEL ───────────────────────────────────────────
@@ -146,7 +181,7 @@ test("los rubros nuevos que ya se cobran van en su bloque, al precio del cliente
 
 test("los subtotales de la liquidación más los rubros nuevos dan el total que se cobra", () => {
   const d = armar({ ordenes: [APROBADA, ENVIADA], ejecutado: { 4: 28, 5: 0, 3: 52 }, liquidaciones: DEL_PROVEEDOR });
-  const papel = renglonesDelPapel({ matriz: d.matriz, liq: d.liq, deProveedor: d.deProveedor });
+  const papel = renglonesDelPapel({ matriz: d.matriz, liq: d.liq, deProveedor: d.deProveedor, proyeccion: true });
   const suma = c2(papel.filter(r => r.tipo === "capitulo" || r.tipo === "bloque").reduce((t, r) => t + r.liquidacion, 0));
   assert.ok(Math.abs(suma - d.liq.totales.liquidacion) <= 0.01, `${suma} contra ${d.liq.totales.liquidacion}`);
   // La orden por aprobar no se liquida: todavía no es contrato.
@@ -169,10 +204,13 @@ test("el capítulo en el que no se midió nada se liquida en el mismo centavo qu
 
 // ── LOS TOTALES DE ARRIBA ────────────────────────────────────────────────
 
-test("los totales de arriba: solo los que dicen algo, y la liquidación resaltada", () => {
+test("los totales de arriba: los mismos de la tabla, y la liquidación resaltada", () => {
   const simple = armar({ ejecutado: { 4: 28 }, liquidaciones: DEL_PROVEEDOR });
   const t = totalesDelPapel({ matriz: simple.matriz, liq: simple.liq, conLiquidacion: true });
-  assert.deepEqual(t.map(x => x.k), ["base", "aprobado", "vigente", "liquidacion", "porAprobar", "proyectado"]);
+  assert.deepEqual(t.map(x => x.k), ["base", "aprobado", "vigente", "liquidacion"]);
+  // Con el botón, también lo por aprobar y el proyectado.
+  assert.deepEqual(totalesDelPapel({ matriz: simple.matriz, liq: simple.liq, conLiquidacion: true, proyeccion: true }).map(x => x.k),
+    ["base", "aprobado", "vigente", "liquidacion", "porAprobar", "proyectado"]);
   const deLiquidar = t.find(x => x.k === "liquidacion");
   assert.equal(deLiquidar.etiqueta, "A LIQUIDAR HOY");
   assert.equal(deLiquidar.fuerte, true);
@@ -186,7 +224,8 @@ test("los totales de arriba: solo los que dicen algo, y la liquidación resaltad
   assert.equal(u.find(x => x.k === "proyectado").nota, "lo que se liquida + por aprobar + ajuste a mano");
 
   const sinMedir = armar();
-  const v = totalesDelPapel({ matriz: sinMedir.matriz, liq: sinMedir.liq, conLiquidacion: false });
+  assert.deepEqual(totalesDelPapel({ matriz: sinMedir.matriz, liq: sinMedir.liq, conLiquidacion: false }).map(x => x.k), ["base", "aprobado", "vigente"]);
+  const v = totalesDelPapel({ matriz: sinMedir.matriz, liq: sinMedir.liq, conLiquidacion: false, proyeccion: true });
   assert.deepEqual(v.map(x => x.k), ["base", "aprobado", "vigente", "porAprobar", "proyectado"]);
   assert.equal(v.find(x => x.k === "proyectado").nota, "contrato vigente + por aprobar");
 });
@@ -196,8 +235,11 @@ test("las notas explican lo que el papel lleva", () => {
   const n = notasDelPapel({ matriz: simple.matriz, liq: simple.liq, conLiquidacion: true }).join(" ");
   assert.match(n, /LIQUIDACIÓN es lo que se cobra con las cantidades ejecutadas/);
   assert.match(n, /CONTRATO VIGENTE es la base más las aprobadas/);
-  assert.match(n, /PROYECTADO es en cuánto termina la obra si se aprueba lo que está por aprobar, con las cantidades ejecutadas/);
-  assert.doesNotMatch(n, /AJUSTE A MANO|ADICIONALES/);
+  // Lo que no se pidió no se explica.
+  assert.doesNotMatch(n, /AJUSTE A MANO|ADICIONALES|PROYECTADO|POR APROBAR/);
+  const conBotonPrendido = notasDelPapel({ matriz: simple.matriz, liq: simple.liq, conLiquidacion: true, proyeccion: true }).join(" ");
+  assert.match(conBotonPrendido, /POR APROBAR son las órdenes de cambio que esperan aprobación/);
+  assert.match(conBotonPrendido, /PROYECTADO es en cuánto termina la obra si se aprueba lo que está por aprobar, con las cantidades ejecutadas/);
   const llave = notasDelPapel({ matriz: simple.matriz, liq: { ...simple.liq, modalidad: "llave_en_mano" }, conLiquidacion: true }).join(" ");
   assert.match(llave, /llave en mano/);
   const conNuevos = notasDelPapel({ matriz: simple.matriz, liq: simple.liq, conLiquidacion: true, hayNuevos: true }).join(" ");
@@ -214,7 +256,7 @@ test("el proyectado del papel es el de las cantidades reales", () => {
   // El punto de video (rubro 5) se midió en 0: antes el proyectado igual lo prometía entero.
   const d = armar({ ordenes: [ENVIADA], ejecutado: { 5: 0 } });
   const proyectado = proyectadoReal({ matriz: d.matriz, ejecutado: { 5: 0 }, modalidad: "rubros", costos: costosDe(RUBROS) });
-  const papel = renglonesDelPapel({ matriz: d.matriz, liq: d.liq, deProveedor: [], proyectado });
+  const papel = renglonesDelPapel({ matriz: d.matriz, liq: d.liq, deProveedor: [], proyectado, proyeccion: true });
   const fila = papel.find(r => r.tipo === "fila" && String(r.numero) === "5");
   assert.deepEqual(fila.proyectado, { cantidad: 0, total: 0 });
   const pies = papel.filter(r => r.tipo === "pie");
@@ -225,7 +267,7 @@ test("el proyectado del papel es el de las cantidades reales", () => {
   const suma = c2(papel.filter(r => r.tipo === "capitulo" || r.tipo === "bloque").reduce((t, r) => t + r.sub.proyectado, 0));
   assert.ok(Math.abs(suma - proyectado.totales.sinIva) <= 0.01, `${suma} contra ${proyectado.totales.sinIva}`);
   // Y arriba, lo mismo.
-  const arriba = totalesDelPapel({ matriz: d.matriz, liq: d.liq, conLiquidacion: true, proyectado }).find(x => x.k === "proyectado");
+  const arriba = totalesDelPapel({ matriz: d.matriz, liq: d.liq, conLiquidacion: true, proyectado, proyeccion: true }).find(x => x.k === "proyectado");
   assert.equal(arriba.sinIva, proyectado.totales.sinIva);
   assert.equal(arriba.conIva, proyectado.totales.conIva);
   // Sin pasarlo, vale el de la matriz.
@@ -239,8 +281,10 @@ test("la pantalla muestra el total de la liquidación en su tarjeta y le pasa la
   const panel = readFileSync(new URL("../src/modules/controlObra/PanelPresupuestoActualizado.jsx", import.meta.url), "utf8");
   assert.match(panel, /className="tarjeta-de-liquidacion"/);
   assert.match(panel, /A LIQUIDAR HOY · TOTAL DE LA LIQUIDACIÓN/);
-  assert.match(panel, /columnasQueSeVen\(matriz, \{ proyectando: proyecta \}\)/);
-  assert.match(panel, /liq: sinEjecutado \? null : liq, deProveedor: nuevosDeProveedor, proyectado: proy/);
+  assert.match(panel, /columnasQueSeVen\(matriz, \{ proyectando: proyecta, proyeccion: verProyeccion \}\)/);
+  // El papel sale como esté la pantalla: con lo por aprobar y el proyectado solo si se ven.
+  assert.match(panel, /liq: sinEjecutado \? null : liq, deProveedor: nuevosDeProveedor, proyectado: proy, proyeccion: ve\.proyectado/);
+  assert.match(panel, /className="boton-de-proyeccion"/);
   // El proyectado de la pantalla es el de las cantidades reales, no el de la matriz.
   assert.match(panel, /proyectadoReal\(\{ matriz, ejecutado, modalidad/);
   assert.doesNotMatch(panel, /r\.proyectado\.total|t\.proyectado/);

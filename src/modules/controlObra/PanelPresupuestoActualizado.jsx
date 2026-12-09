@@ -6,7 +6,7 @@ import { inputStyle } from "../../components/ui/Input";
 import { fmt } from "./calculos";
 import { cargarOrdenes } from "./ordenesDeCambio";
 import {
-  presupuestoActualizado, renglonesDeLaMatriz, columnasQueSeVen, ajustesLimpios, nuevosLimpios, nuevosDe, faltaGuardar, nombrePorDefecto,
+  presupuestoActualizado, renglonesDeLaMatriz, columnasQueSeVen, sinLoPendiente, ajustesLimpios, nuevosLimpios, nuevosDe, faltaGuardar, nombrePorDefecto,
 } from "./presupuestoActualizado.js";
 import { excelDelPresupuesto, pdfDelPresupuesto } from "./exportarPresupuestoActualizado.js";
 import { simulacionesDe, guardarSimulacion, borrarSimulacion } from "./simulacionesDePresupuesto.js";
@@ -46,9 +46,13 @@ import { useArrastrarParaRecorrer } from "../../lib/arrastrarParaRecorrer.js";
 // «el formato es confuso». La matriz mostraba siempre los siete grupos de
 // columnas —en esa obra, cinco vacíos o repetidos—, la caja de proyectar a
 // mano estaba siempre abierta, y lo que se liquida estaba escrito adentro de
-// un párrafo. Ahora cada grupo aparece cuando tiene algo propio
-// (columnasQueSeVen), proyectar a mano se abre cuando se lo pide, y «A liquidar
-// hoy» es una tarjeta, la más visible.
+// un párrafo. Proyectar a mano se abre cuando se lo pide, y «A liquidar hoy»
+// es una tarjeta, la más visible.
+//
+// EL FORMATO, COMO LO DEJÓ EL 9/12/2026 (columnasQueSeVen): base, órdenes
+// aprobadas, contrato vigente y liquidación se ven siempre, aunque la obra no
+// tenga órdenes; lo por aprobar y el proyectado se prenden con un botón,
+// arriba de la tabla, y el PDF y el Excel salen como esté la pantalla.
 //
 // Y ACÁ SE CARGA LO EJECUTADO. «Las cantidades ejecutadas se ponen en
 // presupuesto actualizado con órdenes de cambio… ese es a la final la
@@ -70,6 +74,8 @@ const num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace
 // La raya que separa un grupo de columnas del siguiente.
 const borde = { borderLeft: `1px solid ${colors.border}` };
 const VIOLETA = "#6D28D9";
+// Dónde queda anotado, en este aparato, si se ven lo por aprobar y el proyectado.
+const LLAVE_DE_PROYECCION = "foreman_presupuesto_con_ordenes_proyeccion";
 const VERDE = "#0F766E";
 // El color de lo que espera una decisión: los rubros nuevos de una liquidación.
 const AMBAR = "#B45309";
@@ -104,6 +110,11 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   const [recien, setRecien] = useState(null);
   // Proyectar a mano se abre cuando se lo pide; con algo escrito está abierto solo.
   const [proyectando, setProyectando] = useState(false);
+  // LO POR APROBAR Y EL PROYECTADO, CON UN BOTÓN (Hernán, 9/12/2026: «que se
+  // vean con un botón. No es necesario verlas siempre»). Queda como se dejó,
+  // en este aparato.
+  const [verProyeccion, setVerProyeccion] = useState(() => { try { return localStorage.getItem(LLAVE_DE_PROYECCION) === "1"; } catch { return false; } });
+  const alternarProyeccion = () => setVerProyeccion(v => { try { localStorage.setItem(LLAVE_DE_PROYECCION, v ? "0" : "1"); } catch {} return !v; });
   const [simulaciones, setSimulaciones] = useState([]);
   const [simulacion, setSimulacion] = useState(null);   // la guardada que está abierta
   const [nombre, setNombre] = useState("");
@@ -172,6 +183,14 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
     () => presupuestoActualizado({ rubros, ordenes, lineasDeOrdenes: lineas, obra, conBorradores, ajustes: numeros, nuevos: escritos }),
     [rubros, ordenes, lineas, obra, conBorradores, numeros, escritos]);
   const renglones = useMemo(() => renglonesDeLaMatriz(matriz), [matriz]);
+  const hayAjustes = Object.keys(numeros).length > 0 || escritos.length > 0;
+  const proyecta = proyectando || hayAjustes;
+  // Los grupos de columnas que se ven: lo por aprobar y el proyectado, con su
+  // botón o mientras se proyecta a mano.
+  const ve = useMemo(() => columnasQueSeVen(matriz, { proyectando: proyecta, proyeccion: verProyeccion }), [matriz, proyecta, verProyeccion]);
+  // Cuántas órdenes esperan aprobación: se avisa al lado del botón, para que
+  // esconder sus columnas no las haga olvidar.
+  const pendientes = matriz.porAprobar?.length || 0;
   // LO PROYECTADO A MANO SE ESCRIBE EN LA MISMA MATRIZ, AL FINAL, que es donde
   // se lo busca: después de los bloques de las órdenes y antes del pie. Esos
   // renglones se dibujan aparte —son campos para escribir, no una lectura—,
@@ -179,11 +198,13 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   // Los rubros nuevos de las liquidaciones van antes, después de los bloques
   // de las órdenes: son reales, no una proyección.
   const filasDeLaTabla = useMemo(() => {
-    const sin = renglones.filter(r => !(r.tipo === "bloque" && r.manual) && !r.proyectada);
+    // Con la proyección apagada, los bloques de las órdenes que esperan
+    // aprobación no van: sus columnas no se ven y quedarían en blanco.
+    const sin = (ve.porAprobar ? renglones : sinLoPendiente(renglones)).filter(r => !(r.tipo === "bloque" && r.manual) && !r.proyectada);
     const pie = sin.findIndex(r => r.tipo === "pie");
     const propios = [{ tipo: "deProveedor" }, { tipo: "proyectados" }];
     return pie < 0 ? [...sin, ...propios] : [...sin.slice(0, pie), ...propios, ...sin.slice(pie)];
-  }, [renglones]);
+  }, [renglones, ve.porAprobar]);
   const t = matriz.totales;
   // LO QUE DEJARON LAS LIQUIDACIONES DE LOS PROVEEDORES: contra qué renglones
   // se puede liquidar, los rubros nuevos que entraron y los del contrato que
@@ -320,10 +341,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
     onModalidad?.(m);
   }
   const borradores = ordenes.filter(o => o.estado === "borrador" && !o.anulada && (lineas[o.id] || []).length).length;
-  const hayAjustes = Object.keys(numeros).length > 0 || escritos.length > 0;
-  const proyecta = proyectando || hayAjustes;
-  // Los grupos de columnas que tienen algo que decir, y cuánto ocupan.
-  const ve = useMemo(() => columnasQueSeVen(matriz, { proyectando: proyecta }), [matriz, proyecta]);
+  // Cuánto ocupan los grupos de columnas que se ven.
   // N°, descripción y unidad; después la base —cantidad, precio unitario y
   // total, en el orden de un presupuesto (Hernán, 9/12/2026)— y lo demás.
   const FIJAS = 3;
@@ -417,7 +435,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
       // El papel lleva lo mismo que la pantalla: la matriz, lo que se liquida
       // y los rubros nuevos de proveedores que ya se cobran.
       const datos = { matriz, obra, simulacion: hayAjustes ? (nombre.trim() || simulacion?.nombre || "Proyección") : null,
-        liq: sinEjecutado ? null : liq, deProveedor: nuevosDeProveedor, proyectado: proy };
+        liq: sinEjecutado ? null : liq, deProveedor: nuevosDeProveedor, proyectado: proy, proyeccion: ve.proyectado };
       if (que === "excel") await excelDelPresupuesto(datos);
       else await pdfDelPresupuesto(datos);
     } catch (e) { setError("No se pudo armar el archivo: " + e.message); }
@@ -715,7 +733,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
 
       {/* LOS TOTALES, EN EL ORDEN EN QUE SE SUMAN: la película de la obra, con
           los mismos pasos siempre. La liquidación es la que más se ve: es la
-          que se cobra. El proyectado parte de ella, no del contrato. */}
+          que se cobra. Lo por aprobar y el proyectado —que parte de la
+          liquidación, no del contrato— van cuando se prende su botón. */}
       <div className="totales-del-presupuesto" style={{ display: "flex", gap: 9, flexWrap: "wrap", marginBottom: 12, alignItems: "stretch" }}>
         {tarjeta("PRESUPUESTO BASE", t.base, colors.ink, <>el contrato firmado{matriz.iva > 0 ? <><br />{con("base")}</> : null}</>)}
         {ve.aprobadas && tarjeta(`ÓRDENES APROBADAS · ${matriz.ordenesAprobadas.cuantas}`, t.aprobado, t.aprobado < 0 ? colors.danger : colors.ink, con("aprobado"))}
@@ -1002,8 +1021,30 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
         {avisoDeLiquidacion}
       </div>
 
-      <div className="como-se-recorre" style={{ fontSize: 10.5, color: colors.muted, margin: "0 2px 5px" }}>
-        Para recorrerlo, agarralo con el mouse y arrastrá: a los costados corre la tabla; arriba y abajo, la página.
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", margin: "0 2px 5px" }}>
+        <div className="como-se-recorre" style={{ flex: 1, minWidth: 240, fontSize: 10.5, color: colors.muted }}>
+          Para recorrerlo, agarralo con el mouse y arrastrá: a los costados corre la tabla; arriba y abajo, la página.
+        </div>
+        {/* LO POR APROBAR Y EL PROYECTADO SE PRENDEN ACÁ. El PDF y el Excel
+            salen como esté la pantalla. Mientras se proyecta a mano se ven
+            siempre: ahí es donde se lee en cuánto queda. */}
+        {proyecta ? (
+          <span className="proyeccion-a-la-vista" style={{ fontSize: 10.5, color: colors.muted }}>
+            Por aprobar y proyectado se ven mientras haya una proyección a mano.
+          </span>
+        ) : (
+          <>
+            {!verProyeccion && pendientes > 0 && (
+              <span className="hay-por-aprobar" style={{ fontSize: 11, color: colors.warning, fontWeight: 600 }}>
+                {pendientes === 1 ? "Hay 1 orden por aprobar" : `Hay ${pendientes} órdenes por aprobar`}: {plata(t.porAprobar)} sin IVA.
+              </span>
+            )}
+            <Button className="boton-de-proyeccion" variant={verProyeccion ? "secondary" : "outline"} size="sm" onClick={alternarProyeccion}
+              title="Muestra u oculta las órdenes por aprobar y el proyectado, en la pantalla, el PDF y el Excel">
+              {verProyeccion ? "Ocultar por aprobar y proyectado" : "Ver por aprobar y proyectado"}
+            </Button>
+          </>
+        )}
       </div>
       <div ref={paneoDeLaMatriz.cajaRef} onMouseDown={paneoDeLaMatriz.agarrar} className="se-recorre matriz-del-presupuesto"
         style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflowX: "auto", ...paneoDeLaMatriz.estilo }}>
@@ -1083,8 +1124,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
               }
               // Un rubro al que algo le pasó se tiene que ver de un vistazo
               // entre ciento veinte que no cambiaron.
-              const movido = r.aprobado.total || r.porAprobar.total || r.manual.total
-                || r.aprobado.ordenes.length || r.porAprobar.ordenes.length;
+              const movido = r.aprobado.total || r.aprobado.ordenes.length || r.manual.total
+                || (ve.porAprobar && (r.porAprobar.total || r.porAprobar.ordenes.length));
               const ajustable = !r.deOrden && !r.honorario;
               // Lo que este rubro tendría sin el ajuste: es lo que "quitar" saca.
               const sinAjuste = Math.round((r.vigente.cantidad + r.porAprobar.cantidad) * 10000) / 10000;
@@ -1124,7 +1165,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                     {r.honorario && !r.deOrden && (
                       <div style={{ fontSize: 10, color: colors.muted }}>se mueve con las órdenes y con el ajuste a mano</div>
                     )}
-                    {py.mandaLoMedido && (
+                    {ve.proyectado && py.mandaLoMedido && (
                       <div className="manda-lo-medido" style={{ fontSize: 10, color: colors.muted, fontWeight: 600 }}>
                         ya está medido: en el proyectado vale lo ejecutado, y lo pendiente de este rubro no se suma otra vez.
                       </div>

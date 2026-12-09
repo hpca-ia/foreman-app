@@ -15,9 +15,11 @@ import { hayLiquidacion, gruposDelPapel, renglonesDelPapel, totalesDelPapel, not
 // LLEVA LO MISMO QUE LA PANTALLA (Hernán, 8/12/2026: «al hacer el PDF no sale
 // la info completa»): arriba los totales —con lo que se liquida hoy, cuando
 // hay algo medido—, y en la tabla los mismos grupos de columnas, siempre
-// (Hernán, 9/12/2026: «ese formato se usaría siempre»), con la liquidación,
-// los adicionales que ya se cobran y el proyectado con las cantidades reales.
-// Qué va y qué no se decide en papelDelPresupuesto.js, que tiene su prueba.
+// (Hernán, 9/12/2026: «ese formato se usaría siempre»), con la liquidación y
+// los adicionales que ya se cobran. Lo por aprobar y el proyectado —con las
+// cantidades reales— van solo si en la pantalla se prendió su botón
+// (`proyeccion`). Qué va y qué no se decide en papelDelPresupuesto.js, que
+// tiene su prueba.
 //
 // La columna del AJUSTE A MANO va solo cuando hay una simulación: en el papel
 // de todos los días no hay nada que proyectar, y dos columnas vacías son dos
@@ -104,12 +106,12 @@ function celdasDeExcel(g, r) {
   }[g.k];
 }
 
-export async function excelDelPresupuesto({ matriz, obra, simulacion = null, liq = null, deProveedor = [], proyectado = null }) {
+export async function excelDelPresupuesto({ matriz, obra, simulacion = null, liq = null, deProveedor = [], proyectado = null, proyeccion = false }) {
   const conLiquidacion = hayLiquidacion(liq, deProveedor);
-  const grupos = gruposDelPapel(matriz, { conLiquidacion });
-  const renglones = renglonesDelPapel({ matriz, liq: conLiquidacion ? liq : null, deProveedor: conLiquidacion ? deProveedor : [], proyectado });
-  const totales = totalesDelPapel({ matriz, liq, conLiquidacion, proyectado });
-  const notas = notasDelPapel({ matriz, liq, conLiquidacion, hayNuevos: nuevosQueSeCobran(deProveedor).length > 0 });
+  const grupos = gruposDelPapel(matriz, { conLiquidacion, proyeccion });
+  const renglones = renglonesDelPapel({ matriz, liq: conLiquidacion ? liq : null, deProveedor: conLiquidacion ? deProveedor : [], proyectado, proyeccion });
+  const totales = totalesDelPapel({ matriz, liq, conLiquidacion, proyectado, proyeccion });
+  const notas = notasDelPapel({ matriz, liq, conLiquidacion, hayNuevos: nuevosQueSeCobran(deProveedor).length > 0, proyeccion });
   const conIva = matriz.iva > 0;
   const filas = [
     [titulo(conLiquidacion) + (simulacion ? ` · SIMULACIÓN: ${simulacion}` : "")],
@@ -192,15 +194,15 @@ function celdasDePdf(g, r) {
   }[g.k];
 }
 
-export async function pdfDelPresupuesto({ matriz, obra, simulacion = null, liq = null, deProveedor = [], proyectado = null }, modo = "bajar") {
+export async function pdfDelPresupuesto({ matriz, obra, simulacion = null, liq = null, deProveedor = [], proyectado = null, proyeccion = false }, modo = "bajar") {
   const { jsPDF, autoTable } = await cargarPDF();
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const ANCHO = doc.internal.pageSize.getWidth();
   const M = 28;
   const conLiquidacion = hayLiquidacion(liq, deProveedor);
-  const grupos = gruposDelPapel(matriz, { conLiquidacion });
-  const renglones = renglonesDelPapel({ matriz, liq: conLiquidacion ? liq : null, deProveedor: conLiquidacion ? deProveedor : [], proyectado });
-  const totales = totalesDelPapel({ matriz, liq, conLiquidacion, proyectado });
+  const grupos = gruposDelPapel(matriz, { conLiquidacion, proyeccion });
+  const renglones = renglonesDelPapel({ matriz, liq: conLiquidacion ? liq : null, deProveedor: conLiquidacion ? deProveedor : [], proyectado, proyeccion });
+  const totales = totalesDelPapel({ matriz, liq, conLiquidacion, proyectado, proyeccion });
   let y = 38;
 
   try {
@@ -308,7 +310,7 @@ export async function pdfDelPresupuesto({ matriz, obra, simulacion = null, liq =
   });
   y = doc.lastAutoTable.finalY + 12;
 
-  const notas = notasDelPapel({ matriz, liq, conLiquidacion, hayNuevos: nuevosQueSeCobran(deProveedor).length > 0 });
+  const notas = notasDelPapel({ matriz, liq, conLiquidacion, hayNuevos: nuevosQueSeCobran(deProveedor).length > 0, proyeccion });
   if (y > doc.internal.pageSize.getHeight() - 34 - notas.length * 10) { doc.addPage(); y = 40; }
   doc.setFont("helvetica", "normal").setFontSize(7.2).setTextColor(...GRIS);
   notas.forEach((t, i) => doc.text(t, M, y + i * 10));
