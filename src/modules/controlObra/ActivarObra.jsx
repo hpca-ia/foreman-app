@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { conIvaCuadrado } from "./cuadrarConElPapel";
 import { losQueSuman } from "../presupuestos/opcionales";
+import { parteEnEfectivo } from "../presupuestos/efectivoYFactura";
 import { ArrowLeft } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { asegurarProyecto } from "../../lib/proyectoDeObra";
@@ -40,9 +41,17 @@ export default function ActivarObra({ currentUser, onCancelar, onCreada }) {
     setItems(losQueSuman(data || [], p.capitulos));
   }
 
+  // UN PRESUPUESTO CON UNA PARTE EN EFECTIVO TODAVÍA NO SE ACTIVA (9/12/2026).
+  // La línea base de la obra lleva el IVA en todos los rubros, y acá una parte
+  // no lo lleva: la obra nacería con un contrato distinto al del presupuesto.
+  // Se frena hasta que el control de obra separe las dos partes.
+  const enEfectivo = parteEnEfectivo(items, sel?.capitulos || []);
+  const NO_CON_EFECTIVO = "Este presupuesto tiene una parte en efectivo, sin IVA. El control de obra todavía no separa lo que va con factura de lo que va en efectivo: si se activa ahora, la obra queda con un contrato distinto al del presupuesto.";
+
   async function activar() {
     if (!sel || !lead.id) return;
     if (!items.length) { setError("Ese presupuesto no tiene rubros cargados."); return; }
+    if (enEfectivo.hay) { setError(NO_CON_EFECTIVO); return; }
     setGuardando(true); setError("");
     // Si los totales del presupuesto ya traen IVA (caso de presupuestos
     // importados desde Excel), no se vuelve a aplicar.
@@ -191,8 +200,13 @@ export default function ActivarObra({ currentUser, onCancelar, onCreada }) {
             <span><strong>{capitulos.length}</strong> capítulos</span>
             <span>Línea base (con IVA {ivaPctSel}%): <strong>${fmt(totalPresupuesto)}</strong></span>
           </div>
-          {error && <div style={{ color: colors.danger, fontSize: 12, marginBottom: 10 }}>{error}</div>}
-          <Button variant="primary" size="lg" style={{ width: "100%" }} onClick={activar} disabled={guardando || !lead.id}>
+          {enEfectivo.hay && (
+            <div className="aviso-parte-en-efectivo" style={{ background: colors.warningSoft, border: `1px solid ${colors.warning}`, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, color: colors.ink, lineHeight: 1.5, marginBottom: 12 }}>
+              <strong>Todavía no se puede activar.</strong> {NO_CON_EFECTIVO} Parte en efectivo: <strong>${fmt(enEfectivo.efectivo)}</strong>.
+            </div>
+          )}
+          {error && !enEfectivo.hay && <div style={{ color: colors.danger, fontSize: 12, marginBottom: 10 }}>{error}</div>}
+          <Button variant="primary" size="lg" style={{ width: "100%" }} onClick={activar} disabled={guardando || !lead.id || enEfectivo.hay}>
             {guardando ? "Activando..." : "Activar obra"}
           </Button>
         </div>

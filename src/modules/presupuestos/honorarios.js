@@ -24,16 +24,35 @@ export function lineasHonorarios(p = {}) {
  * Subtotal (costo directo), cada honorario con su monto, IVA sobre subtotal
  * más honorarios, y total. Sin IVA es una decisión de presentación: la tasa
  * del presupuesto no se toca.
+ *
+ * CON UNA PARTE EN EFECTIVO (Hernán, 9/12/2026: «los que no tienen IVA y se
+ * pagan en efectivo y los que sí tienen IVA y se pagan mediante factura…
+ * dos totales… y un gran total»): `efectivo` es cuánto del costo directo se
+ * paga en efectivo (presupuestos/efectivoYFactura.js). Esa parte no lleva
+ * IVA. Lo demás, con los honorarios enteros, es lo facturado y lleva el IVA.
+ * `total` sigue siendo todo lo que se paga: el gran total. Sin parte en
+ * efectivo la cuenta es la de siempre, al centavo.
+ *
+ * @returns lo de siempre y, además, `efectivo`, `facturado` (sin IVA) y
+ *          `total_factura` (con su IVA): total = total_factura + efectivo
  */
-export function totalesPresupuesto(subtotal, p = {}, conIva = true) {
+export function totalesPresupuesto(subtotal, p = {}, conIva = true, efectivo = 0) {
   const sub = r2(n(subtotal));
   const honorarios = lineasHonorarios(p)
     .filter(h => n(h.valor) !== 0 || String(h.nombre || "").trim())
     .map(h => ({ ...h, monto: r2(h.tipo === "monto" ? n(h.valor) : sub * n(h.valor) / 100) }));
   const honorarios_monto = r2(honorarios.reduce((s, h) => s + h.monto, 0));
   const iva_pct = !conIva ? 0 : p.iva_pct == null ? 15 : n(p.iva_pct);
-  const iva = r2((sub + honorarios_monto) * iva_pct / 100);
-  return { subtotal: sub, honorarios, honorarios_monto, iva_pct, iva, total: r2(sub + honorarios_monto + iva) };
+  // En efectivo no puede ir más que el costo directo, ni menos que nada.
+  const enEfectivo = r2(Math.min(Math.max(n(efectivo), 0), Math.max(sub, 0)));
+  // Sin parte en efectivo, `base` es exactamente (sub + honorarios_monto): la
+  // misma cuenta de antes, con el mismo redondeo, para que ningún presupuesto
+  // ya hecho cambie un centavo.
+  const base = sub - enEfectivo + honorarios_monto;
+  const iva = r2(base * iva_pct / 100);
+  const total = r2(sub + honorarios_monto + iva);
+  return { subtotal: sub, honorarios, honorarios_monto, iva_pct, iva, total,
+    efectivo: enEfectivo, facturado: r2(base), total_factura: r2(total - enEfectivo) };
 }
 
 /** Cómo se lee un honorario en una línea: "Honorarios de administración (10 %)". */

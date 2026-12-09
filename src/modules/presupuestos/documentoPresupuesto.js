@@ -33,6 +33,7 @@ import { medible } from "../../lib/textoDelPdf.js";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios";
 import { ivaPorRubro } from "./ivaPorRubro.js";
 import { opcionalesDelDocumento } from "./opcionales.js";
+import { parteEnEfectivo, renglonesDePago, porcentajeDice, cuadroDePago, MARCA_EN_EFECTIVO, NOTA_REFERENCIAL } from "./efectivoYFactura.js";
 import { subtotalesPorEtapa, tieneEtapas, SIN_ETAPA } from "./etapas";
 import { etiquetaUnidad } from "../../lib/unidades";
 import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
@@ -106,9 +107,17 @@ export function versionDe(nombre) {
  * clientes a los que se les presenta sin—, no del presupuesto: su tasa no se
  * toca.
  */
-export function totalesDe(items, presupuesto = {}, conIva = true) {
-  return totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto, conIva);
+export function totalesDe(items, presupuesto = {}, conIva = true, capitulos = []) {
+  // La parte en efectivo de cada capítulo no lleva IVA (efectivoYFactura.js).
+  return totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto, conIva, parteEnEfectivo(items, capitulos).efectivo);
 }
+
+/** El título del cuadro que dice, capítulo por capítulo, la parte en efectivo. Sus columnas: cuadroDePago(). */
+export const TITULO_DE_PAGO = "FORMA DE PAGO POR CAPÍTULO";
+
+// AL QUE COTIZA NO SE LE CUENTA CÓMO PAGA EL CLIENTE: en ese formato los
+// rubros salen sin la marca de «en efectivo».
+const sinMarcaDePago = caps => caps.map(c => ({ ...c, rubros: c.rubros.map(({ en_efectivo, ...r }) => r) }));
 
 const fechaLarga = () => new Date().toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" });
 const contacto = e => [e?.ciudad, e?.telefono, e?.email, e?.web].filter(Boolean);
@@ -118,7 +127,11 @@ const lugarYFecha = e => `${e?.ciudad ? e.ciudad.split(",")[0] + ", " : ""}${fec
 /** Las filas de la tabla principal según el formato: [celdas], y cuáles son de capítulo. */
 // La nota de un rubro va con su descripción, no en una columna aparte: es una
 // advertencia sobre ese rubro y tiene que leerse pegada a él.
-const conNota = (r, incluir, marca = "⚠") => (incluir && String(r.nota || "").trim() ? `${r.descripcion}\n${marca} ${String(r.nota).trim()}` : r.descripcion);
+// Y el rubro que se paga entero en efectivo lo dice al lado de su nombre.
+const conNota = (r, incluir, marca = "⚠") => {
+  const descripcion = r.en_efectivo ? `${r.descripcion} ${MARCA_EN_EFECTIVO}` : r.descripcion;
+  return incluir && String(r.nota || "").trim() ? `${descripcion}\n${marca} ${String(r.nota).trim()}` : descripcion;
+};
 // En el PDF, "Nota:". La letra del PDF no tiene el ⚠: salía un "&" y el resto
 // de la nota con las letras separadas, ilegible.
 const MARCA_PDF = "Nota:";
@@ -259,22 +272,25 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   const M = 48;
-  const caps = estructura({ capitulos, items });
+  const caps = formato === "cotizar" ? sinMarcaDePago(estructura({ capitulos, items })) : estructura({ capitulos, items });
   // Las hojas del Excel original, si vino de varias: cuánto cuesta cada una.
   const hojasDoc = porBloques(caps);
-  const tot = totalesDe(items, presupuesto, conIva);
+  // LA PARTE EN EFECTIVO (Hernán, 9/12/2026): no lleva IVA, y con ella el IVA
+  // no puede ir en cada rubro, porque es un porcentaje del capítulo.
+  const pago = parteEnEfectivo(items, capitulos);
+  const tot = totalesDe(items, presupuesto, conIva, capitulos);
   // El texto junto al logo lo escribe quien exporta, o no va: el logo ya dice
   // quién es. Sin membrete explícito, los datos de la empresa.
   const lineasMembrete = (membrete ?? [empresa.nombre || "HCA Studio", ...contacto(empresa)]).map(x => String(x || "").trim()).filter(Boolean);
   const nombreEmpresa = lineasMembrete[0] || "";
   const { base, version } = versionDe(presupuesto.nombre);
   const cotizar = formato === "cotizar";
-  // El IVA en cada rubro: solo si el documento lleva IVA y lleva precios.
-  const ivaRubros = ivaEnRubros && conIva && !cotizar ? ivaPorRubro(items, presupuesto) : null;
+  // El IVA en cada rubro: solo si el documento lleva IVA y lleva precios, y no hay parte en efectivo.
+  const ivaRubros = ivaEnRubros && conIva && !cotizar && !pago.hay ? ivaPorRubro(items, presupuesto) : null;
   const V = conIvaAdentro(caps, tot, ivaRubros);
   // LOS EXTRAS OPCIONALES (Hernán, 8/12/2026), si se marcó que salgan: van
   // debajo del total, sin sumar. `opcionales` es { capitulos, items }, o null.
-  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros, conPrecio: !cotizar, desde: caps.length });
+  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros: ivaEnRubros && !pago.hay, conPrecio: !cotizar, desde: caps.length });
   const VO = O && conIvaAdentro(O.caps, O.tot, O.iva);
   const tituloDoc = titulo || FORMATOS[formato].titulo;
 
@@ -704,8 +720,11 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
       ...(extras ? [["Presupuesto", money(r2(tot.subtotal - extras))], ["Extras", money(extras)]] : []),
       ["Subtotal", money(tot.subtotal)],
       ...tot.honorarios.map(h => [etiquetaHonorario(h), money(h.monto)]),
-      conIva && !V.adentro && [`IVA (${cantidad(tot.iva_pct)} %)`, money(tot.iva)],
-      ["TOTAL", `$ ${money(tot.total)}`],
+      // Con una parte en efectivo: lo facturado, su IVA, el total con factura,
+      // el total en efectivo y el gran total (Hernán, 9/12/2026).
+      ...(pago.hay
+        ? renglonesDePago(tot).map(r => [r.etiqueta, r.k === "total" ? `$ ${money(r.monto)}` : money(r.monto)])
+        : [conIva && !V.adentro && [`IVA (${cantidad(tot.iva_pct)} %)`, money(tot.iva)], ["TOTAL", `$ ${money(tot.total)}`]]),
     ].filter(Boolean);
     cuadroDeTotales(filas);
     const notaDelIva = !conIva ? "Los valores no incluyen IVA." : V.adentro ? `Los valores incluyen IVA (${cantidad(tot.iva_pct)} %).` : "";
@@ -715,6 +734,33 @@ export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = 
       y += 10;
     }
     y += 16;
+    // ── LA FORMA DE PAGO, capítulo por capítulo ──
+    // Qué parte de cada capítulo va en efectivo. Solo los capítulos que la
+    // tienen: los demás van enteros con factura.
+    if (pago.hay) {
+      if (y > H - 100 - pago.capitulos.length * 17) { doc.addPage(); y = 56; }
+      doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(9.5); doc.setTextColor(...t.acento);
+      espaciado(TITULO_DE_PAGO, M, y, { espacio: 1.2 });
+      y += 8;
+      const cuadro = cuadroDePago(pago);
+      autoTable(doc, {
+        startY: y, head: [cuadro.columnas], margin: { left: M, right: M, bottom: 56 },
+        // Con rubros marcados: lo que suman y el porcentaje sobre lo demás.
+        body: cuadro.filas.map(c => (cuadro.conRubros
+          ? [c.nombre, c.rubros > 0 ? money(c.marcados) : "", c.pct > 0 ? porcentajeDice(c.pct) : "", money(c.efectivo), money(c.factura)]
+          : [c.nombre, porcentajeDice(c.pct), money(c.subtotal), money(c.efectivo), money(c.factura)])),
+        styles: { font: "helvetica", fontSize: 8, cellPadding: { top: 4, bottom: 4, left: 5, right: 5 }, textColor: t.texto,
+          lineColor: t.linea, lineWidth: { bottom: 0.4 }, valign: "middle" },
+        headStyles: { fillColor: t.cabeceraFondo || false, textColor: t.cabeceraTexto, fontStyle: "bold", fontSize: 7.5,
+          lineColor: t.primario, lineWidth: t.cabeceraFondo ? 0 : { top: 0.8, bottom: 0.8 } },
+        columnStyles: { 1: { halign: "right", cellWidth: cuadro.conRubros ? 92 : 70 }, 2: { halign: "right", cellWidth: cuadro.conRubros ? 70 : 82 }, 3: { halign: "right", cellWidth: 82 }, 4: { halign: "right", cellWidth: 82 } },
+        didParseCell: d => { if (d.section === "head" && d.column.index >= 1) d.cell.styles.halign = "right"; },
+      });
+      y = doc.lastAutoTable.finalY + 12;
+      doc.setFont("helvetica", "italic"); doc.setFontSize(7.5); doc.setTextColor(...t.gris);
+      doc.text(doc.splitTextToSize(NOTA_REFERENCIAL, W - 2 * M), M, y);
+      y += 20;
+    }
   } else {
     y += 10;
   }
@@ -827,16 +873,18 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], resumen = false, proyecto = "", opcionales = null }) {
   const ExcelJS = (await import("exceljs")).default;
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
-  const caps = estructura({ capitulos, items });
+  const caps = formato === "cotizar" ? sinMarcaDePago(estructura({ capitulos, items })) : estructura({ capitulos, items });
   // Las hojas del Excel original, si vino de varias: cuánto cuesta cada una.
   const hojasDoc = porBloques(caps);
-  const tot = totalesDe(items, presupuesto, conIva);
+  // La parte en efectivo: no lleva IVA, y con ella el IVA va al pie (como en el PDF).
+  const pago = parteEnEfectivo(items, capitulos);
+  const tot = totalesDe(items, presupuesto, conIva, capitulos);
   const cotizar = formato === "cotizar";
   const soloCapitulos = formato === "capitulos";
   // EL IVA EN CADA RUBRO: dos columnas más, G (IVA) y H (total con IVA), con
   // fórmula sobre el total del renglón. Solo si el documento lleva IVA y
   // precios. N es la última columna de la tabla.
-  const ivaRubros = ivaEnRubros && conIva && !cotizar ? ivaPorRubro(items, presupuesto) : null;
+  const ivaRubros = ivaEnRubros && conIva && !cotizar && !pago.hay ? ivaPorRubro(items, presupuesto) : null;
   const N = ivaRubros ? 8 : 6;
   // Lo que suman G y H para un grupo de celdas del total (F12 → G12, H12).
   const enG = celdas => celdas.map(x => x.replace("F", "G")).join("+");
@@ -844,7 +892,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   const V = conIvaAdentro(caps, tot, ivaRubros);
   // LOS EXTRAS OPCIONALES (Hernán, 8/12/2026), si se marcó que salgan: van
   // debajo del total, sin sumar. `opcionales` es { capitulos, items }, o null.
-  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros, conPrecio: !cotizar, desde: caps.length });
+  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros: ivaEnRubros && !pago.hay, conPrecio: !cotizar, desde: caps.length });
   const VO = O && conIvaAdentro(O.caps, O.tot, O.iva);
   const numero = (f, c) => { const x = ws.getCell(f, c); x.numFmt = "#,##0.00"; x.alignment = { horizontal: "right" }; };
   // Las notas de rubro que se dejan afuera de ESTE documento.
@@ -984,6 +1032,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
 
   const celdasSubtotal = [], celdasExtras = [];
   const celdasDeCap = new Map();   // las celdas que suman cada capítulo (lo pedido y sus extras)
+  const celdasEnEfectivo = new Map();   // las de los rubros que se pagan enteros en efectivo, por capítulo
   // LOS CAPÍTULOS CON SUS RUBROS. Es una función porque se escriben dos veces
   // cuando salen los extras opcionales: los del presupuesto y, debajo del
   // total, los de ellos, con sus propias celdas para sumar.
@@ -1098,6 +1147,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
         return;
       }
       const r = ren.r;
+      if (r.en_efectivo && !r.noCotiza) celdasEnEfectivo.set(c.nombre, [...(celdasEnEfectivo.get(c.nombre) || []), `F${fila}`]);
       // NO COTIZA: en su lugar, sin precio, y el texto donde iría el total
       // (la suma del capítulo no cuenta un texto).
       const valores = r.noCotiza
@@ -1216,15 +1266,93 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   const hon = cotizar ? [] : V.tot.honorarios.map(h => lineaTotal(etiquetaHonorario(h),
     h.tipo === "monto" ? `${Number(h.valor) || 0}${V.adentro ? `*(1+${tot.iva_pct}/100)` : ""}` : `${sub}*${Number(h.valor) || 0}/100`, h.monto));
   const baseIva = hon.length ? `(${[sub, ...hon].join("+")})` : sub;
-  // El IVA al pie, solo si no va ya en cada rubro.
-  const iva = conIva && !V.adentro ? lineaTotal(`IVA (${cantidad(tot.iva_pct)} %)`, `${baseIva}*${tot.iva_pct}/100`, cotizar ? 0 : tot.iva) : null;
-  lineaTotal("TOTAL", [sub, ...hon, iva].filter(Boolean).join("+"), cotizar ? 0 : tot.total, { fuerte: true });
+  // La celda del total en efectivo: su fórmula se termina de escribir más
+  // abajo, cuando ya existe el cuadro por capítulo que ella suma.
+  let celdaDelEfectivo = null;
+  if (pago.hay && !cotizar) {
+    // CON UNA PARTE EN EFECTIVO (Hernán, 9/12/2026): lo facturado, su IVA, el
+    // total con factura, el total en efectivo y el gran total. Todo con
+    // fórmula: el efectivo es el porcentaje de cada capítulo sobre sus
+    // celdas, redondeado como en la pantalla, así que si tocan un precio o un
+    // porcentaje el Excel sigue cuadrando. La celda del efectivo está más
+    // abajo que las que la usan; se sabe cuál es porque los renglones van seguidos.
+    const lleva = conIva && Number(tot.iva_pct) > 0;
+    const celdaEfectivo = `${letraT}${fila + (lleva ? 3 : 1)}`;
+    const de = Object.fromEntries(renglonesDePago(tot).map(r => [r.k, r]));
+    const factura = lineaTotal(de.factura.etiqueta, `${baseIva}-${celdaEfectivo}`, de.factura.monto);
+    // El IVA, redondeado a centavos como en la pantalla: así cada celda del pie
+    // es un número exacto y la suma no puede bailar un centavo.
+    const ivaF = lleva ? lineaTotal(de.iva.etiqueta, `ROUND(${factura}*${tot.iva_pct}/100,2)`, de.iva.monto) : null;
+    const totalF = lleva ? lineaTotal(de.totalFactura.etiqueta, `${factura}+${ivaF}`, de.totalFactura.monto) : factura;
+    // Su fórmula es la suma del cuadro por capítulo, que se escribe más abajo.
+    const efectivo = lineaTotal(de.efectivo.etiqueta, "0", de.efectivo.monto);
+    celdaDelEfectivo = efectivo;
+    lineaTotal(de.total.etiqueta, `${totalF}+${efectivo}`, de.total.monto, { fuerte: true });
+  } else {
+    // El IVA al pie, solo si no va ya en cada rubro.
+    const iva = conIva && !V.adentro ? lineaTotal(`IVA (${cantidad(tot.iva_pct)} %)`, `${baseIva}*${tot.iva_pct}/100`, cotizar ? 0 : tot.iva) : null;
+    lineaTotal("TOTAL", [sub, ...hon, iva].filter(Boolean).join("+"), cotizar ? 0 : tot.total, { fuerte: true });
+  }
   const notaDelIva = !conIva ? "Los valores no incluyen IVA." : V.adentro ? `Los valores incluyen IVA (${cantidad(tot.iva_pct)} %).` : "";
   if (notaDelIva) {
     ws.mergeCells(fila, colT - 3, fila, colT);
     ws.getCell(fila, colT - 3).value = notaDelIva;
     ws.getCell(fila, colT - 3).font = fuente({ size: 9, italic: true, color: { argb: GRIS } });
     ws.getCell(fila, colT - 3).alignment = { horizontal: "right" };
+    fila++;
+  }
+
+  // ── LA FORMA DE PAGO, capítulo por capítulo ──
+  // Solo los capítulos con una parte en efectivo; los demás van enteros con
+  // factura. El valor y las dos partes, con fórmula sobre las celdas del capítulo.
+  if (pago.hay && !cotizar) {
+    fila++;
+    ws.mergeCells(fila, 1, fila, N);
+    const tituloPago = ws.getCell(fila, 1);
+    tituloPago.value = TITULO_DE_PAGO;
+    tituloPago.font = fuente({ name: letraTitulo, bold: true, color: { argb: ACENTO } });
+    fila++;
+    // El nombre ocupa A y B; el porcentaje va en C, el valor en D, el efectivo
+    // en E y lo facturado en F, debajo de la columna del total. Con rubros
+    // marcados, C es lo que suman ellos y D el porcentaje sobre lo demás.
+    const cuadro = cuadroDePago(pago);
+    const colPct = cuadro.conRubros ? 2 : 1;
+    const renglonDePago = (celdas, { cabecera = false } = {}) => {
+      ws.mergeCells(fila, 1, fila, 2);
+      [1, 3, 4, 5, 6].forEach((col, k) => {
+        const x = ws.getCell(fila, col);
+        x.value = celdas[k];
+        x.font = fuente(cabecera ? { bold: true, size: 9, color: { argb: GRIS } } : {});
+        // Un valor más ancho que su columna se achica: no sale como «####».
+        x.alignment = { horizontal: k === 0 ? "left" : "right", vertical: "middle", wrapText: cabecera || k === 0, shrinkToFit: !cabecera && k > 0 };
+        if (!cabecera && k > 0) x.numFmt = k === colPct ? '0.##" %"' : "#,##0.00";
+        x.border = { bottom: linea(cabecera ? PRIMARIO : LINEA) };
+      });
+      if (cabecera) ws.getRow(fila).height = 28;
+      fila++;
+    };
+    renglonDePago(cuadro.columnas, { cabecera: true });
+    const enEfectivo = [];
+    cuadro.filas.forEach(c => {
+      const suma = (celdasDeCap.get(c.nombre) || []).join("+") || "0";
+      const f = fila;
+      enEfectivo.push(`E${f}`);
+      if (cuadro.conRubros) {
+        const suyas = celdasEnEfectivo.get(c.nombre) || [];
+        renglonDePago([c.nombre, suyas.length ? { formula: suyas.join("+"), result: c.marcados } : null, c.pct > 0 ? c.pct : null,
+          { formula: `ROUND(C${f}+((${suma})-C${f})*D${f}/100,2)`, result: c.efectivo }, { formula: `(${suma})-E${f}`, result: c.factura }]);
+        return;
+      }
+      renglonDePago([c.nombre, c.pct, { formula: suma, result: c.subtotal },
+        { formula: `ROUND(D${f}*C${f}/100,2)`, result: c.efectivo }, { formula: `D${f}-E${f}`, result: c.factura }]);
+    });
+    // El total en efectivo del pie suma este cuadro: el porcentaje se escribe
+    // en un solo lugar, y si lo cambian en el Excel el pie lo sigue.
+    if (celdaDelEfectivo && enEfectivo.length) ws.getCell(celdaDelEfectivo).value = { formula: enEfectivo.join("+"), result: tot.efectivo };
+    ws.mergeCells(fila, 1, fila, N);
+    ws.getCell(fila, 1).value = NOTA_REFERENCIAL;
+    ws.getCell(fila, 1).font = fuente({ size: 9, italic: true, color: { argb: GRIS } });
+    ws.getCell(fila, 1).alignment = { wrapText: true, vertical: "top" };
     fila++;
   }
 
