@@ -465,7 +465,7 @@ function Punto({ t, conLinea = false, onFoto, onContestar, enviando = false }) {
         <div style={{ fontSize: 14, color: listo ? colors.inkSoft : colors.ink, fontWeight: 600, lineHeight: 1.35, overflowWrap: "anywhere" }}>{t.titulo}</div>
         {/* Qué es este punto, dicho para él. */}
         {t.descripcion && (
-          <div style={{ fontSize: 12.5, color: colors.inkSoft, lineHeight: 1.5, marginTop: 2, overflowWrap: "anywhere" }}>{t.descripcion}</div>
+          <div style={{ fontSize: 12.5, color: colors.inkSoft, lineHeight: 1.5, marginTop: 2, overflowWrap: "anywhere", whiteSpace: "pre-line" }}>{t.descripcion}</div>
         )}
         <div className="estado-del-punto" style={{ fontSize: 11.5, color: e.color, marginTop: 2 }}>
           {e.dice}{listo && t.listo_el ? ` · ${dia(t.listo_el)}` : ""}

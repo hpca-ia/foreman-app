@@ -310,8 +310,21 @@ export default function PedirAprobacion({ lead, item = null, modo = "pedir", arc
             </div>
             <input value={que} autoFocus aria-label="Qué tiene que aprobar" placeholder="¿Qué tiene que aprobar? Ej: Plano de cocina, Presupuesto rev. 2"
               onChange={e => { setDijo(""); setQue(e.target.value); }} style={{ ...chico, width: "100%", boxSizing: "border-box", fontSize: 13 }} />
-            <input value={paraEl} aria-label="Unas palabras sobre lo que se envía" placeholder="Unas palabras para él sobre qué es (opcional)"
-              onChange={e => setParaEl(e.target.value)} style={{ ...chico, width: "100%", boxSizing: "border-box" }} />
+            {deEntrada?.descripcionLarga ? (
+              <div className="descripcion-de-lo-trabajado">
+                <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, margin: "2px 0 4px" }}>DESCRIPCIÓN DE LO TRABAJADO</div>
+                <textarea value={paraEl} aria-label="Descripción de lo trabajado" rows={Math.min(10, Math.max(4, paraEl.split("\n").length + 1))}
+                  placeholder="Qué se trabajó en este presupuesto, para que el cliente lo considere"
+                  onChange={e => setParaEl(e.target.value)}
+                  style={{ ...chico, width: "100%", boxSizing: "border-box", resize: "vertical", lineHeight: 1.45 }} />
+                <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45, marginTop: 3 }}>
+                  Va en el correo y queda en su enlace, junto al PDF. Es un borrador armado con lo que dice el papel: corregilo o escribí lo tuyo.
+                </div>
+              </div>
+            ) : (
+              <input value={paraEl} aria-label="Unas palabras sobre lo que se envía" placeholder="Unas palabras para él sobre qué es (opcional)"
+                onChange={e => setParaEl(e.target.value)} style={{ ...chico, width: "100%", boxSizing: "border-box" }} />
+            )}
             <div className="archivos-a-enviar"
               onDragOver={e => { e.preventDefault(); setEncima(true); }} onDragLeave={() => setEncima(false)}
               onDrop={e => { e.preventDefault(); setEncima(false); sumarArchivos(e.dataTransfer?.files); }}

@@ -23,7 +23,7 @@ import {
 } from "./liquidacionesDeProveedor.js";
 import { useArrastrarParaRecorrer } from "../../lib/arrastrarParaRecorrer.js";
 import { hayLiquidacion } from "./papelDelPresupuesto.js";
-import { porQueNoSeEnvia, nombreDelPdf, deEntradaDelEnvio, loQuePaso } from "./envioDeLaLiquidacion.js";
+import { porQueNoSeEnvia, nombreDelPdf, deEntradaDelEnvio, descripcionDeLoTrabajado, loQuePaso } from "./envioDeLaLiquidacion.js";
 import { hoyISO } from "../leads/pipeline.js";
 
 // La ventana de enviarle algo al cliente es la del proyecto: se trae recién cuando se la pide.
@@ -474,7 +474,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
       const hoy = hoyISO();
       const pdf = await pdfDelPresupuesto(datos, "archivo");
       const archivo = new File([pdf], nombreDelPdf({ proyecto: lead.nombre, conLiquidacion, hoy }), { type: "application/pdf" });
-      setEnvio({ lead, equipo, deEntrada: deEntradaDelEnvio({ archivo, conLiquidacion, hoy }) });
+      const descripcion = descripcionDeLoTrabajado({ matriz, liq: datos.liq, deProveedor: datos.deProveedor, conLiquidacion });
+      setEnvio({ lead, equipo, deEntrada: deEntradaDelEnvio({ archivo, conLiquidacion, hoy, descripcion }) });
     } catch (e) { setError("No se pudo armar el PDF para enviarlo: " + e.message); }
     finally { setOcupado(""); }
   }

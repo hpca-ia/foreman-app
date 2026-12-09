@@ -1539,7 +1539,16 @@ function Actividad({ item, etiqueta, tarea, users = [], abierta, onAbrir, ocupad
                   )}
                 </div>
               )}
-              {!sinReporte && (
+              {/* Una descripción de varios renglones —la de una liquidación que se le
+                  mandó— se corrige en un cuadro que los conserva: en una sola línea
+                  se perderían al escribir. */}
+              {!sinReporte && paraEl.descripcion.includes("\n") && (
+                <textarea value={paraEl.descripcion} readOnly={!editable} aria-label="Descripción para el cliente"
+                  rows={Math.min(10, paraEl.descripcion.split("\n").length + 1)}
+                  onChange={e => { setParaEl(p => ({ ...p, descripcion: e.target.value })); setGuardado(""); }} onBlur={() => editable && escribir("descripcion")}
+                  style={{ ...chico, width: "100%", boxSizing: "border-box", resize: "vertical", lineHeight: 1.45 }} />
+              )}
+              {!sinReporte && !paraEl.descripcion.includes("\n") && (
                 <input value={paraEl.descripcion} readOnly={!editable} aria-label="Descripción para el cliente"
                   onChange={e => { setParaEl(p => ({ ...p, descripcion: e.target.value })); setGuardado(""); }} onBlur={() => editable && escribir("descripcion")}
                   placeholder="Descripción para él: qué es este punto (opcional, se guarda solo)"

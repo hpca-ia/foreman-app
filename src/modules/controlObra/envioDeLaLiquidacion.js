@@ -55,6 +55,47 @@ export function palabrasDelEnvio({ conLiquidacion = false } = {}) {
     : "El presupuesto del proyecto al día: el contrato con sus órdenes de cambio aprobadas.";
 }
 
+const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const plata = v => `$${num(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const tantos = (cuantos, uno, varios) => `${cuantos} ${cuantos === 1 ? uno : varios}`;
+
+/**
+ * LA DESCRIPCIÓN DE LO TRABAJADO, que va en el correo y queda en su enlace.
+ *
+ * Hernán, 9/12/2026: «en ese correo que va al cliente se puede poner una
+ * descripción de lo trabajado en ese presupuesto, para que el cliente lo
+ * considere». La escribe él; esto le deja un BORRADOR para no arrancar de una
+ * hoja en blanco, armado solo con lo que el papel ya dice: cuántos rubros
+ * tiene el contrato, qué órdenes de cambio aprobadas entran, en cuántos
+ * rubros se midió lo ejecutado, cuántos adicionales se cobran y el total. No
+ * estima ni redondea nada: cada número es uno que está en el PDF.
+ *
+ * @param matriz       la de presupuestoActualizado
+ * @param liq          la de liquidacion (null si no se pudo leer lo ejecutado)
+ * @param deProveedor  los rubros nuevos de proveedores, con su estado
+ * @returns el texto, un renglón por cosa
+ */
+export function descripcionDeLoTrabajado({ matriz, liq = null, deProveedor = [], conLiquidacion = false } = {}) {
+  const capitulos = (matriz?.capitulos || []).filter(c => (c?.filas || []).length);
+  const rubros = capitulos.reduce((t, c) => t + c.filas.length, 0);
+  const aprobadas = (matriz?.ordenes || []).filter(o => o?.columna === "aprobado");
+  const medidos = conLiquidacion ? num(liq?.totales?.medidos) : 0;
+  const adicionales = conLiquidacion ? (deProveedor || []).filter(x => x?.estado === "se_cobra").length : 0;
+  const nombreDe = o => [limpio(o.codigo), limpio(o.titulo)].filter(Boolean).join(" ");
+  const renglones = [
+    `Qué incluye ${conLiquidacion ? "esta liquidación" : "este presupuesto actualizado"}:`,
+    rubros > 0 && `- El contrato: ${tantos(rubros, "rubro", "rubros")} en ${tantos(capitulos.length, "capítulo", "capítulos")}.`,
+    aprobadas.length > 0 && `- ${tantos(aprobadas.length, "orden de cambio aprobada", "órdenes de cambio aprobadas")}: `
+      + `${(aprobadas.length > 8 ? aprobadas.map(o => limpio(o.codigo)).filter(Boolean).join(", ") : aprobadas.map(nombreDe).join("; "))}.`,
+    medidos > 0 && `- Las cantidades ejecutadas, medidas en ${tantos(medidos, "rubro", "rubros")}. Lo que no se midió se liquida por lo contratado.`,
+    adicionales > 0 && `- ${tantos(adicionales, "adicional", "adicionales")} (ADC): ${adicionales === 1 ? "un trabajo que se hizo y no estaba" : "trabajos que se hicieron y no estaban"} en el presupuesto.`,
+    conLiquidacion && liq
+      ? `Total de la liquidación: ${plata(liq.totales?.liquidacion)} sin IVA (${plata(liq.totales?.conIva)} con IVA).`
+      : `Contrato vigente: ${plata(matriz?.totales?.vigente)} sin IVA (${plata(matriz?.totalesConIva?.vigente)} con IVA).`,
+  ];
+  return renglones.filter(Boolean).join("\n");
+}
+
 /** Cómo se llama el PDF que recibe: qué es, de qué proyecto y de qué día. */
 export function nombreDelPdf({ proyecto = "", conLiquidacion = false, hoy = "" } = {}) {
   const de = limpio(proyecto).replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
@@ -75,14 +116,17 @@ export function loQuePaso({ titulo = "", enviadoA = [] } = {}) {
 
 /**
  * Lo que la ventana de enviar trae ya escrito y elegido.
- * @param archivo  el PDF, como archivo, tal como está la pantalla
+ * @param archivo      el PDF, como archivo, tal como está la pantalla
+ * @param descripcion  el borrador de lo trabajado (descripcionDeLoTrabajado)
  * @returns lo que recibe `PedirAprobacion` en `deEntrada`
  */
-export function deEntradaDelEnvio({ archivo, conLiquidacion = false, hoy = "" } = {}) {
+export function deEntradaDelEnvio({ archivo, conLiquidacion = false, hoy = "", descripcion = "" } = {}) {
   return {
     encabezado: `Enviarle ${conLiquidacion ? "la liquidación" : "el presupuesto actualizado"} al cliente`,
     titulo: tituloDelEnvio({ conLiquidacion, hoy }),
-    palabras: palabrasDelEnvio({ conLiquidacion }),
+    // La descripción de lo trabajado: va en el correo y queda en su enlace. Sin borrador, una frase.
+    palabras: limpio(descripcion) || palabrasDelEnvio({ conLiquidacion }),
+    descripcionLarga: true,
     archivos: archivo ? [archivo] : [],
     // Con copia a quien la manda, y con el PDF pegado en el correo.
     copia: true, adjuntar: true,

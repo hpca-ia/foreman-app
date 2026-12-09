@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  diaEnPalabras, porQueNoSeEnvia, queEs, tituloDelEnvio, palabrasDelEnvio, nombreDelPdf, deEntradaDelEnvio, loQuePaso,
+  diaEnPalabras, porQueNoSeEnvia, queEs, tituloDelEnvio, palabrasDelEnvio, nombreDelPdf, deEntradaDelEnvio, loQuePaso, descripcionDeLoTrabajado,
 } from "../src/modules/controlObra/envioDeLaLiquidacion.js";
 import { copiaPara, queAdjuntar, TOPE_DE_ADJUNTOS } from "../api/_aviso-pedido.js";
 import { correoDelPedido } from "../api/_listaDelCliente.js";
@@ -78,6 +78,77 @@ test("después de enviar se dice solo lo que pasó", () => {
   const sinAviso = loQuePaso({ titulo: "Liquidación", enviadoA: [] });
   assert.match(sinAviso, /No se le avisó por correo/);
   assert.doesNotMatch(sinAviso, /se le avisó por correo a/);
+});
+
+// ── La descripción de lo trabajado ─────────────────────────────────────────
+// Hernán, 9/12/2026: «en ese correo que va al cliente se puede poner una
+// descripción de lo trabajado en ese presupuesto, para que el cliente lo considere».
+
+const fila = i => ({ clave: String(i) });
+const MATRIZ = {
+  capitulos: [{ nombre: "OBRA GRIS", filas: [fila(1), fila(2)] }, { nombre: "ACABADOS", filas: [fila(3)] }, { nombre: "VACÍO", filas: [] }],
+  ordenes: [
+    { codigo: "OC-01", titulo: "Cielo raso de la sala", columna: "aprobado" },
+    { codigo: "OC-02", titulo: "Cambio de luminarias", columna: "porAprobar" },
+  ],
+  totales: { vigente: 1376.49 }, totalesConIva: { vigente: 1582.96 },
+};
+const LIQ = { totales: { liquidacion: 1513.63, conIva: 1740.67, medidos: 1 } };
+const NUEVOS = [{ estado: "se_cobra" }, { estado: "por_decidir" }, { estado: "anulada" }];
+
+test("el borrador dice lo que el papel tiene: contrato, órdenes aprobadas, lo medido, los adicionales y el total", () => {
+  const t = descripcionDeLoTrabajado({ matriz: MATRIZ, liq: LIQ, deProveedor: NUEVOS, conLiquidacion: true });
+  assert.deepEqual(t.split("\n"), [
+    "Qué incluye esta liquidación:",
+    "- El contrato: 3 rubros en 2 capítulos.",
+    "- 1 orden de cambio aprobada: OC-01 Cielo raso de la sala.",
+    "- Las cantidades ejecutadas, medidas en 1 rubro. Lo que no se midió se liquida por lo contratado.",
+    "- 1 adicional (ADC): un trabajo que se hizo y no estaba en el presupuesto.",
+    "Total de la liquidación: $1.513,63 sin IVA ($1.740,67 con IVA).",
+  ]);
+  // La orden que espera aprobación y el rubro por decidir no se le cuentan como hechos.
+  assert.doesNotMatch(t, /OC-02|luminarias|por decidir/);
+});
+
+test("sin nada medido es el presupuesto actualizado, con el contrato vigente y sin hablar de liquidación", () => {
+  const t = descripcionDeLoTrabajado({ matriz: MATRIZ, liq: { totales: { liquidacion: 1376.49, conIva: 1582.96, medidos: 0 } }, deProveedor: [], conLiquidacion: false });
+  assert.deepEqual(t.split("\n"), [
+    "Qué incluye este presupuesto actualizado:",
+    "- El contrato: 3 rubros en 2 capítulos.",
+    "- 1 orden de cambio aprobada: OC-01 Cielo raso de la sala.",
+    "Contrato vigente: $1.376,49 sin IVA ($1.582,96 con IVA).",
+  ]);
+});
+
+test("el borrador no inventa: sin órdenes no las nombra, y con muchas pone solo sus códigos", () => {
+  const sin = descripcionDeLoTrabajado({ matriz: { ...MATRIZ, ordenes: [] }, liq: LIQ, deProveedor: [], conLiquidacion: true });
+  assert.doesNotMatch(sin, /orden/);
+  assert.doesNotMatch(sin, /adicional/);
+  const muchas = Array.from({ length: 9 }, (_, i) => ({ codigo: `OC-0${i + 1}`, titulo: `Cambio ${i + 1}`, columna: "aprobado" }));
+  const con = descripcionDeLoTrabajado({ matriz: { ...MATRIZ, ordenes: muchas }, liq: LIQ, deProveedor: [], conLiquidacion: true });
+  assert.match(con, /- 9 órdenes de cambio aprobadas: OC-01, OC-02, OC-03, OC-04, OC-05, OC-06, OC-07, OC-08, OC-09\./);
+  assert.doesNotMatch(con, /Cambio 1/);
+  // Sin datos no se cae.
+  assert.match(descripcionDeLoTrabajado(), /^Qué incluye este presupuesto actualizado:\nContrato vigente: \$0,00 sin IVA/);
+});
+
+test("la descripción llega a la ventana como borrador, y sale con sus renglones en el correo, el enlace y el registro", () => {
+  const d = deEntradaDelEnvio({ conLiquidacion: true, hoy: HOY, descripcion: "Qué incluye esta liquidación:\n- El contrato." });
+  assert.equal(d.palabras, "Qué incluye esta liquidación:\n- El contrato.");
+  assert.equal(d.descripcionLarga, true);
+  // Sin borrador queda la frase corta de siempre.
+  assert.equal(deEntradaDelEnvio({ conLiquidacion: true, hoy: HOY }).palabras, palabrasDelEnvio({ conLiquidacion: true }));
+  const panel = codigoDe("../src/modules/controlObra/PanelPresupuestoActualizado.jsx");
+  assert.match(panel, /const descripcion = descripcionDeLoTrabajado\(\{ matriz, liq: datos\.liq, deProveedor: datos\.deProveedor, conLiquidacion \}\);/);
+  const ventana = codigoDe("../src/modules/leads/PedirAprobacion.jsx");
+  assert.match(ventana, /<textarea value=\{paraEl\} aria-label="Descripción de lo trabajado"/);
+  // Los renglones se ven como renglones, y lo escrito sigue escapado.
+  const correo = correoDelPedido({ proyecto: "Casa Laguna", punto: "Liquidación", descripcion: "Uno <b>\n- Dos", enlace: "https://ejemplo.test/?cliente=abc" });
+  assert.match(correo.cuerpo, /white-space:pre-line">Uno &lt;b&gt;\n- Dos<\/p>/);
+  assert.match(codigoDe("../src/portal/PortalCliente.jsx"), /overflowWrap: "anywhere", whiteSpace: "pre-line" \}\}>\{t\.descripcion\}/);
+  assert.match(codigoDe("../src/modules/leads/AprobacionesDelProyecto.jsx"), /whiteSpace: "pre-line" \}\}>\{p\.descripcion\}/);
+  // En el checklist se corrige en un cuadro que conserva los renglones.
+  assert.match(codigoDe("../src/modules/leads/ListaDeTareas.jsx"), /paraEl\.descripcion\.includes\("\\n"\) && \(\s+<textarea value=\{paraEl\.descripcion\}/);
 });
 
 // ── La copia y el adjunto, en el servidor ──────────────────────────────────

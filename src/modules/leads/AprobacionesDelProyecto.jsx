@@ -138,7 +138,7 @@ export default function AprobacionesDelProyecto({ lead, catalogo = [], users = [
                 <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink, lineHeight: 1.35, overflowWrap: "anywhere" }}>
                   <span style={{ color: colors.muted, fontWeight: 400 }}>N° {p.numero} · </span>{p.titulo}
                 </div>
-                {p.descripcion && <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45, marginTop: 1, overflowWrap: "anywhere" }}>{p.descripcion}</div>}
+                {p.descripcion && <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45, marginTop: 1, overflowWrap: "anywhere", whiteSpace: "pre-line" }}>{p.descripcion}</div>}
               </div>
               <span className="estado-del-pedido" style={{ fontSize: 11, fontWeight: 700, color: tono, whiteSpace: "nowrap", flexShrink: 0 }}>{e.dice}</span>
             </div>
