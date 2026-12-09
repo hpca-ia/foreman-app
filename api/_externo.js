@@ -104,6 +104,12 @@ const TOPE_DE_FABRICA_MB = 50;
 // Cuánto puede tener esperando un mismo enlace: para que no llene el depósito.
 const RECIBIDOS_EN_ESPERA = 40;
 
+/** ¿Con este archivo se pasa del cupo? Lo que ya está lleno no recibe nada más. */
+export function estaLleno(filas, cupo, tamano = 0) {
+  const usado = (Array.isArray(filas) ? filas : []).reduce((s, f) => s + (Number(f?.bytes) || 0), 0);
+  return Number(cupo) > 0 && usado + (Number(tamano) || 0) > Number(cupo);
+}
+
 /** Dónde sube un externo: una carpeta propia de su enlace. La ruta la arma el servidor. */
 export function rutaDeRecibido(leadId, accesoId, nombre, ahora = Date.now()) {
   const limpio = String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]/g, "_").replace(/^\.+/, "").slice(-80) || "archivo";
@@ -208,6 +214,15 @@ export default async function handler(req, res) {
     if (tamano > topeMb * MB) return res.status(400).json({ error: `El archivo pesa ${(tamano / MB).toFixed(1).replace(".", ",")} MB y el tope es ${topeMb} MB.` });
 
     if (que === "subir-permiso") {
+      // Con el espacio lleno no se sube más (migración 509). Sin el dato, no se frena.
+      const [o] = await json(await rest("organizaciones?select=cupo_bytes&order=id&limit=1"));
+      if (Number(o?.cupo_bytes) > 0) {
+        const r = await rest("rpc/cde_espacio", { method: "POST", body: "{}" });
+        const filas = r.ok ? await r.json().catch(() => null) : null;
+        if (Array.isArray(filas) && estaLleno(filas, o.cupo_bytes, tamano)) {
+          return res.status(507).json({ error: "No hay espacio para recibir el archivo. Avisale a quien te mandó el enlace." });
+        }
+      }
       if (todo.recibidos.filter(r => r.estado === "recibido").length >= RECIBIDOS_EN_ESPERA) {
         return res.status(429).json({ error: "Ya subiste muchos archivos que todavía no se revisaron. Esperá a que el equipo los revise." });
       }

@@ -212,3 +212,13 @@ Hernán pegó el 9/12 el prompt completo del CDE (el que se usaría para empezar
 **Punch list.** Hernán preguntó el 9/12 si había algo. Con ese nombre no está en el prompt ni en este plan. Lo que más se le parece: el módulo «Observaciones de obra» de ADMIN (se anota con foto, se cierra con foto), que el módulo 2 lleva al plano con un pin; y, entre los pendientes, «inspecciones de calidad y seguridad» y «cierre y posventa». Falta que Hernán diga si quiere una lista de entrega aparte —que vean y cierren los externos, en PDF, firmada con el cliente— o si alcanza con las observaciones sobre el plano.
 
 **Forma de trabajo que fija el prompt:** `npm run refrescar-cde` solo cuando Hernán lo pida, o una vez al día como máximo; mientras se trabaja, solo las pruebas de lo que se tocó, y `npm run revisar` completo antes de pedir el «publicá»; un paso a la vez: diseño → su aprobación → código y pruebas → vista previa → «publicá».
+
+## 13. Lo que faltaba del 1b (9/12/2026)
+
+Hernán aprobó el diseño el 9/12: tope por archivo de 500 MB («probemos»), 6 meses para una versión vieja, y este orden. Las tres piezas están en PRUEBAS CDE.
+
+1. **Envío formal** (migración 508). Pestaña «Envíos» en Externos: a quién, para qué y qué documentos; número corrido por proyecto (RBG-ENV-001); lo que llevó queda congelado; constancia en PDF; no se corrige ni se borra. Si va a un externo con enlace, se sabe si lo abrió y qué descargó.
+2. **Subida que se reanuda.** Lo que pesa más de 6 MB sube en pedazos (tus-js-client, MIT): si se corta, sigue desde donde quedó, con su porcentaje. **El tope de 500 MB tiene dos llaves:** el de FOREMAN, en Ajustes de Documentos, y el del depósito de Supabase (Storage → Settings → límite de tamaño de archivo), que de fábrica es 50 MB. Un proyecto gratis de Supabase no pasa de 50 MB: en la base de pruebas del CDE no se puede probar con archivos más pesados. Lo que sube un externo por su enlace todavía va de una, sin reanudar.
+3. **Espacio y versiones viejas** (migración 509). En Ajustes de Documentos: cuánto ocupa la empresa y cada proyecto, el tope en GB (avisa al 80 %, no deja subir al llenarse, también al externo), y cuántas versiones viejas hay. Una versión vieja es una revisión reemplazada o anulada hace más de `meses_para_archivar` meses; se calcula, no se guarda. **Solo se marcan** (Hernán, 9/12): nada se mueve ni se borra. Su idea de mudarlas a Dropbox queda para después: FOREMAN ya tiene esa conexión por los respaldos.
+
+Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones viejas. Producción tiene que correr las migraciones 500 a 509.

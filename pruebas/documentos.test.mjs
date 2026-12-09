@@ -939,3 +939,46 @@ test("lo pesado va en pedazos de 6 MB al depósito del proyecto; lo liviano, de 
   assert.match(errorDeSubidaDice({ message: "jwt expired" }, f), /Tu sesión venció/);
   assert.match(errorDeSubidaDice({ message: "network error" }, f), /«modelo\.rvt» no terminó de subir.*sigue desde donde quedó/);
 });
+
+// ── El espacio y las versiones viejas (migración 509) ──
+
+test("el espacio avisa desde el 80 %, frena al llenarse, y sin tope no molesta", async () => {
+  const { espacioDe, totalDeEspacio, cupoEnBytes, pesoDice, GB } = await import("../src/modules/documentos/reglas.js");
+  assert.deepEqual([espacioDe(10 * GB, 50 * GB).nivel, espacioDe(40 * GB, 50 * GB).nivel, espacioDe(39.9 * GB, 50 * GB).nivel, espacioDe(50 * GB, 50 * GB).nivel, espacioDe(70 * GB, 50 * GB).nivel],
+    ["bien", "aviso", "bien", "lleno", "lleno"]);
+  assert.equal(espacioDe(40 * GB, 50 * GB).dice, "Queda poco espacio: 40 GB de 50 GB (80 %)");
+  assert.match(espacioDe(60 * GB, 50 * GB).dice, /^El espacio está lleno: 60 GB de 50 GB \(120 %\)/);
+  assert.deepEqual([espacioDe(900 * GB, null).nivel, espacioDe(900 * GB, null).hayCupo, espacioDe(900 * GB, 0).nivel], ["bien", false, "bien"]);
+  assert.equal(espacioDe(0, null).dice, "Nada en uso, sin tope");
+  assert.deepEqual(totalDeEspacio([{ bytes: "1000", viejas_bytes: 200, viejas: 2, recibidos_bytes: 0 }, { bytes: 500, viejas_bytes: 0, viejas: 0, recibidos_bytes: 100 }]),
+    { bytes: 1500, viejas_bytes: 200, viejas: 2, recibidos_bytes: 100 });
+  assert.deepEqual(totalDeEspacio(null), { bytes: 0, viejas_bytes: 0, viejas: 0, recibidos_bytes: 0 });
+  // Lo que escribe la persona: vacío o cero es sin tope; con coma también vale; un texto no es un número.
+  assert.deepEqual([cupoEnBytes(""), cupoEnBytes("0"), cupoEnBytes("50"), cupoEnBytes("2,5"), cupoEnBytes("mucho"), cupoEnBytes("-3")], [null, null, 50 * GB, 2.5 * GB, undefined, undefined]);
+  assert.deepEqual([pesoDice(2.5 * GB), pesoDice(120 * GB), pesoDice(3.4 * 1024 * 1024)], ["2,5 GB", "120 GB", "3,4 MB"]);
+});
+
+test("una versión es vieja cuando la reemplazaron hace más de los meses fijados; la vigente, nunca", async () => {
+  const { esVersionVieja } = await import("../src/modules/documentos/reglas.js");
+  const hoy = new Date("2026-12-09T12:00:00Z");
+  assert.equal(esVersionVieja({ reemplazada_at: "2026-05-01T12:00:00Z" }, 6, hoy), true);
+  assert.equal(esVersionVieja({ reemplazada_at: "2026-07-01T12:00:00Z" }, 6, hoy), false);
+  assert.equal(esVersionVieja({ reemplazada_at: "2026-05-01T12:00:00Z" }, 12, hoy), false);
+  assert.equal(esVersionVieja({ reemplazada_at: null }, 6, hoy), false, "la vigente no es vieja aunque tenga años");
+  assert.equal(esVersionVieja(null, 6, hoy), false);
+});
+
+test("con el espacio lleno el externo tampoco sube; y la 509 solo cuenta, no mueve ni borra", async () => {
+  const { estaLleno } = await import("../api/_externo.js");
+  const filas = [{ bytes: "600" }, { bytes: 300 }];
+  assert.equal(estaLleno(filas, 1000, 50), false);
+  assert.equal(estaLleno(filas, 1000, 101), true);
+  assert.equal(estaLleno(filas, 0, 9999), false, "sin tope no se frena");
+  assert.equal(estaLleno(null, 1000, 10), false);
+  const sql = readFileSync(new URL("../supabase/migrations/509_espacio_y_versiones_viejas.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /\b(delete from|update public|drop table|truncate)\b/i);
+  // Corre con permiso propio, así que solo puede devolver números: ni nombres ni rutas.
+  assert.match(sql, /returns table \(lead_id bigint, bytes bigint, viejas_bytes bigint, viejas integer, recibidos_bytes bigint\)/);
+  assert.match(sql, /security definer set search_path = public/);
+  assert.match(sql, /revoke all on function public\.cde_espacio\(\) from public, anon;/);
+});

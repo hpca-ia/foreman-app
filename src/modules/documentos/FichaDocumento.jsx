@@ -5,7 +5,7 @@ import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
 import { inputStyle } from "../../components/ui/Input";
 import { abrirArchivo, descargarArchivo } from "../../lib/archivos";
-import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice, porQueNoAnula, aprobacionesDe, pasosPara, seVe } from "./reglas";
+import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice, porQueNoAnula, aprobacionesDe, pasosPara, seVe, esVersionVieja } from "./reglas";
 import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
 import Comentarios from "./Comentarios";
 import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente, anularRevision } from "./datos";
@@ -39,7 +39,7 @@ const APROBACION = {
 };
 
 export default function FichaDocumento({ lead, documento, documentos = [], disciplinas = [], aprobaciones = [], miniaturas = {},
-  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, onVolver, onCambio }) {
+  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, mesesParaVieja = 6, onVolver, onCambio }) {
   const [historia, setHistoria] = useState([]);
   const [subiendo, setSubiendo] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(null);
@@ -125,6 +125,7 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
             {r.anulada_at ? <Badge color={colors.danger}>Anulada</Badge> : <EstadoDeRevision estado={r.estado} />}
             <span style={{ fontSize: 11, color: colors.muted }}>{EMISIONES[r.emision]?.corto}</span>
             {!esVigente && !r.anulada_at && <Badge color={colors.muted}>Reemplazada{r.reemplazada_at ? ` el ${fecha(r.reemplazada_at)}` : ""}</Badge>}
+            {!esVigente && esVersionVieja(r, mesesParaVieja) && <span className="version-vieja" title="Reemplazada o anulada hace más del tiempo que fijan los Ajustes. Sigue guardada." style={{ fontSize: 10.5, color: colors.muted, border: `1px dashed ${colors.border}`, borderRadius: 10, padding: "1px 7px" }}>Versión vieja</span>}
           </div>
           <div style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 3 }}>
             {r.archivo?.nombre || "Archivo"}{r.archivo?.tamano ? ` · ${pesoDice(r.archivo.tamano)}` : ""} · {r.subida_nombre || "—"} · {fecha(r.created_at)}

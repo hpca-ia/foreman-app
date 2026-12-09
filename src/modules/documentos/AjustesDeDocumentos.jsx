@@ -5,6 +5,7 @@ import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { esquemaDe, topeDe, siglaLimpia, siguienteRevision, cargosLimpios, quienLoVeDice } from "./reglas";
 import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
+import EspacioDeDocumentos from "./EspacioDeDocumentos";
 import { guardarOrganizacion, agregarDisciplina, corregirDisciplina } from "./datos";
 
 // LOS AJUSTES DE DOCUMENTOS: cómo numera la oficina sus revisiones, cuánto
@@ -21,7 +22,7 @@ const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginB
 const MODOS = { letras: "Letras (A, B, C…)", numeros: "Números (0, 1, 2…)" };
 const ejemplo = modo => { const e = { revision: modo, construccion: modo }; const a = siguienteRevision([], "revision", e); const b = siguienteRevision([{ revision: a, emision: "revision" }], "revision", e); return `${a}, ${b}…`; };
 
-export default function AjustesDeDocumentos({ organizacion, disciplinas = [], onCambio, onCerrar }) {
+export default function AjustesDeDocumentos({ organizacion, disciplinas = [], espacio = null, proyectos = [], onCambio, onCerrar }) {
   const [esquema, setEsquema] = useState(esquemaDe(organizacion));
   const [tope, setTope] = useState(String(topeDe(organizacion)));
   const [nueva, setNueva] = useState({ codigo: "", nombre: "" });
@@ -75,6 +76,8 @@ export default function AjustesDeDocumentos({ organizacion, disciplinas = [], on
         En revisión: {ejemplo(esquema.revision)} · Para construcción: {ejemplo(esquema.construccion)} · Vale para lo que se suba desde ahora.
       </div>
       <Button variant="primary" size="sm" disabled={!cambioGeneral || ocupado} onClick={guardarGeneral}>Guardar</Button>
+
+      <EspacioDeDocumentos organizacion={organizacion} espacio={espacio} proyectos={proyectos} onCambio={onCambio} />
 
       <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, margin: "16px 0 6px" }}>DISCIPLINAS</div>
       <div style={{ border: `1px solid ${colors.border}`, borderRadius: 8, overflow: "hidden", marginBottom: 8 }}>

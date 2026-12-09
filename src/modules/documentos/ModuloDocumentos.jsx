@@ -4,9 +4,9 @@ import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
-import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga, sinNada, aprobacionesDe } from "./reglas";
+import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga, sinNada, aprobacionesDe, espacioDe, totalDeEspacio } from "./reglas";
 import { descargarArchivo } from "../../lib/archivos";
-import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, recibidosEnEspera, SIN_CDE } from "./datos";
+import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, recibidosEnEspera, cargarEspacio, SIN_CDE } from "./datos";
 import FichaDocumento, { EstadoDeRevision } from "./FichaDocumento";
 import FormularioRevision from "./FormularioRevision";
 
@@ -52,6 +52,8 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   const [panel, setPanel] = useState(null);
   const [comentados, setComentados] = useState({});
   const [enEspera, setEnEspera] = useState(0);
+  // Cuánto espacio ocupan los documentos de toda la empresa (null: no se sabe).
+  const [espacio, setEspacio] = useState(null);
   const [busca, setBusca] = useState("");
   const [estado, setEstado] = useState("");
 
@@ -83,6 +85,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
     setMiniaturas(minis);
     setComentados(cuenta);
     setEnEspera(esperan);
+    setEspacio(await cargarEspacio());
   }, [leadId]);
   useEffect(() => { setAbierto(null); setPanel(p => (p === "ajustes" ? p : null)); setAviso(""); cargar(); }, [cargar]);
 
@@ -91,6 +94,9 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   const verAnteriores = esDirector || puede("cde.anteriores");
   const puedeAprobar = esDirector || puede("cde.aprobar");
   const enPanel = !!panel && panel !== "ajustes";
+  // El cupo: avisa desde el 80 % y, lleno, no deja subir. Sin el dato, ni avisa ni frena.
+  const lugar = espacio && config.organizacion ? espacioDe(totalDeEspacio(espacio).bytes, config.organizacion.cupo_bytes) : null;
+  const lleno = lugar?.nivel === "lleno";
   const esquema = esquemaDe(config.organizacion);
   const topeMb = topeDe(config.organizacion);
   const elAbierto = documentos.find(d => d.id === abierto) || null;
@@ -133,11 +139,19 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
       {panel === "ajustes" && esDirector && (
         <Suspense fallback={null}>
           <AjustesDeDocumentos organizacion={config.organizacion} disciplinas={config.disciplinas}
-            onCambio={async () => setConfig(await cargarConfiguracion())} onCerrar={() => setPanel(null)} />
+            espacio={espacio} proyectos={todos}
+            onCambio={async () => { setConfig(await cargarConfiguracion()); setEspacio(await cargarEspacio()); }} onCerrar={() => setPanel(null)} />
         </Suspense>
       )}
 
       {aviso && <div role="status" style={{ fontSize: 12, color: colors.warning, marginBottom: 10, lineHeight: 1.5 }}>{aviso}</div>}
+
+      {lugar && lugar.nivel !== "bien" && (
+        <div className="aviso-de-espacio" role="status" style={{ fontSize: 12.5, color: lugar.nivel === "lleno" ? colors.danger : colors.warning, background: lugar.nivel === "lleno" ? colors.dangerSoft : colors.warningSoft,
+          borderRadius: 8, padding: "8px 11px", marginBottom: 10, lineHeight: 1.5 }}>
+          <b>{lugar.dice}.</b> {lleno ? "No se pueden subir más documentos hasta liberar espacio o subir el tope." : "Conviene liberar espacio o subir el tope."}{esDirector ? " Está en el engranaje, arriba." : " Avisale al Director."}
+        </div>
+      )}
 
       {!lead && (
         <div style={{ textAlign: "center", color: colors.muted, padding: "50px 16px", fontSize: 13, lineHeight: 1.6, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
@@ -148,7 +162,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
 
       {lead && elAbierto && (
         <FichaDocumento lead={lead} documento={elAbierto} documentos={documentos} disciplinas={config.disciplinas} aprobaciones={aprobaciones}
-          miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser} verAnteriores={verAnteriores} puedeAprobar={puedeAprobar}
+          miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser} verAnteriores={verAnteriores} puedeAprobar={puedeAprobar} mesesParaVieja={config.organizacion?.meses_para_archivar || 6}
           onVolver={() => setAbierto(null)} onCambio={cargar} />
       )}
 
@@ -199,7 +213,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                 <Button variant="outline" size="md" onClick={() => setPanel(enEspera ? "recibidos" : "accesos")} style={enEspera ? { borderColor: colors.warning, color: colors.warning } : undefined}>
                   <ExternalLink size={14} /> Externos{enEspera ? ` · ${enEspera} ${enEspera === 1 ? "recibido" : "recibidos"}` : ""}
                 </Button>
-                <Button variant="primary" size="md" onClick={() => setPanel("nuevo")}><Plus size={14} /> Subir</Button>
+                <Button variant="primary" size="md" disabled={lleno} title={lleno ? "El espacio está lleno" : undefined} onClick={() => setPanel("nuevo")}><Plus size={14} /> Subir</Button>
               </span>
             )}
           </div>

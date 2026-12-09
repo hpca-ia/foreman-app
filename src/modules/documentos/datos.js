@@ -21,7 +21,7 @@ export const SIN_CDE = "Faltan las tablas del CDE en esta base. Hay que correr l
 /** La organización —con su tope y cómo numera— y la lista de disciplinas. */
 export async function cargarConfiguracion() {
   const [o, d] = await Promise.all([
-    supabase.from("organizaciones").select("id,nombre,tope_archivo_mb,cupo_bytes,revisiones").order("id").limit(1),
+    supabase.from("organizaciones").select("*").order("id").limit(1),
     supabase.from("documento_disciplinas").select("id,codigo,nombre,orden,activa,cargos").order("orden"),
   ]);
   if (o.error || d.error) return { organizacion: null, disciplinas: [], sinTablas: falta(o.error || d.error), error: (o.error || d.error).message };
@@ -29,8 +29,15 @@ export async function cargarConfiguracion() {
 }
 
 /** Cómo numera la oficina y cuánto puede pesar un archivo. @returns null o el error */
-export async function guardarOrganizacion(id, { revisiones, tope_archivo_mb }) {
+export async function guardarOrganizacion(id, { revisiones, tope_archivo_mb, cupo_bytes, meses_para_archivar }) {
   const cambio = {};
+  // El cupo: null es «sin tope». undefined es «no se tocó».
+  if (cupo_bytes !== undefined) cambio.cupo_bytes = cupo_bytes;
+  if (meses_para_archivar != null) {
+    const meses = Math.round(Number(meses_para_archivar));
+    if (!(meses >= 1 && meses <= 120)) return "Los meses tienen que ser un número entre 1 y 120.";
+    cambio.meses_para_archivar = meses;
+  }
   if (revisiones) cambio.revisiones = esquemaDe({ revisiones });
   if (tope_archivo_mb != null) {
     const tope = Math.round(Number(tope_archivo_mb));
@@ -657,4 +664,15 @@ export async function avisarElEnvio(envioId) {
     const d = await r.json().catch(() => ({}));
     return { ok: r.ok && d.ok !== false, motivo: d.error || d.motivo || "" };
   } catch { return { ok: false, motivo: "No hay conexión." }; }
+}
+
+// ── El espacio (migración 509) ──
+
+/**
+ * Cuánto ocupan los documentos, por proyecto: [{ lead_id, bytes, viejas_bytes, viejas, recibidos_bytes }].
+ * Si la base todavía no tiene la función, devuelve null: sin el dato no se avisa ni se frena nada.
+ */
+export async function cargarEspacio() {
+  const { data, error } = await supabase.rpc("cde_espacio");
+  return error ? null : data || [];
 }

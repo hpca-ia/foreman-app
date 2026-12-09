@@ -205,10 +205,11 @@ export const claseDeArchivo = nombre => (CLASES.find(([re]) => re.test(texto(nom
  */
 export const seVe = revision => !!revision?.vista || ["pdf", "imagen"].includes(revision?.archivo?.tipo);
 
-/** «3,4 MB», «812 KB». */
+/** «2,5 GB», «3,4 MB», «812 KB». */
 export function pesoDice(bytes) {
   const n = Number(bytes) || 0;
   if (!n) return "";
+  if (n >= 1024 * MB) return `${(n / (1024 * MB)).toFixed(n >= 10 * 1024 * MB ? 0 : 1).replace(".", ",")} GB`;
   return n >= MB ? `${(n / MB).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 }
 
@@ -408,6 +409,56 @@ export function aprobacionesDe(revision) {
 
 /** Los pasos que esta persona puede dar desde un estado: aprobar, solo con su permiso. */
 export const pasosPara = (estado, puedeAprobar) => pasosDesde(estado).filter(p => p.a !== "aprobado" || puedeAprobar);
+
+// ── El espacio ──────────────────────────────────────────────────────────────
+//
+// Hernán, 9/12/2026: ver cuánto ocupa la empresa y cada proyecto, ponerle un
+// tope, avisar antes de llegar y no dejar subir al pasarlo. Y las versiones
+// viejas, «solo marcarlas». Los números los da la base (migración 509).
+
+export const GB = 1024 * MB;
+/** Desde qué parte del cupo se avisa. */
+export const AVISO_DESDE = 0.8;
+
+/**
+ * En qué está el espacio.
+ * @param usado  bytes
+ * @param cupo   bytes, o null/0 si no hay tope
+ * @returns { hayCupo, parte (0–1), nivel: "bien" | "aviso" | "lleno", dice }
+ */
+export function espacioDe(usado, cupo) {
+  const u = Math.max(0, Number(usado) || 0);
+  const c = Number(cupo) > 0 ? Number(cupo) : 0;
+  if (!c) return { hayCupo: false, parte: 0, nivel: "bien", dice: `${pesoDice(u) || "Nada"} en uso, sin tope` };
+  const parte = u / c;
+  const nivel = parte >= 1 ? "lleno" : parte >= AVISO_DESDE ? "aviso" : "bien";
+  const cuanto = `${pesoDice(u) || "0 KB"} de ${pesoDice(c)} (${Math.min(999, Math.floor(parte * 100))} %)`;
+  return { hayCupo: true, parte, nivel, dice: nivel === "lleno" ? `El espacio está lleno: ${cuanto}` : nivel === "aviso" ? `Queda poco espacio: ${cuanto}` : cuanto };
+}
+
+/** La suma de lo que devuelve cde_espacio(): { bytes, viejas_bytes, viejas, recibidos_bytes }. */
+export function totalDeEspacio(filas = []) {
+  const t = { bytes: 0, viejas_bytes: 0, viejas: 0, recibidos_bytes: 0 };
+  for (const f of Array.isArray(filas) ? filas : []) for (const k of Object.keys(t)) t[k] += Number(f?.[k]) || 0;
+  return t;
+}
+
+/** El cupo que escribió la persona, en GB, a bytes. "" o 0 = sin tope (null). Algo que no es un número = undefined. */
+export function cupoEnBytes(gb) {
+  const t = String(gb ?? "").trim().replace(",", ".");
+  if (!t) return null;
+  const n = Number(t);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return n === 0 ? null : Math.round(n * GB);
+}
+
+/** ¿Esta revisión es una versión vieja? Reemplazada o anulada hace más de tantos meses. */
+export function esVersionVieja(revision, meses = 6, ahora = new Date()) {
+  if (!revision?.reemplazada_at) return false;
+  const limite = new Date(ahora);
+  limite.setMonth(limite.getMonth() - (Number(meses) > 0 ? Number(meses) : 6));
+  return new Date(revision.reemplazada_at) < limite;
+}
 
 // ── Anular ──────────────────────────────────────────────────────────────────
 //
