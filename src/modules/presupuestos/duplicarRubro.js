@@ -38,7 +38,7 @@ export function copiaDelRubro(r, { presupuestoId, capitulo, orden }) {
     ...(String(r.etapa || "").trim() ? { etapa: r.etapa } : {}),
     // La copia de un rubro que se paga en efectivo también lo es, con su monto.
     ...(r.en_efectivo === true ? { en_efectivo: true } : {}),
-    ...(r.efectivo_monto != null && r.efectivo_monto !== "" && Number.isFinite(Number(r.efectivo_monto)) ? { efectivo_monto: Number(r.efectivo_monto) } : {}),
+    ...(r.efectivo_pct != null && r.efectivo_pct !== "" && Number.isFinite(Number(r.efectivo_pct)) ? { efectivo_pct: Number(r.efectivo_pct) } : {}),
   };
 }
 

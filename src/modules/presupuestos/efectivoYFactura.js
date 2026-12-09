@@ -30,12 +30,13 @@
 // porcentaje del capítulo se aplica sobre lo que queda: los demás rubros. Para
 // todo el capítulo se escribe 100.
 //
-// CADA RUBRO CON SU MONTO EN EFECTIVO (Hernán, 9/12/2026: «¿en dónde en cada
-// rubro pongo su monto en efectivo?», y que vuelva el IVA en cada rubro). Cada
-// rubro dice cuánto de él va en efectivo: lo que le toca del porcentaje de su
-// capítulo, o el monto que se le escriba (`presupuesto_items.efectivo_monto`,
-// migración 215). Un rubro con monto propio sale del reparto del porcentaje.
-// El IVA de cada rubro es el de lo que le queda con factura.
+// CADA RUBRO CON SU PORCENTAJE EN EFECTIVO (Hernán, 9/12/2026: «¿en dónde en
+// cada rubro pongo su monto en efectivo?», y después: «quiero poner en
+// porcentaje no en monto»). Cada rubro dice cuánto de él va en efectivo: lo
+// que le toca del porcentaje de su capítulo, o el porcentaje que se le
+// escriba sobre su propio total (`presupuesto_items.efectivo_pct`, migración
+// 215). Un rubro con porcentaje propio sale del reparto del capítulo. El IVA
+// de cada rubro es el de lo que le queda con factura.
 //
 // EL PORCENTAJE DEL CAPÍTULO MANDA: lo que va en efectivo de un capítulo es
 // lo mismo que antes —el porcentaje sobre lo que suman sus rubros, redondeado
@@ -90,29 +91,37 @@ export function conPorcentaje(capitulos = [], nombre, pct) {
 export const esEnEfectivo = rubro => rubro?.en_efectivo === true;
 
 /**
- * EL MONTO EN EFECTIVO QUE SE LE ESCRIBIÓ A UN RUBRO, o null si sigue el
- * porcentaje de su capítulo. Marcado entero, es su total. Un monto escrito no
- * puede pasar del total del rubro ni ser negativo.
+ * EL PORCENTAJE EN EFECTIVO QUE SE LE ESCRIBIÓ A UN RUBRO, de 0 a 100, o null
+ * si sigue el de su capítulo. Marcado entero, 100.
  */
-export function montoPropio(rubro) {
+export function pctPropio(rubro) {
   if (!rubro) return null;
-  const total = r2(rubro.total);
-  if (esEnEfectivo(rubro)) return total;
-  const m = rubro.efectivo_monto;
-  if (m == null || m === "" || !Number.isFinite(Number(m))) return null;
-  return r2(Math.min(Math.max(Number(m), Math.min(0, total)), Math.max(0, total)));
+  if (esEnEfectivo(rubro)) return 100;
+  const p = rubro.efectivo_pct;
+  if (p == null || p === "" || !Number.isFinite(Number(p))) return null;
+  return Math.min(100, Math.max(0, r2(p)));
 }
 
-/** Lo que se escribió en la casilla del rubro, como monto: acepta «1.234,56», «5.000», «1234.56» o «$ 1.234». Vacío, null. */
-export function leerMonto(texto) {
-  let t = String(texto ?? "").replace(/[$\s]/g, "");
+/** Lo que va en efectivo de un rubro con su propio porcentaje: ese porcentaje de su total. Null si sigue el de su capítulo. */
+export function montoPropio(rubro) {
+  const p = pctPropio(rubro);
+  if (p == null) return null;
+  const total = r2(rubro.total);
+  return p === 100 ? total : r2(total * p / 100);
+}
+
+/**
+ * Lo que se escribió en la casilla del rubro, como porcentaje: acepta la coma
+ * y el signo %, y lo deja entre 0 y 100. Vacío o algo que no es un número,
+ * null: el rubro sigue el porcentaje de su capítulo. 0 vale: ese rubro va
+ * todo con factura.
+ */
+export function leerPctDelRubro(texto) {
+  const t = String(texto ?? "").replace("%", "").replace(",", ".").trim();
   if (!t) return null;
-  // Con coma decimal (es-EC): los puntos son de miles. Sin coma, puntos que
-  // separan grupos de tres también son de miles: «5.000» son cinco mil.
-  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
-  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
-  const v = Number(t);
-  return Number.isFinite(v) ? r2(v) : null;
+  const p = Number(t);
+  if (!Number.isFinite(p)) return null;
+  return Math.min(100, Math.max(0, r2(p)));
 }
 
 // El mismo orden en todas partes: si dos rubros empatan en ser el más grande,
@@ -223,11 +232,11 @@ export function comoSePaga(fila) {
 /** Lo que se le agrega a la descripción de un rubro marcado, en el documento. */
 export const MARCA_EN_EFECTIVO = "(en efectivo)";
 
-/** Lo que dice la descripción de un rubro en el documento, según su monto propio: entero, una parte, o nada. */
+/** Lo que dice la descripción de un rubro en el documento, según su porcentaje propio: entero, una parte, o nada. */
 export function marcaDelRubro(rubro) {
   const m = montoPropio(rubro);
   if (!m) return "";
-  return m === r2(rubro.total) ? MARCA_EN_EFECTIVO : `(en efectivo: ${m.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
+  return m === r2(rubro.total) ? MARCA_EN_EFECTIVO : `(${tasa(pctPropio(rubro))} % en efectivo)`;
 }
 
 const tasa = v => n(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });

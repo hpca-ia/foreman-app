@@ -177,7 +177,7 @@ function Capitulo({ c, empresas }) {
                   {r.cantidad > 0 ? `${cant(r.cantidad)} ${r.unidad || ""} × $${plata(r.unitario)}` : "Sin cantidad todavía"}
                   {r.deQuien ? ` · de ${r.deQuien}` : ""}
                   {r.enEfectivo ? <span className="rubro-en-efectivo" style={{ color: colors.ink, fontWeight: 600 }}> · en efectivo</span>
-                    : Number(r.efectivoMonto) > 0 ? <span className="rubro-en-efectivo" style={{ color: colors.ink, fontWeight: 600 }}> · ${plata(r.efectivoMonto)} en efectivo</span> : null}
+                    : Number(r.efectivoPct) > 0 ? <span className="rubro-en-efectivo" style={{ color: colors.ink, fontWeight: 600 }}> · {String(Number(r.efectivoPct)).replace(".", ",")} % en efectivo</span> : null}
                 </div>
               )}
             </div>

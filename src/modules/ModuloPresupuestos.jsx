@@ -52,7 +52,7 @@ import ResultadosBase from "./presupuestos/ResultadosBase";
 import { puntaje } from "../lib/buscarRubros";
 import { lineasHonorarios, totalesPresupuesto, etiquetaHonorario } from "./presupuestos/honorarios";
 import { ivaPorRubro, ivaEnRubros } from "./presupuestos/ivaPorRubro";
-import { pctEfectivo, parteEnEfectivo, conPorcentaje, renglonesDePago, porcentajeDice, esEnEfectivo, comoSePaga, montoPropio, leerMonto, NOTA_REFERENCIAL } from "./presupuestos/efectivoYFactura";
+import { pctEfectivo, parteEnEfectivo, conPorcentaje, renglonesDePago, porcentajeDice, esEnEfectivo, comoSePaga, pctPropio, leerPctDelRubro, NOTA_REFERENCIAL } from "./presupuestos/efectivoYFactura";
 import { guardarEleccion } from "./presupuestos/datosExportacion";
 import { CONTRATO, textoDeNova } from "../lib/modelos";
 import { subtotalesPorEtapa, etapasUsadas, tieneEtapas, SIN_ETAPA,
@@ -1764,29 +1764,23 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    * aplicarse sobre los demás. Cambia el IVA: se rehacen los totales.
    */
   async function ponerRubroEnEfectivo(id, si) {
-    // Entero o nada: un monto escrito antes deja de valer.
-    const conMonto = itemsRef.current.find(i => i.id === id)?.efectivo_monto != null;
-    await guardarEfectivoDelRubro(id, { en_efectivo: !!si, ...(conMonto ? { efectivo_monto: null } : {}) });
+    // Entero o nada: un porcentaje escrito antes deja de valer.
+    const conPct = itemsRef.current.find(i => i.id === id)?.efectivo_pct != null;
+    await guardarEfectivoDelRubro(id, { en_efectivo: !!si, ...(conPct ? { efectivo_pct: null } : {}) });
   }
 
   /**
-   * EL MONTO EN EFECTIVO DE UN RUBRO, escrito en su casilla (Hernán, 9/12/2026:
-   * «¿en dónde en cada rubro pongo su monto en efectivo?»). Con un monto, el
-   * rubro sale del reparto del porcentaje de su capítulo; vacía, vuelve a él.
-   * Lo que la casilla muestra cuando sigue el porcentaje no es del rubro: si
-   * no se cambió, no se guarda nada.
+   * EL PORCENTAJE EN EFECTIVO DE UN RUBRO, escrito en su casilla (Hernán,
+   * 9/12/2026: «quiero poner en porcentaje no en monto»). Con un porcentaje,
+   * el rubro sale del reparto del de su capítulo y lleva el suyo sobre su
+   * total; vacía, vuelve al del capítulo. El del capítulo se ve en gris, sin
+   * ser del rubro: si la casilla queda vacía, no se guarda nada.
    */
-  async function ponerMontoEnEfectivo(item, texto, mostrado) {
-    const v = leerMonto(texto);
-    const propio = montoPropio(item);
-    if (v === null) {
-      if (propio == null) return;
-      return guardarEfectivoDelRubro(item.id, { efectivo_monto: null, ...(esEnEfectivo(item) ? { en_efectivo: false } : {}) });
-    }
-    const total = Math.round((Number(item.total) || 0) * 100) / 100;
-    const monto = Math.min(Math.max(v, Math.min(0, total)), Math.max(0, total));
-    if (propio == null ? monto === mostrado : monto === propio) return;
-    await guardarEfectivoDelRubro(item.id, { efectivo_monto: monto, ...(esEnEfectivo(item) ? { en_efectivo: false } : {}) });
+  async function ponerPctEnEfectivo(item, texto) {
+    const v = leerPctDelRubro(texto);
+    const propio = pctPropio(item);
+    if (v === propio) return;
+    await guardarEfectivoDelRubro(item.id, { efectivo_pct: v, ...(esEnEfectivo(item) ? { en_efectivo: false } : {}) });
   }
 
   async function guardarEfectivoDelRubro(id, cambios) {
@@ -1799,7 +1793,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     if (error) {
       itemsRef.current = antes; setItems(antes);
       alert(/column|schema cache/i.test(error.message)
-        ? `Para ${"efectivo_monto" in cambios ? "poner el monto en efectivo de un rubro" : "marcar un rubro en efectivo"} falta correr en Supabase la migración ${"efectivo_monto" in cambios ? "215 (monto en efectivo del rubro)" : "214 (rubros en efectivo)"}.`
+        ? `Para ${"efectivo_pct" in cambios ? "poner el porcentaje en efectivo de un rubro" : "marcar un rubro en efectivo"} falta correr en Supabase la migración ${"efectivo_pct" in cambios ? "215 (porcentaje en efectivo del rubro)" : "214 (rubros en efectivo)"}.`
         : "No se pudo cambiar: " + error.message);
       return;
     }
@@ -3660,25 +3654,30 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                           </td>
                           <td style={{padding:"5px 8px",fontWeight:600,color:"var(--ink)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(item.total)}</td>
                           {colEf&&(()=>{
-                            // EL MONTO EN EFECTIVO DEL RUBRO. En gris, lo que le toca
-                            // del porcentaje de su capítulo; en verde, lo que se le
-                            // escribió (o entero, con «✓ en efectivo»). Se borra y
-                            // vuelve al porcentaje.
-                            const ef=Math.round((Number(pago.de(item))||0)*100)/100, propio=montoPropio(item);
+                            // EL PORCENTAJE EN EFECTIVO DEL RUBRO (Hernán, 9/12/2026:
+                            // «quiero poner en porcentaje no en monto»). En gris, el
+                            // del capítulo; en verde, el que se le escribió (100 si
+                            // va entero, con «✓ en efectivo»). Se borra y vuelve al
+                            // del capítulo. Debajo, lo que da en plata.
+                            const ef=Math.round((Number(pago.de(item))||0)*100)/100, propio=pctPropio(item), delCap=pctEfectivo(cap);
                             return(
-                              <td className="efectivo-del-rubro" style={{padding:"5px 8px"}}>
-                                <input key={`ef-${item.id}-${ef}-${propio??"pct"}`} type="text" inputMode="decimal"
-                                  className="num-limpio" defaultValue={ef||propio!=null?fmt(ef):""} placeholder="—"
-                                  aria-label={`En efectivo: ${item.descripcion||"rubro"}`}
-                                  disabled={!puedeEditar||bloqueado}
-                                  title={propio!=null
-                                    ?"Monto en efectivo de este rubro, escrito a mano. Borralo para que siga el porcentaje del capítulo."
-                                    :ef?"Lo que le toca del porcentaje en efectivo del capítulo. Escribí otro monto para este rubro.":"Escribí cuánto de este rubro se paga en efectivo, sin IVA."}
-                                  onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}
-                                  onBlur={e=>ponerMontoEnEfectivo(item,e.target.value,ef)}
-                                  style={{width:"100%",boxSizing:"border-box",background:propio!=null?"var(--success-soft)":"var(--bg)",
-                                    border:`1px solid ${propio!=null?"var(--success)":"var(--border)"}`,borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right",
-                                    color:propio!=null?"var(--ink)":"var(--muted)",fontWeight:propio!=null?600:400,fontFamily:"var(--font)"}}/>
+                              <td className="efectivo-del-rubro" style={{padding:"5px 8px",textAlign:"right"}}>
+                                <span style={{display:"inline-flex",alignItems:"center",gap:3}}>
+                                  <input key={`ef-${item.id}-${propio??"cap"}-${delCap}`} type="text" inputMode="decimal"
+                                    className="num-limpio" defaultValue={propio!=null?porcentajeDice(propio).replace(" %",""):""} placeholder={delCap>0?porcentajeDice(delCap).replace(" %",""):"0"}
+                                    aria-label={`Porcentaje en efectivo: ${item.descripcion||"rubro"}`}
+                                    disabled={!puedeEditar||bloqueado}
+                                    title={propio!=null
+                                      ?"Porcentaje en efectivo de este rubro, escrito a mano. Borralo para que siga el del capítulo."
+                                      :delCap>0?"Sigue el porcentaje en efectivo del capítulo. Escribí otro para este rubro.":"Escribí qué porcentaje de este rubro se paga en efectivo, sin IVA."}
+                                    onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}
+                                    onBlur={e=>ponerPctEnEfectivo(item,e.target.value)}
+                                    style={{width:52,boxSizing:"border-box",background:propio!=null?"var(--success-soft)":"var(--bg)",
+                                      border:`1px solid ${propio!=null?"var(--success)":"var(--border)"}`,borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right",
+                                      color:propio!=null?"var(--ink)":"var(--muted)",fontWeight:propio!=null?600:400,fontFamily:"var(--font)"}}/>
+                                  <span style={{fontSize:11,color:"var(--muted)"}}>%</span>
+                                </span>
+                                <div className="efectivo-del-rubro-monto" style={{fontSize:10.5,color:ef?"var(--ink-soft)":"var(--muted)",marginTop:2,whiteSpace:"nowrap"}}>{ef?`$${fmt(ef)}`:"—"}</div>
                               </td>
                             );
                           })()}

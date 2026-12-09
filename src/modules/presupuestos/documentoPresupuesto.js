@@ -33,7 +33,7 @@ import { medible } from "../../lib/textoDelPdf.js";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios";
 import { ivaPorRubro } from "./ivaPorRubro.js";
 import { opcionalesDelDocumento } from "./opcionales.js";
-import { parteEnEfectivo, renglonesDePago, porcentajeDice, cuadroDePago, marcaDelRubro, montoPropio, esEnEfectivo, NOTA_REFERENCIAL } from "./efectivoYFactura.js";
+import { parteEnEfectivo, renglonesDePago, porcentajeDice, cuadroDePago, marcaDelRubro, montoPropio, pctPropio, NOTA_REFERENCIAL } from "./efectivoYFactura.js";
 import { subtotalesPorEtapa, tieneEtapas, SIN_ETAPA } from "./etapas";
 import { etiquetaUnidad } from "../../lib/unidades";
 import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
@@ -117,7 +117,7 @@ export const TITULO_DE_PAGO = "FORMA DE PAGO POR CAPÍTULO";
 
 // AL QUE COTIZA NO SE LE CUENTA CÓMO PAGA EL CLIENTE: en ese formato los
 // rubros salen sin la marca de «en efectivo».
-const sinMarcaDePago = caps => caps.map(c => ({ ...c, rubros: c.rubros.map(({ en_efectivo, efectivo_monto, ...r }) => r) }));
+const sinMarcaDePago = caps => caps.map(c => ({ ...c, rubros: c.rubros.map(({ en_efectivo, efectivo_pct, ...r }) => r) }));
 
 const fechaLarga = () => new Date().toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" });
 const contacto = e => [e?.ciudad, e?.telefono, e?.email, e?.web].filter(Boolean);
@@ -127,8 +127,8 @@ const lugarYFecha = e => `${e?.ciudad ? e.ciudad.split(",")[0] + ", " : ""}${fec
 /** Las filas de la tabla principal según el formato: [celdas], y cuáles son de capítulo. */
 // La nota de un rubro va con su descripción, no en una columna aparte: es una
 // advertencia sobre ese rubro y tiene que leerse pegada a él.
-// Y el rubro que tiene su propio monto en efectivo lo dice al lado de su
-// nombre: entero, o cuánto. Con la columna «En efectivo» no hace falta.
+// Y el rubro que tiene su propio porcentaje en efectivo lo dice al lado de su
+// nombre: entero, o qué porcentaje. Con la columna «En efectivo» no hace falta.
 const conNota = (r, incluir, marca = "⚠", conMarca = true) => {
   const delPago = conMarca ? marcaDelRubro(r) : "";
   const descripcion = delPago ? `${r.descripcion} ${delPago}` : r.descripcion;
@@ -1175,12 +1175,13 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
         return;
       }
       const r = ren.r;
-      // Los rubros con su propio monto en efectivo: entero va con su celda (si
-      // cambia la cantidad, lo sigue); una parte, con su número.
+      // Los rubros con su propio porcentaje en efectivo: con una fórmula sobre
+      // su celda, para que lo siga si cambia la cantidad.
       const propio = r.noCotiza ? null : montoPropio(r);
+      const deSuPct = propio == null ? null : pctPropio(r) === 100 ? `F${fila}` : `ROUND(F${fila}*${pctPropio(r)}/100,2)`;
       if (propio != null) {
         const suyo = celdasEnEfectivo.get(c.nombre) || { valores: [], totales: [] };
-        suyo.valores.push(esEnEfectivo(r) ? `F${fila}` : String(propio));
+        suyo.valores.push(deSuPct);
         suyo.totales.push(`F${fila}`);
         celdasEnEfectivo.set(c.nombre, suyo);
       }
@@ -1194,7 +1195,7 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
           // renglón y su total con IVA: fórmulas, para que sigan cuadrando si
           // alguien cambia una cantidad en el Excel. El IVA va sobre lo que no
           // está en efectivo.
-          ...(conEf ? [esEnEfectivo(r) ? { formula: `F${fila}`, result: ivaRubros.de(r).efectivo } : ivaRubros.de(r).efectivo] : []),
+          ...(conEf ? [deSuPct ? { formula: deSuPct, result: ivaRubros.de(r).efectivo } : ivaRubros.de(r).efectivo] : []),
           ...(ivaRubros ? [
             { formula: conEf ? `(F${fila}-G${fila})*${ivaRubros.tasa}/100` : `F${fila}*${ivaRubros.tasa}/100`, result: ivaRubros.de(r).iva },
             { formula: `F${fila}+${letraIva}${fila}`, result: ivaRubros.de(r).conIva }] : [])];
@@ -1304,11 +1305,14 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
   // con IVA, y al fijo se le suma el suyo.
   // Con una parte en efectivo, el subtotal con IVA no es el costo directo
   // más su IVA (lo en efectivo no lo lleva): el honorario se calcula sobre el
-  // costo directo, la columna F, y se le suma su IVA.
-  const baseDelHonorario = V.adentro && conEf && celdasSubtotal.length
-    ? `(${celdasSubtotal.join("+")})*(1+${tot.iva_pct}/100)` : sub;
+  // costo directo, la columna F, redondeado a centavos como en la pantalla,
+  // y se le suma su IVA.
+  const conEfAdentro = V.adentro && conEf && celdasSubtotal.length;
+  const honorarioEnPct = h => (conEfAdentro
+    ? `ROUND((${celdasSubtotal.join("+")})*${Number(h.valor) || 0}/100,2)*(1+${tot.iva_pct}/100)`
+    : `${sub}*${Number(h.valor) || 0}/100`);
   const hon = cotizar ? [] : V.tot.honorarios.map(h => lineaTotal(etiquetaHonorario(h),
-    h.tipo === "monto" ? `${Number(h.valor) || 0}${V.adentro ? `*(1+${tot.iva_pct}/100)` : ""}` : `${baseDelHonorario}*${Number(h.valor) || 0}/100`, h.monto));
+    h.tipo === "monto" ? `${Number(h.valor) || 0}${V.adentro ? `*(1+${tot.iva_pct}/100)` : ""}` : honorarioEnPct(h), h.monto));
   const baseIva = hon.length ? `(${[sub, ...hon].join("+")})` : sub;
   // La celda del total en efectivo: su fórmula se termina de escribir más
   // abajo, cuando ya existe el cuadro por capítulo que ella suma.
@@ -1319,7 +1323,9 @@ export async function excelPresupuesto({ presupuesto, capitulos, items, formato 
     // cuadro de abajo).
     const celdaEfectivo = `${letraT}${fila + 1}`;
     const de = Object.fromEntries(renglonesDePago(tot, { ivaAdentro: true }).map(r => [r.k, r]));
-    const totalF = lineaTotal(de.totalFactura.etiqueta, `${baseIva}-${celdaEfectivo}`, de.totalFactura.monto);
+    // Redondeado a centavos, como en la pantalla: el IVA de cada rubro va sin
+    // redondear y el total no puede bailar un centavo.
+    const totalF = lineaTotal(de.totalFactura.etiqueta, `ROUND(${baseIva}-${celdaEfectivo},2)`, de.totalFactura.monto);
     const efectivo = lineaTotal(de.efectivo.etiqueta, "0", de.efectivo.monto);
     celdaDelEfectivo = efectivo;
     lineaTotal(de.total.etiqueta, `${totalF}+${efectivo}`, de.total.monto, { fuerte: true });

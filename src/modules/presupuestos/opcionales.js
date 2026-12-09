@@ -122,7 +122,7 @@ export function valorDeOpcionales(items = [], capitulos = [], presupuesto = {}, 
  */
 export function opcionalesDelDocumento(opcionales, presupuesto = {}, { conIva = true, ivaEnRubros = false, conPrecio = true, desde = 0 } = {}) {
   // Un opcional no suma, así que tampoco lleva parte en efectivo: sale sin esa marca.
-  const items = (opcionales?.items || []).map(({ en_efectivo, efectivo_monto, ...i }) => i);
+  const items = (opcionales?.items || []).map(({ en_efectivo, efectivo_pct, ...i }) => i);
   if (!items.length) return null;
   const capitulos = (opcionales.capitulos || []).map(c => ({ ...c, opcional: true }));
   const caps = estructura({ capitulos, items, desde });

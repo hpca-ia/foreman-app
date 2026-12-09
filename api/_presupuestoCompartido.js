@@ -51,7 +51,7 @@ export function fotoParaMandar(f) {
         deQuien: limpio(r?.deQuien) || null,
         ...(limpio(r?.subcapitulo) ? { subcapitulo: limpio(r.subcapitulo) } : {}),
         ...(r?.enEfectivo === true ? { enEfectivo: true } : {}),
-        ...(r?.enEfectivo !== true && r?.efectivoMonto != null && Number.isFinite(Number(r.efectivoMonto)) ? { efectivoMonto: num(r.efectivoMonto) } : {}),
+        ...(r?.enEfectivo !== true && r?.efectivoPct != null && Number.isFinite(Number(r.efectivoPct)) ? { efectivoPct: Math.min(100, Math.max(0, num(r.efectivoPct))) } : {}),
       })),
       comparativa: c?.comparativa && Array.isArray(c.comparativa.filas) ? {
         empresas: lista(c.comparativa.empresas).map(e => ({ id: e?.id ?? null, total: num(e?.total), faltan: num(e?.faltan), estimado: !!e?.estimado, elegidas: num(e?.elegidas) })),
