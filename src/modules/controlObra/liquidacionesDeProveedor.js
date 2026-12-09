@@ -39,6 +39,48 @@ export async function cargarLiquidaciones(obraId) {
   return { liquidaciones: (data || []).map(q => ({ ...q, lineas: porLiquidacion.get(String(q.id)) || [] })), sinTabla: false };
 }
 
+// ── LA COTIZACIÓN DEL PROVEEDOR, PARA COMPARAR ────────────────────────────
+// Lo que el proveedor cotizó y no trae en su liquidación no se ejecutó. Qué
+// cotizó se sabe de dos maneras: el presupuesto que se armó eligiendo de la
+// comparativa lo tiene anotado en cada rubro; y si no, está el archivo de la
+// cotización, guardado con el presupuesto, que se vuelve a leer.
+
+/** Las cotizaciones guardadas con el presupuesto de la obra. @returns [{ id, nombre, ruta }] */
+export async function cotizacionesGuardadas(presupuestoId) {
+  if (!presupuestoId) return [];
+  const { data, error } = await supabase.from("presupuesto_archivos")
+    .select("id, nombre, ruta, tipo, soltado_at, created_at").eq("presupuesto_id", presupuestoId).order("created_at", { ascending: false });
+  if (error) return [];
+  return (data || []).filter(a => a.tipo === "cotizacion" && a.ruta && !a.soltado_at).map(a => ({ id: a.id, nombre: a.nombre || "cotización", ruta: a.ruta }));
+}
+
+/** El archivo de una cotización guardada, para volver a leerlo. @returns { file } o { error } */
+export async function bajarCotizacion(archivo) {
+  const { data, error } = await supabase.storage.from(BUCKET).download(archivo.ruta);
+  if (error || !data) return { error: `No se pudo abrir «${archivo.nombre}»: ${error?.message || "el archivo no está"}` };
+  return { file: new File([data], archivo.nombre || "cotizacion", { type: data.type || "" }) };
+}
+
+/**
+ * Qué proveedor cotizó cada rubro, cuando el presupuesto lo tiene anotado
+ * (los rubros elegidos de la comparativa de cotizaciones).
+ *
+ * @returns { [rubro.id]: proveedor }
+ */
+export async function quienCotizo(rubros = []) {
+  const porItem = new Map(rubros.filter(r => r?.presupuesto_item_id != null).map(r => [String(r.presupuesto_item_id), r.id]));
+  if (!porItem.size) return {};
+  const { data, error } = await supabase.from("presupuesto_items")
+    .select("id, cotizacion_proveedor").in("id", [...porItem.keys()]);
+  if (error) return {};
+  const out = {};
+  for (const i of data || []) {
+    const nombre = String(i.cotizacion_proveedor || "").trim();
+    if (nombre && porItem.has(String(i.id))) out[String(porItem.get(String(i.id)))] = nombre;
+  }
+  return out;
+}
+
 /** El enlace para abrir el papel de cada liquidación. @returns { [id]: url } */
 export const papelesDe = (liquidaciones = []) => enlacesFirmados(
   liquidaciones.filter(q => q?.archivo_path).map(q => ({ id: q.id, storage_path: q.archivo_path })), BUCKET);
@@ -116,6 +158,8 @@ export async function guardarLiquidacion({ obra, proveedor, titulo, archivo, fec
       clave: k, obra_rubro_id: l.destino?.rubroId ?? null, clase: l.clase,
       estado: l.clase === IGUAL ? APLICADA : POR_DECIDIR,
       pct: l.clase === IGUAL ? null : pctEscrito(l.pct),
+      // Lo que no vino en la liquidación y quedó en cero lleva su marca.
+      nota: l.nota || null,
       ejecutado_antes: antes, se_suma: !!(k && seSuma[k] && antes != null),
     };
   });

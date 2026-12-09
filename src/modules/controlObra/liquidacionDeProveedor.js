@@ -40,6 +40,7 @@ import { precioDelContrato, claseDePartida, rubroDeLaPartida } from "./clasesDeP
 import { partidaDeCadaRubro } from "./medidosDelControl.js";
 import { ordenCuenta } from "./cuentaOrdenCambio.js";
 import { claveDe, seMide } from "./liquidacion.js";
+import { unidadCompatible } from "./emparejarRubros.js";
 
 const n = v => Number(v) || 0;
 const c2 = v => Math.round(n(v) * 100) / 100;
@@ -173,10 +174,11 @@ export function destinosDe({ matriz, rubros = [], ordenes = [], lineasDeOrdenes 
     if (claseDePartida(linea) === "nuevo") delBloque.set(`o${orden.id}-${linea.id}`, porId.get(String(rubroId)));
   }
   const filas = [
-    ...(matriz?.capitulos || []).flatMap(c => c.filas.map(f => ({ f, deOrden: false }))),
-    ...(matriz?.bloques || []).flatMap(b => b.filas.map(f => ({ f, deOrden: true }))),
+    ...(matriz?.capitulos || []).flatMap(c => c.filas.map(f => ({ f, deOrden: false, capitulo: c.nombre || "" }))),
+    ...(matriz?.bloques || []).flatMap(b => b.filas.map(f => ({ f, deOrden: true,
+      capitulo: [b.orden?.codigo, b.orden?.titulo].filter(Boolean).join(" · ") }))),
   ].filter(x => seMide(x.f));
-  const destinos = filas.map(({ f, deOrden }) => {
+  const destinos = filas.map(({ f, deOrden, capitulo }) => {
     const clave = claveDe(f);
     const r = deOrden ? delBloque.get(clave) || null : porId.get(clave) || null;
     if (r) claveDelRubro[String(r.id)] = clave;
@@ -184,7 +186,7 @@ export function destinosDe({ matriz, rubros = [], ordenes = [], lineasDeOrdenes 
       clave, numero: f.numero || "", descripcion: f.descripcion || "", unidad: f.unidad || "",
       cantidad: c4(f.vigente.cantidad), precio: n(f.precio),
       costo: n(r?.costo_unitario) > 0 ? n(r.costo_unitario) : null,
-      rubroId: r?.id ?? null, deOrden,
+      rubroId: r?.id ?? null, deOrden, capitulo,
     };
   });
   const claves = new Set(destinos.map(d => d.clave));
@@ -221,6 +223,88 @@ export function clasificar(lineas = [], destinos = []) {
       textoDistinto: !mismoTexto(l.descripcion, d.descripcion),
     };
   });
+}
+
+// LO QUE EL PROVEEDOR COTIZÓ Y NO LIQUIDÓ, NO SE EJECUTÓ (Hernán, 8/12/2026).
+//
+// «Hay rubros que entraron a presupuesto desde una cotización del proveedor;
+// en este caso hay rubros que no se ejecutaron, que deberían estar en 0 si
+// comparás también con la cotización. En esta liquidación no se borran rubros
+// no ejecutados.» Un rubro que nadie midió se liquida por lo vigente: los que
+// el proveedor cotizó y no trae en su liquidación se seguían cobrando enteros.
+//
+// La liquidación sola no alcanza para saber cuáles son: un rubro que no viene
+// puede no haberse hecho, o puede ser de otro proveedor. Lo dice la cotización
+// de ese proveedor —lo que cotizó y no liquidó— o lo marca quien revisa. Cada
+// uno queda guardado como un renglón más de la liquidación, igual al
+// presupuesto y con cantidad cero: así anularla le devuelve al rubro lo que
+// tenía, como a cualquier otro.
+export const SIN_EJECUTAR = "sin_ejecutar";
+export const esSinEjecutar = l => l?.clase === IGUAL && l?.nota === SIN_EJECUTAR;
+
+/** Los renglones del presupuesto contra los que no va ningún renglón del papel. */
+export function noVienen(clasificadas = [], destinos = []) {
+  const usadas = new Set(clasificadas.filter(l => l.clave != null && l.clase !== NUEVO).map(l => String(l.clave)));
+  return destinos.filter(d => !usadas.has(String(d.clave)));
+}
+
+/**
+ * Los renglones del presupuesto que trae la cotización del proveedor, según
+ * los rubros que NOVA le encontró a cada renglón al leerla.
+ *
+ * @param items          lo leído de la cotización: { rubro_id } o { rubros: [id] }
+ * @param claveDelRubro  { [rubro.id]: clave } (destinosDe)
+ * @returns Set de claves
+ */
+export function clavesDeLaCotizacion(items = [], claveDelRubro = {}) {
+  const out = new Set();
+  for (const it of items || []) {
+    const ids = Array.isArray(it?.rubros) && it.rubros.length ? it.rubros : [it?.rubro_id];
+    for (const id of ids) {
+      const clave = id != null ? claveDelRubro[String(id)] : null;
+      if (clave != null) out.add(String(clave));
+    }
+  }
+  return out;
+}
+
+/**
+ * Los renglones con que se guarda lo que no se ejecutó.
+ *
+ * @param marcados  { [clave]: true }
+ * @param faltan    los que no vienen en la liquidación (noVienen)
+ */
+export function renglonesSinEjecutar(marcados = {}, faltan = []) {
+  return faltan.filter(d => marcados[String(d.clave)]).map(d => ({
+    descripcion: d.descripcion, unidad: d.unidad, cantidad: 0, costo: d.costo ?? 0, monto: 0,
+    clave: String(d.clave), destino: d, clase: IGUAL, nota: SIN_EJECUTAR, sinCosto: d.costo == null, textoDistinto: false,
+  }));
+}
+
+/**
+ * El rubro del presupuesto que tiene el mismo precio que un renglón sin
+ * emparejar, si es uno solo y todavía nadie va contra él: una pista para quien
+ * revisa, no un emparejamiento. «Desmontaje de tomacorrientes» y «desmontar
+ * tomas de corriente» no comparten una palabra, pero cuestan lo mismo.
+ */
+export function delMismoPrecio(linea, destinos = [], clasificadas = []) {
+  if (!linea || linea.clase !== NUEVO || !(n(linea.costo) > 0)) return null;
+  const usadas = new Set(clasificadas.filter(l => l.clave != null && l.clase !== NUEVO).map(l => String(l.clave)));
+  const son = destinos.filter(d => !usadas.has(String(d.clave)) && unidadCompatible(linea.unidad, d.unidad)
+    && mismoPrecio({ costo: linea.costo, cantidad: linea.cantidad }, d.costo) === true);
+  return son.length === 1 ? son[0] : null;
+}
+
+/** Los rubros que una liquidación dejó en cero por no venir en ella. @returns { [clave]: proveedor } */
+export function rubrosSinEjecutar(liquidaciones = []) {
+  const out = {};
+  for (const q of liquidaciones) {
+    if (q.anulada) continue;
+    for (const l of q.lineas || []) {
+      if (esSinEjecutar(l) && l.estado === APLICADA && l.clave != null) out[String(l.clave)] = q.proveedor || "el proveedor";
+    }
+  }
+  return out;
 }
 
 /**
@@ -355,8 +439,10 @@ export function resumenDe(liquidacion) {
   const l = liquidacion?.lineas || [];
   const cuenta = f => l.filter(f).length;
   return {
-    renglones: l.length,
-    aplicadas: cuenta(x => x.clase === IGUAL && x.estado === APLICADA),
+    // Los del papel; los rubros que quedaron en cero por no venir se cuentan aparte.
+    renglones: cuenta(x => !esSinEjecutar(x)),
+    aplicadas: cuenta(x => x.clase === IGUAL && x.estado === APLICADA && !esSinEjecutar(x)),
+    sinEjecutar: cuenta(x => esSinEjecutar(x) && x.estado === APLICADA),
     porDecidir: cuenta(x => x.estado === POR_DECIDIR),
     seCobran: cuenta(x => x.estado === SE_COBRA),
     anuladas: cuenta(x => x.estado === ANULADA),

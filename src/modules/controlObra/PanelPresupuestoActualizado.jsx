@@ -13,7 +13,7 @@ import { cargarEjecutado, anotarEjecutado, guardarModalidad } from "./ejecutado.
 import DiferenciasDeCantidad from "./DiferenciasDeCantidad";
 import SubirLiquidacionDeProveedor from "./SubirLiquidacionDeProveedor";
 import {
-  POR_DECIDIR, SE_COBRA, ANULADA, OTRO_PRECIO, destinosDe, rubrosDeLasLiquidaciones, sumaDeNuevos, rubrosEnDiscusion, rubrosCambiados, resumenDe,
+  POR_DECIDIR, SE_COBRA, ANULADA, OTRO_PRECIO, destinosDe, rubrosDeLasLiquidaciones, sumaDeNuevos, rubrosEnDiscusion, rubrosCambiados, rubrosSinEjecutar, resumenDe,
 } from "./liquidacionDeProveedor.js";
 import {
   cargarLiquidaciones, papelesDe, decidirRenglon, guardarPctDelRenglon, guardarPctDeLaLiquidacion, anularLiquidacion,
@@ -179,6 +179,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   const nuevosDeProveedor = useMemo(() => rubrosDeLasLiquidaciones(liquidaciones), [liquidaciones]);
   const sumaNuevos = useMemo(() => sumaDeNuevos(nuevosDeProveedor), [nuevosDeProveedor]);
   const enDiscusion = useMemo(() => rubrosEnDiscusion(liquidaciones), [liquidaciones]);
+  // Los que una liquidación dejó en cero porque el proveedor no los trae.
+  const noVinieron = useMemo(() => rubrosSinEjecutar(liquidaciones), [liquidaciones]);
   // Los del contrato que se cambiaron por un rubro nuevo: dejan de cobrarse acá.
   const cambiados = useMemo(() => rubrosCambiados(liquidaciones), [liquidaciones]);
   // LA LIQUIDACIÓN: lo vigente con lo ejecutado, más lo nuevo de los
@@ -233,6 +235,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
     papelesDe([q]).then(m => setPapeles(x => ({ ...x, ...(m || {}) })), () => {});
     const r = resumenDe(q);
     setAvisoLiq({ error: !!aviso, texto: aviso || `Liquidación aplicada: ${r.aplicadas} ${r.aplicadas === 1 ? "renglón actualizó" : "renglones actualizaron"} lo ejecutado`
+      + (r.sinEjecutar ? `, ${r.sinEjecutar} ${r.sinEjecutar === 1 ? "rubro que no vino quedó" : "rubros que no vinieron quedaron"} en 0` : "")
       + (r.porDecidir ? ` y ${r.porDecidir} ${r.porDecidir === 1 ? "entró como rubro nuevo" : "entraron como rubros nuevos"}, por decidir: ${r.porDecidir === 1 ? "está" : "están"} en otro color, al final de la matriz.` : ".") });
   }
 
@@ -867,6 +870,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                     <>
                       <span>
                         {r.renglones} renglones · {r.aplicadas} {r.aplicadas === 1 ? "actualizó" : "actualizaron"} lo ejecutado
+                        {r.sinEjecutar > 0 && <> · {r.sinEjecutar} {r.sinEjecutar === 1 ? "rubro en 0 por no venir" : "rubros en 0 por no venir"}</>}
                         {r.porDecidir > 0 && <> · <strong style={{ color: AMBAR }}>{r.porDecidir} por decidir</strong></>}
                         {r.seCobran > 0 && <> · {r.seCobran} {r.seCobran === 1 ? "se cobra" : "se cobran"}</>}
                         {r.anuladas > 0 && <> · {r.anuladas} {r.anuladas === 1 ? "anulado" : "anulados"}</>}
@@ -999,6 +1003,11 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                   <td style={{ ...td, color: colors.muted, whiteSpace: "nowrap" }}>{r.numero}</td>
                   <td style={{ ...td, color: colors.ink, minWidth: 220 }}>
                     {r.descripcion}
+                    {noVinieron[clave] && Number(ejecutado[clave]) === 0 && (
+                      <div className="no-vino" style={{ fontSize: 10, color: colors.muted, fontWeight: 600 }}>
+                        no vino en la liquidación de {noVinieron[clave]}: 0 ejecutado.
+                      </div>
+                    )}
                     {cambiados[clave] && (
                       <div className="lo-reemplaza" style={{ fontSize: 10, color: VERDE, fontWeight: 600 }}>
                         {l?.reemplazado

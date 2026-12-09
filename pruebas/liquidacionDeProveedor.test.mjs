@@ -10,6 +10,7 @@ import {
   IGUAL, OTRO_PRECIO, NUEVO, APLICADA, POR_DECIDIR, SE_COBRA, ANULADA,
   precioAlCliente, pctEntre, pctDelRubro, pctDelPresupuesto, mismoPrecio, mismoTexto, pctEscrito, renglonDelPapel, destinosDe, clasificar,
   pctInicial, pctDe, ejecutadoQueDeja, rubrosDeLasLiquidaciones, sumaDeNuevos, rubrosEnDiscusion, rubrosCambiados, resumenDe, loQueVaAHacer,
+  SIN_EJECUTAR, esSinEjecutar, noVienen, renglonesSinEjecutar, delMismoPrecio, rubrosSinEjecutar, clavesDeLaCotizacion,
 } from "../src/modules/controlObra/liquidacionDeProveedor.js";
 
 const c2 = v => Math.round(v * 100) / 100;
@@ -88,7 +89,7 @@ test("un renglón del papel sale con su unitario; un global sin cantidad es una 
 test("se liquida contra los renglones que se miden: los del contrato, con su costo y su precio", () => {
   assert.deepEqual(destinos.map(d => d.clave), ["1", "2", "3", "4", "5"]);
   assert.deepEqual(destinos[1], { clave: "2", numero: "2", descripcion: "Pared de gypsum doble cara", unidad: "m2",
-    cantidad: 10.9, precio: 30.46, costo: 25.38, rubroId: 2, deOrden: false });
+    cantidad: 10.9, precio: 30.46, costo: 25.38, rubroId: 2, deOrden: false, capitulo: "OBRA" });
   assert.equal(destinos[4].costo, null, "el que no tiene costo cargado lo dice");
 });
 
@@ -235,7 +236,7 @@ test("los rubros nuevos de la matriz: numerados, con su precio y sin los de una 
   assert.equal(nuevos[0].proveedor, "Acabados del Valle");
   assert.deepEqual(sumaDeNuevos(nuevos), { seCobra: 144, porDecidir: 372.6, cuantosSeCobran: 1, cuantosPorDecidir: 1, cuantosAnulados: 1 });
   assert.deepEqual(rubrosEnDiscusion(liquidaciones), { 2: "Acabados del Valle" });
-  assert.deepEqual(resumenDe(liquidaciones[0]), { renglones: 4, aplicadas: 1, porDecidir: 1, seCobran: 1, anuladas: 1 });
+  assert.deepEqual(resumenDe(liquidaciones[0]), { renglones: 4, aplicadas: 1, sinEjecutar: 0, porDecidir: 1, seCobran: 1, anuladas: 1 });
 });
 
 test("la liquidación suma lo nuevo que se cobra, y lo que está por decidir va aparte", () => {
@@ -334,6 +335,86 @@ test("con honorarios en el contrato, lo nuevo que se cobra arrastra el suyo", ()
   assert.equal(con.totales.deNuevos, 158.4);
   assert.equal(con.totales.liquidacion, c2(sin.totales.liquidacion + 158.4));
   assert.equal(con.porFila["9"].cobra, c2(sin.porFila["9"].cobra + 14.4), "el honorario va en su renglón");
+});
+
+// LO QUE EL PROVEEDOR COTIZÓ Y NO LIQUIDÓ. Un electricista que cotizó los
+// puntos de iluminación y la limpieza, y en su liquidación trae solo pintura.
+test("lo que no viene en la liquidación: los rubros contra los que no va ningún renglón del papel", () => {
+  const c = clasificar([
+    { descripcion: "Pintura de paredes", unidad: "m2", cantidad: 52, costo: 3.2, clave: "1" },
+    { descripcion: "Pared de gypsum doble cara", unidad: "m2", cantidad: 11.5, costo: 27, clave: "2" },
+    { descripcion: "Punto eléctrico adicional", unidad: "u", cantidad: 3, costo: 40, clave: null },
+  ], destinos);
+  const faltan = noVienen(c, destinos);
+  // El de otro precio también «vino»: está en discusión, no sin ejecutar.
+  assert.deepEqual(faltan.map(d => d.clave), ["3", "4", "5"]);
+  // Sin marcar no se toca ninguno: puede ser trabajo de otro proveedor.
+  assert.deepEqual(renglonesSinEjecutar({}, faltan), []);
+  const cero = renglonesSinEjecutar({ 4: true, 5: true, 1: true }, faltan);
+  assert.deepEqual(cero.map(l => [l.clave, l.clase, l.cantidad, l.costo, l.nota]), [
+    ["4", IGUAL, 0, 2.86, SIN_EJECUTAR], ["5", IGUAL, 0, 0, SIN_EJECUTAR]], "el que sí vino no se pone en cero aunque quede marcado");
+  assert.equal(cero[0].descripcion, "Punto de iluminación");
+});
+
+test("la cotización dice cuáles rubros son del proveedor: los que NOVA le encontró a cada renglón", () => {
+  const { claveDelRubro } = destinosDe({ matriz, rubros });
+  const cotizados = clavesDeLaCotizacion([
+    { descripcion: "Punto de iluminación", rubro_id: 4 },
+    { descripcion: "Limpieza y pintura", rubros: [5, 1] },
+    { descripcion: "Algo que no está en el presupuesto", rubro_id: null },
+    { descripcion: "Un rubro que ya no existe", rubro_id: 999 },
+  ], claveDelRubro);
+  assert.deepEqual([...cotizados].sort(), ["1", "4", "5"]);
+  assert.deepEqual([...clavesDeLaCotizacion([], claveDelRubro)], []);
+  // De lo cotizado, queda marcado solo lo que no vino en la liquidación.
+  const c = clasificar([{ descripcion: "Pintura de paredes", unidad: "m2", cantidad: 52, costo: 3.2, clave: "1" }], destinos);
+  const faltan = noVienen(c, destinos);
+  assert.deepEqual(faltan.filter(d => cotizados.has(d.clave)).map(d => d.clave), ["4", "5"]);
+});
+
+test("lo que no se ejecutó queda en cero, y anular la liquidación le devuelve lo que tenía", () => {
+  const lineas = [
+    linea(1, IGUAL, APLICADA, 52, 1),
+    linea(2, IGUAL, APLICADA, 0, 4, { nota: SIN_EJECUTAR, ejecutado_antes: 28 }),
+    linea(3, IGUAL, APLICADA, 0, 5, { nota: SIN_EJECUTAR }),
+  ];
+  assert.equal(esSinEjecutar(lineas[1]), true);
+  assert.equal(esSinEjecutar(lineas[0]), false);
+  assert.deepEqual(ejecutadoQueDeja(lineas), {
+    1: { cantidad: 52, antes: null }, 4: { cantidad: 0, antes: 28 }, 5: { cantidad: 0, antes: null } });
+  assert.deepEqual(ejecutadoQueDeja(lineas, { anulada: true }), {
+    1: { cantidad: null, antes: null }, 4: { cantidad: 28, antes: 28 }, 5: { cantidad: null, antes: null } });
+  const q = [{ id: 7, proveedor: "Acabados del Valle", pct: 20, anulada: false, lineas }];
+  assert.deepEqual(rubrosSinEjecutar(q), { 4: "Acabados del Valle", 5: "Acabados del Valle" });
+  assert.deepEqual(rubrosSinEjecutar([{ ...q[0], anulada: true }]), {});
+  // En el resumen no se cuentan como renglones del papel.
+  assert.deepEqual(resumenDe(q[0]), { renglones: 1, aplicadas: 1, sinEjecutar: 2, porDecidir: 0, seCobran: 0, anuladas: 0 });
+  // No son rubros nuevos: no entran al bloque de proveedores.
+  assert.deepEqual(rubrosDeLasLiquidaciones(q), []);
+  // Y en la liquidación dejan de cobrarse, por rubros: 30 × 3,43 y la limpieza de 90.
+  const sin = liquidacion({ matriz, ejecutado: {}, modalidad: "rubros", costos: costosDe(rubros) });
+  const con = liquidacion({ matriz, ejecutado: { 4: 0, 5: 0 }, modalidad: "rubros", costos: costosDe(rubros) });
+  assert.equal(con.totales.liquidacion, c2(sin.totales.liquidacion - 102.9 - 90));
+});
+
+test("la pista del mismo precio: el único rubro libre que cuesta lo mismo, y nunca un emparejamiento", () => {
+  const papel = [
+    { descripcion: "Puntos de luz", unidad: "m2", cantidad: 28, costo: 2.86, clave: null },
+    { descripcion: "Pintura de paredes", unidad: "m2", cantidad: 52, costo: 3.2, clave: "1" },
+  ];
+  const c = clasificar(papel, destinos);
+  assert.equal(c[0].clase, NUEVO);
+  assert.equal(delMismoPrecio(c[0], destinos, c)?.clave, "4", "no comparten una palabra, pero cuestan lo mismo");
+  assert.equal(delMismoPrecio(c[1], destinos, c), null, "el que ya está emparejado no necesita pista");
+  // Si otro renglón ya va contra ese rubro, no se ofrece de nuevo.
+  const ocupado = clasificar([papel[0], { descripcion: "Punto de iluminación", unidad: "m2", cantidad: 2, costo: 2.86, clave: "4" }], destinos);
+  assert.equal(delMismoPrecio(ocupado[0], destinos, ocupado), null);
+  // Con otra unidad no es el mismo trabajo.
+  const otraUnidad = clasificar([{ ...papel[0], unidad: "kg" }], destinos);
+  assert.equal(delMismoPrecio(otraUnidad[0], destinos, otraUnidad), null);
+  // Dos rubros libres al mismo precio: no se adivina cuál.
+  const dos = [...destinos, { ...destinos[3], clave: "44", numero: "44" }];
+  assert.equal(delMismoPrecio(c[0], dos, c), null);
 });
 
 test("la migración 213 guarda lo que la pantalla escribe", () => {

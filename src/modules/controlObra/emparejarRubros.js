@@ -31,7 +31,7 @@ const pelado = t => String(t || "").toLowerCase()
   .replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 
 /** Las unidades no se contradicen: o son la misma familia, o alguna no se sabe. */
-const unidadCompatible = (a, b) => {
+export const unidadCompatible = (a, b) => {
   const fa = familiaDe(a);
   const fb = familiaDe(b);
   return !fa || !fb || fa === fb;
