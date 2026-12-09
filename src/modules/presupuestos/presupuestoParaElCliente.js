@@ -51,6 +51,7 @@ import { matrizDeCotizaciones, planDeAplicar, SIN_CAPITULO } from "./matrizDeCot
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios.js";
 import { estructura, esNoCotiza } from "./estructura.js";
 import { nombresOpcionales } from "./opcionales.js";
+import { parteEnEfectivo } from "./efectivoYFactura.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -193,7 +194,10 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
   });
 
   const subtotal = r2(caps.reduce((t, c) => t + c.total, 0));
-  const t = totalesPresupuesto(subtotal, presupuesto);
+  // LA PARTE EN EFECTIVO (Hernán, 9/12/2026): el porcentaje de cada capítulo,
+  // sobre lo que ese capítulo vale acá. No lleva IVA.
+  const pago = parteEnEfectivo(caps.map(c => ({ capitulo: c.nombre, total: c.total })), capitulos);
+  const t = totalesPresupuesto(subtotal, presupuesto, true, pago.efectivo);
   const conCuadro = caps.filter(c => c.comparativa);
   const empresas = !conComparativa ? [] : matriz.empresas
     .filter(e => conCuadro.some(c => c.comparativa.empresas.some(x => x.id === e.id)))
@@ -208,6 +212,11 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
     totales: {
       subtotal: t.subtotal, honorarios: t.honorarios.map(h => ({ nombre: etiquetaHonorario(h), monto: h.monto })),
       honorarios_monto: t.honorarios_monto, iva_pct: t.iva_pct, iva: t.iva, total: t.total,
+      // Solo si hay una parte en efectivo: sin ella la foto es la de siempre.
+      ...(pago.hay ? {
+        efectivo: t.efectivo, facturado: t.facturado, total_factura: t.total_factura,
+        pago: pago.capitulos.map(c => ({ nombre: c.nombre, pct: c.pct, efectivo: c.efectivo, factura: c.factura })),
+      } : {}),
     },
     elegidos: plan.rubros.filter(esDelPresupuesto).length,
     cotizados: conCuadro.reduce((s, c) => s + c.comparativa.filas.length, 0),

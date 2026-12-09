@@ -66,6 +66,11 @@ export function fotoParaMandar(f) {
     totales: {
       subtotal: num(t.subtotal), honorarios: lista(t.honorarios).map(h => ({ nombre: limpio(h?.nombre), monto: num(h?.monto) })),
       honorarios_monto: num(t.honorarios_monto), iva_pct: num(t.iva_pct), iva: num(t.iva), total: num(t.total),
+      // La parte en efectivo, si el presupuesto la tiene (presupuestos/efectivoYFactura.js).
+      ...(num(t.efectivo) > 0 ? {
+        efectivo: num(t.efectivo), facturado: num(t.facturado), total_factura: num(t.total_factura),
+        pago: lista(t.pago).map(c => ({ nombre: limpio(c?.nombre), pct: num(c?.pct), efectivo: num(c?.efectivo), factura: num(c?.factura) })),
+      } : {}),
     },
     elegidos: num(f.elegidos), cotizados: num(f.cotizados),
   };

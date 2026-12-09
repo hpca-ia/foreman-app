@@ -10,6 +10,7 @@ import { FORMATOS, PLANTILLAS, NOTAS_COTIZAR, estructura, noCotizados, totalesDe
 import { renglonesDe } from "./estructura.js";
 import { leerCatalogo, guardarNota, retirarNota, leerPredeterminados, guardarPredeterminados, guardarEleccion } from "./datosExportacion";
 import { ivaPorRubro } from "./ivaPorRubro";
+import { parteEnEfectivo, renglonesDePago } from "./efectivoYFactura";
 import { esOpcional, losQueSuman, losOpcionales, valorDeOpcionales, opcionalesDelDocumento } from "./opcionales";
 import { segundoLogo, alElegirElPrimero } from "./logosDelMembrete";
 import NotasExportacion from "./NotasExportacion";
@@ -339,6 +340,8 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: todosLosCa
   const lineas = t => String(t || "").split(/\n+/).map(x => x.trim()).filter(Boolean);
   const area = Number(presupuesto.area_m2) || 0;
   const costoDirecto = totalesDe(items, presupuesto).subtotal;
+  // ¿Hay una parte en efectivo? Con ella el IVA no puede ir en cada rubro.
+  const conEfectivo = parteEnEfectivo(items, capitulos).hay;
   const porM2 = area > 0 && costoDirecto > 0 ? costoDirecto / area : 0;
   const fmtM = v => (Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const notaM2 = porM2 ? `Valor referencial del costo directo: $${fmtM(porM2)} por m², sobre un área de ${area.toLocaleString("es-EC", { maximumFractionDigits: 2 })} m², antes de honorarios e IVA.` : null;
@@ -555,16 +558,24 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: todosLosCa
               <div style={{ display: "inline-flex", gap: 3, background: colors.neutralSoft, borderRadius: colors.radiusSm, padding: 3 }}>
                 {/* Tres maneras de presentarlo. El total del presupuesto es
                     el mismo con el IVA al final o en cada rubro. */}
+                {/* CON UNA PARTE EN EFECTIVO EL IVA VA AL FINAL (Hernán, 9/12/2026): es un
+                    porcentaje del capítulo, y no se puede decir cuánto IVA lleva cada rubro. */}
                 {[["final", "IVA al final"], ["rubros", "IVA en cada rubro"], ["sin", "Sin IVA"]].map(([v, l]) => {
-                  const elegido = (!conIva ? "sin" : ivaRubros ? "rubros" : "final") === v;
+                  const elegido = (!conIva ? "sin" : ivaRubros && !conEfectivo ? "rubros" : "final") === v;
+                  const noSePuede = v === "rubros" && conEfectivo;
                   return (
-                    <button key={v} aria-pressed={elegido} onClick={() => { setConIva(v !== "sin"); if (v !== "sin") setIvaRubros(v === "rubros"); }}
-                      style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: colors.font, fontSize: 12, fontWeight: 600,
-                        background: elegido ? colors.surface : "transparent", color: elegido ? colors.ink : colors.inkSoft }}>{l}</button>
+                    <button key={v} aria-pressed={elegido} disabled={noSePuede} onClick={() => { setConIva(v !== "sin"); if (v !== "sin") setIvaRubros(v === "rubros"); }}
+                      style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: noSePuede ? "not-allowed" : "pointer", fontFamily: colors.font, fontSize: 12, fontWeight: 600,
+                        opacity: noSePuede ? 0.45 : 1, background: elegido ? colors.surface : "transparent", color: elegido ? colors.ink : colors.inkSoft }}>{l}</button>
                   );
                 })}
               </div>
-              {conIva && ivaRubros && formato !== "cotizar" && (
+              {conEfectivo && formato !== "cotizar" && (
+                <div className="iva-con-efectivo" style={{ fontSize: 11, color: colors.inkSoft, marginTop: 5 }}>
+                  Este presupuesto tiene una parte en efectivo, sin IVA: el IVA va al final, solo sobre lo que va con factura.
+                </div>
+              )}
+              {conIva && ivaRubros && !conEfectivo && formato !== "cotizar" && (
                 <div style={{ fontSize: 11, color: colors.inkSoft, marginTop: 5 }}>
                   Cada rubro lleva su IVA y su total con IVA. El total es el mismo.
                 </div>
@@ -832,13 +843,15 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
   const lineasMembrete = membrete.map(x => String(x || "").trim()).filter(Boolean);
   const t = PLANTILLAS[plantilla] || PLANTILLAS.clasica;
   const caps = estructura({ capitulos, items });
-  const tot = totalesDe(items, presupuesto, conIva);
+  // La parte en efectivo no lleva IVA, y con ella el IVA va al pie (como en el documento).
+  const pago = parteEnEfectivo(items, capitulos);
+  const tot = totalesDe(items, presupuesto, conIva, capitulos);
   const { base, version } = versionDe(presupuesto.nombre);
   const conPrecio = formato !== "cotizar";
   // El IVA en cada rubro: las mismas dos columnas que salen en el documento.
-  const iva = ivaEnRubros && conIva && conPrecio ? ivaPorRubro(items, presupuesto) : null;
+  const iva = ivaEnRubros && conIva && conPrecio && !pago.hay ? ivaPorRubro(items, presupuesto) : null;
   // Los extras opcionales, como salen: debajo del total y con su valor aparte.
-  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros, conPrecio, desde: caps.length });
+  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros: ivaEnRubros && !pago.hay, conPrecio, desde: caps.length });
   const serif = "Georgia, 'Times New Roman', serif";
   const fTitulo = t.fuenteTitulo === "times" ? serif : "Helvetica, Arial, sans-serif";
   const filas = [];
@@ -976,11 +989,24 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
           </tbody>
         </table>
 
+        {/* Con una parte en efectivo: lo facturado, su IVA, el total con factura y el
+            total en efectivo, antes del gran total. Los mismos renglones del documento. */}
+        {conPrecio && pago.hay && (
+          <div className="vista-forma-de-pago" style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+            <div style={{ fontSize: 7, color: rgb(t.gris), minWidth: 170 }}>
+              {renglonesDePago(tot).filter(r => r.k !== "total").map(r => (
+                <div key={r.k} style={{ display: "flex", gap: 10, padding: "1px 8px" }}>
+                  <span style={{ flex: 1, textAlign: "right" }}>{r.etiqueta}</span><span style={{ color: rgb(t.texto) }}>{money(r.monto)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {conPrecio && (
-          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: pago.hay ? 3 : 8 }}>
             <div style={{ fontSize: 8, fontWeight: 700, padding: "4px 8px", minWidth: 120, textAlign: "right",
               background: t.totalFondo ? rgb(t.totalFondo) : "transparent", color: rgb(t.totalTexto), borderTop: t.totalFondo ? "none" : `1px solid ${rgb(t.primario)}` }}>
-              TOTAL $ {money(tot.total)}{!conIva && <span style={{ fontWeight: 400, fontStyle: "italic" }}> · sin IVA</span>}
+              {pago.hay ? "GRAN TOTAL" : "TOTAL"} $ {money(tot.total)}{!conIva && <span style={{ fontWeight: 400, fontStyle: "italic" }}> · sin IVA</span>}
             </div>
           </div>
         )}

@@ -5,6 +5,7 @@ import RubrosRepetidos from "./RubrosRepetidos";
 import { gruposRepetidos } from "../../lib/agruparRepetidos";
 import { exportarPDF, exportarExcel, money } from "../../lib/exportar";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios";
+import { parteEnEfectivo } from "./efectivoYFactura";
 import { colors } from "../../theme/colors";
 import { preciosDeLaBase } from "../../lib/baseRubros";
 import { pedirNova, parseJSONTolerante } from "../../lib/leerExcelPresupuesto";
@@ -163,7 +164,8 @@ export default function RevisarPresupuesto({ items, capitulos, presupuesto = {},
   const sugerencia = o => [o.descripcion, o.unidad && `Unidad: ${etiquetaUnidad(o.unidad)}`, o.cantidad != null && `Cantidad: ${cant(o.cantidad)}`,
     o.precio != null && `Precio: $${fmt(o.precio)}`].filter(Boolean).join(" · ");
   const [imprimiendo, setImprimiendo] = useState("");
-  const tot = totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto);
+  // Con la parte en efectivo de los capítulos, que no lleva IVA (efectivoYFactura.js).
+  const tot = totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto, true, parteEnEfectivo(items, capitulos).efectivo);
   const area = n(presupuesto.area_m2);
   const comoSeVe = `Ordenado por ${NOMBRES_ORDEN[orden.campo]}, de ${orden.dir === "desc" ? "mayor a menor" : "menor a mayor"} · ${NOMBRES_FILTRO[filtro]}`;
   const nombreArchivo = `${String(presupuesto.nombre || "Presupuesto").replace(/[^\w\sáéíóúñÁÉÍÓÚÑ()-]/g, "").trim()} - Revisión`;
@@ -181,8 +183,9 @@ export default function RevisarPresupuesto({ items, capitulos, presupuesto = {},
         resumen: [
           { label: "Costo directo", valor: `$${money(tot.subtotal)}` },
           ...(tot.honorarios_monto ? [{ label: "Honorarios", valor: `$${money(tot.honorarios_monto)}` }] : []),
-          { label: `IVA ${tot.iva_pct} %`, valor: `$${money(tot.iva)}` },
-          { label: "Total", valor: `$${money(tot.total)}` },
+          ...(tot.efectivo > 0 ? [{ label: "En efectivo, sin IVA", valor: `$${money(tot.efectivo)}` }] : []),
+          { label: tot.efectivo > 0 ? `IVA ${tot.iva_pct} % de lo facturado` : `IVA ${tot.iva_pct} %`, valor: `$${money(tot.iva)}` },
+          { label: tot.efectivo > 0 ? "Gran total" : "Total", valor: `$${money(tot.total)}` },
           ...(area > 0 ? [{ label: "Costo directo por m²", valor: `$${money(tot.subtotal / area)}` }] : []),
           { label: "Rubros con alertas", valor: `${conAlertas} de ${filas.length}` },
           { label: "Rubros listos", valor: `${filas.filter(f => f.listo).length} de ${filas.length}` },
@@ -244,7 +247,7 @@ export default function RevisarPresupuesto({ items, capitulos, presupuesto = {},
       { nombre: "Capítulos", anchos: [50, 14, 8], filas: [
         ["CAPÍTULO", "MONTO", "%"],
         ...[...pesos].sort((a, b) => b.pct - a.pct).map(c => [`${c.orden}. ${c.nombre}`, Math.round(c.monto * 100) / 100, Math.round(c.pct * 10) / 10]),
-        [], ["COSTO DIRECTO", tot.subtotal], ...tot.honorarios.map(h => [etiquetaHonorario(h), h.monto]), [`IVA ${tot.iva_pct} %`, tot.iva], ["TOTAL", tot.total],
+        [], ["COSTO DIRECTO", tot.subtotal], ...tot.honorarios.map(h => [etiquetaHonorario(h), h.monto]), ...(tot.efectivo > 0 ? [["EN EFECTIVO, SIN IVA", tot.efectivo], ["CON FACTURA", tot.facturado]] : []), [tot.efectivo > 0 ? `IVA ${tot.iva_pct} % DE LO FACTURADO` : `IVA ${tot.iva_pct} %`, tot.iva], [tot.efectivo > 0 ? "GRAN TOTAL" : "TOTAL", tot.total],
         ...(area > 0 ? [[], ["ÁREA m²", area], ["COSTO DIRECTO POR m²", Math.round(tot.subtotal / area * 100) / 100]] : []),
       ] },
       ...(pendientesNova.length ? [{ nombre: "Observaciones NOVA", anchos: [7, 14, 60, 60], filas: [

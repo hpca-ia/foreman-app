@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { colors } from "../theme/colors";
+import { renglonesDePago, porcentajeDice, NOTA_REFERENCIAL } from "../modules/presupuestos/efectivoYFactura";
 
 // EL PRESUPUESTO Y LA COMPARATIVA, COMO LOS VE EL CLIENTE EN SU ENLACE.
 //
@@ -195,6 +196,7 @@ export default function PresupuestoCompartido({ p, onContestar, enviando = false
   const f = p?.foto;
   if (!f) return null;
   const t = f.totales || {};
+  const conPago = n(t.efectivo) > 0;
   const empresas = f.empresas || [];
   const conEmpresas = f.conComparativa && empresas.length > 0;
   return (
@@ -208,11 +210,30 @@ export default function PresupuestoCompartido({ p, onContestar, enviando = false
           {(t.honorarios || []).map((h, i) => (
             <div key={i} style={{ display: "flex" }}><span style={{ flex: 1 }}>{h.nombre}</span><span>${plata(h.monto)}</span></div>
           ))}
-          {n(t.iva_pct) > 0 && <div style={{ display: "flex" }}><span style={{ flex: 1 }}>IVA {cant(t.iva_pct)} %</span><span>${plata(t.iva)}</span></div>}
+          {/* CON UNA PARTE EN EFECTIVO: lo que va con factura, su IVA, el total con
+              factura y el total en efectivo, antes del gran total. */}
+          {!conPago && n(t.iva_pct) > 0 && <div style={{ display: "flex" }}><span style={{ flex: 1 }}>IVA {cant(t.iva_pct)} %</span><span>${plata(t.iva)}</span></div>}
+          {renglonesDePago(t).filter(r => r.k !== "total").map(r => (
+            <div key={r.k} className={`renglon-de-pago renglon-${r.k}`} style={{ display: "flex", ...(r.k === "totalFactura" || r.k === "efectivo" ? { fontWeight: 600, color: colors.ink } : {}) }}>
+              <span style={{ flex: 1 }}>{r.etiqueta}</span><span>${plata(r.monto)}</span>
+            </div>
+          ))}
           <div style={{ display: "flex", fontSize: 15, fontWeight: 700, color: colors.ink, borderTop: `1px solid ${colors.border}`, paddingTop: 5, marginTop: 2 }}>
-            <span style={{ flex: 1 }}>Total</span><span className="total-del-presupuesto">${plata(t.total)}</span>
+            <span style={{ flex: 1 }}>{conPago ? "Gran total" : "Total"}</span><span className="total-del-presupuesto">${plata(t.total)}</span>
           </div>
         </div>
+        {conPago && (
+          <div className="forma-de-pago" style={{ marginTop: 10 }}>
+            {(t.pago || []).length > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink, marginBottom: 3 }}>Parte en efectivo, por capítulo</div>}
+            {(t.pago || []).map((c, i) => (
+              <div key={i} className="pago-del-capitulo" style={{ display: "flex", gap: 8, alignItems: "baseline", fontSize: 12.5, color: colors.inkSoft, padding: "2px 0" }}>
+                <div style={{ flex: 1, overflowWrap: "anywhere" }}>{c.nombre} <span style={{ color: colors.muted }}>· {porcentajeDice(c.pct)}</span></div>
+                <div style={{ whiteSpace: "nowrap", fontWeight: 600, color: colors.ink }}>${plata(c.efectivo)}</div>
+              </div>
+            ))}
+            <div style={{ ...chico, marginTop: 4 }}>{NOTA_REFERENCIAL}</div>
+          </div>
+        )}
 
         {conEmpresas && (
           <div className="empresas-que-cotizaron" style={{ marginTop: 12 }}>
