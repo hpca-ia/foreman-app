@@ -269,6 +269,26 @@ export function clavesDeLaCotizacion(items = [], claveDelRubro = {}) {
 }
 
 /**
+ * QUÉ QUEDA MARCADO PARA IR A CERO: lo que quien revisa marcó a mano, y lo que
+ * la cotización del proveedor trae y él no sacó. Se calcula cada vez, no se
+ * guarda: si se cambia contra qué rubro va un renglón del papel, lo marcado se
+ * acomoda solo, y lo que se sacó a mano no vuelve a marcarse.
+ *
+ * @param faltan          los que no vienen en la liquidación (noVienen)
+ * @param aMano           { [clave]: true | false }: lo que se marcó o se sacó a mano
+ * @param deLaCotizacion  Set de las claves que trae la cotización, si se la comparó
+ * @returns { [clave]: true }
+ */
+export function marcadosPara(faltan = [], aMano = {}, deLaCotizacion = null) {
+  const out = {};
+  for (const d of faltan) {
+    const k = String(d.clave);
+    if (aMano[k] === true || (aMano[k] == null && !!deLaCotizacion?.has(k))) out[k] = true;
+  }
+  return out;
+}
+
+/**
  * Los renglones con que se guarda lo que no se ejecutó.
  *
  * @param marcados  { [clave]: true }

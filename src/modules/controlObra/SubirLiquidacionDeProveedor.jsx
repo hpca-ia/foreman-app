@@ -9,7 +9,7 @@ import { comoQuedo, DICHO } from "../lectura/aritmetica.js";
 import { candidatosPara } from "./emparejarRubros.js";
 import {
   IGUAL, OTRO_PRECIO, renglonDelPapel, clasificar, pctDelPresupuesto, pctInicial, pctEscrito, precioAlCliente, loQueVaAHacer,
-  noVienen, renglonesSinEjecutar, delMismoPrecio, clavesDeLaCotizacion,
+  noVienen, renglonesSinEjecutar, delMismoPrecio, clavesDeLaCotizacion, marcadosPara,
 } from "./liquidacionDeProveedor.js";
 import { guardarLiquidacion, cotizacionesGuardadas, bajarCotizacion, quienCotizo } from "./liquidacionesDeProveedor.js";
 import RubrosQueNoVienen from "./RubrosQueNoVienen";
@@ -34,8 +34,15 @@ import RubrosQueNoVienen from "./RubrosQueNoVienen";
 // Y LO QUE NO VIENE (Hernán, 8/12/2026): lo que el proveedor cotizó y no trae
 // en su liquidación no se ejecutó, y tiene que quedar en 0. Debajo de los
 // renglones van los rubros del presupuesto que la liquidación no nombra, para
-// marcar cuáles son esos; la cotización del proveedor, que se puede volver a
-// leer acá, los deja marcados (RubrosQueNoVienen).
+// marcar cuáles son esos; la cotización del proveedor los deja marcados
+// (RubrosQueNoVienen).
+//
+// «Cuando suba una liquidación nueva se puede comparar con el presupuesto y con
+// la cotización ingresada en el presupuesto; de esa manera se ven los rubros
+// adicionales, y los no ejecutados también» (Hernán, 8/12/2026). Las dos
+// comparaciones salen solas: contra el presupuesto al leer la liquidación, y
+// contra la cotización guardada con ese presupuesto apenas se abre la revisión.
+// Si hay varias guardadas no se adivina cuál es la de este proveedor: se elige.
 
 const VERDE = "#0F766E";
 const AMBAR = "#B45309";
@@ -57,9 +64,11 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
   const [rev, setRev] = useState(null);
   const [seSuma, setSeSuma] = useState({});
   const [guardando, setGuardando] = useState(false);
-  // Lo que no viene en la liquidación y queda en 0, y con qué se lo comparó.
-  const [marcados, setMarcados] = useState({});
+  // Lo que no viene en la liquidación y queda en 0: lo que se marcó o se sacó a
+  // mano, y con qué cotización se lo comparó.
+  const [aMano, setAMano] = useState({});
   const [comparacion, setComparacion] = useState({});
+  const yaComparo = useRef(false);
   const [guardadas, setGuardadas] = useState([]);
   const [cotizoElRubro, setCotizoElRubro] = useState({});
   const elegir = useRef(null);
@@ -71,27 +80,39 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
   [rev, destinos]);
   const plan = useMemo(() => loQueVaAHacer(clasificadas, ejecutado, seSuma), [clasificadas, ejecutado, seSuma]);
   const faltan = useMemo(() => (rev ? noVienen(clasificadas, destinos) : []), [rev, clasificadas, destinos]);
+  const marcados = useMemo(() => marcadosPara(faltan, aMano, comparacion.claves || null), [faltan, aMano, comparacion.claves]);
   const sinEjecutar = useMemo(() => renglonesSinEjecutar(marcados, faltan), [marcados, faltan]);
   const tocados = useMemo(() => new Set(clasificadas.filter(l => l.destino).map(l => l.destino.capitulo || "")), [clasificadas]);
   // Quién cotizó cada renglón, si el presupuesto lo tiene anotado.
   const cotizo = useMemo(() => Object.fromEntries(Object.entries(cotizoElRubro)
     .map(([rubroId, p]) => [claveDelRubro[String(rubroId)], p]).filter(([clave]) => clave != null)), [cotizoElRubro, claveDelRubro]);
 
+  // Lo último de la pantalla, para cuando contesta la base: cuántos rubros no
+  // vienen y cómo se compara.
+  const ahora = useRef({});
+  ahora.current = { faltan: faltan.length, comparar };
+
   // Al abrir la revisión se busca con qué comparar: las cotizaciones guardadas
-  // con el presupuesto y lo que este tiene anotado de cada rubro. Si no se
-  // puede, la revisión sigue igual: se marca a mano.
+  // con el presupuesto y lo que este tiene anotado de cada rubro. Si hay una
+  // sola cotización guardada, es la del presupuesto: se la lee sin que nadie lo
+  // pida, una vez por liquidación. Si no se puede, la revisión sigue igual: se
+  // marca a mano.
   const revisando = !!rev;
   useEffect(() => {
     if (!revisando) return undefined;
     let vivo = true;
-    cotizacionesGuardadas(obra?.presupuesto_id).then(l => { if (vivo) setGuardadas(l || []); }, () => {});
+    cotizacionesGuardadas(obra?.presupuesto_id).then(l => {
+      if (!vivo) return;
+      setGuardadas(l || []);
+      if ((l || []).length === 1 && !yaComparo.current && ahora.current.faltan > 0) ahora.current.comparar(l[0]);
+    }, () => {});
     quienCotizo(rubros).then(m => { if (vivo) setCotizoElRubro(m || {}); }, () => {});
     return () => { vivo = false; };
   }, [revisando, obra?.presupuesto_id, rubros]);
 
-  const marcar = (claves, si) => setMarcados(m => {
+  const marcar = (claves, si) => setAMano(m => {
     const y = { ...m };
-    for (const k of claves) { if (si) y[String(k)] = true; else delete y[String(k)]; }
+    for (const k of claves) y[String(k)] = !!si;
     return y;
   });
 
@@ -100,7 +121,8 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
   // Marca, no aplica: quien revisa los ve antes de que nada se guarde.
   async function comparar(origen) {
     const nombre = origen?.nombre || origen?.name || "la cotización";
-    setComparacion({ leyendo: "leyendo" });
+    yaComparo.current = true;
+    setComparacion({ leyendo: "leyendo", nombre });
     try {
       let file = origen;
       if (!(origen instanceof Blob)) {
@@ -108,13 +130,11 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
         if (b.error) throw new Error(b.error);
         file = b.file;
       }
-      const r = await leerConNova(file, vivos, p => setComparacion({ leyendo: p || "leyendo" }));
+      const r = await leerConNova(file, vivos, p => setComparacion({ leyendo: p || "leyendo", nombre }));
       if (!r.items?.length) throw new Error(`NOVA no encontró renglones con precios en «${nombre}».`);
       const claves = clavesDeLaCotizacion(r.items, claveDelRubro);
-      const paraCero = faltan.filter(d => claves.has(String(d.clave))).map(d => String(d.clave));
-      marcar(paraCero, true);
-      setComparacion({ claves, nombre, enElPresupuesto: claves.size, marcados: paraCero.length });
-    } catch (err) { setComparacion({ error: err.message }); }
+      setComparacion({ claves, nombre, enElPresupuesto: claves.size });
+    } catch (err) { setComparacion({ error: `No se pudo comparar con «${nombre}»: ${err.message}` }); }
   }
 
   async function leer(e) {
@@ -129,7 +149,7 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
           + (r.crudo ? ` Esto fue lo que contestó: «${String(r.crudo).slice(0, 300)}»` : " No contestó nada."));
       }
       const general = pctDelPresupuesto(vivos);
-      setSeSuma({}); setMarcados({}); setComparacion({});
+      setSeSuma({}); setAMano({}); setComparacion({}); yaComparo.current = false;
       setRev({
         file, archivo: r.archivo || file, proveedor: r.proveedor || "", fecha: r.fecha || null, totales: r.totales || null,
         revision: r.revision || null, porQueDudosos: r.porQueDudosos || "",
@@ -195,7 +215,7 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
     <div className="revisar-liquidacion" style={{ marginTop: 10, paddingTop: 10, borderTop: `2px solid ${VERDE}` }}>
       <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
         <strong style={{ fontSize: 13, color: colors.ink }}>Liquidación del proveedor · mirala antes de aplicarla</strong>
-        <button onClick={() => { setRev(null); setError(""); setMarcados({}); setComparacion({}); }}
+        <button onClick={() => { setRev(null); setError(""); setAMano({}); setComparacion({}); }}
           style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 12, color: colors.brand, textDecoration: "underline" }}>
           Descartar esta lectura
         </button>
@@ -240,6 +260,9 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
         {faltan.length > 0 && (
           <span> Y del presupuesto, <strong style={{ color: sinEjecutar.length ? VERDE : colors.ink }}>
             {sinEjecutar.length} de {faltan.length} {faltan.length === 1 ? "rubro que no viene" : "rubros que no vienen"} {sinEjecutar.length === 1 ? "queda" : "quedan"} en 0</strong>: están abajo.</span>
+        )}
+        {comparacion.leyendo && (
+          <span className="comparando" style={{ color: VERDE }}> NOVA está comparando con la cotización «{comparacion.nombre}» para marcar lo que no se ejecutó.</span>
         )}
       </div>
 
@@ -341,6 +364,7 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
         <span style={{ fontSize: 11.5, color: colors.muted, flex: 1, minWidth: 240, lineHeight: 1.5 }}>
           Se guardan el papel y sus renglones. Los rubros nuevos quedan en otro color, sin cobrarse, hasta que decidas cada uno.
           {sinPct && <span style={{ color: AMBAR }}> Hay rubros nuevos sin porcentaje.</span>}
+          {comparacion.leyendo && <span style={{ color: VERDE }}> Se puede aplicar cuando NOVA termine de leer la cotización.</span>}
         </span>
         {error && <div role="alert" style={{ flexBasis: "100%", fontSize: 12, color: colors.danger, lineHeight: 1.5 }}>{error}</div>}
       </div>

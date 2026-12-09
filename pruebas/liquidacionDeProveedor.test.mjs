@@ -10,7 +10,7 @@ import {
   IGUAL, OTRO_PRECIO, NUEVO, APLICADA, POR_DECIDIR, SE_COBRA, ANULADA,
   precioAlCliente, pctEntre, pctDelRubro, pctDelPresupuesto, mismoPrecio, mismoTexto, pctEscrito, renglonDelPapel, destinosDe, clasificar,
   pctInicial, pctDe, ejecutadoQueDeja, rubrosDeLasLiquidaciones, sumaDeNuevos, rubrosEnDiscusion, rubrosCambiados, resumenDe, loQueVaAHacer,
-  SIN_EJECUTAR, esSinEjecutar, noVienen, renglonesSinEjecutar, delMismoPrecio, rubrosSinEjecutar, clavesDeLaCotizacion,
+  SIN_EJECUTAR, esSinEjecutar, noVienen, renglonesSinEjecutar, delMismoPrecio, rubrosSinEjecutar, clavesDeLaCotizacion, marcadosPara,
 } from "../src/modules/controlObra/liquidacionDeProveedor.js";
 
 const c2 = v => Math.round(v * 100) / 100;
@@ -370,6 +370,24 @@ test("la cotización dice cuáles rubros son del proveedor: los que NOVA le enco
   const c = clasificar([{ descripcion: "Pintura de paredes", unidad: "m2", cantidad: 52, costo: 3.2, clave: "1" }], destinos);
   const faltan = noVienen(c, destinos);
   assert.deepEqual(faltan.filter(d => cotizados.has(d.clave)).map(d => d.clave), ["4", "5"]);
+});
+
+test("qué queda marcado: lo de la cotización que no vino, más lo marcado a mano, menos lo que se sacó", () => {
+  const papel = [{ descripcion: "Pintura de paredes", unidad: "m2", cantidad: 52, costo: 3.2, clave: "1" }];
+  const faltan = noVienen(clasificar(papel, destinos), destinos);
+  const cotizados = new Set(["1", "4", "5"]);
+  // Sin cotización y sin tocar nada, no se marca ninguno.
+  assert.deepEqual(marcadosPara(faltan, {}, null), {});
+  // La cotización marca lo suyo que no vino; el 1 vino, así que no.
+  assert.deepEqual(marcadosPara(faltan, {}, cotizados), { 4: true, 5: true });
+  // Lo que se saca a mano no vuelve a marcarse, y lo que se agrega a mano queda.
+  assert.deepEqual(marcadosPara(faltan, { 5: false, 2: true }, cotizados), { 2: true, 4: true });
+  // Si un renglón del papel deja de ir contra el rubro 1, pasa a faltar y la cotización lo marca sola.
+  const sinPareja = noVienen(clasificar([{ ...papel[0], clave: null }], destinos), destinos);
+  assert.deepEqual(marcadosPara(sinPareja, {}, cotizados), { 1: true, 4: true, 5: true });
+  // Y al revés: el que pasa a venir en la liquidación deja de estar marcado, aunque se lo hubiera marcado a mano.
+  const conLuz = noVienen(clasificar([...papel, { descripcion: "Punto de iluminación", unidad: "u", cantidad: 28, costo: 2.86, clave: "4" }], destinos), destinos);
+  assert.deepEqual(marcadosPara(conLuz, { 4: true }, cotizados), { 5: true });
 });
 
 test("lo que no se ejecutó queda en cero, y anular la liquidación le devuelve lo que tenía", () => {

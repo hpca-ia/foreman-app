@@ -34,7 +34,7 @@ const pastilla = (texto, color, fondo) => (
  * @param tocados       los capítulos donde la liquidación sí trae algún rubro
  * @param cotizo        { [clave]: proveedor }, de los rubros que el presupuesto tiene anotados
  * @param guardadas     las cotizaciones guardadas con el presupuesto
- * @param comparacion   { leyendo, claves: Set o null, nombre, enElPresupuesto, marcados, error }
+ * @param comparacion   { leyendo, claves: Set o null, nombre, enElPresupuesto, error }
  * @param onComparar    (una de las guardadas, o un archivo)
  */
 export default function RubrosQueNoVienen({ faltan = [], marcados = {}, onMarcar, ejecutado = {}, tocados = new Set(), cotizo = {},
@@ -66,6 +66,8 @@ export default function RubrosQueNoVienen({ faltan = [], marcados = {}, onMarcar
   const cuantos = faltan.filter(d => marcados[String(d.clave)]).length;
   const contratado = faltan.filter(d => marcados[String(d.clave)]).reduce((t, d) => t + Math.round(d.cantidad * d.precio * 100) / 100, 0);
   const leyendo = comparacion.leyendo || "";
+  // De lo que trae la cotización, cuánto no viene en la liquidación.
+  const cotizadosQueFaltan = enLaCotizacion ? faltan.filter(d => enLaCotizacion.has(String(d.clave))).length : 0;
 
   return (
     <div className="no-vienen" style={{ marginTop: 12, padding: "10px 12px", borderRadius: colors.radiusMd, border: `1px solid ${colors.border}`, background: colors.bg }}>
@@ -78,7 +80,9 @@ export default function RubrosQueNoVienen({ faltan = [], marcados = {}, onMarcar
       </div>
 
       <div className="comparar-con-la-cotizacion" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginTop: 8, fontSize: 11.5, color: colors.inkSoft }}>
-        <span>Comparar con la cotización del proveedor:</span>
+        <span>{guardadas.length > 1
+          ? `El presupuesto tiene ${guardadas.length} cotizaciones guardadas. Elegí la de este proveedor para comparar:`
+          : enLaCotizacion ? "Comparar con otra cotización:" : "Comparar con la cotización del proveedor:"}</span>
         {guardadas.map(a => (
           <button key={a.id} disabled={!!leyendo} onClick={() => onComparar?.(a)} style={{ ...boton, opacity: leyendo ? 0.6 : 1 }}
             title="La cotización guardada con el presupuesto. NOVA la vuelve a leer.">{a.nombre}</button>
@@ -88,7 +92,11 @@ export default function RubrosQueNoVienen({ faltan = [], marcados = {}, onMarcar
         <button disabled={!!leyendo} onClick={() => elegir.current?.click()} style={{ ...boton, opacity: leyendo ? 0.6 : 1 }}>
           {guardadas.length ? "otro archivo…" : "subir la cotización"}
         </button>
-        {leyendo && <span style={{ color: VERDE, fontWeight: 600 }}>{leyendo === "leyendo" ? "NOVA está leyendo la cotización. Puede tardar un minuto." : leyendo}</span>}
+        {leyendo && (
+          <span style={{ color: VERDE, fontWeight: 600 }}>
+            {leyendo === "leyendo" ? `NOVA está leyendo «${comparacion.nombre || "la cotización"}». Puede tardar un minuto.` : leyendo}
+          </span>
+        )}
       </div>
       {comparacion.error && <div role="alert" style={{ fontSize: 11.5, color: colors.danger, marginTop: 4, lineHeight: 1.5 }}>{comparacion.error}</div>}
       {enLaCotizacion && (
@@ -96,8 +104,8 @@ export default function RubrosQueNoVienen({ faltan = [], marcados = {}, onMarcar
           {comparacion.enElPresupuesto === 0
             ? `En «${comparacion.nombre}» NOVA no reconoció ningún rubro de este presupuesto: marcá a mano los que no se ejecutaron.`
             : `«${comparacion.nombre}» trae ${comparacion.enElPresupuesto === 1 ? "un rubro" : `${comparacion.enElPresupuesto} rubros`} de este presupuesto. `
-              + (comparacion.marcados === 0 ? "Todos vienen en la liquidación: no hay ninguno para dejar en 0."
-                : `${comparacion.marcados === 1 ? "Uno no viene en la liquidación y quedó marcado" : `${comparacion.marcados} no vienen en la liquidación y quedaron marcados`}: mirá que sea así.`)}
+              + (cotizadosQueFaltan === 0 ? "Todos vienen en la liquidación: no hay ninguno para dejar en 0."
+                : `${cotizadosQueFaltan === 1 ? "Uno no viene en la liquidación y quedó marcado" : `${cotizadosQueFaltan} no vienen en la liquidación y quedaron marcados`} para ir a 0: mirá que sea así.`)}
         </div>
       )}
       {proveedores.length > 0 && (
