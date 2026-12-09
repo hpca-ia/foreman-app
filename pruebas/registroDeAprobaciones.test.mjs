@@ -90,7 +90,8 @@ test("el aviso lo manda el servidor solo si hay dónde aprobar, y queda anotado 
   // (Desde el 18/11/2026 el aviso también sale por WhatsApp: se anota por dónde salió.)
   assert.match(aviso, /const avisos = \[\.\.\.\(Array\.isArray\(abierto\.avisos\) \? abierto\.avisos : \[\]\), esteAviso\];/);
   assert.match(aviso, /correos: enviadoA, cuando, quien: quien\?\.name \|\| null,/);
-  assert.match(aviso, /enviadoA\.length \? `por correo a \$\{enviadoA\.join\(", "\)\}` : "",/);
+  // (Desde el 9/12/2026 dice además si fue con copia y con el archivo adjunto.)
+  assert.match(aviso, /enviadoA\.length \? `por correo a \$\{enviadoA\.join\(", "\)\}\$\{copiaA \? `, con copia a \$\{copiaA\}` : ""\}/);
   assert.match(aviso, /detalle: `Le avisó \$\{porDonde\} que apruebe "\$\{tarea\.title\}"`,/);
   assert.equal(dichoAdentro('Le avisó por correo a xb@cliente.test que apruebe "Plano de cocina"'), "Se le avisó por correo a xb@cliente.test");
   // Entra por la misma puerta de los avisos: no es una función más de Vercel.
@@ -105,7 +106,8 @@ test("pedir es avisar: el botón abre la ventana, que pide, manda el correo y de
   assert.match(lista, /<PedirAprobacion lead=\{lead\} item=\{pedido\.item\} modo=\{pedido\.modo\}/);
   const ventana = codigoDe("../src/modules/leads/PedirAprobacion.jsx");
   assert.match(ventana, /const e = await pedirAprobacion\(item, true, currentUser, \{ descripcion, hasta: hasta \|\| null, archivos: soloAlgunos \? losQuePide\.map\(a => a\.id\) : null \}\);/);
-  assert.match(ventana, /const r = await avisarDelPedido\(\{ item: el, correos, whatsapps, mensaje, quien: currentUser \}\);/);
+  // (Desde el 9/12/2026 puede pedir la copia a quien lo manda y el archivo adjunto.)
+  assert.match(ventana, /const r = await avisarDelPedido\(\{ item: el, correos, whatsapps, mensaje, quien: currentUser, copia: copia && !!miCorreo, adjuntar: !!deEntrada\?\.adjuntar \}\);/);
   // El cliente, ya tildado.
   assert.match(ventana, /setElegidos\(new Set\(lista\.filter\(p => p\.esCliente && \(p\.email \|\| \(numero\.configurado && p\.whatsapp\)\)\)\.map\(p => p\.clave\)\)\);/);
   // Si no hay a quién avisarle, se lo carga ahí mismo, con el contacto del proyecto, y queda en «Gente».

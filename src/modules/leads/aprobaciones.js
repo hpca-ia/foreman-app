@@ -245,7 +245,10 @@ export function registroDeAprobaciones(filas = [], archivosDeAhora = {}, hoy = h
       const e = queLePaso.get(w.wa_id) || {};
       return { nombre: texto(w.nombre), telefono: texto(w.telefono), estado: e.estado || "enviado", estado_at: e.estado_at || null, error: texto(e.error) };
     });
-    return { correos: [].concat(a?.correos || []).map(texto).filter(Boolean), cuando: a?.cuando || null, quien: texto(a?.quien), ...(whatsapps.length ? { whatsapps } : {}) };
+    return { correos: [].concat(a?.correos || []).map(texto).filter(Boolean), cuando: a?.cuando || null, quien: texto(a?.quien),
+      // Con copia a quién de la oficina, si se pidió (9/12/2026).
+      ...(texto(a?.copia) ? { copia: texto(a.copia) } : {}),
+      ...(whatsapps.length ? { whatsapps } : {}) };
   };
   const enOrden = (Array.isArray(filas) ? filas : []).filter(f => f && f.id != null)
     .sort((a, b) => String(a.pedida_at || "").localeCompare(String(b.pedida_at || "")) || Number(a.id) - Number(b.id));
@@ -289,9 +292,9 @@ export function whatsappDice(w) {
   const e = ESTADOS_DE_WHATSAPP[w?.estado] || ESTADOS_DE_WHATSAPP.enviado;
   return `${texto(w?.nombre) || texto(w?.telefono)} (${e.dice}${w?.estado === "fallo" && w?.error ? `: ${w.error}` : ""})`;
 }
-/** Un aviso en una línea: «Avisado a x@y y por WhatsApp a Xavier (leído)». */
+/** Un aviso en una línea: «Avisado a x@y (con copia a z@w) y por WhatsApp a Xavier (leído)». */
 export function avisoDice(a) {
-  const correos = a?.correos?.length ? `a ${a.correos.join(", ")}` : "";
+  const correos = a?.correos?.length ? `a ${a.correos.join(", ")}${a.copia ? ` (con copia a ${a.copia})` : ""}` : "";
   const wa = a?.whatsapps?.length ? `por WhatsApp a ${a.whatsapps.map(whatsappDice).join(", ")}` : "";
   return ["Avisado", correos, correos && wa ? "y" : "", wa].filter(Boolean).join(" ");
 }

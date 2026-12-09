@@ -317,5 +317,8 @@ export async function pdfDelPresupuesto({ matriz, obra, simulacion = null, liq =
 
   pieDePdf(doc, { elemento: `Presupuesto actualizado${simulacion ? ` · simulación ${simulacion}` : ""}`,
     proyecto: obra?.nombre, margen: M / 2.83, abajo: 8 });
-  return mostrarPdf(doc, `Presupuesto actualizado - ${nombreLimpio(obra?.nombre)}${simulacion ? ` - ${nombreLimpio(simulacion)}` : ""}.pdf`, modo);
+  const nombre = `Presupuesto actualizado - ${nombreLimpio(obra?.nombre)}${simulacion ? ` - ${nombreLimpio(simulacion)}` : ""}.pdf`;
+  // PARA MANDÁRSELO AL CLIENTE (9/12/2026): el mismo papel, como archivo, sin bajarlo ni abrirlo.
+  if (modo === "archivo") return new File([doc.output("blob")], nombre, { type: "application/pdf" });
+  return mostrarPdf(doc, nombre, modo);
 }

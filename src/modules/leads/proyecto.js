@@ -241,16 +241,20 @@ export async function enviarParaAprobar({ lead, titulo, descripcion = "", etapaI
  * Avisarle al cliente por correo que tiene un punto para aprobar. Lo manda el
  * servidor, con qué tiene que revisar y el botón a su enlace.
  *
- * @param correos  a quién: los correos elegidos
- * @returns { ok, enviadoA } o { error }
+ * @param correos   a quién: los correos elegidos
+ * @param copia     con copia al correo de quien lo pide
+ * @param adjuntar  los archivos del pedido van también pegados en el correo
+ * @returns { ok, enviadoA, copiaA, adjuntos } o { error }
  */
-export async function avisarDelPedido({ item, correos = [], whatsapps = [], mensaje = "", quien = null }) {
+export async function avisarDelPedido({ item, correos = [], whatsapps = [], mensaje = "", quien = null, copia = false, adjuntar = false }) {
   try {
     const r = await fetch("/api/aviso?de=pedido", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         leadId: item.lead_id, taskId: item.id, correos, mensaje,
         ...(whatsapps.length ? { whatsapps } : {}),
+        ...(copia ? { copia: true } : {}),
+        ...(adjuntar ? { adjuntar: true } : {}),
         quien: quien ? { id: quien.id, name: quien.name, email: quien.email || null } : null,
       }),
     });
@@ -258,7 +262,7 @@ export async function avisarDelPedido({ item, correos = [], whatsapps = [], mens
     // `porWhatsApp` es [{ nombre, telefono, ok, error }]: a quién le salió y a quién no.
     const porWhatsApp = Array.isArray(d.porWhatsApp) ? d.porWhatsApp : [];
     return d.ok
-      ? { ok: true, enviadoA: d.enviadoA || [], porWhatsApp, correoError: d.correoError || "" }
+      ? { ok: true, enviadoA: d.enviadoA || [], copiaA: d.copiaA || "", adjuntos: Array.isArray(d.adjuntos) ? d.adjuntos : [], porWhatsApp, correoError: d.correoError || "" }
       : { error: d.error || "No se pudo avisar.", porWhatsApp };
   } catch (e) {
     return { error: "No se pudo avisar: " + e.message };

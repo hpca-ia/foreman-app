@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo, useCallback, useRef, Fragment } from "react";
-import { Download, FileSpreadsheet, Trash2, Plus, X } from "lucide-react";
+import { useState, useEffect, useMemo, useCallback, useRef, Fragment, lazy, Suspense } from "react";
+import { Download, FileSpreadsheet, Trash2, Plus, X, Send } from "lucide-react";
+import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
@@ -21,6 +22,12 @@ import {
   cargarLiquidaciones, papelesDe, decidirRenglon, guardarPctDelRenglon, guardarPctDeLaLiquidacion, anularLiquidacion,
 } from "./liquidacionesDeProveedor.js";
 import { useArrastrarParaRecorrer } from "../../lib/arrastrarParaRecorrer.js";
+import { hayLiquidacion } from "./papelDelPresupuesto.js";
+import { porQueNoSeEnvia, nombreDelPdf, deEntradaDelEnvio, loQuePaso } from "./envioDeLaLiquidacion.js";
+import { hoyISO } from "../leads/pipeline.js";
+
+// La ventana de enviarle algo al cliente es la del proyecto: se trae recién cuando se la pide.
+const PedirAprobacion = lazy(() => import("../leads/PedirAprobacion"));
 
 // EL PRESUPUESTO ACTUALIZADO, EN PANTALLA.
 //
@@ -134,6 +141,9 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   const [escritoPct, setEscritoPct] = useState({});
   const [avisoLiq, setAvisoLiq] = useState({ texto: "", error: false });
   const [porAnular, setPorAnular] = useState(null);
+  // Lo que se le está por enviar al cliente —la ventana abierta— y lo que ya salió.
+  const [envio, setEnvio] = useState(null);
+  const [enviada, setEnviada] = useState("");
   // SE RECORRE AGARRÁNDOLO, COMO EL CRONOGRAMA. Hernán, 18/11/2026: «en el
   // presupuesto actualizado quiero poder panear para navegar todo el archivo,
   // así como los cronogramas». La matriz tiene quince columnas y no entra en
@@ -429,17 +439,44 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
       <span style={{ fontSize: 11.5, color: colors.muted }}>Se guarda sola apenas escribas algo</span>
     );
 
+  // El papel lleva lo mismo que la pantalla: la matriz, lo que se liquida y
+  // los rubros nuevos de proveedores que ya se cobran.
+  const datosDelPapel = () => ({ matriz, obra, simulacion: hayAjustes ? (nombre.trim() || simulacion?.nombre || "Proyección") : null,
+    liq: sinEjecutado ? null : liq, deProveedor: nuevosDeProveedor, proyectado: proy, proyeccion: ve.proyectado });
+
   async function bajar(que) {
     setOcupado(que); setError("");
     try {
-      // El papel lleva lo mismo que la pantalla: la matriz, lo que se liquida
-      // y los rubros nuevos de proveedores que ya se cobran.
-      const datos = { matriz, obra, simulacion: hayAjustes ? (nombre.trim() || simulacion?.nombre || "Proyección") : null,
-        liq: sinEjecutado ? null : liq, deProveedor: nuevosDeProveedor, proyectado: proy, proyeccion: ve.proyectado };
-      if (que === "excel") await excelDelPresupuesto(datos);
-      else await pdfDelPresupuesto(datos);
+      if (que === "excel") await excelDelPresupuesto(datosDelPapel());
+      else await pdfDelPresupuesto(datosDelPapel());
     } catch (e) { setError("No se pudo armar el archivo: " + e.message); }
     setOcupado("");
+  }
+
+  // ENVIÁRSELA AL CLIENTE (Hernán, 9/12/2026). El mismo PDF que se baja, tal
+  // como está la pantalla, sale por el camino de siempre de lo que el cliente
+  // aprueba: queda en el checklist de su proyecto, lo ve en su enlace y lo que
+  // contesta entra al registro de aprobaciones (envioDeLaLiquidacion.js).
+  async function enviarAlCliente() {
+    setError(""); setEnviada("");
+    const no = porQueNoSeEnvia(obra);
+    if (no) { setError(no); return; }
+    setOcupado("enviar");
+    try {
+      // Del proyecto, solo lo que hace falta: nunca todas sus columnas.
+      const [{ data: lead, error: e1 }, equipo] = await Promise.all([
+        supabase.from("leads").select("id,nombre,contacto,created_by").eq("id", obra.lead_id).maybeSingle(),
+        supabase.from("usuarios").select("email").then(r => r.data || [], () => []),
+      ]);
+      if (e1 || !lead) { setError(`No se pudo leer el proyecto de esta obra${e1?.message ? `: ${e1.message}` : "."}`); return; }
+      const datos = datosDelPapel();
+      const conLiquidacion = hayLiquidacion(datos.liq, datos.deProveedor);
+      const hoy = hoyISO();
+      const pdf = await pdfDelPresupuesto(datos, "archivo");
+      const archivo = new File([pdf], nombreDelPdf({ proyecto: lead.nombre, conLiquidacion, hoy }), { type: "application/pdf" });
+      setEnvio({ lead, equipo, deEntrada: deEntradaDelEnvio({ archivo, conLiquidacion, hoy }) });
+    } catch (e) { setError("No se pudo armar el PDF para enviarlo: " + e.message); }
+    finally { setOcupado(""); }
   }
 
   function abrir(id) {
@@ -691,6 +728,12 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
 
   return (
     <div style={{ fontFamily: colors.font }}>
+      {envio && (
+        <Suspense fallback={null}>
+          <PedirAprobacion lead={envio.lead} modo="enviar" deEntrada={envio.deEntrada} users={envio.equipo} currentUser={currentUser}
+            onEnviado={r => setEnviada(loQuePaso(r))} onCerrar={() => setEnvio(null)} />
+        </Suspense>
+      )}
       <div style={caja}>
         <div style={{ display: "flex", gap: 12, alignItems: "flex-start", flexWrap: "wrap" }}>
           <div style={{ flex: 1, minWidth: 260, fontSize: 12, color: colors.inkSoft, lineHeight: 1.55 }}>
@@ -709,8 +752,17 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
             <Button variant="primary" size="sm" disabled={!!ocupado} onClick={() => bajar("pdf")}>
               <Download size={13} /> {ocupado === "pdf" ? "Armando…" : "Bajar en PDF"}
             </Button>
+            <Button variant="outline" size="sm" className="enviar-al-cliente" disabled={!!ocupado} onClick={enviarAlCliente}
+              title="Le manda este PDF al cliente para que lo apruebe o lo comente desde su enlace, con copia a tu correo">
+              <Send size={13} /> {ocupado === "enviar" ? "Armando…" : "Enviar al cliente"}
+            </Button>
           </div>
         </div>
+        {enviada && (
+          <div className="enviada-al-cliente" role="status" style={{ fontSize: 12, color: colors.success, marginTop: 8, lineHeight: 1.5 }}>
+            {enviada}
+          </div>
+        )}
         {/* LO QUE TODAVÍA NO SALIÓ DE LA OFICINA NO VA EN UN PAPEL PARA EL
             CLIENTE, salvo que alguien lo decida: un borrador es un precio que
             todavía puede cambiar. */}

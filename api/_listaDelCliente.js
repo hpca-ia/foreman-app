@@ -200,8 +200,13 @@ export function decisionesDelCliente(filas = [], enlaces = {}) {
  * @param enlace    su enlace: sin él no hay dónde aprobar, y no se manda
  * @returns { asunto, cuerpo }  el cuerpo es HTML, con todo lo escrito escapado
  */
-export function correoDelPedido({ proyecto = "", punto = "", descripcion = "", archivos = [], mensaje = "", enlace = "", hasta = null } = {}) {
+export function correoDelPedido({ proyecto = "", punto = "", descripcion = "", archivos = [], mensaje = "", enlace = "", hasta = null, adjuntos = [] } = {}) {
   const nombres = (Array.isArray(archivos) ? archivos : []).map(limpio).filter(Boolean);
+  // Lo que además va adjunto en el correo: se dice, para que no lo busque solo en el enlace.
+  const pegados = (Array.isArray(adjuntos) ? adjuntos : []).map(limpio).filter(Boolean);
+  const delAdjunto = !pegados.length ? ""
+    : pegados.length >= nombres.length ? (pegados.length === 1 ? "También va adjunto en este correo." : "También van adjuntos en este correo.")
+      : `Adjunto en este correo: ${pegados.join(", ")}. Lo demás lo abrís en tu página.`;
   const plazo = dia(hasta);
   const cuerpo = `
     ${limpio(mensaje) ? `<p style="font-size:14px;color:#374151;margin:0 0 14px;white-space:pre-line">${esc(limpio(mensaje))}</p>` : ""}
@@ -210,6 +215,7 @@ export function correoDelPedido({ proyecto = "", punto = "", descripcion = "", a
     ${limpio(descripcion) ? `<p style="font-size:13.5px;color:#4B5563;line-height:1.5;margin:0 0 8px">${esc(limpio(descripcion))}</p>` : ""}
     ${nombres.length ? `<p style="font-size:13px;color:#374151;margin:10px 0 4px">Para revisar:</p>
     <ul style="margin:0 0 4px;padding-left:18px;font-size:13.5px;color:#111827;line-height:1.6">${nombres.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    ${delAdjunto ? `<p class="va-adjunto" style="font-size:12.5px;color:#4B5563;margin:4px 0 0">${esc(delAdjunto)}</p>` : ""}
     <p style="margin:18px 0 0"><a href="${esc(enlace)}" style="display:inline-block;background:#0F3D3E;color:#fff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 18px;border-radius:7px">Ver y aprobar</a></p>
     <p style="font-size:12.5px;color:#6B7280;line-height:1.5;margin:10px 0 0">Se abre tu página del proyecto, sin usuario ni contraseña. Ahí ${nombres.length ? "abrís los archivos y " : ""}tocás «Lo apruebo», o «Tengo una observación» si hay algo que cambiar. Tu respuesta queda registrada con la fecha.</p>`;
   return { asunto: `${proyecto ? `${proyecto} · ` : ""}necesitamos tu aprobación${plazo ? ` hasta el ${enCorto(plazo)}` : ""}: ${punto}`, cuerpo };

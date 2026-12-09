@@ -20,9 +20,16 @@
 // Con que salga por uno de los dos, el aviso está dado; lo que no salió por el
 // otro se devuelve dicho, para que se vea.
 //
-// POST { leadId, taskId, correos: [correo], whatsapps: [{ nombre, telefono }], mensaje, quien }
+// CON COPIA Y CON EL ARCHIVO ADJUNTO, si se pide. Hernán, 9/12/2026, por la
+// liquidación que se le manda al cliente desde «Presupuesto con órdenes»: la
+// quiere también en su correo, y que la respuesta del cliente le llegue ahí.
+// `copia` pone a quien lo pide con copia; `adjuntar` pega en el correo los
+// archivos del pedido —los mismos que el cliente ve en su enlace—, mientras no
+// pasen del tope. Sin esos dos, el correo sale como siempre.
+//
+// POST { leadId, taskId, correos: [correo], whatsapps: [{ nombre, telefono }], mensaje, quien, copia, adjuntar }
 
-import { rest, sesionValida } from "./_supabase.js";
+import { rest, deposito, sesionValida } from "./_supabase.js";
 import { enviarCorreo, plantilla } from "./_correo.js";
 import { correoDelPedido, archivosDelPedido } from "./_listaDelCliente.js";
 import { configurado as hayWhatsApp, enviarPlantilla, anotarPlantilla, plantillaDelPedido, huecosDelPedido, textoDeLaPlantilla } from "./_whatsapp.js";
@@ -44,11 +51,51 @@ export function losWhatsApp(lista) {
     .filter(w => w.telefono.length >= 10 && w.telefono.length <= 15 && !vistos.has(w.telefono) && vistos.add(w.telefono));
 }
 
+/** A quién va la copia: a quien lo pide, si la pidió, tiene correo y no está ya entre los destinatarios. */
+export function copiaPara(quien, para = [], pedida = false) {
+  const suyo = String(quien?.email || "").trim().toLowerCase();
+  return pedida && esCorreo(suyo) && !para.includes(suyo) ? [suyo] : [];
+}
+
+// Lo que entra pegado en un correo, entre todos los archivos. Un plano de
+// treinta megas no viaja: el servidor de correo corta, y el cliente lo tiene
+// igual en su enlace.
+export const TOPE_DE_ADJUNTOS = 8 * 1024 * 1024;
+
+/**
+ * De los archivos del pedido, cuáles entran adjuntos: en su orden, mientras no
+ * se pasen del tope. El que no dice cuánto pesa no se arriesga.
+ * @returns { van, noVan }
+ */
+export function queAdjuntar(archivos = [], tope = TOPE_DE_ADJUNTOS) {
+  const van = [], noVan = [];
+  let usado = 0;
+  for (const a of Array.isArray(archivos) ? archivos : []) {
+    const peso = Number(a?.tamano) || 0;
+    if (!a?.storage_path || peso <= 0 || usado + peso > tope) { noVan.push(a); continue; }
+    van.push(a); usado += peso;
+  }
+  return { van, noVan };
+}
+
+/** Baja del depósito lo que va adjunto. El que no se puede bajar no frena el correo: no va, y listo. */
+async function bajarAdjuntos(archivos) {
+  const out = [];
+  for (const a of archivos) {
+    try {
+      const r = await deposito(`object/task-files/${String(a.storage_path).split("/").map(encodeURIComponent).join("/")}`);
+      if (!r.ok) continue;
+      out.push({ filename: a.nombre || "Archivo", content: Buffer.from(await r.arrayBuffer()).toString("base64") });
+    } catch { /* sin ese adjunto se sigue */ }
+  }
+  return out;
+}
+
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Método no permitido" });
   if (!(await sesionValida(req))) return res.status(401).json({ error: "Tu sesión venció. Vuelve a entrar a FOREMAN." });
 
-  const { leadId, taskId, correos = [], whatsapps = [], mensaje = "", quien = null } = req.body || {};
+  const { leadId, taskId, correos = [], whatsapps = [], mensaje = "", quien = null, copia = false, adjuntar = false } = req.body || {};
   if (!leadId || !taskId) return res.status(400).json({ error: "Falta el punto que tiene que aprobar." });
 
   try {
@@ -94,25 +141,32 @@ export default async function handler(req, res) {
     // Lo que tiene para revisar: los nombres, para que sepa a qué entra. Si el
     // pedido es de un archivo en particular, ese y no todos los del punto.
     const delPunto = await crudo(await rest(
-      `proyecto_archivos?lead_id=eq.${lead.id}&task_id=eq.${tarea.id}&visible_cliente=eq.true&select=id,nombre&order=created_at`));
+      `proyecto_archivos?lead_id=eq.${lead.id}&task_id=eq.${tarea.id}&visible_cliente=eq.true&select=id,nombre,tamano,storage_path&order=created_at`));
     const suyos = archivosDelPedido(Array.isArray(delPunto) ? delPunto : [], abierto?.pide_archivos).archivos;
+    // LO QUE VA PEGADO EN EL CORREO, si se pidió: lo mismo que ve en su enlace.
+    const adjuntos = adjuntar === true && para.length ? await bajarAdjuntos(queAdjuntar(Array.isArray(suyos) ? suyos : []).van) : [];
 
     const { asunto, cuerpo } = correoDelPedido({
       proyecto: lead.nombre, punto: tarea.title, descripcion: tarea.cliente_descripcion,
       archivos: (Array.isArray(suyos) ? suyos : []).map(a => a.nombre), mensaje,
       enlace: `${APP}/?cliente=${lead.portal_token}`, hasta: tarea.cliente_aprueba_hasta || null,
+      adjuntos: adjuntos.map(a => a.filename),
     });
     // EL CORREO.
-    let enviadoA = [], correoError = "";
+    let enviadoA = [], correoError = "", copiaA = "", correoId = null;
     if (para.length) {
+      const conCopia = copiaPara(quien, para, copia === true);
       const r = await enviarCorreo({
-        to: para, subject: asunto,
+        to: para, subject: asunto, copia: conCopia,
         html: plantilla({ titulo: lead.nombre, subtitulo: "Para tu aprobación", cuerpo }),
         // Si contesta el correo, que le llegue a quien se lo pidió y no a la casilla de avisos.
         responderA: esCorreo(quien?.email) ? [quien.email] : null,
+        ...(adjuntos.length ? { adjuntos } : {}),
       });
-      if (r.ok) enviadoA = para; else correoError = r.error || "No se pudo mandar el correo.";
+      if (r.ok) { enviadoA = para; copiaA = conCopia[0] || ""; correoId = r.id || null; }
+      else correoError = r.error || "No se pudo mandar el correo.";
     }
+    const pegados = enviadoA.length ? adjuntos.map(a => a.filename) : [];
 
     // EL WHATSAPP, de a uno: cada persona lleva su nombre en el saludo.
     const porWhatsApp = [];
@@ -141,13 +195,18 @@ export default async function handler(req, res) {
     // A quién se le avisó queda en el pedido abierto del registro y en el
     // historial del punto. Si algo de esto falla, el aviso ya salió.
     const porDonde = [
-      enviadoA.length ? `por correo a ${enviadoA.join(", ")}` : "",
+      enviadoA.length ? `por correo a ${enviadoA.join(", ")}${copiaA ? `, con copia a ${copiaA}` : ""}${pegados.length ? `, con ${pegados.length === 1 ? "el archivo adjunto" : `${pegados.length} archivos adjuntos`}` : ""}` : "",
       salieron.length ? `por WhatsApp a ${salieron.map(w => (w.nombre ? `${w.nombre} (${w.telefono})` : w.telefono)).join(", ")}` : "",
     ].filter(Boolean).join(" y ");
     try {
       if (abierto) {
         const esteAviso = {
           correos: enviadoA, cuando, quien: quien?.name || null,
+          // Con copia a quién, qué llevaba pegado y el número del correo: con él
+          // se le puede preguntar después al servidor de correo si llegó.
+          ...(copiaA ? { copia: copiaA } : {}),
+          ...(pegados.length ? { adjuntos: pegados } : {}),
+          ...(correoId ? { correo_id: correoId } : {}),
           ...(salieron.length ? { whatsapps: salieron.map(w => ({ nombre: w.nombre, telefono: w.telefono, wa_id: w.wa_id })) } : {}),
         };
         const avisos = [...(Array.isArray(abierto.avisos) ? abierto.avisos : []), esteAviso];
@@ -166,6 +225,8 @@ export default async function handler(req, res) {
     }
     return res.status(200).json({
       ok: true, enviadoA,
+      ...(copiaA ? { copiaA } : {}),
+      ...(pegados.length ? { adjuntos: pegados } : {}),
       ...(correoError ? { correoError } : {}),
       ...(delWhatsApp.length ? { porWhatsApp: delWhatsApp } : {}),
     });
