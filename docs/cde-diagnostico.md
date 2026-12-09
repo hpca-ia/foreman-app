@@ -222,3 +222,45 @@ Hernán aprobó el diseño el 9/12: tope por archivo de 500 MB («probemos»), 6
 3. **Espacio y versiones viejas** (migración 509). En Ajustes de Documentos: cuánto ocupa la empresa y cada proyecto, el tope en GB (avisa al 80 %, no deja subir al llenarse, también al externo), y cuántas versiones viejas hay. Una versión vieja es una revisión reemplazada o anulada hace más de `meses_para_archivar` meses; se calcula, no se guarda. **Solo se marcan** (Hernán, 9/12): nada se mueve ni se borra. Su idea de mudarlas a Dropbox queda para después: FOREMAN ya tiene esa conexión por los respaldos.
 
 Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones viejas. Producción tiene que correr las migraciones 500 a 509.
+
+## 14. Diseño del módulo 2: observaciones sobre el plano y lista de entrega (9/12/2026, espera el visto de Hernán)
+
+**Qué resuelve.** Hoy una observación de obra dice dónde está con un texto («Planta baja, eje 3»). Con el módulo 2 se marca tocando el plano: un pin en el punto exacto de una revisión. Y la lista de entrega (el *punch list* que preguntó Hernán el 9/12) es esa misma lista, recorrida con el cliente al final de la obra, con su PDF y su conformidad.
+
+**No es una lista nueva.** Cada pin es una observación del módulo «Observaciones de obra» de ADMIN (`obra_observaciones`, migraciones 062, 071 y 072): la misma foto del problema y de cómo quedó, los mismos responsables —del equipo o un contratista por nombre—, los mismos estados (abierta, en proceso, resuelta, verificada, anulada), las mismas recorridas y el mismo enlace del cliente. Se ve en el plano y en la lista de Observaciones: es la misma cosa vista de dos formas.
+
+### 2a · El pin sobre el plano (el equipo)
+
+- **El visor del plano.** Una revisión se abre en grande —su PDF, el PDF que acompaña a un CAD, o una imagen— con zoom con los dedos en el iPad, y se elige la hoja si tiene varias. Se dibuja con el mismo lector de PDF que ya usa FOREMAN (`lib/hojasDePdf.js`).
+- **Marcar.** Se toca el punto y se llena lo de siempre: qué se observó, foto (opcional), prioridad, quiénes lo arreglan, para cuándo y de qué recorrida. Se guarda como una observación de obra (`crearObservacion` de ADMIN), con la ubicación escrita sola: «RBG-ARQ-101 rev B · hoja 2».
+- **Ver.** Cada pin con el color de su estado: rojo abierta, naranja en proceso, azul resuelta, verde verificada; las anuladas no se ven. Tocar un pin muestra la observación y deja hacer lo de siempre —marcarla resuelta con su foto, verificarla, comentarla— y «Abrir en Observaciones» lleva a su ficha completa.
+- **En la lista de Documentos**, cada plano dice cuántas observaciones abiertas tiene.
+- **Revisión nueva.** El pin queda en la revisión donde se marcó. Al subir la C, si la B tiene observaciones abiertas, FOREMAN pregunta «¿Pasar las 5 abiertas a la rev. C?»: con un toque pasan al mismo punto, y cada una se puede correr. Las cerradas quedan en la B, como historia.
+- **Base (migración 511).** Tabla nueva `documento_pines`: la observación, el documento, la revisión, la hoja y la posición, guardada de 0 a 1 para que el punto no dependa del zoom ni del tamaño de pantalla. Sigue la regla por cargo de los documentos (502). **La tabla de observaciones de ADMIN no se toca**: todo lo del plano vive en la tabla nueva.
+- **Pantallas de ADMIN:** solo un renglón en la ficha de una observación que tiene pin, «Ver en el plano RBG-ARQ-101», detrás de `cde.ver`.
+
+### 2b · La lista de entrega (punch list)
+
+- **Un tipo de recorrida más, «Entrega»,** además de «Interna» y «Con el cliente». Se camina la obra al final con el cliente o el fiscalizador, y cada pendiente se marca en el plano.
+- **El PDF de la lista de entrega:** cada hoja del plano con sus pines numerados, y la tabla de pendientes con la foto de antes y la de después, el responsable y el estado.
+- **El avance:** «faltan 7 de 32», también por responsable.
+- **El cliente** ve la lista en su enlace —lo que ya existe— y da conformidad punto por punto.
+- **El contratista (a decidir):** con su enlace de externo ve solo los pendientes que tiene a cargo, sube la foto de cómo quedó y los marca resueltos; el equipo los verifica.
+
+### Para después
+
+- **Dibujar sobre el plano:** nubes de revisión, flechas, texto, cotas. Es el markup completo; va como entrega aparte si hace falta.
+- **El pin desde las consultas (RFI, módulo 3).**
+
+### Lo que tiene que decidir Hernán
+
+1. Dos entregas en este orden: 2a (pines) y 2b (lista de entrega).
+2. En la lista de entrega, si el contratista ve y marca sus pendientes por su enlace, o lo hace solo el equipo.
+3. Al salir una revisión nueva, si FOREMAN pregunta y se pasan con un toque (propuesta), o si pasan solas.
+4. Dibujar sobre el plano (nubes, flechas, texto): después (propuesta), o ya en el módulo 2.
+
+### Decidido por Claude, sin confirmar
+
+- Los pines en una tabla nueva, sin tocar la de observaciones de ADMIN.
+- Las observaciones anuladas no se ven en el plano.
+- Una observación marcada sobre un plano restringido igual aparece en la lista de Observaciones, que hoy ve todo el equipo (pendiente de ADMIN, punto 10).
