@@ -1,13 +1,13 @@
-import { useState, useEffect, useCallback, lazy, Suspense } from "react";
-import { Plus, FileText, Box, Image as Foto, FolderOpen, UserCheck, Download, Settings, Lock, ExternalLink, MessageSquare } from "lucide-react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import { Plus, FileText, FolderOpen, Settings, ExternalLink } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
-import { ESTADOS, ORDEN_DE_ESTADOS, EMISIONES, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, nombreDeDescarga, sinNada, aprobacionesDe, espacioDe, totalDeEspacio } from "./reglas";
-import { descargarArchivo } from "../../lib/archivos";
+import { ESTADOS, ORDEN_DE_ESTADOS, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, espacioDe, totalDeEspacio } from "./reglas";
 import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, recibidosEnEspera, cargarEspacio, SIN_CDE } from "./datos";
-import FichaDocumento, { EstadoDeRevision } from "./FichaDocumento";
+import FichaDocumento from "./FichaDocumento";
+import FilaDocumento from "./FilaDocumento";
 import FormularioRevision from "./FormularioRevision";
 
 // Se cargan recién cuando se abren: son para de vez en cuando.
@@ -16,6 +16,7 @@ const AjustesDeDocumentos = lazy(() => import("./AjustesDeDocumentos"));
 const AccesosExternos = lazy(() => import("./AccesosExternos"));
 const Recibidos = lazy(() => import("./Recibidos"));
 const Envios = lazy(() => import("./Envios"));
+const ListaDeTodos = lazy(() => import("./ListaDeTodos"));
 
 // DOCUMENTOS: lo publicado de cada proyecto, con sus revisiones.
 //
@@ -31,13 +32,23 @@ const Envios = lazy(() => import("./Envios"));
 // ESTÁ ESCONDIDO DETRÁS DE UN PERMISO (`cde.ver`), apagado para todos los
 // roles: se le prende a cada persona en Ajustes → Permisos.
 
-const ICONO = { cad: Box, imagen: Foto };
-const fecha = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
+// La vista con la que abre: los documentos de todos los proyectos (Hernán,
+// 9/12/2026: «ver los archivos de todos los proyectos, no escogerlos
+// individualmente»). Para subir o manejar externos se entra a un proyecto.
+const TODOS = "todos";
 const esAprobado = l => l.resultado === "ganado" || !!l.obra_id || l.es_lead === false;
 
 export default function ModuloDocumentos({ currentUser, nivelProyecto = () => null, puede = () => false }) {
   const [todos, setTodos] = useState([]);
-  const [leadId, setLeadId] = useState("");
+  const [leadId, setLeadId] = useState(TODOS);
+  // Se abrió un documento desde «Todos los proyectos»: al volver, se vuelve ahí.
+  const [vengoDeTodos, setVengoDeTodos] = useState(false);
+  // El documento que hay que abrir apenas cargue su proyecto.
+  const abrirLuego = useRef(null);
+  // Mientras llega la lista de un proyecto recién elegido.
+  const [trayendo, setTrayendo] = useState(false);
+  const pedido = useRef(0);
+  const cargadoDe = useRef(null);
   const [config, setConfig] = useState({ organizacion: null, disciplinas: [], sinTablas: false });
   const [documentos, setDocumentos] = useState([]);
   const [sigla, setSigla] = useState("");
@@ -75,19 +86,41 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   const editable = !!lead && nivelProyecto(lead.id) === "editar";
 
   const cargar = useCallback(async () => {
-    if (!leadId) { setDocumentos([]); return; }
+    // Solo vale la última respuesta: si se cambió de proyecto mientras cargaba,
+    // la de antes se descarta y no pisa a la nueva.
+    const este = ++pedido.current;
+    if (cargadoDe.current !== leadId) { setDocumentos([]); setTrayendo(true); }
+    if (!leadId || leadId === TODOS) {
+      const lugar = await cargarEspacio();
+      if (este !== pedido.current) return;
+      setEspacio(lugar); cargadoDe.current = leadId; setTrayendo(false);
+      return;
+    }
     const [d, a] = await Promise.all([cargarDocumentos(leadId), cargarAprobaciones(leadId)]);
+    if (este !== pedido.current) return;
     if (d.error) setAviso(d.sinTablas ? SIN_CDE : d.error);
     setDocumentos(d.documentos);
     setSigla(d.sigla);
     setAprobaciones(a);
-    const [minis, cuenta, esperan] = await Promise.all([enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)), cuentaDeComentarios(d.documentos.map(x => x.id)), recibidosEnEspera(leadId)]);
+    cargadoDe.current = leadId;
+    setTrayendo(false);
+    const [minis, cuenta, esperan, lugar] = await Promise.all([enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)), cuentaDeComentarios(d.documentos.map(x => x.id)), recibidosEnEspera(leadId), cargarEspacio()]);
+    if (este !== pedido.current) return;
     setMiniaturas(minis);
     setComentados(cuenta);
     setEnEspera(esperan);
-    setEspacio(await cargarEspacio());
+    setEspacio(lugar);
   }, [leadId]);
-  useEffect(() => { setAbierto(null); setPanel(p => (p === "ajustes" ? p : null)); setAviso(""); cargar(); }, [cargar]);
+  useEffect(() => {
+    // Si se llegó tocando un documento en «Todos los proyectos», se abre ese.
+    setAbierto(abrirLuego.current);
+    abrirLuego.current = null;
+    setPanel(p => (p === "ajustes" ? p : null)); setAviso(""); cargar();
+  }, [cargar]);
+
+  // Desde «Todos los proyectos»: entra al proyecto del documento, con él abierto.
+  const abrirDesdeTodos = d => { abrirLuego.current = d.id; setVengoDeTodos(true); setLeadId(String(d.lead_id)); };
+  const elegirProyecto = id => { setVengoDeTodos(false); setLeadId(String(id)); };
 
   // Los ajustes valen para toda la oficina: los cambia solo el Director.
   const esDirector = currentUser?.role === "owner";
@@ -124,8 +157,8 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
           <div style={{ fontSize: 20, fontWeight: 700, color: colors.ink }}>Documentos</div>
           
         </div>
-        <select aria-label="Proyecto" value={leadId} onChange={e => setLeadId(e.target.value)} style={{ ...inputStyle, width: "auto", minWidth: 240, background: "#fff" }}>
-          <option value="">Elegí el proyecto…</option>
+        <select aria-label="Proyecto" value={leadId} onChange={e => elegirProyecto(e.target.value)} style={{ ...inputStyle, width: "auto", minWidth: 240, background: "#fff" }}>
+          <option value={TODOS}>Todos los proyectos</option>
           {proyectos.map(l => <option key={l.id} value={l.id}>{l.nombre}{esAprobado(l) ? "" : " (lead)"}</option>)}
         </select>
         {esDirector && config.organizacion && (
@@ -153,7 +186,13 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
         </div>
       )}
 
-      {!lead && (
+      {leadId === TODOS && !!proyectos.length && panel !== "ajustes" && (
+        <Suspense fallback={<div style={{ textAlign: "center", color: colors.muted, padding: "40px 0", fontSize: 13 }}>Cargando…</div>}>
+          <ListaDeTodos proyectos={proyectos} onAbrir={abrirDesdeTodos} onElegirProyecto={elegirProyecto} />
+        </Suspense>
+      )}
+
+      {!lead && (leadId !== TODOS || !proyectos.length) && (
         <div style={{ textAlign: "center", color: colors.muted, padding: "50px 16px", fontSize: 13, lineHeight: 1.6, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
           <FolderOpen size={26} style={{ marginBottom: 6 }} />
           <div>{proyectos.length ? "Elegí un proyecto para ver sus documentos." : "No tenés ningún proyecto asignado todavía."}</div>
@@ -163,7 +202,8 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
       {lead && elAbierto && (
         <FichaDocumento lead={lead} documento={elAbierto} documentos={documentos} disciplinas={config.disciplinas} aprobaciones={aprobaciones}
           miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser} verAnteriores={verAnteriores} puedeAprobar={puedeAprobar} mesesParaVieja={config.organizacion?.meses_para_archivar || 6}
-          onVolver={() => setAbierto(null)} onCambio={cargar} />
+          volverDice={vengoDeTodos ? "Todos los proyectos" : "Todos los documentos"}
+          onVolver={() => { setAbierto(null); if (vengoDeTodos) { setVengoDeTodos(false); setLeadId(TODOS); } }} onCambio={cargar} />
       )}
 
       {/* Un panel: subir, o los externos. Dos pestañas arriba para pasar de una cosa a la otra. */}
@@ -203,7 +243,11 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
         </>
       )}
 
-      {lead && !elAbierto && !enPanel && (
+      {lead && !elAbierto && !enPanel && trayendo && (
+        <div style={{ textAlign: "center", color: colors.muted, padding: "40px 0", fontSize: 13 }}>Cargando…</div>
+      )}
+
+      {lead && !elAbierto && !enPanel && !trayendo && (
         <>
           <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
             {chip("", "Vigentes", cuenta.total - cuenta.archivado)}
@@ -241,55 +285,10 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
                 {g.disciplina ? `${g.disciplina.codigo} · ${g.disciplina.nombre.toUpperCase()}` : "SIN DISCIPLINA"} · {g.documentos.length}
               </div>
               <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
-                {g.documentos.map(d => {
-                  const v = d.vigente;
-                  const Icono = ICONO[v?.archivo?.tipo] || FileText;
-                  const delCliente = v ? aprobacionDe(aprobaciones, v) : null;
-                  return (
-                    <div key={d.id} style={{ display: "flex", alignItems: "center", borderTop: `1px solid ${colors.neutralSoft}` }}>
-                    <button className="fila-documento" onClick={() => setAbierto(d.id)}
-                      style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 12px", flex: 1, minWidth: 0, background: "none",
-                        border: "none", cursor: "pointer", textAlign: "left", fontFamily: colors.font }}>
-                      {v && miniaturas[v.id]
-                        ? <img src={miniaturas[v.id]} alt="" style={{ width: 40, height: 40, objectFit: "cover", objectPosition: "top", borderRadius: 6, border: `1px solid ${colors.border}`, flexShrink: 0 }} />
-                        : <div style={{ width: 40, height: 40, borderRadius: 6, background: colors.neutralSoft, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><Icono size={16} color={colors.muted} /></div>}
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: colors.brand, display: "flex", alignItems: "center", gap: 5 }}>
-                          {d.codigo}
-                          {!!(d.cargos || []).length && <span className="candado" title="Restringido: no lo ve todo el equipo" style={{ color: colors.warning, display: "flex" }}><Lock size={11} /></span>}
-                        </div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d.titulo}</div>
-                        <div style={{ fontSize: 10.5, color: colors.muted }}>
-                          {v ? `${EMISIONES[v.emision]?.corto} · ${v.subida_nombre || "—"} · ${fecha(v.created_at)}` : "Sin revisión"}
-                          {aprobacionesDe(v).map(f => ` · ${f.dice.toLowerCase()}`).join("")}
-                          {d.revisiones.filter(r => !r.anulada_at).length > 1 ? ` · ${d.revisiones.filter(r => !r.anulada_at).length} revisiones` : ""}
-                        </div>
-                      </div>
-                      {delCliente && ["pendiente", "aprobado", "observado"].includes(delCliente.estado) && (
-                        <span title={delCliente.estado === "aprobado" ? "El cliente la aprobó" : delCliente.estado === "observado" ? "El cliente la observó" : "Esperando al cliente"}
-                          style={{ color: delCliente.estado === "aprobado" ? colors.success : delCliente.estado === "observado" ? colors.danger : colors.warning, display: "flex" }}>
-                          <UserCheck size={15} />
-                        </span>
-                      )}
-                      {!!comentados[d.id] && (
-                        <span className="comentados" title={comentados[d.id] === 1 ? "1 comentario" : `${comentados[d.id]} comentarios`} style={{ color: colors.inkSoft, display: "flex", alignItems: "center", gap: 3, fontSize: 11 }}>
-                          <MessageSquare size={13} /> {comentados[d.id]}
-                        </span>
-                      )}
-                      {v && <span style={{ fontSize: 13, fontWeight: 700, color: colors.ink, minWidth: 44, textAlign: "right" }}>Rev. {v.revision}</span>}
-                      {v && <EstadoDeRevision estado={v.estado} />}
-                      {sinNada(d) && <span className="anulado" style={{ fontSize: 11, fontWeight: 600, color: colors.danger }}>Anulado</span>}
-                    </button>
-                    {v?.archivo && (
-                      <button className="descargar-vigente" aria-label={`Descargar ${d.codigo} rev. ${v.revision}`} title={`Descargar la rev. ${v.revision}`}
-                        onClick={() => descargarArchivo(v.archivo.storage_path, nombreDeDescarga(d.codigo, v.revision, v.archivo.nombre))}
-                        style={{ background: "none", border: "none", cursor: "pointer", color: colors.inkSoft, padding: "10px 12px 10px 4px", display: "flex" }}>
-                        <Download size={16} />
-                      </button>
-                    )}
-                    </div>
-                  );
-                })}
+                {g.documentos.map(d => (
+                  <FilaDocumento key={d.id} documento={d} miniatura={d.vigente ? miniaturas[d.vigente.id] : null}
+                    delCliente={d.vigente ? aprobacionDe(aprobaciones, d.vigente) : null} comentarios={comentados[d.id] || 0} onAbrir={() => setAbierto(d.id)} />
+                ))}
               </div>
             </div>
           ))}

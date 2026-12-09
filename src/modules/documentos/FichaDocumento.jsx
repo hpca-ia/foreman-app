@@ -39,7 +39,7 @@ const APROBACION = {
 };
 
 export default function FichaDocumento({ lead, documento, documentos = [], disciplinas = [], aprobaciones = [], miniaturas = {},
-  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, mesesParaVieja = 6, onVolver, onCambio }) {
+  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, mesesParaVieja = 6, volverDice = "Todos los documentos", onVolver, onCambio }) {
   const [historia, setHistoria] = useState([]);
   const [subiendo, setSubiendo] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(null);
@@ -151,7 +151,7 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
   return (
     <div className="ficha-documento" style={{ fontFamily: colors.font }}>
       <button onClick={onVolver} style={{ background: "none", border: "none", color: colors.inkSoft, cursor: "pointer", fontSize: 12.5, padding: 0, marginBottom: 10, display: "flex", alignItems: "center", gap: 3, fontFamily: colors.font }}>
-        <ChevronLeft size={15} /> Todos los documentos
+        <ChevronLeft size={15} /> {volverDice}
       </button>
 
       {!corrigiendo ? (

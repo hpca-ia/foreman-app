@@ -483,6 +483,32 @@ export function porQueNoAnula(revision, { esVigente = false, editable = false, c
   return "";
 }
 
+// ── Todos los proyectos ─────────────────────────────────────────────────────
+//
+// Hernán, 9/12/2026: «me gustaría una opción que podamos ver los archivos de
+// todos los proyectos, no escogerlos individualmente».
+
+/**
+ * Los documentos de todos los proyectos, agrupados por proyecto en el orden de
+ * la lista de proyectos (los aprobados primero). Un proyecto sin nada que
+ * mostrar no aparece; uno que no está en la lista, tampoco. Dentro de cada uno,
+ * por código: las disciplinas quedan juntas.
+ * @returns [{ proyecto, documentos }]
+ */
+export function porProyecto(documentos = [], proyectos = []) {
+  const de = {};
+  for (const d of Array.isArray(documentos) ? documentos : []) (de[d.lead_id] = de[d.lead_id] || []).push(d);
+  return (Array.isArray(proyectos) ? proyectos : []).filter(p => de[p.id]?.length)
+    .map(p => ({ proyecto: p, documentos: de[p.id].slice().sort((a, b) => String(a.codigo).localeCompare(String(b.codigo))) }));
+}
+
+/** Una lista partida en tandas de a tantos. */
+export function enTandas(lista = [], tam = 100) {
+  const l = Array.isArray(lista) ? lista : [];
+  const n = Math.max(1, Math.floor(Number(tam)) || 1);
+  return Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, (i + 1) * n));
+}
+
 // ── La lista ────────────────────────────────────────────────────────────────
 
 /**
@@ -516,7 +542,8 @@ export function filtrar(documentos = [], { texto: q = "", estado = "" } = {}) {
     // El documento al que se le anuló todo no tiene vigente: va con lo archivado.
     const suyo = sinNada(d) ? "archivado" : d?.vigente?.estado || "en_curso";
     if (estado ? suyo !== estado : suyo === "archivado") return false;
-    return !busca || sinTildes(`${d.codigo} ${d.titulo}`).toLowerCase().includes(busca);
+    // En «Todos los proyectos» también se busca por el nombre del proyecto.
+    return !busca || sinTildes(`${d.codigo} ${d.titulo} ${d.proyecto || ""}`).toLowerCase().includes(busca);
   });
 }
 

@@ -12,7 +12,7 @@ import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { subirPesado } from "./subida";
 import { seLeeEntero } from "./subidaReglas";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
-import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos, losQueSiguenALaDisciplina } from "./reglas";
+import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos, losQueSiguenALaDisciplina, enTandas } from "./reglas";
 
 const BUCKET = "task-files";
 const CARPETA = "Documentos";
@@ -118,28 +118,71 @@ export async function archivosQueVe(archivos = []) {
  * Los documentos de un proyecto, cada uno con sus revisiones y su vigente.
  * @returns { documentos, sigla, sinTablas, error }
  */
+// Lo que se pide de cada documento y de cada revisión —con sus dos archivos—.
+// Lo usan la lista de un proyecto y la de todos los proyectos, para que las
+// dos vean exactamente lo mismo.
+const COLUMNAS_DEL_DOCUMENTO = "id,lead_id,codigo,titulo,disciplina_id,revision_vigente_id,cargos,creado_nombre,created_at,updated_at";
+const REVISION_CON_ARCHIVOS = "*, archivo:proyecto_archivos!documento_revisiones_archivo_id_fkey(id,nombre,storage_path,tipo,tamano,visible_cliente), vista:proyecto_archivos!documento_revisiones_vista_archivo_id_fkey(id,nombre,storage_path,tipo,tamano)";
+
+/** Cada documento con sus revisiones —la más nueva primero— y su vigente. */
+function conSusRevisiones(docs = [], revs = []) {
+  const porDoc = {};
+  (revs || []).forEach(x => { (porDoc[x.documento_id] = porDoc[x.documento_id] || []).push(x); });
+  return (docs || []).map(d => {
+    const revisiones = (porDoc[d.id] || []).slice().sort((x, y) => String(y.created_at || "").localeCompare(String(x.created_at || "")) || Number(y.id || 0) - Number(x.id || 0));
+    return { ...d, revisiones, vigente: revisiones.find(x => x.id === d.revision_vigente_id) || revisiones.find(x => !x.reemplazada_at) || null };
+  });
+}
+
 export async function cargarDocumentos(leadId) {
-  const { data: docs, error } = await supabase.from("documentos")
-    .select("id,lead_id,codigo,titulo,disciplina_id,revision_vigente_id,cargos,creado_nombre,created_at,updated_at").eq("lead_id", leadId);
+  const { data: docs, error } = await supabase.from("documentos").select(COLUMNAS_DEL_DOCUMENTO).eq("lead_id", leadId);
   if (error) return { documentos: [], sigla: "", sinTablas: falta(error), error: error.message };
   const ids = (docs || []).map(d => d.id);
   const [r, s] = await Promise.all([
     ids.length
-      ? supabase.from("documento_revisiones").select("*, archivo:proyecto_archivos!documento_revisiones_archivo_id_fkey(id,nombre,storage_path,tipo,tamano,visible_cliente), vista:proyecto_archivos!documento_revisiones_vista_archivo_id_fkey(id,nombre,storage_path,tipo,tamano)")
-          .in("documento_id", ids).order("created_at", { ascending: false })
+      ? supabase.from("documento_revisiones").select(REVISION_CON_ARCHIVOS).in("documento_id", ids).order("created_at", { ascending: false })
       : Promise.resolve({ data: [] }),
     supabase.from("documento_proyectos").select("sigla").eq("lead_id", leadId).maybeSingle(),
   ]);
   if (r.error) return { documentos: [], sigla: "", sinTablas: falta(r.error), error: r.error.message };
-  const porDoc = {};
-  (r.data || []).forEach(x => { (porDoc[x.documento_id] = porDoc[x.documento_id] || []).push(x); });
-  return {
-    documentos: (docs || []).map(d => {
-      const revisiones = porDoc[d.id] || [];
-      return { ...d, revisiones, vigente: revisiones.find(x => x.id === d.revision_vigente_id) || revisiones.find(x => !x.reemplazada_at) || null };
-    }),
-    sigla: s.data?.sigla || "", sinTablas: false,
-  };
+  return { documentos: conSusRevisiones(docs, r.data), sigla: s.data?.sigla || "", sinTablas: false };
+}
+
+const MIL = 1000;
+/** Todas las filas de una consulta: la base no entrega más de mil por vez. */
+async function todasLasFilas(consulta) {
+  const filas = [];
+  for (let desde = 0; ; desde += MIL) {
+    const { data, error } = await consulta().range(desde, desde + MIL - 1);
+    if (error) return { filas, error };
+    filas.push(...(data || []));
+    if ((data || []).length < MIL) return { filas };
+  }
+}
+
+/**
+ * Los documentos de varios proyectos a la vez, para la vista «Todos los
+ * proyectos» (Hernán, 9/12/2026: «ver los archivos de todos los proyectos, no
+ * escogerlos individualmente»). Cada uno igual que en cargarDocumentos: con sus
+ * revisiones y su vigente, y con la misma regla de quién ve qué. Se piden de a
+ * tandas, para no mandarle a la base miles de números de una vez.
+ * @returns { documentos } o { documentos: [], error }
+ */
+export async function cargarTodosLosDocumentos(leadIds = []) {
+  const ids = [...new Set((leadIds || []).map(Number).filter(Boolean))];
+  const docs = [];
+  for (const tanda of enTandas(ids, 150)) {
+    const r = await todasLasFilas(() => supabase.from("documentos").select(COLUMNAS_DEL_DOCUMENTO).in("lead_id", tanda).order("id"));
+    if (r.error) return { documentos: [], sinTablas: falta(r.error), error: r.error.message };
+    docs.push(...r.filas);
+  }
+  const revs = [];
+  for (const tanda of enTandas(docs.map(d => d.id), 100)) {
+    const r = await todasLasFilas(() => supabase.from("documento_revisiones").select(REVISION_CON_ARCHIVOS).in("documento_id", tanda).order("id"));
+    if (r.error) return { documentos: [], sinTablas: falta(r.error), error: r.error.message };
+    revs.push(...r.filas);
+  }
+  return { documentos: conSusRevisiones(docs, revs) };
 }
 
 /** Las miniaturas: { [revision_id]: enlace } de las que tienen vista previa o son una imagen. */

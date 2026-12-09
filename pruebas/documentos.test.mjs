@@ -1015,3 +1015,27 @@ test("la 510 suma la disciplina REN · Renders sin pisar una que ya esté", () =
   assert.match(sql, /select 'REN', 'Renders', 85\s+where not exists \(select 1 from public\.documento_disciplinas where codigo = 'REN'\);/);
   assert.doesNotMatch(sql, /\b(delete|update|drop)\b/i);
 });
+
+// ── Todos los proyectos ──
+
+test("todos los proyectos: agrupados por proyecto en su orden, y se busca también por el nombre del proyecto", async () => {
+  const { porProyecto, filtrar, enTandas } = await import("../src/modules/documentos/reglas.js");
+  const proyectos = [{ id: 41, nombre: "Diners Aereo GYE" }, { id: 40, nombre: "RES BG" }, { id: 42, nombre: "Casa Machala" }];
+  const v = estado => ({ id: Math.random(), estado });
+  const documentos = [
+    { id: 1, lead_id: 40, codigo: "RBG-EST-101", titulo: "Cimentación", proyecto: "RES BG", vigente: v("aprobado"), revisiones: [{}] },
+    { id: 2, lead_id: 40, codigo: "RBG-ARQ-101", titulo: "Planta baja", proyecto: "RES BG", vigente: v("compartido"), revisiones: [{}] },
+    { id: 3, lead_id: 41, codigo: "DAG-ARQ-101", titulo: "Plano de prueba", proyecto: "Diners Aereo GYE", vigente: v("en_curso"), revisiones: [{}] },
+    { id: 4, lead_id: 99, codigo: "XXX-ARQ-101", titulo: "De un proyecto al que no entra", vigente: v("en_curso"), revisiones: [{}] },
+  ];
+  // En el orden de la lista de proyectos, sin el que no tiene nada ni el que no está; adentro, por código.
+  assert.deepEqual(porProyecto(documentos, proyectos).map(g => [g.proyecto.nombre, g.documentos.map(d => d.codigo)]),
+    [["Diners Aereo GYE", ["DAG-ARQ-101"]], ["RES BG", ["RBG-ARQ-101", "RBG-EST-101"]]]);
+  assert.deepEqual(filtrar(documentos, { texto: "diners" }).map(d => d.id), [3]);
+  assert.deepEqual(filtrar(documentos, { texto: "res bg" }).map(d => d.id), [1, 2]);
+  assert.deepEqual(filtrar(documentos, { texto: "planta" }).map(d => d.id), [2], "el código y el título siguen valiendo");
+  assert.deepEqual(porProyecto([], proyectos), []);
+  assert.deepEqual(enTandas([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(enTandas([], 100), []);
+  assert.deepEqual(enTandas([1, 2], 0), [[1], [2]]);
+});
