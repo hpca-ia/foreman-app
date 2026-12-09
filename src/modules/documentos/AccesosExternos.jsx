@@ -234,6 +234,8 @@ export default function AccesosExternos({ lead, documentos = [], disciplinas = [
               <input aria-label="Nombre del externo" value={nuevo.nombre} placeholder="Ing. Pérez" onChange={e => setNuevo(v => ({ ...v, nombre: e.target.value }))} style={inputStyle} /></label>
             <label style={{ flex: 1, minWidth: 160 }}><span style={etiqueta}>Empresa (opcional)</span>
               <input aria-label="Empresa del externo" value={nuevo.empresa} placeholder="Estructuras S.A." onChange={e => setNuevo(v => ({ ...v, empresa: e.target.value }))} style={inputStyle} /></label>
+            <label style={{ flex: 1, minWidth: 180 }}><span style={etiqueta}>Correo (opcional)</span>
+              <input aria-label="Correo del externo" type="email" value={nuevo.email} placeholder="para avisarle de un envío" onChange={e => setNuevo(v => ({ ...v, email: e.target.value }))} style={inputStyle} /></label>
             <label style={{ width: 160 }}><span style={etiqueta}>Vale hasta</span>
               <input aria-label="Vencimiento" type="date" value={nuevo.venceEl} onChange={e => setNuevo(v => ({ ...v, venceEl: e.target.value }))} style={inputStyle} /></label>
           </div>

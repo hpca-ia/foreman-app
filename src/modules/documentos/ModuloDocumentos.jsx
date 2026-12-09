@@ -15,6 +15,7 @@ const CargaEnLote = lazy(() => import("./CargaEnLote"));
 const AjustesDeDocumentos = lazy(() => import("./AjustesDeDocumentos"));
 const AccesosExternos = lazy(() => import("./AccesosExternos"));
 const Recibidos = lazy(() => import("./Recibidos"));
+const Envios = lazy(() => import("./Envios"));
 
 // DOCUMENTOS: lo publicado de cada proyecto, con sus revisiones.
 //
@@ -47,7 +48,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   const [abierto, setAbierto] = useState(null);
   // UN SOLO PANEL ABIERTO A LA VEZ, y mientras está abierto no se ve la lista
   // (Hernán, 1/12/2026: «con las actualizaciones se está haciendo confusa y
-  // redundante»). null | "nuevo" | "varios" | "accesos" | "recibidos" | "ajustes"
+  // redundante»). null | "nuevo" | "varios" | "accesos" | "envios" | "recibidos" | "ajustes"
   const [panel, setPanel] = useState(null);
   const [comentados, setComentados] = useState({});
   const [enEspera, setEnEspera] = useState(0);
@@ -156,7 +157,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
         <>
           <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 10 }}>
             {(panel === "nuevo" || panel === "varios" ? [["nuevo", "Un documento"], ["varios", "Varios a la vez"]]
-              : [["accesos", "Accesos"], ["recibidos", `Recibidos${enEspera ? ` · ${enEspera}` : ""}`]]).map(([id, dice]) => (
+              : [["accesos", "Accesos"], ["envios", "Envíos"], ["recibidos", `Recibidos${enEspera ? ` · ${enEspera}` : ""}`]]).map(([id, dice]) => (
               <button key={id} role="tab" aria-selected={panel === id} onClick={() => setPanel(id)}
                 style={{ border: `1px solid ${panel === id ? colors.brand : colors.border}`, background: panel === id ? colors.brand : "#fff", color: panel === id ? "#fff" : colors.inkSoft,
                   borderRadius: 20, padding: "5px 13px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>{dice}</button>
@@ -176,6 +177,9 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
             )}
             {panel === "accesos" && (
               <AccesosExternos lead={lead} documentos={documentos} disciplinas={config.disciplinas} quien={currentUser} onCambio={cargar} onCerrar={() => setPanel(null)} />
+            )}
+            {panel === "envios" && (
+              <Envios lead={lead} documentos={documentos} disciplinas={config.disciplinas} organizacion={config.organizacion} quien={currentUser} onCambio={cargar} onCerrar={() => setPanel(null)} />
             )}
             {panel === "recibidos" && (
               <Recibidos lead={lead} documentos={documentos} disciplinas={config.disciplinas} sigla={sigla} siglaPropuesta={siglaDe(lead.nombre)}

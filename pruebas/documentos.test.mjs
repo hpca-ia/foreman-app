@@ -837,3 +837,83 @@ test("el botón dice lo que hace: liberar para externos; y «Ver» solo está si
   assert.equal(seVe({ archivo: { tipo: "otro" } }), false);
   assert.equal(seVe(null), false);
 });
+
+// ── El envío formal (src/modules/documentos/envios.js, migración 508) ──
+
+test("la constancia dice lo que quedó guardado en el envío, en orden y sin volver al documento", async () => {
+  const { constanciaDe, propositoDice, porQueNoSeManda, loQueSePuedeMandar } = await import("../src/modules/documentos/envios.js");
+  const envio = { codigo: "RBG-ENV-003", created_at: "2026-12-09T20:30:00Z", enviado_nombre: "Hernán Cueva", para_nombre: "Ing. Pérez", para_empresa: "Estructuras S.A.", para_email: "perez@x.ec", proposito: "construccion", nota: "Va el juego de estructura." };
+  const items = [{ codigo: "RBG-EST-102", titulo: "Losa nivel 2", revision: "0", emision: "construccion" }, { codigo: "RBG-EST-101", titulo: "Cimentación", revision: "B", emision: "revision" }];
+  const c = constanciaDe({ envio, items, proyecto: "RES BG", organizacion: "HCARQ S.A." });
+  assert.equal(c.titulo, "Envío de documentos RBG-ENV-003");
+  assert.equal(c.archivo, "RBG-ENV-003 - Ing. Pérez.pdf");
+  assert.deepEqual(c.datos.map(d => d[0]), ["Proyecto", "Fecha", "De", "Para", "Se envía"]);
+  // La hora es la de Ecuador: 20:30 en Londres son las 15:30 acá.
+  assert.match(c.datos[1][1], /^9 de diciembre de 2026, 0?3:30/);
+  assert.equal(c.datos[3][1], "Ing. Pérez · Estructuras S.A. · perez@x.ec");
+  assert.equal(c.datos[4][1], "Para construcción");
+  assert.deepEqual(c.filas, [["1", "RBG-EST-101", "Cimentación", "B", "En revisión"], ["2", "RBG-EST-102", "Losa nivel 2", "0", "Para construcción"]]);
+  assert.match(c.pie, /^2 documentos\./);
+  assert.equal(constanciaDe({ envio: { ...envio, para_nombre: "A/B: <x>" }, items: [] }).archivo, "RBG-ENV-003 - AB x.pdf");
+  assert.equal(propositoDice("revision"), "Para revisión");
+  assert.match(porQueNoSeManda({ revisiones: [], proposito: "revision", paraNombre: "X" }), /Falta elegir qué/);
+  assert.match(porQueNoSeManda({ revisiones: [1], proposito: "", paraNombre: "X" }), /para qué/);
+  assert.match(porQueNoSeManda({ revisiones: [1], proposito: "revision", paraNombre: " " }), /a quién/);
+  assert.equal(porQueNoSeManda({ revisiones: [1], proposito: "revision", paraNombre: "X" }), "");
+  // Se manda la vigente de cada documento; lo anulado y lo que no tiene revisión, no.
+  const docs = [{ id: 1, vigente: { id: 10 } }, { id: 2, vigente: null }, { id: 3, vigente: { id: 30, anulada_at: "x" } }];
+  assert.deepEqual(loQueSePuedeMandar(docs).map(x => x.revision.id), [10]);
+});
+
+test("el seguimiento de un envío cuenta solo lo que pasó después de mandarlo, y sin enlace no inventa", async () => {
+  const { seguimientoDe } = await import("../src/modules/documentos/envios.js");
+  const envio = { acceso_id: 5, created_at: "2026-12-09T15:00:00Z" };
+  const items = [{ documento_id: 8 }, { documento_id: 9 }];
+  assert.equal(seguimientoDe({ acceso_id: null }, items, []).dice, "Sin enlace: no se sabe si lo vio");
+  // Había abierto el enlace el día anterior: eso no dice que vio este envío.
+  const antes = [{ que: "abrio", created_at: "2026-12-08T10:00:00Z" }, { que: "descargo", documento_id: 8, created_at: "2026-12-08T10:05:00Z" }];
+  assert.equal(seguimientoDe(envio, items, antes).dice, "Todavía no lo abrió");
+  const abrio = [...antes, { que: "abrio", created_at: "2026-12-09T16:00:00Z" }];
+  assert.deepEqual([seguimientoDe(envio, items, abrio).dice, seguimientoDe(envio, items, abrio).abrio], ["Lo abrió, sin descargar", "2026-12-09T16:00:00Z"]);
+  const bajoUno = [...abrio, { que: "descargo", documento_id: 8, created_at: "2026-12-09T16:05:00Z" }, { que: "descargo", documento_id: 77, created_at: "2026-12-09T16:06:00Z" }];
+  assert.equal(seguimientoDe(envio, items, bajoUno).dice, "Descargó 1 de 2");
+  const bajoTodo = [...bajoUno, { que: "descargo", documento_id: 9, created_at: "2026-12-09T16:07:00Z" }, { que: "descargo", documento_id: 9, created_at: "2026-12-10T09:00:00Z" }];
+  const s = seguimientoDe(envio, items, bajoTodo);
+  assert.equal(s.dice, "Descargó los 2");
+  assert.equal(s.descargados[9], "2026-12-09T16:07:00Z", "la primera vez que lo bajó");
+});
+
+test("la constancia sale en PDF de verdad", async () => {
+  const { armarConstancia } = await import("../src/modules/documentos/constanciaPdf.js");
+  const envio = { codigo: "RBG-ENV-001", created_at: "2026-12-09T15:00:00Z", enviado_nombre: "Hernán", para_nombre: "Ing. Pérez", proposito: "revision", nota: "Con tildes: revisión, cimentación, ñ." };
+  const items = Array.from({ length: 45 }, (_, i) => ({ codigo: `RBG-ARQ-${101 + i}`, titulo: `Plano número ${i + 1}`, revision: "A", emision: "revision" }));
+  const { doc, archivo } = await armarConstancia({ envio, items, proyecto: "RES BG", organizacion: "HCARQ S.A." });
+  const bytes = Buffer.from(doc.output("arraybuffer"));
+  assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+  assert.ok(bytes.length > 3000);
+  assert.ok(doc.getNumberOfPages() >= 2, "45 documentos no entran en una hoja: la tabla sigue en la otra");
+  assert.equal(archivo, "RBG-ENV-001 - Ing. Pérez.pdf");
+});
+
+test("la 508: un envío se crea y no se cambia, y el número lo da la base con candado", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/508_envios_formales.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.match(sql, /perform pg_advisory_xact_lock\(hashtext\('documento_envios'\), p_lead_id::integer\);/);
+  assert.match(sql, /unique \(lead_id, numero\)/);
+  for (const tabla of ["documento_envios", "documento_envio_items"]) {
+    assert.doesNotMatch(sql, new RegExp(`on public\\.${tabla} for (update|delete|all)`), `${tabla} no se cambia ni se borra`);
+    assert.match(sql, new RegExp(`create table if not exists public\\.${tabla} \\([^;]*organizacion_id`), tabla);
+  }
+  assert.doesNotMatch(sql, /\bto (anon|public)\b(?!\.)|security definer/i);
+  assert.match(sql, /if cuantas <> cardinality\(p_revisiones\) then\s+raise exception/);
+});
+
+test("el correo de un envío lleva el enlace solo si todavía sirve", async () => {
+  const { enlaceQueSirve } = await import("../api/_aviso-envio.js");
+  const llave = "a".repeat(48);
+  assert.match(enlaceQueSirve({ token: llave, vence_el: "2026-12-31" }, "2026-12-31"), new RegExp(`/\\?docs=${llave}$`));
+  assert.equal(enlaceQueSirve({ token: llave, vence_el: "2026-12-31" }, "2027-01-01"), "");
+  assert.equal(enlaceQueSirve({ token: llave, cortado_at: "x" }, "2026-12-01"), "");
+  assert.equal(enlaceQueSirve(null, "2026-12-01"), "");
+  const { movimientoDice } = await import("../src/modules/documentos/reglas.js");
+  assert.equal(movimientoDice({ que: "envio", revision: "B", a: "RBG-ENV-003", detalle: "Ing. Pérez" }), "Se envió la revisión B a Ing. Pérez (RBG-ENV-003)");
+});

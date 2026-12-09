@@ -501,6 +501,12 @@ export async function borrarAcceso(accesoId) {
 }
 
 /** Cambiar hasta cuándo vale. @returns null o el error */
+/** El correo de un externo, para poder avisarle de un envío. @returns null o el error */
+export async function cambiarCorreo(accesoId, email) {
+  const { error } = await supabase.from("documento_accesos").update({ email: String(email || "").trim() || null }).eq("id", accesoId);
+  return error ? error.message : null;
+}
+
 export async function cambiarVencimiento(accesoId, venceEl) {
   const { error } = await supabase.from("documento_accesos").update({ vence_el: venceEl || null }).eq("id", accesoId);
   return error ? error.message : null;
@@ -600,4 +606,53 @@ export async function cambiarAlcance(accesoId, { veTodo, disciplinas }) {
   if (disciplinas != null) cambio.disciplinas = disciplinas;
   const { error } = await supabase.from("documento_accesos").update(cambio).eq("id", accesoId);
   return error ? (falta(error) || /ve_todo|disciplinas/.test(error.message) ? "Falta correr la migración 505 del CDE." : error.message) : null;
+}
+
+// ── El envío formal (migración 508) ──
+
+/**
+ * Los envíos de un proyecto, lo más nuevo primero, cada uno con lo que llevó
+ * (`items`) y, si fue a un externo con enlace, lo que ese externo hizo
+ * (`aperturas`), para saber si lo abrió.
+ */
+export async function cargarEnvios(leadId) {
+  const { data: envios, error } = await supabase.from("documento_envios").select("*").eq("lead_id", leadId).order("created_at", { ascending: false }).limit(200);
+  if (error) return { envios: [], sinTablas: falta(error), error: error.message };
+  const ids = (envios || []).map(e => e.id);
+  if (!ids.length) return { envios: [] };
+  const accesos = [...new Set(envios.map(e => e.acceso_id).filter(Boolean))];
+  const [items, aperturas] = await Promise.all([
+    supabase.from("documento_envio_items").select("envio_id,documento_id,revision_id,codigo,titulo,revision,emision").in("envio_id", ids),
+    accesos.length ? supabase.from("documento_aperturas").select("acceso_id,que,documento_id,created_at").in("acceso_id", accesos) : Promise.resolve({ data: [] }),
+  ]);
+  return { envios: envios.map(e => ({
+    ...e,
+    items: (items.data || []).filter(i => i.envio_id === e.id),
+    aperturas: (aperturas.data || []).filter(a => a.acceso_id === e.acceso_id),
+  })) };
+}
+
+/**
+ * Registrar un envío. El número, lo que lleva congelado, liberar lo que estaba
+ * en curso y sumárselo al externo: todo lo hace la base, de una vez.
+ * @param revisiones  ids de las revisiones que se mandan
+ * @returns { envio } o { error }
+ */
+export async function nuevoEnvio({ lead, revisiones = [], proposito, paraNombre, paraEmpresa = "", paraEmail = "", accesoId = null, nota = "", quien = null }) {
+  const { data, error } = await supabase.rpc("documento_nuevo_envio", {
+    p_lead_id: lead.id, p_revisiones: revisiones, p_proposito: proposito, p_para_nombre: paraNombre,
+    p_para_empresa: paraEmpresa || null, p_para_email: paraEmail || null, p_acceso_id: accesoId, p_nota: nota || null,
+    p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null,
+  });
+  if (error) return { error: /function .*does not exist|schema cache/i.test(error.message) ? "Falta correr la migración 508 del CDE." : error.message };
+  return { envio: data };
+}
+
+/** Le avisa por correo a quien recibe el envío, con su enlace si tiene uno (api/_aviso-envio.js). @returns { ok, motivo } */
+export async function avisarElEnvio(envioId) {
+  try {
+    const r = await fetch("/api/aviso?de=envio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ envioId }) });
+    const d = await r.json().catch(() => ({}));
+    return { ok: r.ok && d.ok !== false, motivo: d.error || d.motivo || "" };
+  } catch { return { ok: false, motivo: "No hay conexión." }; }
 }

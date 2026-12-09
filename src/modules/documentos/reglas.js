@@ -489,6 +489,7 @@ export function movimientoDice(m) {
   if (m?.que === "creado") return `Creó el documento con la revisión ${texto(m.a) || rev}`;
   if (m?.que === "revision") return `Subió la revisión ${texto(m.a) || rev}${m.de ? `, que reemplaza a la ${texto(m.de)}` : ""}`;
   if (m?.que === "estado") return `Pasó${conRev} de ${estadoDice(m.de)} a ${estadoDice(m.a)}`;
+  if (m?.que === "envio") return `Se envió${conRev} a ${texto(m.detalle) || "—"} (${texto(m.a)})`;
   if (m?.que === "cliente") return `El cliente aprobó${conRev}`;
   if (m?.que === "anulada") return `Anuló la revisión ${rev || texto(m.de)}${m.a ? `: la vigente vuelve a ser la ${texto(m.a)}` : ": el documento quedó sin revisión"}`;
   if (m?.que === "aprobacion") return `Le pidió al cliente que apruebe${conRev}`;
