@@ -47,6 +47,20 @@ export const GRUPOS_PERMISOS = [
       // los proyectos. Un arquitecto puede necesitar lo primero sin lo
       // segundo, y un residente no necesita ninguna de las dos.
       { id: "pipeline.ver", label: "Pipeline", nota: "El embudo comercial: qué se está persiguiendo y en qué etapa va cada cosa. Es de dirección, gerencia y los arquitectos que llevan propuestas" },
+      // EL CDE NACE APAGADO PARA TODOS LOS ROLES. Hernán, 1/12/2026: «los módulos
+      // del CDE van ocultos detrás de un interruptor por usuario (al inicio solo
+      // para mí)». No está en ningún POR_DEFECTO a propósito: lo que no está,
+      // es apagado. Se le prende a cada persona en su ficha de permisos.
+      { id: "cde.ver", label: "Documentos (CDE)", nota: "La gestión técnica: los documentos publicados de cada proyecto, con sus revisiones. En construcción: prendelo solo a quien lo vaya a probar" },
+      // Hernán, 1/12/2026: «que el equipo siempre vea solo la más actual, y a un
+      // lado las previas como referencia». Prendido para la oficina y apagado
+      // para la obra: con un plano reemplazado no se construye.
+      // Hernán, 1/12/2026: «lo puedo aprobar yo como director, o también un
+      // cliente». Apagado para todos los cargos: de fábrica aprueba solo el
+      // Director, y él se lo prende a quien quiera. La base también lo comprueba
+      // (migración 507).
+      { id: "cde.aprobar", label: "Documentos: aprobar revisiones", nota: "Marcar una revisión como aprobada, con su nombre. Sin esto, la aprueba solo el Director (o el cliente, desde su enlace)" },
+      { id: "cde.anteriores", label: "Documentos: revisiones anteriores", nota: "Abrir y descargar las revisiones que ya fueron reemplazadas. Sin esto se ve solo la vigente" },
       { id: "ajustes.ver", label: "Ajustes", nota: "Usuarios, proyectos y datos de la empresa" },
     ],
   },
@@ -93,6 +107,7 @@ export const ROLES_EDITABLES = ["assistant", "gerente", "arquitecto", "arquitect
 // no existan en la base.
 export const POR_DEFECTO = {
   assistant: {
+    "cde.anteriores": true,
     "tareas.ver": true, "libro.ver": true, "libro.reabrir": true, "observaciones.ver": true, "actas.ver": true, "actas.aprobar": false,
     "compras.ver": true, "compras.gestionar": true,
     "compras.aprobar": false,
@@ -109,6 +124,7 @@ export const POR_DEFECTO = {
     "borrar.definitivo": false,
   },
   gerente: {
+    "cde.anteriores": true,
     "tareas.ver": true, "libro.ver": true, "libro.reabrir": true, "observaciones.ver": true, "actas.ver": true, "actas.aprobar": true,
     "compras.ver": true, "compras.gestionar": false,
     "compras.aprobar": true,
@@ -128,6 +144,7 @@ export const POR_DEFECTO = {
   // presupuesto. Del pipeline ve solo los proyectos que le tocan, no todo lo
   // comercial. Todo esto se puede cambiar en Ajustes.
   arquitecto: {
+    "cde.anteriores": true,
     "tareas.ver": true, "libro.ver": true, "libro.reabrir": false, "observaciones.ver": true, "actas.ver": true, "actas.aprobar": false,
     "compras.ver": true, "compras.gestionar": false,
     "compras.aprobar": false,
@@ -145,6 +162,7 @@ export const POR_DEFECTO = {
   },
   // El Jr. dibuja y ejecuta lo suyo: no asigna trabajo a otros.
   arquitecto_jr: {
+    "cde.anteriores": true,
     "tareas.ver": true, "libro.ver": false, "libro.reabrir": false, "observaciones.ver": true, "actas.ver": true, "actas.aprobar": false,
     "compras.ver": false, "compras.gestionar": false,
     "compras.aprobar": false,

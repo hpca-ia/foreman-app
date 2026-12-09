@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ListTodo, Wallet, HardHat, PiggyBank, Target, ShoppingCart, BookOpen, ClipboardList,
-  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer } from "lucide-react";
+  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen } from "lucide-react";
 import { rolInfo } from "../lib/roles";
 import { colors } from "../theme/colors";
 import Avatar from "./ui/Avatar";
@@ -108,6 +108,11 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
       puede("actas.ver") && item("actas", "Actas de reunión", FileSignature, "Actas"),
       puede("compras.ver") && item("compras", "Órdenes de compra", ShoppingCart, "O. compra"),
       puede("cajaChica.ver") && item("cajaChica", "Caja Chica", PiggyBank, "Caja"),
+    ]],
+    // El CDE: la gestión técnica. Escondido detrás de un permiso por persona
+    // mientras se construye, módulo por módulo.
+    ["GESTIÓN TÉCNICA", [
+      puede("cde.ver") && item("documentos", "Documentos", FolderOpen, "Docs"),
     ]],
   ].map(([titulo, hijos]) => [titulo, hijos.filter(Boolean)]).filter(([, hijos]) => hijos.length);
 

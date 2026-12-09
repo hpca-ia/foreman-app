@@ -52,6 +52,8 @@ const ModuloObservaciones = lazy(() => import("./modules/observaciones/ModuloObs
 const ModuloActas = lazy(() => import("./modules/actas/ModuloActas"));
 const ModuloCronograma = lazy(() => import("./modules/cronograma/ModuloCronograma"));
 const ModuloManoDeObra = lazy(() => import("./modules/manoDeObra/ModuloManoDeObra"));
+// El CDE: la gestión técnica de la obra. Va detrás de su permiso (`cde.ver`).
+const ModuloDocumentos = lazy(() => import("./modules/documentos/ModuloDocumentos"));
 const PanelAjustes = lazy(() => import("./components/PanelAjustes"));
 
 // Mientras llega el módulo: un renglón discreto, no una pantalla en blanco.
@@ -754,6 +756,9 @@ export default function App() {
             )}
             {puede("manoObra.ver") && vista === "manoObra" && (
               <ModuloManoDeObra currentUser={usuario} puede={puede} nivelProyecto={nivelObra} />
+            )}
+            {puede("cde.ver") && vista === "documentos" && (
+              <ModuloDocumentos currentUser={usuario} nivelProyecto={nivelProyecto} puede={puede} />
             )}
           </Suspense>
 

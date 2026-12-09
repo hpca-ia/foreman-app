@@ -44,8 +44,20 @@ const llaveAprobar = new URLSearchParams(window.location.search).get('aprobar');
 // El acta, para quien le da el visto. Se aprueba a las nueve de la noche
 // leyéndola en el teléfono: ahí no hay FOREMAN abierto, hay correo.
 const llaveVisto = new URLSearchParams(window.location.search).get('visto');
+// Los documentos, para alguien de afuera: un consultor o un contratista ve lo
+// que se le eligió, lo descarga y lo comenta, sin cuenta (CDE).
+const llaveDocs = new URLSearchParams(window.location.search).get('docs');
 
-if (llaveVisto) {
+if (llaveDocs) {
+  const Externo = React.lazy(() => import('./modules/documentos/PortalExterno'));
+  root.render(
+    <React.StrictMode>
+      <React.Suspense fallback={null}>
+        <Externo token={llaveDocs} />
+      </React.Suspense>
+    </React.StrictMode>
+  );
+} else if (llaveVisto) {
   const Visto = React.lazy(() => import('./portal/VistoDelActa'));
   const devolviendo = new URLSearchParams(window.location.search).get('d') === '1';
   root.render(

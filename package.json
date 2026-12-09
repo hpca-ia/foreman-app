@@ -13,6 +13,7 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-scripts": "5.0.1",
+    "tus-js-client": "^4.3.1",
     "xlsx": "^0.18.5"
   },
   "scripts": {
@@ -22,6 +23,7 @@
     "hooks": "node scripts/hooks-despues-del-return.mjs",
     "revisar": "npm run nombres && npm run hooks && npm run sombra && npm run pruebas",
     "migrar": "node scripts/migrar.mjs",
+    "cde-en-pruebas": "node scripts/migrar.mjs --dale --desde 500 --solo-pruebas",
     "traer-admin": "node scripts/traer-admin.mjs",
     "refrescar-pruebas": "bash scripts/refrescar-base.sh admin",
     "refrescar-cde": "bash scripts/refrescar-base.sh cde",

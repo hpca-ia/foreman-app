@@ -27,6 +27,10 @@
 //                             · corre solo las que faltan hasta la 199: las
 //                               de después pueden ser de otro trabajo que
 //                               todavía no está listo
+//   npm run migrar -- --dale --desde 500
+//                             · corre solo las que faltan de la 500 en
+//                               adelante: las del CDE, que van numeradas
+//                               aparte para no chocar con las de ADMIN
 //   npm run migrar -- --marcar-hasta 066
 //                             · anota como corridas las viejas, sin ejecutarlas
 //
@@ -35,8 +39,10 @@
 // decirle a la cuenta lo que ya es cierto.
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { porQueNoEsLaDelCde } from "./soloLaBaseDelCde.mjs";
 
 const DIR = "supabase/migrations";
 
@@ -96,6 +102,30 @@ if (hasta === "") {
   console.log("Falta el número: npm run migrar -- --dale --hasta 199");
   process.exit(1);
 }
+// --desde: el piso. Las de antes no se miran: son de otro trabajo (ADMIN) y
+// correrlas acá sería aplicar en pruebas lo que todavía nadie aprobó.
+const desdeArg = process.argv.find(a => a === "--desde" || a.startsWith("--desde="));
+const desde = desdeArg
+  ? ((desdeArg.split("=")[1] || process.argv[process.argv.indexOf(desdeArg) + 1] || "").match(/^\d+$/)?.[0] || "")
+  : null;
+if (desde === "") {
+  console.log("Falta el número: npm run migrar -- --dale --desde 500");
+  process.exit(1);
+}
+// --solo-pruebas: no entra a ninguna base que no sea la del CDE (foreman-cde).
+// Lo usa `npm run cde-en-pruebas`, para que ese comando no pueda escribir en
+// producción ni en la base de pruebas de ADMIN aunque alguien lo corra en la
+// carpeta equivocada. El identificador sale de scripts/bases.sh
+// (soloLaBaseDelCde.mjs); si no se puede comprobar, no se escribe.
+if (process.argv.includes("--solo-pruebas")) {
+  const bases = join(dirname(fileURLToPath(import.meta.url)), "bases.sh");
+  const motivo = porQueNoEsLaDelCde(url, existsSync(bases) ? readFileSync(bases, "utf8") : "");
+  if (motivo) {
+    console.log(motivo);
+    process.exit(1);
+  }
+  console.log("Base: foreman-cde (CDE)");
+}
 
 const cliente = new pg.Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
 try {
@@ -132,12 +162,13 @@ if (marcarHasta) {
   process.exit(0);
 }
 
-const todasLasQueFaltan = archivos().filter(a => !corridas.has(version(a)));
+const todasLasQueFaltan = archivos().filter(a => !corridas.has(version(a)))
+  .filter(a => !desde || Number(version(a)) >= Number(desde));
 // Con --hasta, las de después quedan para otro día: se dicen, no se corren.
 const despues = hasta ? todasLasQueFaltan.filter(a => Number(version(a)) > Number(hasta)) : [];
 const faltan = todasLasQueFaltan.filter(a => !despues.includes(a));
 if (!faltan.length) {
-  console.log(hasta ? `No falta ninguna migración hasta la ${hasta}.` : "No falta ninguna migración.");
+  console.log(hasta ? `No falta ninguna migración hasta la ${hasta}.` : desde ? `No falta ninguna migración de la ${desde} en adelante.` : "No falta ninguna migración.");
   if (despues.length) console.log(`Quedan para después: ${despues.join(", ")}`);
   await cliente.end();
   process.exit(0);
@@ -151,7 +182,7 @@ if (despues.length) {
 }
 
 if (!dale) {
-  console.log(`\nNo corrí nada. Para hacerlo:  npm run migrar -- --dale${hasta ? ` --hasta ${hasta}` : ""}`);
+  console.log(`\nNo corrí nada. Para hacerlo:  npm run migrar -- --dale${desde ? ` --desde ${desde}` : ""}${hasta ? ` --hasta ${hasta}` : ""}`);
   await cliente.end();
   process.exit(0);
 }
