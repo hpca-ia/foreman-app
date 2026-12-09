@@ -490,6 +490,30 @@ export const ACLARACION_PROYECTADO = "Todavía no son parte del contrato ni de n
  *
  * @returns [{ tipo: "capitulo" | "fila" | "bloque" | "pie", ... }]
  */
+/**
+ * QUÉ GRUPOS DE COLUMNAS TIENEN ALGO QUE DECIR.
+ *
+ * Hernán, 8/12/2026, mirando una obra sin órdenes de cambio: «vigente… no
+ * entiendo para qué existe», «el formato es confuso». La matriz mostraba
+ * siempre sus siete grupos, y en una obra sin órdenes cinco estaban vacíos o
+ * repetían la base: el vigente es la base más las órdenes aprobadas, así que
+ * sin aprobadas es la base otra vez; y el proyectado es el vigente más lo que
+ * está por aprobar y el ajuste a mano, así que sin eso es el vigente otra vez.
+ *
+ * Un grupo se ve cuando tiene algo propio. La pantalla, el PDF y el Excel
+ * preguntan acá, para mostrar lo mismo.
+ *
+ * @param m            lo que devuelve presupuestoActualizado
+ * @param proyectando  alguien abrió «proyectar a mano» y todavía no escribió nada
+ * @returns {{ aprobadas, vigente, porAprobar, ajuste, proyectado }}
+ */
+export function columnasQueSeVen(m, { proyectando = false } = {}) {
+  const aprobadas = (m?.ordenesAprobadas?.cuantas || 0) > 0 || !!m?.totales?.aprobado;
+  const porAprobar = (m?.porAprobar?.length || 0) > 0 || !!m?.totales?.porAprobar;
+  const ajuste = !!proyectando || !!m?.ajuste?.hay || (m?.proyectados?.filas?.length || 0) > 0;
+  return { aprobadas, vigente: aprobadas, porAprobar, ajuste, proyectado: porAprobar || ajuste };
+}
+
 export function renglonesDeLaMatriz(m) {
   const out = [];
   for (const c of m.capitulos) {

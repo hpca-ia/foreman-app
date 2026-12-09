@@ -199,16 +199,28 @@ export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", cost
 /**
  * El subtotal de liquidación de cada capítulo y de cada bloque de la tabla.
  *
+ * SALE DEL SUBTOTAL VIGENTE MÁS LO QUE SE MOVIÓ, igual que el total: así el
+ * capítulo en el que no se midió nada queda en el mismo centavo que el
+ * contrato. Sumando lo que cobra cada fila, ya redondeado, un capítulo sin
+ * tocar podía quedar un centavo abajo del contrato que tiene al lado —y en el
+ * papel del cliente un centavo es una pregunta—.
+ *
  * @param renglones  los de renglonesDeLaMatriz, en el orden en que se dibujan
  * @returns { [índice del renglón de capítulo o bloque]: subtotal }
  */
 export function subtotalesDeLiquidacion(renglones = [], liq) {
   const out = {};
-  let abierto = null;
+  let abierto = null, desdeElVigente = false;
   renglones.forEach((r, i) => {
-    if (r.tipo === "capitulo" || r.tipo === "bloque") { abierto = i; out[i] = 0; return; }
+    if (r.tipo === "capitulo" || r.tipo === "bloque") {
+      abierto = i;
+      desdeElVigente = r.sub?.vigente != null;
+      out[i] = desdeElVigente ? c2(r.sub.vigente) : 0;
+      return;
+    }
     if (r.tipo !== "fila" || abierto == null) { if (r.tipo === "pie") abierto = null; return; }
-    out[abierto] = c2(out[abierto] + n(liq?.porFila?.[claveDe(r)]?.cobra));
+    const l = liq?.porFila?.[claveDe(r)];
+    out[abierto] = c2(out[abierto] + n(desdeElVigente ? l?.deltaCobro : l?.cobra));
   });
   return out;
 }
