@@ -189,3 +189,26 @@ Lo que el plan original ponía en el 1b y ahora pasa a una entrega 1c: el envío
 - En PRUEBAS no sale ningún correo.
 - Hernán, 1/12/2026: «el equipo tiene acceso a todo excepto lo que se le restrinja». Es como quedó en el 1b-1: sin marcar nada, lo ve todo el equipo.
 - Decidido por Claude, sin confirmar: la bandeja de Recibidos; el comentario «solo para el equipo»; que el externo vea solo revisiones Compartidas o Aprobadas.
+
+## 12. Estado al 9/12/2026, contra el prompt del CDE
+
+Hernán pegó el 9/12 el prompt completo del CDE (el que se usaría para empezar un chat de cero). Dice lo mismo que este plan; acá queda en qué está cada cosa.
+
+**Módulo 1 · Documentos.** Hecho y en PRUEBAS CDE (foreman-cde.vercel.app), sin publicar. Migraciones 500 a 507.
+
+- **1a, documentos y revisiones:** hecho. Además: subir varios de una vez, traer por enlace de Dropbox/Drive/OneDrive, aviso por correo al equipo, ajustes de disciplinas y revisiones, anular una revisión, quién aprobó (Director o cliente).
+- **Lo que se hizo como «1b», a pedido de Hernán durante las pruebas:** quién ve cada documento por cargo; externos por enlace con caducidad, que ven lo elegido o todo el proyecto, comentan y suben a Recibidos.
+- **Lo que el prompt llama 1b y NO está hecho:** el envío formal (transmittal) con su número y su constancia; la subida que se reanuda si se corta; pasar las versiones viejas a almacenamiento barato; el cupo por organización. La vista previa liviana sí está (miniatura de la primera hoja del PDF).
+- **Sin probar de verdad** (dependen del servidor, las prueba Hernán): el enlace del externo —ver, descargar, comentar, subir— y traer un archivo por enlace.
+
+**Módulos 2 a 6:** sin empezar. Del prompt, lo que este plan no decía con detalle:
+
+- **2 · Observaciones sobre el plano:** al salir una revisión nueva, el pin queda en la original y se puede pasar a la nueva.
+- **3 · Consultas (RFI):** el responsable puede ser un externo; llevan plazo, respuesta oficial e impacto estimado en costo y plazo.
+- **4 · Materiales (submittals):** ciclo técnico de cuatro salidas —aprobado, con observaciones, rechazado, reenviar—.
+- **5 · Medición sobre PDF:** calibrar escala; longitudes, áreas y conteos.
+- **6 · BIM:** tablas de Revit en Excel/CSV e IFC; preparado para Autodesk Platform Services.
+
+**Punch list.** Hernán preguntó el 9/12 si había algo. Con ese nombre no está en el prompt ni en este plan. Lo que más se le parece: el módulo «Observaciones de obra» de ADMIN (se anota con foto, se cierra con foto), que el módulo 2 lleva al plano con un pin; y, entre los pendientes, «inspecciones de calidad y seguridad» y «cierre y posventa». Falta que Hernán diga si quiere una lista de entrega aparte —que vean y cierren los externos, en PDF, firmada con el cliente— o si alcanza con las observaciones sobre el plano.
+
+**Forma de trabajo que fija el prompt:** `npm run refrescar-cde` solo cuando Hernán lo pida, o una vez al día como máximo; mientras se trabaja, solo las pruebas de lo que se tocó, y `npm run revisar` completo antes de pedir el «publicá»; un paso a la vez: diseño → su aprobación → código y pruebas → vista previa → «publicá».
