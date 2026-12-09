@@ -8,6 +8,7 @@ import {
   proponerCodigo, codigoRepetido, codigoLimpio, siglaLimpia, claseDeArchivo, porQueNoEntra, pesoDice, cargosLimpios, quienLoVeDice,
 } from "./reglas";
 import { ETIQUETAS } from "./QuienLoVe";
+import { avanceDice } from "./subidaReglas";
 import { crearDocumento, subirRevision, guardarSigla, traerDeLaNube, soltarLoTraido, avisarAlEquipo } from "./datos";
 import { miniaturaDe } from "./vistaPrevia";
 
@@ -77,7 +78,7 @@ export default function FormularioRevision({ lead, documento = null, documentos 
       const e = await guardarSigla(lead.id, sigla);
       if (e) { setOcupado(""); setAviso(e); return; }
     }
-    const comun = { lead, revision, emision, archivo, pdfParaVer, miniatura, nota, quien };
+    const comun = { lead, revision, emision, archivo, pdfParaVer, miniatura, nota, quien, alAvanzar: p => setOcupado(avanceDice(p)) };
     const r = esNuevo
       ? await crearDocumento({ ...comun, codigo, titulo, disciplinaId: disciplina?.id ?? null })
       : await subirRevision({ ...comun, documento });

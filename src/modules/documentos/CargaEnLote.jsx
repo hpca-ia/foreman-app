@@ -31,6 +31,8 @@ export default function CargaEnLote({ lead, documentos = [], disciplinas = [], s
   // { [clave]: "subiendo" | "listo" | el error }
   const [como, setComo] = useState({});
   const [ocupado, setOcupado] = useState(false);
+  // Cuánto va cada archivo pesado: { [clave]: 0–99 }.
+  const [avance, setAvance] = useState({});
   const [aviso, setAviso] = useState("");
   const [encima, setEncima] = useState(false);
   const [avisar, setAvisar] = useState(true);
@@ -82,7 +84,7 @@ export default function CargaEnLote({ lead, documentos = [], disciplinas = [], s
     for (const f of pendientes) {
       setComo(c => ({ ...c, [f.clave]: "subiendo" }));
       const miniatura = await miniaturaDe(f.archivo);
-      const comun = { lead, revision: f.revision, emision, archivo: f.archivo, miniatura, nota: "", quien };
+      const comun = { lead, revision: f.revision, emision, archivo: f.archivo, miniatura, nota: "", quien, alAvanzar: p => setAvance(a => ({ ...a, [f.clave]: p })) };
       const r = f.tipo === "revision"
         ? await subirRevision({ ...comun, documento: documentos.find(d => d.id === f.documentoId) })
         : await crearDocumento({ ...comun, codigo: f.codigo, titulo: f.titulo, disciplinaId: activas.find(d => d.codigo === f.disciplina)?.id ?? null });
@@ -162,7 +164,7 @@ export default function CargaEnLote({ lead, documentos = [], disciplinas = [], s
                     {f.archivo.name} · {pesoDice(f.archivo.size)}
                   </span>
                   <span style={{ fontSize: 10.5, fontWeight: 700, color: esRevision ? colors.brand : colors.muted, whiteSpace: "nowrap" }}>
-                    {listo ? "LISTO" : estado === "subiendo" ? "SUBIENDO…" : esRevision ? "REVISIÓN NUEVA" : "DOCUMENTO NUEVO"}
+                    {listo ? "LISTO" : estado === "subiendo" ? `SUBIENDO…${avance[f.clave] ? ` ${avance[f.clave]} %` : ""}` : esRevision ? "REVISIÓN NUEVA" : "DOCUMENTO NUEVO"}
                   </span>
                   {!listo && !ocupado && (
                     <button aria-label={`Quitar ${f.archivo.name}`} onClick={() => quitar(f.clave)} style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, padding: 2, display: "flex" }}><X size={14} /></button>

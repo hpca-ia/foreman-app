@@ -917,3 +917,25 @@ test("el correo de un envío lleva el enlace solo si todavía sirve", async () =
   const { movimientoDice } = await import("../src/modules/documentos/reglas.js");
   assert.equal(movimientoDice({ que: "envio", revision: "B", a: "RBG-ENV-003", detalle: "Ing. Pérez" }), "Se envió la revisión B a Ing. Pérez (RBG-ENV-003)");
 });
+
+// ── La subida que se reanuda (subidaReglas.js) ──
+
+test("lo pesado va en pedazos de 6 MB al depósito del proyecto; lo liviano, de una", async () => {
+  const { PEDAZO, vaEnPedazos, direccionDeSubida, porcentaje, avanceDice, errorDeSubidaDice } = await import("../src/modules/documentos/subidaReglas.js");
+  assert.equal(PEDAZO, 6 * 1024 * 1024, "el depósito exige pedazos de 6 MB exactos");
+  assert.equal(vaEnPedazos({ size: PEDAZO }), false);
+  assert.equal(vaEnPedazos({ size: PEDAZO + 1 }), true);
+  assert.equal(vaEnPedazos(null), false);
+  assert.equal(direccionDeSubida("https://abcdefghij0123456789.supabase.co"), "https://abcdefghij0123456789.storage.supabase.co/storage/v1/upload/resumable");
+  assert.equal(direccionDeSubida("https://abcdefghij0123456789.supabase.co/"), "https://abcdefghij0123456789.storage.supabase.co/storage/v1/upload/resumable");
+  // Una base en otra dirección (propia, o de afuera de Supabase) se usa tal cual.
+  assert.equal(direccionDeSubida("https://base.estudio.ec"), "https://base.estudio.ec/storage/v1/upload/resumable");
+  assert.deepEqual([porcentaje(0, 100), porcentaje(43.9, 100), porcentaje(100, 100), porcentaje(5, 0), porcentaje(200, 100)], [0, 43, 99, 0, 99]);
+  assert.equal(avanceDice(43), "Subiendo… 43 %");
+  assert.equal(avanceDice(0), "Subiendo…");
+  const f = { name: "modelo.rvt" };
+  assert.match(errorDeSubidaDice({ originalResponse: { getStatus: () => 413 } }, f), /más pesado de lo que acepta el depósito.*Supabase/);
+  assert.match(errorDeSubidaDice({ message: "The object exceeded the maximum allowed size" }, f), /más pesado de lo que acepta el depósito/);
+  assert.match(errorDeSubidaDice({ message: "jwt expired" }, f), /Tu sesión venció/);
+  assert.match(errorDeSubidaDice({ message: "network error" }, f), /«modelo\.rvt» no terminó de subir.*sigue desde donde quedó/);
+});

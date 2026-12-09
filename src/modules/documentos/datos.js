@@ -9,6 +9,7 @@
 // Documentos) y se le puede pedir al cliente que lo apruebe con lo que ya hay.
 import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
+import { subirPesado } from "./subida";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
 import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos, losQueSiguenALaDisciplina } from "./reglas";
 
@@ -187,12 +188,13 @@ export async function soltarLoTraido(archivo) {
  * Si no se puede anotar, el archivo se saca: suelto en el depósito no lo vería nadie.
  * @returns { fila } o { error }
  */
-async function subirAlProyecto({ lead, documento, revision, archivo, quien, sufijo = "", ahora }) {
+async function subirAlProyecto({ lead, documento, revision, archivo, quien, sufijo = "", ahora, alAvanzar }) {
   // Lo traído de la nube ya está en el depósito: lo dejó ahí el servidor.
   const ruta = archivo.traido?.ruta || rutaDeRevision({ leadId: lead.id, documentoId: documento.id, revision, nombre: archivo.name, ahora, sufijo });
   if (!archivo.traido) {
-    const r = await subirArchivo(ruta, archivo);
-    if (r.error) return { error: `«${archivo.name}» no se pudo subir: ${r.error.message || r.error}` };
+    // Lo pesado va en pedazos y se reanuda si se corta (subida.js).
+    const r = await subirPesado(ruta, archivo, alAvanzar);
+    if (r.error) return { error: r.error };
   }
   const { data, error } = await supabase.from("proyecto_archivos").insert({
     lead_id: lead.id, storage_path: ruta, nombre: archivo.name, carpeta: CARPETA,
@@ -226,11 +228,11 @@ async function deshacerSubida(fila, conservar = false) {
  * @param miniatura  un Blob JPEG con la primera hoja, o null
  * @returns { revision } o { error }
  */
-export async function subirRevision({ lead, documento, revision, emision, archivo, pdfParaVer = null, miniatura = null, nota = "", quien = null }) {
+export async function subirRevision({ lead, documento, revision, emision, archivo, pdfParaVer = null, miniatura = null, nota = "", quien = null, alAvanzar }) {
   const rev = revisionLimpia(revision);
   if (!rev) return { error: "Falta la revisión." };
   const ahora = Date.now();
-  const principal = await subirAlProyecto({ lead, documento, revision: rev, archivo, quien, ahora });
+  const principal = await subirAlProyecto({ lead, documento, revision: rev, archivo, quien, ahora, alAvanzar });
   if (principal.error) return { error: principal.error };
   let vista = { fila: null };
   if (pdfParaVer) {
@@ -264,7 +266,7 @@ export async function subirRevision({ lead, documento, revision, emision, archiv
  * documento no queda: uno sin ningún archivo no le sirve a nadie.
  * @returns { documento, revision } o { error }
  */
-export async function crearDocumento({ lead, codigo, titulo, disciplinaId = null, revision, emision, archivo, pdfParaVer = null, miniatura = null, nota = "", quien = null }) {
+export async function crearDocumento({ lead, codigo, titulo, disciplinaId = null, revision, emision, archivo, pdfParaVer = null, miniatura = null, nota = "", quien = null, alAvanzar }) {
   const { data: documento, error } = await supabase.from("documentos").insert({
     lead_id: lead.id, codigo: codigoLimpio(codigo), titulo: String(titulo || "").trim(), disciplina_id: disciplinaId || null,
     creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
@@ -274,7 +276,7 @@ export async function crearDocumento({ lead, codigo, titulo, disciplinaId = null
     if (/row-level security/i.test(error.message)) return { error: "Esa disciplina está restringida a otros cargos: no podés subir ahí." };
     return { error: /documentos_codigo_del_proyecto|duplicate/i.test(error.message) ? `Ya hay un documento con el código ${codigoLimpio(codigo)} en este proyecto. Puede ser uno que no ves.` : error.message };
   }
-  const r = await subirRevision({ lead, documento, revision, emision, archivo, pdfParaVer, miniatura, nota, quien });
+  const r = await subirRevision({ lead, documento, revision, emision, archivo, pdfParaVer, miniatura, nota, quien, alAvanzar });
   if (r.error) {
     await supabase.from("documentos").delete().eq("id", documento.id);
     return { error: r.error };
