@@ -9,6 +9,7 @@
 import { hojasDelPdf } from "../../lib/hojasDePdf";
 import { enlaceArchivo } from "../../lib/archivos";
 import { claseDeArchivo } from "./reglas";
+import { seLeeEntero } from "./subidaReglas";
 
 const ANCHO = 900;
 
@@ -18,6 +19,8 @@ const ANCHO = 900;
  */
 export async function miniaturaDe(archivo) {
   if (!archivo || claseDeArchivo(archivo.name) !== "pdf") return null;
+  // Lo muy pesado no se lee entero en el navegador: sube sin miniatura.
+  if (!seLeeEntero(archivo)) return null;
   // Lo traído de la nube no está en la computadora: se lee del depósito.
   const url = archivo.traido ? await enlaceArchivo(archivo.traido.ruta, 600) : URL.createObjectURL(archivo);
   if (!url) return null;

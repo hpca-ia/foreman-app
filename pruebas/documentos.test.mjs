@@ -982,3 +982,36 @@ test("con el espacio lleno el externo tampoco sube; y la 509 solo cuenta, no mue
   assert.match(sql, /security definer set search_path = public/);
   assert.match(sql, /revoke all on function public\.cde_espacio\(\) from public, anon;/);
 });
+
+test("una subida cortada se retoma solo si iba a los documentos del mismo proyecto, y se anota donde quedó de verdad", async () => {
+  const { previaQueSirve, seLeeEntero, TOPE_PARA_LEER } = await import("../src/modules/documentos/subidaReglas.js");
+  const ruta = "proyecto-40/documentos/9/rev-B-1700000000500-planta.dwg";
+  const previa = (objectName, creationTime = "Wed Dec 09 2026 10:00:00 GMT-0500", bucketName = "task-files") => ({ metadata: { bucketName, objectName }, creationTime });
+  const vieja = previa("proyecto-40/documentos/9/rev-B-1700000000000-planta.dwg");
+  const nueva = previa("proyecto-40/documentos/12/rev-A-1700000000300-planta.dwg", "Wed Dec 09 2026 15:00:00 GMT-0500");
+  assert.equal(previaQueSirve([vieja, nueva], ruta, "task-files"), nueva, "la más nueva");
+  assert.equal(previaQueSirve([previa("proyecto-41/documentos/9/rev-B-1-planta.dwg")], ruta, "task-files"), null, "la de otro proyecto no");
+  assert.equal(previaQueSirve([previa("proyecto-40/documentos/9/x.dwg", undefined, "otro")], ruta, "task-files"), null, "la de otro depósito no");
+  assert.equal(previaQueSirve([previa("proyecto-40/documentos/recibidos/5/1-x.dwg")], ruta, "task-files"), null, "la carpeta de un externo no");
+  assert.equal(previaQueSirve([previa("proyecto-40/documentos/9/../../otro.dwg")], ruta, "task-files"), null);
+  assert.equal(previaQueSirve([vieja], "leads/40/foto.jpg", "task-files"), null);
+  assert.equal(previaQueSirve(null, ruta, "task-files"), null);
+  assert.equal(previaQueSirve([], ruta, "task-files"), null);
+  // Lo de más de 100 MB no se lee entero en el navegador: sube sin huella ni miniatura.
+  assert.equal(TOPE_PARA_LEER, 100 * 1024 * 1024);
+  assert.equal(seLeeEntero({ size: TOPE_PARA_LEER }), true);
+  assert.equal(seLeeEntero({ size: TOPE_PARA_LEER + 1 }), false);
+  // Lo retomado se anota donde quedó, no donde iba el intento nuevo.
+  const subida = readFileSync(new URL("../src/modules/documentos/subida.js", import.meta.url), "utf8");
+  assert.match(subida, /metadata\.objectName = previa\.metadata\.objectName;/);
+  assert.match(subida, /onSuccess: \(\) => resolver\(\{ error: null, ruta: metadata\.objectName \}\)/);
+  const datos = readFileSync(new URL("../src/modules/documentos/datos.js", import.meta.url), "utf8");
+  assert.match(datos, /ruta = r\.ruta \|\| ruta;/);
+  assert.ok(datos.indexOf("ruta = r.ruta || ruta;") < datos.indexOf('from("proyecto_archivos").insert({\n    lead_id: lead.id, storage_path: ruta'), "se corrige antes de anotarla");
+});
+
+test("la 510 suma la disciplina REN · Renders sin pisar una que ya esté", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/510_disciplina_renders.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.match(sql, /select 'REN', 'Renders', 85\s+where not exists \(select 1 from public\.documento_disciplinas where codigo = 'REN'\);/);
+  assert.doesNotMatch(sql, /\b(delete|update|drop)\b/i);
+});

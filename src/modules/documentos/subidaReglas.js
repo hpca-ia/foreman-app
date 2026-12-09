@@ -49,3 +49,36 @@ export function errorDeSubidaDice(error, archivo) {
   if (estado === 401 || estado === 403 || /jwt|unauthorized|not authorized/i.test(t)) return "Tu sesión venció. Volvé a entrar a FOREMAN y subilo de nuevo.";
   return `${nombre} no terminó de subir. Revisá la conexión y tocá de nuevo: sigue desde donde quedó.`;
 }
+
+/**
+ * Hasta cuánto se lee un archivo entero en el navegador, para su huella y su
+ * miniatura. Leer 500 MB de una vez puede cerrar la página en un iPad; la
+ * huella y la miniatura son una ayuda, así que lo más pesado sube sin ellas.
+ */
+export const TOPE_PARA_LEER = 100 * MB;
+export const seLeeEntero = archivo => (Number(archivo?.size) || 0) <= TOPE_PARA_LEER;
+
+/**
+ * De las subidas que quedaron a medias en este navegador para este mismo
+ * archivo —tus-js-client las reconoce por el nombre, el tamaño y la fecha del
+ * archivo—, cuál se retoma: la más nueva que iba al mismo depósito y a la
+ * carpeta de documentos del mismo proyecto. La de otro proyecto no: el archivo
+ * terminaría guardado en la carpeta de otro.
+ *
+ * El archivo retomado termina donde iba esa subida, no donde iba el intento
+ * nuevo (que lleva otra hora en el nombre): subida.js devuelve esa ruta.
+ *
+ * @returns la subida de antes, o null
+ */
+export function previaQueSirve(previas, ruta, deposito) {
+  const carpeta = (String(ruta || "").match(/^proyecto-\d+\/documentos\//) || [])[0];
+  if (!carpeta) return null;
+  const cuando = p => new Date(p?.creationTime || 0).getTime() || 0;
+  return (Array.isArray(previas) ? previas : [])
+    .filter(p => {
+      const destino = String(p?.metadata?.objectName || "");
+      return p?.metadata?.bucketName === deposito && destino.startsWith(carpeta) && !destino.includes("..")
+        && !/^proyecto-\d+\/documentos\/(recibidos|traidos)\//.test(destino);
+    })
+    .sort((a, b) => cuando(b) - cuando(a))[0] || null;
+}

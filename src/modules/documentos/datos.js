@@ -10,6 +10,7 @@
 import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { subirPesado } from "./subida";
+import { seLeeEntero } from "./subidaReglas";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
 import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos, losQueSiguenALaDisciplina } from "./reglas";
 
@@ -161,6 +162,8 @@ export async function guardarSigla(leadId, sigla) {
 export async function huellaDe(archivo) {
   // La de un archivo traído de la nube la calculó el servidor al bajarlo.
   if (archivo?.traido) return archivo.traido.huella || null;
+  // Lo muy pesado no se lee entero en el navegador (subidaReglas.js): sube sin huella.
+  if (!seLeeEntero(archivo)) return null;
   try {
     const bytes = await archivo.arrayBuffer();
     const h = await crypto.subtle.digest("SHA-256", bytes);
@@ -197,11 +200,14 @@ export async function soltarLoTraido(archivo) {
  */
 async function subirAlProyecto({ lead, documento, revision, archivo, quien, sufijo = "", ahora, alAvanzar }) {
   // Lo traído de la nube ya está en el depósito: lo dejó ahí el servidor.
-  const ruta = archivo.traido?.ruta || rutaDeRevision({ leadId: lead.id, documentoId: documento.id, revision, nombre: archivo.name, ahora, sufijo });
+  let ruta = archivo.traido?.ruta || rutaDeRevision({ leadId: lead.id, documentoId: documento.id, revision, nombre: archivo.name, ahora, sufijo });
   if (!archivo.traido) {
     // Lo pesado va en pedazos y se reanuda si se corta (subida.js).
     const r = await subirPesado(ruta, archivo, alAvanzar);
     if (r.error) return { error: r.error };
+    // Si se retomó una subida que había quedado a medias, el archivo quedó
+    // donde iba esa: es la ruta que se anota (subida.js).
+    ruta = r.ruta || ruta;
   }
   const { data, error } = await supabase.from("proyecto_archivos").insert({
     lead_id: lead.id, storage_path: ruta, nombre: archivo.name, carpeta: CARPETA,
