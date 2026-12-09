@@ -101,8 +101,10 @@ export function estructura({ capitulos = [], items = [], desde = 0 }) {
         id: i.id,
         extra: !!i.extra,
         noCotiza: esNoCotiza(i),
-        // El rubro que se paga entero en efectivo (efectivoYFactura.js): solo si lo está.
+        // El rubro que se paga entero en efectivo, o con su propio monto en
+        // efectivo (efectivoYFactura.js): solo si lo tiene.
         ...(i.en_efectivo === true ? { en_efectivo: true } : {}),
+        ...(i.efectivo_monto != null && i.efectivo_monto !== "" && Number.isFinite(Number(i.efectivo_monto)) ? { efectivo_monto: Number(i.efectivo_monto) } : {}),
       })),
     });
   });

@@ -30,11 +30,17 @@
 // porcentaje del capítulo se aplica sobre lo que queda: los demás rubros. Para
 // todo el capítulo se escribe 100.
 //
-// EL PORCENTAJE SE DICE POR CAPÍTULO, NUNCA SE REPARTE RUBRO POR RUBRO. Es
-// aproximado: repartirlo entre los rubros sería escribir, al lado de cada
-// precio, un número que nadie dio. Por eso con una parte en efectivo el IVA
-// no puede ir «en cada rubro»: va al pie. El rubro marcado sí se dice, porque
-// eso lo eligió alguien.
+// CADA RUBRO CON SU MONTO EN EFECTIVO (Hernán, 9/12/2026: «¿en dónde en cada
+// rubro pongo su monto en efectivo?», y que vuelva el IVA en cada rubro). Cada
+// rubro dice cuánto de él va en efectivo: lo que le toca del porcentaje de su
+// capítulo, o el monto que se le escriba (`presupuesto_items.efectivo_monto`,
+// migración 215). Un rubro con monto propio sale del reparto del porcentaje.
+// El IVA de cada rubro es el de lo que le queda con factura.
+//
+// EL PORCENTAJE DEL CAPÍTULO MANDA: lo que va en efectivo de un capítulo es
+// lo mismo que antes —el porcentaje sobre lo que suman sus rubros, redondeado
+// una vez—, y lo que le toca a cada rubro se cuadra a eso. Los centavos que
+// falten o sobren van al rubro más grande, como con el IVA (ivaPorRubro.js).
 //
 // Un presupuesto sin parte en efectivo no cambia en nada: todo vale lo mismo
 // que antes y estas funciones no agregan ningún renglón.
@@ -84,6 +90,37 @@ export function conPorcentaje(capitulos = [], nombre, pct) {
 export const esEnEfectivo = rubro => rubro?.en_efectivo === true;
 
 /**
+ * EL MONTO EN EFECTIVO QUE SE LE ESCRIBIÓ A UN RUBRO, o null si sigue el
+ * porcentaje de su capítulo. Marcado entero, es su total. Un monto escrito no
+ * puede pasar del total del rubro ni ser negativo.
+ */
+export function montoPropio(rubro) {
+  if (!rubro) return null;
+  const total = r2(rubro.total);
+  if (esEnEfectivo(rubro)) return total;
+  const m = rubro.efectivo_monto;
+  if (m == null || m === "" || !Number.isFinite(Number(m))) return null;
+  return r2(Math.min(Math.max(Number(m), Math.min(0, total)), Math.max(0, total)));
+}
+
+/** Lo que se escribió en la casilla del rubro, como monto: acepta «1.234,56», «5.000», «1234.56» o «$ 1.234». Vacío, null. */
+export function leerMonto(texto) {
+  let t = String(texto ?? "").replace(/[$\s]/g, "");
+  if (!t) return null;
+  // Con coma decimal (es-EC): los puntos son de miles. Sin coma, puntos que
+  // separan grupos de tres también son de miles: «5.000» son cinco mil.
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+  const v = Number(t);
+  return Number.isFinite(v) ? r2(v) : null;
+}
+
+// El mismo orden en todas partes: si dos rubros empatan en ser el más grande,
+// el centavo no puede caer en uno en la pantalla y en otro en el papel.
+const porId = (a, b) => String(a.it.id ?? "").localeCompare(String(b.it.id ?? ""), undefined, { numeric: true }) || (a.k - b.k);
+const clave = (it, k) => (it?.id != null ? `id:${it.id}` : `pos:${k}`);
+
+/**
  * CUÁNTO VA EN EFECTIVO Y CUÁNTO CON FACTURA, capítulo por capítulo.
  *
  * De cada capítulo: sus rubros marcados van enteros, y sobre los demás se
@@ -106,19 +143,53 @@ export function parteEnEfectivo(items = [], capitulos = []) {
   const opcionales = new Set(lista.filter(c => c?.opcional).map(c => c.nombre));
   // Los de la lista, en su orden; y después cualquier otro que tengan los rubros.
   const nombres = [...new Set([...lista.map(c => c.nombre), ...todos.map(i => i.capitulo || "")])].filter(x => !opcionales.has(x));
+  const enOrden = todos.map((it, k) => ({ it, k }));
+  const porRubro = new Map();
   const filas = [];
   for (const nombre of nombres) {
-    const suyos = todos.filter(i => (i.capitulo || "") === nombre);
-    const delCap = r2(suyos.reduce((s, i) => s + n(i.total), 0));
-    const enteros = suyos.filter(esEnEfectivo);
-    const marcados = r2(enteros.reduce((s, i) => s + n(i.total), 0));
+    const suyos = enOrden.filter(x => (x.it.capitulo || "") === nombre);
+    const delCap = r2(suyos.reduce((s, x) => s + n(x.it.total), 0));
     const pct = pctEfectivo(lista.find(c => c.nombre === nombre));
-    const efectivo = r2(marcados + (delCap - marcados) * pct / 100);
+    // Los que tienen monto propio (marcados enteros o con un monto escrito) y los que siguen el porcentaje.
+    const propios = suyos.filter(x => montoPropio(x.it) != null);
+    const resto = suyos.filter(x => montoPropio(x.it) == null);
+    propios.forEach(x => porRubro.set(clave(x.it, x.k), montoPropio(x.it)));
+    const marcados = r2(propios.reduce((s, x) => s + montoPropio(x.it), 0));
+    // EL PORCENTAJE, sobre lo que suman los demás, redondeado una vez. Cada uno
+    // lleva el suyo y los centavos que falten van al más grande.
+    let delResto = 0;
+    if (pct > 0 && resto.length) {
+      delResto = r2(resto.reduce((s, x) => s + n(x.it.total), 0) * pct / 100);
+      const orden = [...resto].sort(porId);
+      const partes = orden.map(x => r2(n(x.it.total) * pct / 100));
+      const falta = r2(delResto - partes.reduce((s, v) => s + v, 0));
+      if (falta) {
+        let donde = 0;
+        orden.forEach((x, j) => { if (Math.abs(n(x.it.total)) > Math.abs(n(orden[donde].it.total))) donde = j; });
+        partes[donde] = r2(partes[donde] + falta);
+      }
+      orden.forEach((x, j) => porRubro.set(clave(x.it, x.k), partes[j]));
+    }
+    const efectivo = r2(marcados + delResto);
     if (!efectivo) continue;
-    filas.push({ nombre, subtotal: delCap, rubros: enteros.length, marcados, pct, efectivo, factura: r2(delCap - efectivo) });
+    filas.push({
+      nombre, subtotal: delCap,
+      // Cuántos rubros tienen un monto en efectivo propio, y lo que suman ellos.
+      rubros: propios.filter(x => montoPropio(x.it) !== 0).length, marcados,
+      // Lo que suman los rubros que siguen el porcentaje: sobre eso se aplica.
+      base: r2(delCap - propios.reduce((s, x) => s + n(x.it.total), 0)),
+      pct, efectivo, factura: r2(delCap - efectivo),
+    });
   }
   const efectivo = r2(filas.reduce((s, f) => s + f.efectivo, 0));
-  return { hay: efectivo !== 0, conRubros: filas.some(f => f.rubros > 0), subtotal, efectivo, factura: r2(subtotal - efectivo), capitulos: filas };
+  // Lo que va en efectivo de un rubro: el del reparto o el suyo. Se busca por su id.
+  const indice = new Map(enOrden.map(x => [x.it, x.k]));
+  const de = rubro => {
+    if (!rubro) return 0;
+    const k = indice.has(rubro) ? indice.get(rubro) : todos.findIndex(i => i?.id != null && i.id === rubro.id);
+    return porRubro.get(clave(rubro, k)) ?? 0;
+  };
+  return { hay: efectivo !== 0, conRubros: filas.some(f => f.rubros > 0), subtotal, efectivo, factura: r2(subtotal - efectivo), capitulos: filas, de };
 }
 
 /**
@@ -152,6 +223,13 @@ export function comoSePaga(fila) {
 /** Lo que se le agrega a la descripción de un rubro marcado, en el documento. */
 export const MARCA_EN_EFECTIVO = "(en efectivo)";
 
+/** Lo que dice la descripción de un rubro en el documento, según su monto propio: entero, una parte, o nada. */
+export function marcaDelRubro(rubro) {
+  const m = montoPropio(rubro);
+  if (!m) return "";
+  return m === r2(rubro.total) ? MARCA_EN_EFECTIVO : `(en efectivo: ${m.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})`;
+}
+
 const tasa = v => n(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });
 
 /**
@@ -160,12 +238,19 @@ const tasa = v => n(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });
  * acá para que no digan una cosa en un lado y otra en otro.
  *
  * @param tot  lo que devuelve totalesPresupuesto() con su parte en efectivo
+ * @param ivaAdentro  el IVA va en cada rubro: lo de arriba ya lo trae, y al pie
+ *                    van solo el total con factura, el de efectivo y el gran total
  * @returns [] si no hay parte en efectivo; si no, en orden:
  *          factura (con sus honorarios), iva (si lleva), totalFactura, efectivo y total
  */
-export function renglonesDePago(tot) {
+export function renglonesDePago(tot, { ivaAdentro = false } = {}) {
   if (!tot || !(n(tot.efectivo) > 0)) return [];
   const conIva = n(tot.iva_pct) > 0;
+  if (ivaAdentro) return [
+    { k: "totalFactura", etiqueta: "Total con factura", monto: tot.total_factura },
+    { k: "efectivo", etiqueta: "Total en efectivo, sin IVA", monto: tot.efectivo },
+    { k: "total", etiqueta: "GRAN TOTAL", monto: tot.total },
+  ];
   return [
     { k: "factura", etiqueta: "Con factura", monto: tot.facturado },
     conIva && { k: "iva", etiqueta: `IVA (${tasa(tot.iva_pct)} %) de lo facturado`, monto: tot.iva },

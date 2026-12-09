@@ -52,7 +52,7 @@ import ResultadosBase from "./presupuestos/ResultadosBase";
 import { puntaje } from "../lib/buscarRubros";
 import { lineasHonorarios, totalesPresupuesto, etiquetaHonorario } from "./presupuestos/honorarios";
 import { ivaPorRubro, ivaEnRubros } from "./presupuestos/ivaPorRubro";
-import { pctEfectivo, parteEnEfectivo, conPorcentaje, renglonesDePago, porcentajeDice, esEnEfectivo, comoSePaga, NOTA_REFERENCIAL } from "./presupuestos/efectivoYFactura";
+import { pctEfectivo, parteEnEfectivo, conPorcentaje, renglonesDePago, porcentajeDice, esEnEfectivo, comoSePaga, montoPropio, leerMonto, NOTA_REFERENCIAL } from "./presupuestos/efectivoYFactura";
 import { guardarEleccion } from "./presupuestos/datosExportacion";
 import { CONTRATO, textoDeNova } from "../lib/modelos";
 import { subtotalesPorEtapa, etapasUsadas, tieneEtapas, SIN_ETAPA,
@@ -364,6 +364,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       estado: "borrador", created_by: currentUser.id,
       subtotal: pre.subtotal, honorarios_monto: pre.honorarios_monto,
       iva_monto: pre.iva_monto, total: pre.total,
+      // Lo que va en efectivo, si lo tiene (migración 215): la copia vale lo mismo.
+      ...(Number(pre.efectivo_monto) ? { efectivo_monto: pre.efectivo_monto } : {}),
     }).select().single();
     if (error || !nuevo) { alert("No se pudo duplicar: " + (error?.message || "")); setDuplicando(null); return; }
 
@@ -1762,16 +1764,42 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    * aplicarse sobre los demás. Cambia el IVA: se rehacen los totales.
    */
   async function ponerRubroEnEfectivo(id, si) {
+    // Entero o nada: un monto escrito antes deja de valer.
+    const conMonto = itemsRef.current.find(i => i.id === id)?.efectivo_monto != null;
+    await guardarEfectivoDelRubro(id, { en_efectivo: !!si, ...(conMonto ? { efectivo_monto: null } : {}) });
+  }
+
+  /**
+   * EL MONTO EN EFECTIVO DE UN RUBRO, escrito en su casilla (Hernán, 9/12/2026:
+   * «¿en dónde en cada rubro pongo su monto en efectivo?»). Con un monto, el
+   * rubro sale del reparto del porcentaje de su capítulo; vacía, vuelve a él.
+   * Lo que la casilla muestra cuando sigue el porcentaje no es del rubro: si
+   * no se cambió, no se guarda nada.
+   */
+  async function ponerMontoEnEfectivo(item, texto, mostrado) {
+    const v = leerMonto(texto);
+    const propio = montoPropio(item);
+    if (v === null) {
+      if (propio == null) return;
+      return guardarEfectivoDelRubro(item.id, { efectivo_monto: null, ...(esEnEfectivo(item) ? { en_efectivo: false } : {}) });
+    }
+    const total = Math.round((Number(item.total) || 0) * 100) / 100;
+    const monto = Math.min(Math.max(v, Math.min(0, total)), Math.max(0, total));
+    if (propio == null ? monto === mostrado : monto === propio) return;
+    await guardarEfectivoDelRubro(item.id, { efectivo_monto: monto, ...(esEnEfectivo(item) ? { en_efectivo: false } : {}) });
+  }
+
+  async function guardarEfectivoDelRubro(id, cambios) {
     if (!puedeEditar || bloqueado) return;
     const antes = itemsRef.current;
-    const updated = antes.map(i => (i.id === id ? { ...i, en_efectivo: !!si } : i));
+    const updated = antes.map(i => (i.id === id ? { ...i, ...cambios } : i));
     itemsRef.current = updated;
     setItems(updated);
-    const { error } = await supabase.from("presupuesto_items").update({ en_efectivo: !!si }).eq("id", id);
+    const { error } = await supabase.from("presupuesto_items").update(cambios).eq("id", id);
     if (error) {
       itemsRef.current = antes; setItems(antes);
       alert(/column|schema cache/i.test(error.message)
-        ? "Para marcar un rubro en efectivo falta correr en Supabase la migración 214 (rubros en efectivo)."
+        ? `Para ${"efectivo_monto" in cambios ? "poner el monto en efectivo de un rubro" : "marcar un rubro en efectivo"} falta correr en Supabase la migración ${"efectivo_monto" in cambios ? "215 (monto en efectivo del rubro)" : "214 (rubros en efectivo)"}.`
         : "No se pudo cambiar: " + error.message);
       return;
     }
@@ -1905,9 +1933,13 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const suman=losQueSuman(itemsList,caps);
     const t=totalesPresupuesto(suman.reduce((s,i)=>s+(Number(i.total)||0),0),{...conCambios,iva_pct:conCambios.iva_pct??12},true,parteEnEfectivo(suman,caps).efectivo);
     const subtotal=t.subtotal, honorarios_monto=t.honorarios_monto, iva_monto=t.iva, total=t.total;
-    const upd={...conCambios,subtotal,honorarios_monto,iva_monto,total};
+    // Lo que va en efectivo, para la lista de presupuestos (migración 215). Si
+    // la columna todavía no está, no se manda: los totales se guardan igual.
+    const efectivo=("efectivo_monto" in presupuestoActivo)?{efectivo_monto:t.efectivo}:{};
+    const upd={...conCambios,subtotal,honorarios_monto,iva_monto,total,...efectivo};
     setPresupuestoActivo(upd);
-    await supabase.from("presupuestos").update({subtotal,honorarios_monto,iva_monto,total}).eq("id",presupuestoActivo.id);
+    setPresupuestos(ps=>ps.map(p=>(p.id===upd.id?{...p,subtotal,honorarios_monto,iva_monto,total,...efectivo}:p)));
+    await supabase.from("presupuestos").update({subtotal,honorarios_monto,iva_monto,total,...efectivo}).eq("id",presupuestoActivo.id);
   }
 
   async function leerCotizacion(e) {
@@ -2341,16 +2373,17 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // presupuesto, junto a lo demás que decide cómo sale el documento, así que
   // el PDF y el Excel salen igual que la pantalla.
   //
-  // CON UNA PARTE EN EFECTIVO EL IVA VA AL PIE (Hernán, 9/12/2026). La parte en
-  // efectivo es un porcentaje del capítulo, y aproximado: no se puede decir
-  // cuánto IVA lleva cada rubro sin escribir un número que nadie dio. La
-  // elección «en cada rubro» queda guardada y vuelve sola si se quita el efectivo.
+  // CON UNA PARTE EN EFECTIVO, EL IVA TAMBIÉN PUEDE IR EN CADA RUBRO (Hernán,
+  // 9/12/2026: «¿se perdió la opción de poner IVA en cada rubro y no
+  // totalizarlo al final?»). Cada rubro dice cuánto de él va en efectivo —lo
+  // que le toca del porcentaje de su capítulo, o lo que se le escribió— y su
+  // IVA es el de lo que le queda con factura (ivaPorRubro.js).
   const pago = parteEnEfectivo(itemsQueSuman, capitulosActivos);
   const totPago = presupuestoActivo && pago.hay
     ? totalesPresupuesto(pago.subtotal, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }, true, pago.efectivo) : null;
   const pagoDelCapitulo = nombre => pago.capitulos.find(c => c.nombre === nombre) || null;
-  const ivaRubros = presupuestoActivo && ivaEnRubros(presupuestoActivo) && !pago.hay
-    ? ivaPorRubro(itemsQueSuman, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }) : null;
+  const ivaRubros = presupuestoActivo && ivaEnRubros(presupuestoActivo)
+    ? ivaPorRubro(itemsQueSuman, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }, pago.hay ? pago : null) : null;
   // Los opcionales llevan su IVA por rubro aparte: no entran en el cuadre del total.
   const ivaOpcionales = ivaRubros && conOpcionales
     ? ivaPorRubro(losOpcionales(items, capitulosActivos), { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }) : null;
@@ -2371,11 +2404,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // El mismo par de botones va en dos lugares. Arriba, junto al total, que es donde
   // se busca: al pie de un presupuesto largo no se encontraba (Hernán, 7/12/2026:
   // «no veo el IVA»). Y al pie, al lado del %, donde estuvo siempre.
-  const selectorDeIva = lugar => (pago.hay ? (
-    <span className="iva-al-pie-por-el-efectivo" data-lugar={lugar}
-      title="La parte en efectivo es un porcentaje del capítulo: no se puede decir cuánto IVA lleva cada rubro."
-      style={{fontSize:11,color:"var(--muted)",marginLeft:lugar==="pie"?8:0}}>va al pie: hay una parte en efectivo</span>
-  ) : (
+  const selectorDeIva = lugar => (
     <div className="donde-va-el-iva" data-lugar={lugar} role="group" aria-label="Dónde se muestra el IVA"
       style={{display:"inline-flex",gap:3,background:"var(--neutral-soft)",borderRadius:7,padding:3,marginLeft:lugar==="pie"?8:0}}>
       {[[false,"al final"],[true,"en cada rubro"]].map(([v,l])=>(
@@ -2384,7 +2413,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             background:!!ivaRubros===v?"#fff":"transparent",color:!!ivaRubros===v?"var(--ink)":"var(--ink-soft)"}}>{l}</button>
       ))}
     </div>
-  ));
+  );
 
   // Dos o más personas pueden trabajar el mismo presupuesto a la vez.
   //
@@ -2439,7 +2468,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   {cambiandoProyecto?"cancelar":proyectoDelActivo?"cambiar":"asignar"}
                 </button>
               )}
-              <span style={{color:"var(--muted)"}}>· {presupuestoActivo.cliente_nombre} · Total: ${fmt(presupuestoActivo.total)}</span>
+              <span style={{color:"var(--muted)"}}>· {presupuestoActivo.cliente_nombre} · {totPago
+                ? <span className="totales-de-arriba">Con factura (con IVA): <strong style={{color:"var(--ink)"}}>${fmt(totPago.total_factura)}</strong> · En efectivo: <strong style={{color:"var(--success)"}}>${fmt(totPago.efectivo)}</strong> · Gran total: <strong style={{color:"var(--brand)"}}>${fmt(presupuestoActivo.total)}</strong></span>
+                : <>Total: ${fmt(presupuestoActivo.total)}</>}</span>
               {/* DÓNDE SE VE EL IVA, a la vista: al lado del total. */}
               {items.length>0&&!comparando&&(
                 <span className="iva-a-la-vista" style={{display:"inline-flex",alignItems:"center",gap:6,color:"var(--muted)",flexWrap:"wrap"}}>
@@ -2621,6 +2652,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               <div style={{display:"flex",alignItems:"center",gap:10,flexShrink:0}}>
                 <div style={{textAlign:"right"}}>
                   <div style={{fontWeight:700,color:"var(--brand)",fontSize:16}}>${fmt(p.total)}</div>
+                  {Number(p.efectivo_monto)>0&&(
+                    <div className="lista-con-efectivo" style={{fontSize:10.5,color:"var(--ink-soft)",marginTop:1,whiteSpace:"nowrap"}}>
+                      con factura ${fmt((Number(p.total)||0)-(Number(p.efectivo_monto)||0))} · <span style={{color:"var(--success)"}}>efectivo ${fmt(p.efectivo_monto)}</span>
+                    </div>
+                  )}
                   <div style={{fontSize:10,color:"var(--muted)",background:"var(--neutral-soft)",borderRadius:20,padding:"1px 8px",display:"inline-block",marginTop:2}}>{p.estado}</div>
                 </div>
                 <button onClick={e=>{e.stopPropagation();duplicarPresupuesto(p);}} disabled={duplicando===p.id}
@@ -2904,7 +2940,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             </div>
           )}
           {capitulosActivos.filter(c=>!esOpcional(c)).length>1&&!buscaArmar&&(
-            <ResumenCapitulos capitulos={capitulosActivos.filter(c=>!esOpcional(c))} items={itemsQueSuman} iva={ivaRubros}
+            <ResumenCapitulos capitulos={capitulosActivos.filter(c=>!esOpcional(c))} items={itemsQueSuman} iva={ivaRubros} pago={pago.hay?pago:null}
               editable={puedeEditar&&!bloqueado} onUbicar={ubicarCapitulo} onReordenar={ns=>reordenarCapitulos([...ns,...capitulosActivos.filter(esOpcional).map(c=>c.nombre)])}
               onSoltarCapitulo={(p,despuesDe)=>traerCapitulo(p.nombre,p.rubros,despuesDe)} onPasarATitulo={pasarCapitulosATitulo}/>
           )}
@@ -2966,6 +3002,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             // cada grupo con sus bandas, sus topes y su IVA por rubro.
             const delGrupo = capitulosActivos.filter(c=>esOpcional(c)===esOpcional(cap)), capIdx = delGrupo.indexOf(cap);
             const ivaRubros = ivaDelGrupo(esOpcional(cap));
+            // CON UNA PARTE EN EFECTIVO, cada rubro dice cuánto de él va en
+            // efectivo, en su casilla. Los opcionales no suman: no la llevan.
+            const colEf = pago.hay && !esOpcional(cap);
+            const efectivoDe = lista => lista.reduce((s, i) => s + (Number(pago.de(i)) || 0), 0);
             // LA HOJA DEL EXCEL, como una sección del presupuesto: su banda va
             // antes de su primer capítulo, con lo que suma y para moverla entera.
             const capsEd = delGrupo.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) }));
@@ -3301,7 +3341,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       tabla pide 1060 y en una pantalla angosta se desplaza, que es lo que
       hace cualquier planilla. */}
                   <div style={{overflowX:"auto"}}>
-                  <table style={{width:"100%",minWidth:ivaRubros?1274:1060,borderCollapse:"collapse",fontSize:12,tableLayout:"fixed"}}>
+                  <table style={{width:"100%",minWidth:(ivaRubros?1274:1060)+(colEf?108:0),borderCollapse:"collapse",fontSize:12,tableLayout:"fixed"}}>
                     <colgroup>
                       {/* 70 no alcanzaba, y 112 tampoco: con un número de
                           cinco dígitos —11.15— y el "acá" visible el contenido
@@ -3309,12 +3349,14 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                           en el navegador con el peor caso, no estimado. */}
                       <col style={{width:134}}/><col/><col style={{width:64}}/><col style={{width:104}}/>
                       <col style={{width:96}}/><col style={{width:70}}/><col style={{width:112}}/><col style={{width:118}}/>
-                      {/* El IVA en cada rubro: dos columnas más, al lado del total. */}
+                      {/* Lo que va en efectivo, y el IVA en cada rubro: al lado del total. */}
+                      {colEf&&<col style={{width:108}}/>}
                       {ivaRubros&&<><col style={{width:96}}/><col style={{width:118}}/></>}
                       <col style={{width:74}}/>
                     </colgroup>
                     <thead><tr style={{background:"var(--bg)"}}>
                       {[["N°","left"],["Descripción","left"],["Unidad","left"],["Cantidad","right"],["P.Base","right"],["Util%","right"],["P.Final","right"],["Total","right"],
+                        ...(colEf?[["En efectivo","right"]]:[]),
                         ...(ivaRubros?[[`IVA ${ivaRubros.tasa.toLocaleString("es-EC",{maximumFractionDigits:2})} %`,"right"],["Total con IVA","right"]]:[]),["",""]].map(([h,al])=>(
                         <th key={h||"x"} style={{padding:"6px 8px",textAlign:al||"left",fontSize:10,color:"var(--ink-soft)",fontWeight:600,borderBottom:"1px solid var(--border)"}}>{h}</th>
                       ))}
@@ -3362,6 +3404,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                             </div>
                           </td>
                           <td className="subtotal-del-subcapitulo" style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(f.subtotal)}`:"—"}</td>
+                          {colEf&&<td className="efectivo-del-subcapitulo" style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--success)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(efectivoDe(todosDelCap.filter(i=>!i.extra&&subDe(i)===f.nombre)))}`:"—"}</td>}
                           {/* Con el IVA en cada rubro, el subcapítulo dice también lo suyo. */}
                           {ivaRubros&&(()=>{const x=ivaRubros.suma(todosDelCap.filter(i=>!i.extra&&subDe(i)===f.nombre));return(<>
                             <td style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(x.iva)}`:"—"}</td>
@@ -3385,6 +3428,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                           <tr style={{background:"var(--bg)",borderTop:"1.5px solid var(--border)"}}>
                             <td colSpan={7} style={{padding:"6px 8px",fontSize:11,fontWeight:700,color:"var(--brand)",letterSpacing:.3}}>EXTRAS <span style={{fontWeight:400,color:"var(--muted)",letterSpacing:0}}>· suman aparte de lo pedido</span></td>
                             <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(capExtras)}</td>
+                            {colEf&&<td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--success)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(efectivoDe(todosDelCap.filter(i=>i.extra)))}</td>}
                             {ivaRubros&&(()=>{const x=ivaRubros.suma(todosDelCap.filter(i=>i.extra));return(<>
                               <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(x.iva)}</td>
                               <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(x.conIva)}</td>
@@ -3615,6 +3659,29 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                               style={{width:"100%",boxSizing:"border-box",background:enCero.includes("precio")?"var(--danger-soft)":"var(--bg)",border:`1px solid ${enCero.includes("precio")?"var(--danger-border)":"var(--border)"}`,borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right"}}/>
                           </td>
                           <td style={{padding:"5px 8px",fontWeight:600,color:"var(--ink)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(item.total)}</td>
+                          {colEf&&(()=>{
+                            // EL MONTO EN EFECTIVO DEL RUBRO. En gris, lo que le toca
+                            // del porcentaje de su capítulo; en verde, lo que se le
+                            // escribió (o entero, con «✓ en efectivo»). Se borra y
+                            // vuelve al porcentaje.
+                            const ef=Math.round((Number(pago.de(item))||0)*100)/100, propio=montoPropio(item);
+                            return(
+                              <td className="efectivo-del-rubro" style={{padding:"5px 8px"}}>
+                                <input key={`ef-${item.id}-${ef}-${propio??"pct"}`} type="text" inputMode="decimal"
+                                  className="num-limpio" defaultValue={ef||propio!=null?fmt(ef):""} placeholder="—"
+                                  aria-label={`En efectivo: ${item.descripcion||"rubro"}`}
+                                  disabled={!puedeEditar||bloqueado}
+                                  title={propio!=null
+                                    ?"Monto en efectivo de este rubro, escrito a mano. Borralo para que siga el porcentaje del capítulo."
+                                    :ef?"Lo que le toca del porcentaje en efectivo del capítulo. Escribí otro monto para este rubro.":"Escribí cuánto de este rubro se paga en efectivo, sin IVA."}
+                                  onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}
+                                  onBlur={e=>ponerMontoEnEfectivo(item,e.target.value,ef)}
+                                  style={{width:"100%",boxSizing:"border-box",background:propio!=null?"var(--success-soft)":"var(--bg)",
+                                    border:`1px solid ${propio!=null?"var(--success)":"var(--border)"}`,borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right",
+                                    color:propio!=null?"var(--ink)":"var(--muted)",fontWeight:propio!=null?600:400,fontFamily:"var(--font)"}}/>
+                              </td>
+                            );
+                          })()}
                           {ivaRubros&&<>
                             <td className="iva-del-rubro" style={{padding:"5px 8px",color:"var(--ink-soft)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(ivaRubros.de(item).iva)}</td>
                             <td className="total-con-iva" style={{padding:"5px 8px",fontWeight:600,color:"var(--ink)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(ivaRubros.de(item).conIva)}</td>
@@ -3737,7 +3804,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               {/* CON UNA PARTE EN EFECTIVO (Hernán, 9/12/2026: «dos totales, uno de los
                   valores más IVA y otro de los valores sin IVA… y un gran total»).
                   Antes del IVA se dice sobre cuánto se calcula: lo que va con factura. */}
-              {totPago&&(
+              {totPago&&!ivaRubros&&(
                 <div className="pie-con-factura" style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid var(--neutral-soft)",fontSize:13,color:"var(--ink-soft)"}}>
                   <span>Con factura <span style={{fontSize:11,color:"var(--muted)"}}>· sin la parte en efectivo</span></span><span>${fmt(totPago.facturado)}</span>
                 </div>
@@ -4167,7 +4234,7 @@ const SIN_TITULO = "__sin_titulo__";
 // pesa. Con extras, lo pedido y lo extra por separado. Tocar un capítulo lleva
 // hasta él, que en un presupuesto de quince capítulos es medio minuto de
 // scroll. Se puede plegar y queda así para la próxima.
-function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReordenar, onSoltarCapitulo, onPasarATitulo, iva = null }) {
+function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReordenar, onSoltarCapitulo, onPasarATitulo, iva = null, pago = null }) {
   // Arrastrar una fila la cambia de lugar; soltar un capítulo traído de otro
   // presupuesto lo pone después de la fila donde se suelta.
   const [arrastrada, setArrastrada] = useState(null);
@@ -4200,10 +4267,16 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
     const extras = suma(suyos.filter(i => i.extra));
     // Sus subcapítulos, con el número y lo que suma cada uno (lo pedido): con
     // el IVA en cada rubro, también con IVA.
+    // CON UNA PARTE EN EFECTIVO (Hernán, 9/12/2026: «en el total de arriba y
+    // resumen… lo que tiene IVA y lo que está en efectivo»), lo de cada uno.
+    const enEfectivo = l => (pago ? l.reduce((s, i) => s + (Number(pago.de(i)) || 0), 0) : 0);
     const subs = partesDelCapitulo(c.orden, c, suyos).subcapitulos
-      .map(s => (iva ? { ...s, subtotal: iva.suma(suyos.filter(i => !i.extra && subDe(i) === s.nombre)).conIva } : s));
-    return { ...c, base, extras, total: base + extras, rubros: suyos.length, subs };
+      .map(s => ({ ...(iva ? { ...s, subtotal: iva.suma(suyos.filter(i => !i.extra && subDe(i) === s.nombre)).conIva } : s),
+        efectivo: enEfectivo(suyos.filter(i => !i.extra && subDe(i) === s.nombre)) }));
+    return { ...c, base, extras, total: base + extras, rubros: suyos.length, subs, efectivo: enEfectivo(suyos) };
   });
+  const conEf = !!pago?.hay;
+  const efectivoDeHoja = h => filas.filter(f => h?.capitulos?.includes(f.nombre)).reduce((s, f) => s + f.efectivo, 0);
   const total = filas.reduce((s, f) => s + f.total, 0);
   const conX = filas.some(f => f.extras);
   // Las hojas del Excel original (si vino de varias): cuánto suma cada una.
@@ -4261,7 +4334,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
       )}
       {abierto && (
         <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: conX ? 560 : 420 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", minWidth: (conX ? 560 : 420) + (conEf ? 110 : 0) }}>
             <thead><tr>
               {editable && <th style={{ ...th, width: 64 }} />}
               <th style={{ ...th, textAlign: "left", width: 34 }}>N°</th>
@@ -4269,6 +4342,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
               {conX && <th style={th}>Presupuesto</th>}
               {conX && <th style={th}>Extras</th>}
               <th style={th}>Total</th>
+              {conEf && <th className="resumen-efectivo" style={th}>En efectivo</th>}
               <th style={{ ...th, width: 56 }}>Peso</th>
             </tr></thead>
             <tbody>
@@ -4297,6 +4371,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                       {conX && <td style={{ ...td, fontWeight: 700, borderBottom: "1px solid var(--border)" }}>${fmt(h?.subtotalBase)}</td>}
                       {conX && <td style={{ ...td, fontWeight: 700, borderBottom: "1px solid var(--border)" }}>{h?.subtotalExtras ? `$${fmt(h.subtotalExtras)}` : "—"}</td>}
                       <td style={{ ...td, fontWeight: 700, borderBottom: "1px solid var(--border)" }}>${fmt(h?.subtotal)}</td>
+                      {conEf && <td style={{ ...td, fontWeight: 700, color: "var(--success)", borderBottom: "1px solid var(--border)" }}>{efectivoDeHoja(h) ? `$${fmt(efectivoDeHoja(h))}` : "—"}</td>}
                       <td style={{ ...td, color: "var(--muted)", fontSize: 11, borderBottom: "1px solid var(--border)" }}>{total > 0 && h ? `${(h.subtotal / total * 100).toLocaleString("es-EC", { maximumFractionDigits: 1 })} %` : ""}</td>
                     </tr>
                   );
@@ -4354,6 +4429,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                   {conX && <td style={td}>${fmt(f.base)}</td>}
                   {conX && <td style={{ ...td, color: f.extras ? "var(--ink)" : "var(--muted)" }}>{f.extras ? `$${fmt(f.extras)}` : "—"}</td>}
                   <td style={{ ...td, fontWeight: 600 }}>${fmt(f.total)}</td>
+                  {conEf && <td className="efectivo-del-capitulo-en-el-resumen" style={{ ...td, fontWeight: 600, color: f.efectivo ? "var(--success)" : "var(--muted)" }}>{f.efectivo ? `$${fmt(f.efectivo)}` : "—"}</td>}
                   <td style={{ ...td, color: "var(--muted)", fontSize: 11 }}>{total > 0 ? `${(f.total / total * 100).toLocaleString("es-EC", { maximumFractionDigits: 1 })} %` : ""}</td>
                 </tr>
                 {/* SUS SUBCAPÍTULOS, debajo y más claros: el capítulo ya los suma. */}
@@ -4367,6 +4443,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                     {conX && <td style={{ ...td, color: "var(--ink-soft)", fontSize: 11.5 }}>{s.rubros ? `$${fmt(s.subtotal)}` : "—"}</td>}
                     {conX && <td style={td} />}
                     <td style={{ ...td, color: "var(--ink-soft)", fontSize: 11.5 }}>{s.rubros ? `$${fmt(s.subtotal)}` : "—"}</td>
+                    {conEf && <td style={{ ...td, color: "var(--ink-soft)", fontSize: 11.5 }}>{s.efectivo ? `$${fmt(s.efectivo)}` : "—"}</td>}
                     <td style={td} />
                   </tr>
                 ))}
@@ -4379,6 +4456,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                 {conX && <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(filas.reduce((s, f) => s + f.base, 0))}</td>}
                 {conX && <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(filas.reduce((s, f) => s + f.extras, 0))}</td>}
                 <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(total)}</td>
+                {conEf && <td className="efectivo-total-del-resumen" style={{ ...td, fontWeight: 700, color: "var(--success)", borderBottom: "none" }}>${fmt(filas.reduce((s, f) => s + f.efectivo, 0))}</td>}
                 <td style={{ ...td, borderBottom: "none" }} />
               </tr>
             </tbody>
