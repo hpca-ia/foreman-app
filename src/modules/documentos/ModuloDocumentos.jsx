@@ -5,7 +5,7 @@ import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { ESTADOS, ORDEN_DE_ESTADOS, esquemaDe, topeDe, siglaDe, porDisciplina, filtrar, cuentaPorEstado, aprobacionDe, espacioDe, totalDeEspacio } from "./reglas";
-import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, recibidosEnEspera, cargarEspacio, SIN_CDE } from "./datos";
+import { cargarConfiguracion, cargarDocumentos, cargarAprobaciones, enlacesDeVistas, cuentaDeComentarios, recibidosEnEspera, cargarEspacio, contarPendientes, SIN_CDE } from "./datos";
 import FichaDocumento from "./FichaDocumento";
 import FilaDocumento from "./FilaDocumento";
 import FormularioRevision from "./FormularioRevision";
@@ -38,7 +38,7 @@ const ListaDeTodos = lazy(() => import("./ListaDeTodos"));
 const TODOS = "todos";
 const esAprobado = l => l.resultado === "ganado" || !!l.obra_id || l.es_lead === false;
 
-export default function ModuloDocumentos({ currentUser, nivelProyecto = () => null, puede = () => false }) {
+export default function ModuloDocumentos({ currentUser, users = [], nivelProyecto = () => null, puede = () => false }) {
   const [todos, setTodos] = useState([]);
   const [leadId, setLeadId] = useState(TODOS);
   // Se abrió un documento desde «Todos los proyectos»: al volver, se vuelve ahí.
@@ -62,6 +62,8 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
   // redundante»). null | "nuevo" | "varios" | "accesos" | "envios" | "recibidos" | "ajustes"
   const [panel, setPanel] = useState(null);
   const [comentados, setComentados] = useState({});
+  // Cuántas observaciones pendientes tiene cada plano en su revisión vigente (módulo 2a).
+  const [enElPlano, setEnElPlano] = useState({});
   const [enEspera, setEnEspera] = useState(0);
   // Cuánto espacio ocupan los documentos de toda la empresa (null: no se sabe).
   const [espacio, setEspacio] = useState(null);
@@ -104,9 +106,10 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
     setAprobaciones(a);
     cargadoDe.current = leadId;
     setTrayendo(false);
-    const [minis, cuenta, esperan, lugar] = await Promise.all([enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)), cuentaDeComentarios(d.documentos.map(x => x.id)), recibidosEnEspera(leadId), cargarEspacio()]);
+    const [minis, cuenta, esperan, lugar, pendientes] = await Promise.all([enlacesDeVistas(d.documentos.map(x => x.vigente).filter(Boolean)), cuentaDeComentarios(d.documentos.map(x => x.id)), recibidosEnEspera(leadId), cargarEspacio(), contarPendientes(d.documentos)]);
     if (este !== pedido.current) return;
     setMiniaturas(minis);
+    setEnElPlano(pendientes || {});
     setComentados(cuenta);
     setEnEspera(esperan);
     setEspacio(lugar);
@@ -202,7 +205,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
       {lead && elAbierto && (
         <FichaDocumento lead={lead} documento={elAbierto} documentos={documentos} disciplinas={config.disciplinas} aprobaciones={aprobaciones}
           miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser} verAnteriores={verAnteriores} puedeAprobar={puedeAprobar} mesesParaVieja={config.organizacion?.meses_para_archivar || 6}
-          volverDice={vengoDeTodos ? "Todos los proyectos" : "Todos los documentos"}
+          volverDice={vengoDeTodos ? "Todos los proyectos" : "Todos los documentos"} users={users} entra={!!nivelProyecto(lead.id)}
           onVolver={() => { setAbierto(null); if (vengoDeTodos) { setVengoDeTodos(false); setLeadId(TODOS); } }} onCambio={cargar} />
       )}
 
@@ -287,7 +290,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
               <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
                 {g.documentos.map(d => (
                   <FilaDocumento key={d.id} documento={d} miniatura={d.vigente ? miniaturas[d.vigente.id] : null}
-                    delCliente={d.vigente ? aprobacionDe(aprobaciones, d.vigente) : null} comentarios={comentados[d.id] || 0} onAbrir={() => setAbierto(d.id)} />
+                    delCliente={d.vigente ? aprobacionDe(aprobaciones, d.vigente) : null} comentarios={comentados[d.id] || 0} observaciones={enElPlano[d.id] || 0} onAbrir={() => setAbierto(d.id)} />
                 ))}
               </div>
             </div>

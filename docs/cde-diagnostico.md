@@ -223,7 +223,7 @@ Hernán aprobó el diseño el 9/12: tope por archivo de 500 MB («probemos»), 6
 
 Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones viejas. Producción tiene que correr las migraciones 500 a 509.
 
-## 14. Diseño del módulo 2: observaciones sobre el plano y lista de entrega (9/12/2026, espera el visto de Hernán)
+## 14. Diseño del módulo 2: observaciones sobre el plano y lista de entrega (9/12/2026, aprobado: «Sí, con tus propuestas»)
 
 **Qué resuelve.** Hoy una observación de obra dice dónde está con un texto («Planta baja, eje 3»). Con el módulo 2 se marca tocando el plano: un pin en el punto exacto de una revisión. Y la lista de entrega (el *punch list* que preguntó Hernán el 9/12) es esa misma lista, recorrida con el cliente al final de la obra, con su PDF y su conformidad.
 
@@ -264,3 +264,7 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 - Los pines en una tabla nueva, sin tocar la de observaciones de ADMIN.
 - Las observaciones anuladas no se ven en el plano.
 - Una observación marcada sobre un plano restringido igual aparece en la lista de Observaciones, que hoy ve todo el equipo (pendiente de ADMIN, punto 10).
+
+**Las decisiones de Hernán (9/12/2026, «Sí, con tus propuestas»):** dos entregas, 2a y después 2b; en la lista de entrega el contratista ve sus pendientes por su enlace, sube la foto de cómo quedó y los marca resueltos, y el equipo los verifica; con una revisión nueva FOREMAN pregunta y se pasan con un toque; dibujar sobre el plano queda para después.
+
+**2a, hecha y en PRUEBAS CDE (9/12/2026).** Migración 511 (`documento_pines`). En la ficha de cada documento, «Observaciones en el plano»: el visor a pantalla completa, con zoom con dos dedos o con botones, hojas, filtros «Todas / Pendientes», marcar tocando el punto, la tarjeta de cada pin con las acciones de Observaciones de obra, y correr un pin. Al subir una revisión, el aviso para pasar las pendientes de la anterior («Dejarlas» no vuelve a preguntar por esa revisión, en ese aparato). La lista de Documentos cuenta las pendientes de la vigente. En ADMIN no se tocó ninguna pantalla: la observación dice dónde está en su ubicación («En el plano RBG-ARQ-101 rev C · hoja 2»), sin enlace al plano; App.jsx solo le pasa el equipo a Documentos. Los pines se dibujan sobre una hoja de 2.800 píxeles de ancho: con mucho zoom se ve borroso.

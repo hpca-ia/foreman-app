@@ -1039,3 +1039,71 @@ test("todos los proyectos: agrupados por proyecto en su orden, y se busca tambi�
   assert.deepEqual(enTandas([], 100), []);
   assert.deepEqual(enTandas([1, 2], 0), [[1], [2]]);
 });
+
+// ── Las observaciones sobre el plano (pines.js, migración 511) ──
+
+test("el punto tocado va de 0 a 1 sobre la hoja, y un toque no es un arrastre", async () => {
+  const { puntoEn, esToque, zoomEntre, desplazamientoAl } = await import("../src/modules/documentos/pines.js");
+  const hoja = { left: 100, top: 50, width: 2000, height: 1000 };
+  assert.deepEqual(puntoEn(hoja, 600, 300), { x: 0.25, y: 0.25 });
+  assert.deepEqual(puntoEn(hoja, 2100, 1050), { x: 1, y: 1 });
+  assert.equal(puntoEn(hoja, 99, 300), null, "afuera de la hoja");
+  assert.equal(puntoEn({ left: 0, top: 0, width: 0, height: 0 }, 1, 1), null);
+  assert.deepEqual(puntoEn(hoja, 100 + 2000 / 3, 50), { x: 0.33333, y: 0 });
+  assert.equal(esToque({ x: 10, y: 10, t: 0 }, { x: 14, y: 13, t: 200 }), true);
+  assert.equal(esToque({ x: 10, y: 10, t: 0 }, { x: 30, y: 10, t: 200 }), false, "arrastró");
+  assert.equal(esToque({ x: 10, y: 10, t: 0 }, { x: 10, y: 10, t: 900 }), false, "se quedó apretando");
+  assert.deepEqual([zoomEntre(0.4), zoomEntre(2.345), zoomEntre(9)], [1, 2.35, 6]);
+  // Al pasar de 1 a 2 con el punto (300, 200) del marco quieto, el desplazamiento se duplica alrededor de ese punto.
+  assert.deepEqual(desplazamientoAl({ viejo: 1, nuevo: 2, scrollLeft: 100, scrollTop: 0, cx: 300, cy: 200 }), { left: 500, top: 200 });
+  assert.deepEqual(desplazamientoAl({ viejo: 2, nuevo: 1, scrollLeft: 0, scrollTop: 0, cx: 300, cy: 200 }), { left: 0, top: 0 });
+});
+
+test("en el plano se ven los pines de esa revisión y esa hoja, sin anuladas; y los números no se corren", async () => {
+  const { pinesQueSeVen, numeros, ubicacionDe } = await import("../src/modules/documentos/pines.js");
+  const pin = (id, revision_id, hoja, estado, created_at) => ({ id, revision_id, hoja, observacion_id: id * 10, observacion: { estado }, created_at });
+  const pines = [pin(1, 20, 1, "abierta", "1"), pin(2, 20, 2, "verificada", "2"), pin(3, 20, 1, "anulada", "3"), pin(4, 20, 1, "resuelta", "4"), pin(5, 19, 1, "abierta", "0")];
+  assert.deepEqual(pinesQueSeVen(pines, { revisionId: 20, hoja: 1 }).map(p => p.id), [1, 4]);
+  assert.deepEqual(pinesQueSeVen(pines, { revisionId: 20 }).map(p => p.id), [1, 2, 4]);
+  assert.deepEqual(pinesQueSeVen(pines, { revisionId: 20, soloPendientes: true }).map(p => p.id), [1, 4]);
+  // El anulado conserva su número: el 4 sigue siendo el 4.
+  assert.deepEqual(numeros(pines, 20), { 1: 1, 2: 2, 3: 3, 4: 4 });
+  assert.equal(ubicacionDe("RBG-ARQ-101", "B", 2, 5), "En el plano RBG-ARQ-101 rev B · hoja 2");
+  assert.equal(ubicacionDe("RBG-ARQ-101", "0", 1, 1), "En el plano RBG-ARQ-101 rev 0");
+});
+
+test("al subir una revisión, se ofrecen pasar las pendientes de la anterior que todavía no están", async () => {
+  const { revisionAnterior, porPasar, pendientesPorDocumento } = await import("../src/modules/documentos/pines.js");
+  const A = { id: 1, created_at: "2026-11-01" }, B = { id: 2, created_at: "2026-11-10" }, Banulada = { id: 3, created_at: "2026-11-15", anulada_at: "x" }, C = { id: 4, created_at: "2026-11-20" };
+  assert.equal(revisionAnterior([C, Banulada, B, A], C), B, "la anterior que no se anuló");
+  assert.equal(revisionAnterior([A], A), null);
+  const pin = (id, revision_id, observacion_id, estado) => ({ id, revision_id, observacion_id, hoja: 1, observacion: { estado } });
+  const pines = [pin(1, 2, 100, "abierta"), pin(2, 2, 101, "verificada"), pin(3, 2, 102, "en_proceso"), pin(4, 2, 103, "anulada"), pin(5, 4, 102, "en_proceso")];
+  // La 101 está cerrada, la 103 anulada y la 102 ya se pasó: queda la 100.
+  assert.deepEqual(porPasar(pines, B, C).map(p => p.observacion_id), [100]);
+  assert.deepEqual(porPasar(pines, null, C), []);
+  const docs = [{ id: 7, vigente: { id: 4 } }, { id: 8, vigente: { id: 9 } }, { id: 9, vigente: null }];
+  const filas = [{ documento_id: 7, revision_id: 4, observacion: { estado: "abierta" } }, { documento_id: 7, revision_id: 4, observacion: { estado: "verificada" } },
+    { documento_id: 7, revision_id: 2, observacion: { estado: "abierta" } }, { documento_id: 8, revision_id: 9, observacion: { estado: "resuelta" } }, { documento_id: 9, revision_id: 1, observacion: { estado: "abierta" } }];
+  assert.deepEqual(pendientesPorDocumento(filas, docs), { 7: 1, 8: 1 }, "solo lo pendiente de la vigente");
+});
+
+test("las acciones sobre la observación de un pin siguen las reglas de Observaciones de obra", async () => {
+  const { accionesDe } = await import("../src/modules/documentos/pines.js");
+  const quien = (estado, o) => Object.entries(accionesDe({ estado }, o)).filter(([, v]) => v).map(([k]) => k);
+  assert.deepEqual(quien("abierta", { entra: true }), ["anotar"], "el que solo entra, anota");
+  assert.deepEqual(quien("abierta", { entra: true, esMia: true }), ["enProceso", "fotoDeComoQuedo", "resuelta", "anotar"], "el responsable la trabaja");
+  assert.deepEqual(quien("resuelta", { entra: true, esMia: true }), ["fotoDeComoQuedo", "anotar"], "pero no la verifica");
+  assert.deepEqual(quien("resuelta", { entra: true, editable: true }), ["fotoDeComoQuedo", "verificar", "reabrir", "anotar"]);
+  assert.deepEqual(quien("verificada", { entra: true, editable: true }), ["anotar"]);
+});
+
+test("la 511: un pin dice dónde está una observación de ADMIN, sin tocar su tabla, y no se borra", () => {
+  const sql = readFileSync(new URL("../supabase/migrations/511_observaciones_sobre_el_plano.sql", import.meta.url), "utf8").replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /alter table public\.obra_observaciones/, "la tabla de ADMIN no se toca");
+  assert.doesNotMatch(sql, /on public\.documento_pines for (delete|all)/);
+  assert.match(sql, /unique \(observacion_id, revision_id\)/);
+  assert.match(sql, /references public\.obra_observaciones\(id\) on delete cascade/);
+  assert.match(sql, /create trigger documento_pin_coherente before insert or update on public\.documento_pines/);
+  assert.doesNotMatch(sql, /\bto (anon|public)\b(?!\.)|security definer/i);
+});

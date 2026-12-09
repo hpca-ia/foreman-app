@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { ChevronLeft, Download, Upload, Eye, Pencil, History, FileText, Box, Image as Foto, UserCheck, Lock, Ban } from "lucide-react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
+import { ChevronLeft, Download, Upload, Eye, Pencil, History, FileText, Box, Image as Foto, UserCheck, Lock, Ban, MapPin } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import Badge from "../../components/ui/Badge";
@@ -8,8 +8,18 @@ import { abrirArchivo, descargarArchivo } from "../../lib/archivos";
 import { ESTADOS, EMISIONES, pasosDesde, enOrden, movimientoDice, aprobacionDe, pesoDice, codigoRepetido, nombreDeDescarga, cargosLimpios, quienLoVeDice, porQueNoAnula, aprobacionesDe, pasosPara, seVe, esVersionVieja } from "./reglas";
 import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
 import Comentarios from "./Comentarios";
-import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente, anularRevision } from "./datos";
+import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente, anularRevision, cargarPines, pasarPines } from "./datos";
+import { pinesQueSeVen, revisionAnterior, porPasar } from "./pines";
 import FormularioRevision from "./FormularioRevision";
+
+// El plano con sus observaciones (módulo 2a): se carga recién cuando se abre.
+const VisorDePlano = lazy(() => import("./VisorDePlano"));
+
+// «Dejarlas en la rev. B»: no se vuelve a preguntar por esa revisión, en este aparato.
+const CLAVE_NO_PASAR = id => `cde-no-pasar-pines-${id}`;
+function yaDijoQueNo(documentoId, revisionId) {
+  try { return localStorage.getItem(CLAVE_NO_PASAR(documentoId)) === String(revisionId); } catch { return false; }
+}
 
 // UN DOCUMENTO, CON TODA SU HISTORIA.
 //
@@ -39,7 +49,7 @@ const APROBACION = {
 };
 
 export default function FichaDocumento({ lead, documento, documentos = [], disciplinas = [], aprobaciones = [], miniaturas = {},
-  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, mesesParaVieja = 6, volverDice = "Todos los documentos", onVolver, onCambio }) {
+  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, mesesParaVieja = 6, volverDice = "Todos los documentos", users = [], entra = false, onVolver, onCambio }) {
   const [historia, setHistoria] = useState([]);
   const [subiendo, setSubiendo] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(null);
@@ -49,9 +59,15 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
   const [verAnteriores, setVerAnteriores] = useState(false);
   // Anular la vigente, subida por error: { motivo } mientras se escribe por qué.
   const [anulando, setAnulando] = useState(null);
+  // Las observaciones marcadas en sus planos, y qué revisión se está mirando con ellas.
+  const [pines, setPines] = useState([]);
+  const [enPlano, setEnPlano] = useState(null);
+  const [dejadas, setDejadas] = useState(false);
 
   const documentoId = documento.id;
-  useEffect(() => { setVerAnteriores(false); setAnulando(null); }, [documentoId]);
+  useEffect(() => { setVerAnteriores(false); setAnulando(null); setEnPlano(null); setDejadas(false); }, [documentoId]);
+  const leerPines = useCallback(async () => { setPines((await cargarPines(documentoId))?.pines || []); }, [documentoId]);
+  useEffect(() => { leerPines(); }, [leerPines, documento.updated_at, documento.revisiones.length]);
   const leerHistoria = useCallback(async () => { setHistoria(await cargarHistoria(documentoId)); }, [documentoId]);
   useEffect(() => { leerHistoria(); }, [leerHistoria, documento.updated_at, documento.revisiones.length, documento.vigente?.estado]);
 
@@ -59,6 +75,25 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
   const anteriores = enOrden(documento.revisiones).filter(r => r.id !== vigente?.id);
   const disciplina = disciplinas.find(d => d.id === documento.disciplina_id);
   const delCliente = vigente ? aprobacionDe(aprobaciones, vigente) : null;
+  const pendientesEn = revisionId => pinesQueSeVen(pines, { revisionId, soloPendientes: true }).length;
+  const marcadasEn = revisionId => pinesQueSeVen(pines, { revisionId }).length;
+  // Al subir una revisión, las pendientes de la anterior se ofrecen pasar (Hernán, 9/12/2026: que pregunte).
+  const anterior = revisionAnterior(documento.revisiones, vigente);
+  const aPasar = porPasar(pines, anterior, vigente);
+  const preguntarSiPasar = editable && !!vigente && aPasar.length > 0 && !dejadas && !yaDijoQueNo(documentoId, vigente.id);
+
+  async function pasarLasPendientes() {
+    setOcupado(true); setAviso("");
+    const e = await pasarPines(aPasar, documento, vigente, quien);
+    setOcupado(false);
+    if (e) setAviso(e);
+    await leerPines();
+    await onCambio?.();
+  }
+  function dejarlas() {
+    try { localStorage.setItem(CLAVE_NO_PASAR(documentoId), String(vigente.id)); } catch { /* sin memoria del aparato, se vuelve a preguntar */ }
+    setDejadas(true);
+  }
 
   async function pasar(revision, paso) {
     const pregunta = paso.a === "archivado"
@@ -140,6 +175,12 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           {r.anulada_at && <div className="motivo-de-anulacion" style={{ fontSize: 12, color: colors.danger, marginTop: 5, lineHeight: 1.5 }}>Anulada por {r.anulada_nombre || "—"} el {fecha(r.anulada_at)}: {r.anulada_motivo}</div>}
           <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
             {seVe(r) && <Button variant="outline" size="sm" onClick={() => abrir(r.vista || r.archivo)}><Eye size={12} /> Ver</Button>}
+            {esVigente && seVe(r) && (
+              <Button variant="outline" size="sm" onClick={() => setEnPlano(r.id)}><MapPin size={12} /> Observaciones en el plano{pendientesEn(r.id) ? ` · ${pendientesEn(r.id)}` : ""}</Button>
+            )}
+            {!esVigente && seVe(r) && marcadasEn(r.id) > 0 && (
+              <Button variant="outline" size="sm" onClick={() => setEnPlano(r.id)}><MapPin size={12} /> Sus observaciones · {marcadasEn(r.id)}</Button>
+            )}
             {r.archivo && <Button variant="outline" size="sm" onClick={() => descargar(r, r.archivo)}><Download size={12} /> {r.vista ? "Descargar el original" : "Descargar"}</Button>}
             {r.vista && <Button variant="outline" size="sm" onClick={() => descargar(r, r.vista)}><Download size={12} /> Descargar el PDF</Button>}
           </div>
@@ -204,6 +245,17 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
         <div className="sin-vigente" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 14, fontSize: 12.5, color: colors.inkSoft, lineHeight: 1.5 }}>
           Este documento no tiene ninguna revisión vigente: {documento.revisiones.length ? "las que tenía se anularon" : "todavía no se le subió ninguna"}.
           {editable && <div style={{ marginTop: 9 }}><Button size="sm" variant="outline" onClick={() => { setAviso(""); setSubiendo(true); }}><Upload size={12} /> Subir una revisión</Button></div>}
+        </div>
+      )}
+
+      {preguntarSiPasar && (
+        <div className="pasar-pines" role="status" style={{ background: colors.brandSoft, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "10px 12px", marginBottom: 12, fontSize: 12.5, color: colors.ink, lineHeight: 1.5 }}>
+          <b>La rev. {anterior.revision} tiene {aPasar.length === 1 ? "1 observación pendiente" : `${aPasar.length} observaciones pendientes`} en el plano.</b>{" "}
+          ¿Pasarlas a la rev. {vigente.revision}? Quedan en el mismo punto y después se pueden correr. Las cerradas se quedan en la {anterior.revision}.
+          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+            <Button variant="primary" size="sm" disabled={ocupado} onClick={pasarLasPendientes}>Pasarlas a la rev. {vigente.revision}</Button>
+            <Button variant="secondary" size="sm" disabled={ocupado} onClick={dejarlas}>Dejarlas en la rev. {anterior.revision}</Button>
+          </div>
         </div>
       )}
 
@@ -324,6 +376,14 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           {!historia.length && <div style={{ padding: "9px 0", fontSize: 12, color: colors.muted }}>Sin movimientos todavía.</div>}
         </div>
       </div>
+
+      {enPlano && (
+        <Suspense fallback={null}>
+          <VisorDePlano lead={lead} documento={documento} revision={documento.revisiones.find(r => r.id === enPlano) || vigente} esVigente={enPlano === vigente?.id}
+            users={users} quien={quien} entra={entra} editable={editable}
+            onCerrar={() => { setEnPlano(null); leerPines(); }} onCambio={async () => { await leerPines(); await onCambio?.(); }} />
+        </Suspense>
+      )}
     </div>
   );
 }
