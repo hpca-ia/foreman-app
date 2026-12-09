@@ -49,8 +49,8 @@
 //     las otras y ahí sí se compara fila por fila.
 //
 //   · SE ELIGE por capítulo —todo lo que esa empresa cotizó ahí— o fila por
-//     fila. Un total es por todo el capítulo: elegirlo suelta lo de las otras
-//     en ese capítulo, y elegir filas de otra lo suelta a él.
+//     fila. Cada fila es de una sola empresa, y elegir una fila no toca las
+//     demás: se arma con unas de una empresa y otras de otra.
 //
 //   · LO ELEGIDO ALIMENTA EL CAPÍTULO: los renglones de la proforma elegida
 //     entran como rubros de ese capítulo, con sus palabras, su cantidad y su
@@ -328,10 +328,15 @@ export function matrizDeCotizaciones({ capitulos = [], items = [], cotizaciones 
  * Elegir —o soltar, si ya estaba— una fila para una empresa, o todo lo que
  * cotizó en un capítulo. @param que  { fila } o { capitulo }
  *
- * UN TOTAL ES POR TODO EL CAPÍTULO. Elegir el total de una empresa suelta lo
- * que hubiera elegido de las otras en ese capítulo; y elegir filas de una
- * empresa suelta el total de otra. Si no, al presupuesto entrarían las 28
- * ventanas de una y, encima, la ventanería completa de la otra.
+ * ELEGIR UNA FILA NO BORRA LO ELEGIDO DE OTRA EMPRESA (Hernán, 8/12/2026:
+ * «no funciona seleccionar rubros de distintos proveedores… selecciono de uno
+ * y se borra la selección del otro»). Antes, un renglón que totaliza se tomaba
+ * como el total de todo el capítulo: elegirlo soltaba lo de las otras, y
+ * elegir una fila de otra lo soltaba a él. Pero un global no es el capítulo
+ * entero —un turco, un cobertor, la instalación—, y con sus cotizaciones de
+ * verdad se borraba lo elegido en 16 de 26 combinaciones. Lo único que una
+ * fila no admite es dos empresas: elegir otra en la misma fila la reemplaza.
+ * Qué entra al presupuesto se ve antes de confirmar, rubro por rubro.
  */
 export function elegir(matriz, elegidos = {}, cotId, que = {}) {
   const grupo = que.capitulo != null ? matriz.grupos.find(g => g.capitulo === que.capitulo)
@@ -342,13 +347,6 @@ export function elegir(matriz, elegidos = {}, cotId, que = {}) {
   const yaEstaban = claves.every(f => String(elegidos[f]) === String(cotId));
   const out = { ...elegidos };
   claves.forEach(f => { if (yaEstaban) delete out[f]; else out[f] = cotId; });
-  if (yaEstaban) return out;
-  const eligeUnTotal = claves.some(f => matriz.celdaDe(f, cotId)?.tipo === "suma");
-  for (const f of grupo?.filas || []) {
-    const deQuien = out[f.clave];
-    if (deQuien == null || String(deQuien) === String(cotId)) continue;
-    if (eligeUnTotal || matriz.celdaDe(f.clave, deQuien)?.tipo === "suma") delete out[f.clave];
-  }
   return out;
 }
 
@@ -449,6 +447,34 @@ export function planDeAplicar({ matriz, elegidos = {}, items = [], enlaces = {} 
   };
 }
 
+// ── UNAS FILAS DE UNA EMPRESA Y OTRAS DE OTRA ──────────────────────────────
+//
+// Hernán, 7/12/2026: «aparte de escoger una ganadora y pasar al presupuesto
+// deseo poder escoger ciertos rubros de una y rubros de otra... por ejemplo un
+// proveedor hace las cocinas, otro los closets, según mejor convenga». Elegir
+// fila por fila ya se podía —tocando el precio—, pero no se veía que se podía
+// ni cuánto quedaba con cada empresa. Estas dos cuentas son para mostrarlo.
+
+/** De lo que una empresa cotizó en un capítulo: cuántas filas tiene elegidas, de cuántas, y cuánto suman. */
+export function elegidasEnElCapitulo(grupo, elegidos = {}, cotId) {
+  const suyas = (grupo?.filas || []).filter(f => f.celdas?.[cotId]);
+  const elegidas = suyas.filter(f => String(elegidos[f.clave]) === String(cotId));
+  return { filas: elegidas.length, de: suyas.length, total: r2(elegidas.reduce((t, f) => t + n(f.celdas[cotId].total), 0)) };
+}
+
+/** Lo elegido, empresa por empresa, en el orden en que aparecen: [{ cotizacion_id, proveedor, rubros, costo }]. @param rubros los de planDeAplicar() */
+export function repartoDeLoElegido(rubros = []) {
+  const por = new Map();
+  for (const x of rubros || []) {
+    const k = String(x.cotizacion_id ?? x.proveedor);
+    const a = por.get(k) || { cotizacion_id: x.cotizacion_id ?? null, proveedor: x.proveedor, rubros: 0, costo: 0 };
+    a.rubros += 1;
+    a.costo = r2(a.costo + n(x.costo));
+    por.set(k, a);
+  }
+  return [...por.values()];
+}
+
 /** Lo elegido, como se guarda: en cada cotización, las filas que se le adjudicaron. */
 export function elegidosPorCotizacion(elegidos = {}) {
   const out = {};
@@ -537,15 +563,22 @@ const mismoTexto = t => String(t || "").toLowerCase().normalize("NFD").replace(/
  *                    (renglonesDe): con sus filas y su capítulo ya resueltos
  */
 export function heredarFilas(nuevos = [], anteriores = []) {
-  const deAntes = new Map();
+  // DOS RENGLONES QUE SE LLAMAN IGUAL (8/12/2026: dos de sus cotizaciones los traen, con otra unidad
+  // y otro precio): van en orden, el primero con el primero y el segundo con el segundo. Antes los dos
+  // buscaban al primero, el segundo caía en una fila nueva y salía como «ya no cotiza» y «ahora cotiza»
+  // sin haber cambiado. Si la nueva trae más de los que había, los de más siguen al primero, como antes.
+  const deAntes = new Map(), enOrden = new Map();
   (anteriores || []).forEach(r => {
     const k = mismoTexto(r.descripcion);
-    if (k && !deAntes.has(k)) deAntes.set(k, r);
+    if (!k) return;
+    if (!deAntes.has(k)) deAntes.set(k, r);
+    enOrden.set(k, [...(enOrden.get(k) || []), r]);
   });
   const usadas = new Set();
   const tomar = filas => (filas || []).map(String).filter(f => !usadas.has(f) && usadas.add(f));
   const heredados = (nuevos || []).map(r => {
-    const previo = deAntes.get(mismoTexto(r.descripcion));
+    const k = mismoTexto(r.descripcion);
+    const previo = enOrden.get(k)?.shift() || deAntes.get(k);
     // Lo que se había sacado de la comparación sigue afuera: es la misma decisión sobre el mismo renglón.
     // Y el que totalizaba y se llama igual sigue siendo su total —en la misma fila—; el que era un ítem, un ítem.
     return previo ? { ...r, capitulo: texto(previo.capitulo), filas: tomar(previo.vivas?.length ? previo.vivas : previo.filas),
@@ -570,14 +603,9 @@ export function elegidosAlActualizar({ capitulos = [], items = [], otras = [], n
   const deOtra = new Set(vigentes.flatMap(c => (Array.isArray(c.elegidos) ? c.elegidos : []).map(String)));
   const siguen = {};
   (elegidosAntes || []).map(String).forEach(f => { if (!deOtra.has(f) && matriz.celdaDe(f, ID)) siguen[f] = ID; });
-  // UN TOTAL ES POR TODO EL CAPÍTULO: no vuelve encima de lo que mientras tanto se eligió de otra
-  // empresa ahí, ni vuelven filas sueltas encima del total elegido de otra.
-  const deLasOtras = elegidosDe(vigentes);
-  return Object.keys(siguen).filter(clave => {
-    const grupo = matriz.grupos.find(g => g.filas.some(x => x.clave === clave));
-    const ajenas = (grupo?.filas || []).map(x => matriz.celdaDe(x.clave, deLasOtras[x.clave])).filter(Boolean);
-    return !ajenas.length || (matriz.celdaDe(clave, ID).tipo !== "suma" && !ajenas.some(x => x.tipo === "suma"));
-  });
+  // Lo que otra empresa tenga elegido en el mismo capítulo no lo impide: cada fila es de una sola
+  // empresa, y unas pueden ser de una y otras de otra (ver elegir()).
+  return Object.keys(siguen);
 }
 
 /**
@@ -619,4 +647,62 @@ export function cambiosDeVersion({ matriz, anterior, cotId, anteriorId } = {}) {
   const total = (m, id) => n(m?.empresas.find(e => String(e.id) === String(id))?.comparado);
   const antes = total(anterior, anteriorId), ahora = total(matriz, cotId);
   return { filas, antes, ahora, diferencia: r2(ahora - antes) };
+}
+
+// ── DOS COTIZACIONES DEL MISMO PROVEEDOR, LADO A LADO ──────────────────────
+//
+// Hernán, 8/12/2026: «se debe poder comparar cotizaciones de un mismo
+// proveedor. También modificar su nombre para poner Vol 1 o 2. Se debe poder
+// escoger por rubros».
+//
+// Hay dos caminos para tener dos columnas del mismo proveedor: subir otra
+// cotización suya como una más, o poner al lado la versión anterior de una que
+// se actualizó. En los dos, la que entra lleva «Vol N» en el nombre para que
+// no queden dos columnas que se llamen igual. El nombre se cambia a mano.
+
+// «Vol 2», «· Vol. 2», «(volumen 2)», al final y como palabra aparte: «Revol 2» no es un volumen.
+const VOLUMEN = /(?:^|[\s·(\-–—]+)vol(?:umen)?\.?\s*(\d+)\s*\)?\s*$/i;
+const volumenDe = nombre => Number(texto(nombre).match(VOLUMEN)?.[1]) || null;
+/** El nombre sin su «Vol N» del final. */
+export const sinVolumen = nombre => texto(nombre).replace(VOLUMEN, "").trim();
+
+/**
+ * El nombre con que entra una cotización a la matriz. Si ya hay a la vista una
+ * del mismo proveedor, lleva el «Vol» que sigue; si no, el suyo, sin tocar.
+ * La que ya estaba no se renombra.
+ */
+export function nombreParaOtra(proveedor, cotizaciones = []) {
+  const base = sinVolumen(proveedor), k = mismoTexto(base);
+  const iguales = k ? (cotizaciones || []).filter(c => !c.reemplazada_at && mismoTexto(sinVolumen(c.proveedor)) === k) : [];
+  if (!iguales.length) return texto(proveedor);
+  const usados = iguales.map(c => volumenDe(c.proveedor) || 1);
+  // Si su papel ya trae un «Vol» que nadie usa, es el suyo.
+  const suyo = volumenDe(proveedor);
+  if (suyo && !usados.includes(suyo)) return texto(proveedor);
+  return `${base} Vol ${Math.max(iguales.length, ...usados) + 1}`;
+}
+
+/** La versión anterior de una cotización, si está guardada. */
+export const laAnteriorDe = (cot, cotizaciones = []) =>
+  (cot?.reemplaza_a != null && (cotizaciones || []).find(c => String(c.id) === String(cot.reemplaza_a))) || null;
+
+/** ¿Es una versión anterior puesta al lado de la que la reemplazó? Está a la vista y otra dice que la reemplaza. */
+export const esAnteriorALaVista = (cot, cotizaciones = []) =>
+  !!cot && !cot.reemplazada_at && (cotizaciones || []).some(c => c.reemplaza_a != null && String(c.reemplaza_a) === String(cot.id));
+
+/**
+ * PONER LA VERSIÓN ANTERIOR AL LADO DE LA NUEVA, como una columna más: comparten
+ * las filas, así que en cada una se elige de cuál de las dos. Vuelve sin nada
+ * elegido —lo elegido lo tiene la nueva— y, si se llaman igual, con su «Vol».
+ *
+ * @returns { id, campos } lo que cambia en la anterior, o null si no hay una guardada y oculta
+ */
+export function paraVerLaAnterior(cot, cotizaciones = []) {
+  const anterior = laAnteriorDe(cot, cotizaciones);
+  if (!anterior || !anterior.reemplazada_at) return null;
+  const seLlamanIgual = mismoTexto(anterior.proveedor) === mismoTexto(cot.proveedor);
+  return { id: anterior.id, campos: {
+    reemplazada_at: null, elegidos: [],
+    ...(seLlamanIgual ? { proveedor: `${sinVolumen(anterior.proveedor)} Vol ${n(anterior.version) || 1}`.trim() } : {}),
+  } };
 }

@@ -110,7 +110,7 @@ export function fichaDelProyecto({
   const cp = comprasAbiertas(compras);
   if (cp.total) {
     renglones.push({
-      clave: "compras", modulo: "Compras", vista: "compras", tono: cp.devueltas ? "atencion" : "normal",
+      clave: "compras", modulo: "Órdenes de compra", vista: "compras", tono: cp.devueltas ? "atencion" : "normal",
       texto: [
         cp.porAprobar && plural(cp.porAprobar, "espera visto", "esperan visto"),
         cp.devueltas && plural(cp.devueltas, "devuelta", "devueltas"),

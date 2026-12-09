@@ -28,14 +28,15 @@ const limpia = e => String(e || "").trim();
  * Lo que no tiene etapa va al final y junto: es lo que todavía no se decidió,
  * y mezclarlo con las etapas de verdad escondería justamente eso.
  */
-export function subtotalesPorEtapa(items = []) {
+export function subtotalesPorEtapa(items = [], valor = i => n(i.total)) {
   const mapa = new Map();
   items.forEach(i => {
     const e = limpia(i.etapa) || SIN_ETAPA;
     if (!mapa.has(e)) mapa.set(e, { etapa: e, rubros: 0, total: 0, sinEtapa: e === SIN_ETAPA });
     const g = mapa.get(e);
     g.rubros += 1;
-    g.total = Math.round((g.total + n(i.total)) * 100) / 100;
+    // `valor` es lo que vale cada rubro: su total o, con el IVA en cada rubro, su total con IVA.
+    g.total = Math.round((g.total + n(valor(i))) * 100) / 100;
   });
 
   const numeroDe = t => {

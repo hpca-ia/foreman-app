@@ -200,16 +200,22 @@ export function decisionesDelCliente(filas = [], enlaces = {}) {
  * @param enlace    su enlace: sin él no hay dónde aprobar, y no se manda
  * @returns { asunto, cuerpo }  el cuerpo es HTML, con todo lo escrito escapado
  */
-export function correoDelPedido({ proyecto = "", punto = "", descripcion = "", archivos = [], mensaje = "", enlace = "", hasta = null } = {}) {
+export function correoDelPedido({ proyecto = "", punto = "", descripcion = "", archivos = [], mensaje = "", enlace = "", hasta = null, adjuntos = [] } = {}) {
   const nombres = (Array.isArray(archivos) ? archivos : []).map(limpio).filter(Boolean);
+  // Lo que además va adjunto en el correo: se dice, para que no lo busque solo en el enlace.
+  const pegados = (Array.isArray(adjuntos) ? adjuntos : []).map(limpio).filter(Boolean);
+  const delAdjunto = !pegados.length ? ""
+    : pegados.length >= nombres.length ? (pegados.length === 1 ? "También va adjunto en este correo." : "También van adjuntos en este correo.")
+      : `Adjunto en este correo: ${pegados.join(", ")}. Lo demás lo abrís en tu página.`;
   const plazo = dia(hasta);
   const cuerpo = `
     ${limpio(mensaje) ? `<p style="font-size:14px;color:#374151;margin:0 0 14px;white-space:pre-line">${esc(limpio(mensaje))}</p>` : ""}
     <p style="font-size:14px;color:#B45309;font-weight:700;margin:0 0 6px">Necesitamos tu aprobación${plazo ? ` hasta el ${esc(enCriollo(plazo))}` : ""}</p>
     <p style="font-size:16px;color:#111827;margin:0 0 4px"><strong>${esc(punto)}</strong></p>
-    ${limpio(descripcion) ? `<p style="font-size:13.5px;color:#4B5563;line-height:1.5;margin:0 0 8px">${esc(limpio(descripcion))}</p>` : ""}
+    ${limpio(descripcion) ? `<p style="font-size:13.5px;color:#4B5563;line-height:1.5;margin:0 0 8px;white-space:pre-line">${esc(limpio(descripcion))}</p>` : ""}
     ${nombres.length ? `<p style="font-size:13px;color:#374151;margin:10px 0 4px">Para revisar:</p>
     <ul style="margin:0 0 4px;padding-left:18px;font-size:13.5px;color:#111827;line-height:1.6">${nombres.map(n => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+    ${delAdjunto ? `<p class="va-adjunto" style="font-size:12.5px;color:#4B5563;margin:4px 0 0">${esc(delAdjunto)}</p>` : ""}
     <p style="margin:18px 0 0"><a href="${esc(enlace)}" style="display:inline-block;background:#0F3D3E;color:#fff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 18px;border-radius:7px">Ver y aprobar</a></p>
     <p style="font-size:12.5px;color:#6B7280;line-height:1.5;margin:10px 0 0">Se abre tu página del proyecto, sin usuario ni contraseña. Ahí ${nombres.length ? "abrís los archivos y " : ""}tocás «Lo apruebo», o «Tengo una observación» si hay algo que cambiar. Tu respuesta queda registrada con la fecha.</p>`;
   return { asunto: `${proyecto ? `${proyecto} · ` : ""}necesitamos tu aprobación${plazo ? ` hasta el ${enCorto(plazo)}` : ""}: ${punto}`, cuerpo };
@@ -382,7 +388,7 @@ export function correoDeLaLista({ proyecto = "", lista = [], mensaje = "", enlac
         </td>
         <td style="vertical-align:top;padding:11px 0;border-top:1px solid #F3F4F6">
           <div style="font-size:14px;color:#111827;font-weight:600;line-height:1.35">${esc(t.titulo)}</div>
-          ${t.descripcion ? `<div style="font-size:13px;color:#4B5563;line-height:1.5;margin-top:2px">${esc(t.descripcion)}</div>` : ""}
+          ${t.descripcion ? `<div style="font-size:13px;color:#4B5563;line-height:1.5;margin-top:2px;white-space:pre-line">${esc(t.descripcion)}</div>` : ""}
           <div style="font-size:12px;color:${e.color};margin-top:3px">${esc(e.dice)}${listo && t.listo_el ? ` · ${esc(enCriollo(t.listo_el))}` : ""}</div>
           ${t.actualizacion ? `<div style="font-size:13px;color:#374151;line-height:1.5;margin-top:6px;padding:7px 10px;background:#F9FAFB;border-radius:6px">${esc(t.actualizacion)}${t.actualizado_el ? `<div style="font-size:11px;color:#9CA3AF;margin-top:3px">Actualizado el ${esc(enCriollo(t.actualizado_el))}</div>` : ""}</div>` : ""}
           ${t.aprobar?.estado === "pendiente" ? `<div style="font-size:12.5px;color:#B45309;font-weight:600;margin-top:6px">Necesitamos tu aprobación${t.aprobar.hasta ? ` hasta el ${esc(enCriollo(t.aprobar.hasta))}` : ""}${enlace ? ": entrá al enlace de abajo para aprobarlo o dejar tus observaciones" : ""}.</div>`

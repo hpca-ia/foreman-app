@@ -481,6 +481,58 @@ export const ACLARACION_PROYECTADO = "Todavía no son parte del contrato ni de n
   + "para ver en cuánto quedaría el presupuesto. Suman solo al proyectado.";
 
 /**
+ * QUÉ GRUPOS DE COLUMNAS SE VEN.
+ *
+ * Hernán, 9/12/2026. Primero: «que se vea la columna de ODC… ese formato se
+ * usaría siempre». Y al verlo: «órdenes por aprobar y presupuesto proyectado
+ * que se vean con un botón. No es necesario verlas siempre».
+ *
+ * SIEMPRE: presupuesto base, órdenes de cambio aprobadas, contrato vigente y
+ * liquidación. Una obra sin órdenes muestra esas columnas vacías: así el
+ * papel de una obra se lee igual que el de otra. (El 8/12 se habían escondido
+ * los grupos vacíos; no era lo que quería.)
+ *
+ * CON EL BOTÓN: la proyección, que es lo que todavía no es de nadie: las
+ * órdenes que esperan aprobación y el proyectado. Van juntos, porque el
+ * proyectado es lo que se liquida más lo que está por aprobar.
+ *
+ * El AJUSTE A MANO es parte de la proyección: se ve cuando hay uno, o cuando
+ * alguien abre «proyectar a mano», y entonces trae consigo lo por aprobar y
+ * el proyectado, que es donde se lee en cuánto queda.
+ *
+ * La pantalla, el PDF y el Excel preguntan acá, para mostrar lo mismo.
+ *
+ * @param m            lo que devuelve presupuestoActualizado
+ * @param proyectando  alguien abrió «proyectar a mano» y todavía no escribió nada
+ * @param proyeccion   se prendió el botón: ver lo por aprobar y el proyectado
+ * @returns {{ aprobadas, vigente, porAprobar, ajuste, proyectado }}
+ */
+export function columnasQueSeVen(m, { proyectando = false, proyeccion = false } = {}) {
+  const ajuste = !!proyectando || !!m?.ajuste?.hay || (m?.proyectados?.filas?.length || 0) > 0;
+  const ver = !!proyeccion || ajuste;
+  return { aprobadas: true, vigente: true, porAprobar: ver, ajuste, proyectado: ver };
+}
+
+/**
+ * LOS RENGLONES, SIN LO QUE ESPERA APROBACIÓN. Con la proyección apagada no
+ * se ven las columnas de lo por aprobar, y el bloque de una orden pendiente
+ * quedaría como una lista de renglones en blanco: se saca entero, con sus
+ * rubros. Lo aprobado y el contrato no se tocan; el pie tampoco.
+ *
+ * @param renglones  los de renglonesDeLaMatriz
+ */
+export function sinLoPendiente(renglones = []) {
+  const out = [];
+  let saltando = false;
+  for (const r of renglones) {
+    if (r.tipo === "capitulo" || r.tipo === "pie") saltando = false;
+    else if (r.tipo === "bloque") saltando = !r.manual && r.estado !== "APROBADA";
+    if (!saltando) out.push(r);
+  }
+  return out;
+}
+
+/**
  * LA MATRIZ, RENGLÓN POR RENGLÓN, EN EL ORDEN EN QUE SE LEE.
  *
  * La pantalla, el Excel y el PDF dibujan lo mismo: de acá salen los tres, así

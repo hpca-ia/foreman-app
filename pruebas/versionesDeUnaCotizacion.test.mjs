@@ -95,10 +95,11 @@ test("NO HAY QUE ELEGIR DE NUEVO: lo que tenía adjudicado y sigue cotizando sig
   assert.deepEqual(elegidosAlActualizar({ ...base, otras: [WINDOW], nueva: { renglones: D2.renglones }, elegidosAntes: SUS_FILAS }), ["c1-0", "c1-1", "c1-3"]);
   // Window World tenía su total elegido. Que Dekorando mande otra versión no le cambia nada: sigue elegido.
   assert.deepEqual(elegidosAlActualizar({ ...base, otras: [D2], nueva: WINDOW, elegidosAntes: ["c2-0"] }), ["c2-0"]);
-  // UN TOTAL ES POR TODO EL CAPÍTULO: si mientras tanto se eligió algo de otra empresa ahí, el total no vuelve encima...
-  assert.deepEqual(elegidosAlActualizar({ ...base, otras: [{ ...DEKORANDO, elegidos: ["c1-0"] }], nueva: WINDOW, elegidosAntes: ["c2-0"] }), []);
-  // ...ni vuelven las filas de una encima del total elegido de la otra.
-  assert.deepEqual(elegidosAlActualizar({ ...base, otras: [{ ...WINDOW, elegidos: ["c2-0"] }], nueva: DEKORANDO, elegidosAntes: SUS_FILAS }), []);
+  // LO ELEGIDO DE OTRA EMPRESA EN EL MISMO CAPÍTULO NO LO IMPIDE (8/12/2026): cada fila es de una sola empresa,
+  // y unas pueden ser de una y otras de otra. El total sigue elegido aunque haya filas elegidas de la otra...
+  assert.deepEqual(elegidosAlActualizar({ ...base, otras: [{ ...DEKORANDO, elegidos: ["c1-0"] }], nueva: WINDOW, elegidosAntes: ["c2-0"] }), ["c2-0"]);
+  // ...y las filas de una siguen elegidas aunque esté elegido el total de la otra.
+  assert.deepEqual(elegidosAlActualizar({ ...base, otras: [{ ...WINDOW, elegidos: ["c2-0"] }], nueva: DEKORANDO, elegidosAntes: SUS_FILAS }), SUS_FILAS);
 });
 
 test("VOLVER A LA VERSIÓN ANTERIOR: vuelve con lo que tenía elegido, menos lo que mientras tanto se le dio a otra empresa", () => {

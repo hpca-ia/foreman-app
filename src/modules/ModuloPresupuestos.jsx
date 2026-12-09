@@ -1,10 +1,16 @@
 import { useState, useRef, useEffect, Fragment } from "react";
-import { esNoCotiza, motivoNoCotiza, porBloques, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
+import { esNoCotiza, motivoNoCotiza, porBloques, tramoDe, bloqueDe, SEPARADOR_BLOQUE } from "./presupuestos/estructura";
+// Los títulos generales: cambiarles el nombre, crear más, pasarles capítulos.
+import { cambiarTitulo, capituloNuevoEn, pasarATitulo, cambiarNombre, loQueQuedo, planInverso, sinTitulo, titulosDe } from "./presupuestos/titulos";
+import { esOpcional, hayOpcionales, losQueSuman, losOpcionales, estaPartida, partirOpcionales, conOpcional, valorDeOpcionales } from "./presupuestos/opcionales";
 import { useAvisoAbajo } from "../components/AvisoAbajo";
-import CalculadoraFlotante from "./presupuestos/CalculadoraFlotante";
+import FijarPrecios from "./presupuestos/FijarPrecios";
+import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
-import { conCapituloNuevo, lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
+import { lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
+import { subDe, subcapitulosDe, partesDelCapitulo, juntosPorSubcapitulo, mismoGrupo, conSubcapitulos, porQueNoEseNombre, subcapituloCorrido } from "./presupuestos/subcapitulos";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
+import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recienDe, elToqueSacaLaMarca } from "./presupuestos/duplicarRubro";
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
 import ElegirProyecto from "../components/ElegirProyecto";
@@ -13,6 +19,7 @@ import { supabase } from "../lib/supabase";
 import { alimentarBase, resumenAlimentacion, preciosDeLaBase } from "../lib/baseRubros";
 import AdminBD from "./AdminBD";
 import BaseRubros from "./presupuestos/BaseRubros";
+import { useProyectoALaVista } from "../lib/useProyectoALaVista";
 import PreguntasNova from "../components/PreguntasNova";
 import { reconocerExcel, recordarFormato } from "../lib/leerExcelPresupuesto";
 import { interpretarPresupuesto, interpretarVariasHojas, ivaMetidoEnTotales } from "./controlObra/leerPresupuesto";
@@ -22,6 +29,10 @@ import CotizacionPanel from "./CotizacionPanel";
 import MatrizCotizaciones from "./presupuestos/MatrizCotizaciones";
 import ActualizarDesdeExcel from "./presupuestos/ActualizarDesdeExcel";
 import { rubrosDeLaBase, pedidoDeEmparejar, emparejar } from "./presupuestos/llenarBase";
+import { cantidadCotizada, PEDIDO_DE_CANTIDAD } from "./presupuestos/cantidadCotizada";
+import { planDeSueltos, PEDIDO_DE_CAPITULO } from "./presupuestos/sueltosEnSuCapitulo";
+import { libroComoTexto, noEntraElTexto, NO_SON_RUBROS, leerEnPartes, avisoDeIncompleta } from "./presupuestos/leerCotizacionEntera";
+import { PEDIDO_DE_TITULOS, planDeEntrada } from "./presupuestos/cotizacionDividida";
 import ExportarPresupuesto from "./presupuestos/ExportarPresupuesto";
 import ImportarObra from "./controlObra/ImportarObra";
 import PreciosDeRubro from "./presupuestos/PreciosDeRubro";
@@ -39,7 +50,9 @@ import { loQueEstaEnCero, avisoDeCero, cuantosEnCero } from "./presupuestos/rubr
 import { notaDelProveedor, renglonDelProveedor } from "./presupuestos/proveedorDelRubro";
 import ResultadosBase from "./presupuestos/ResultadosBase";
 import { puntaje } from "../lib/buscarRubros";
-import { lineasHonorarios, totalesPresupuesto } from "./presupuestos/honorarios";
+import { lineasHonorarios, totalesPresupuesto, etiquetaHonorario } from "./presupuestos/honorarios";
+import { ivaPorRubro, ivaEnRubros } from "./presupuestos/ivaPorRubro";
+import { guardarEleccion } from "./presupuestos/datosExportacion";
 import { CONTRATO, textoDeNova } from "../lib/modelos";
 import { subtotalesPorEtapa, etapasUsadas, tieneEtapas, SIN_ETAPA,
   etiquetaDeEtapa, colorDeEtapa } from "./presupuestos/etapas";
@@ -47,6 +60,10 @@ import { subtotalesPorEtapa, etapasUsadas, tieneEtapas, SIN_ETAPA,
 // Los precios y totales van siempre a dos decimales: 0,75 con 10 % de
 // utilidad es 0,83, no 0,825. Un presupuesto no cobra fracciones de centavo.
 const centavos = v => Math.round((Number(v) || 0) * 100) / 100;
+
+// En la lista de «Llevar a», el destino es un capítulo o «capítulo + este
+// separador + subcapítulo». Un carácter que no se puede escribir en un nombre.
+const SEP_DESTINO = "\u001f";
 
 export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto = () => null, entraATodo = false, onArmarCronograma }) {
   const [subVista, setSubVista] = useState("lista");
@@ -56,7 +73,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const [presupuestoActivo, setPresupuestoActivo] = useState(null);
   const [clientes, setClientes] = useState([]);
   const [capitulosDB, setCapitulosDB] = useState([]);
-  // capitulosActivos: [{nombre, orden}] ordenados
+  // capitulosActivos: [{nombre, orden, subcapitulos?: [nombres]}] ordenados
   const [capitulosActivos, setCapitulosActivos] = useState([]);
   // El panel para traer rubros y capítulos de otro presupuesto, y el capítulo
   // sobre el que se está soltando algo (para iluminarlo).
@@ -72,6 +89,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // recién guardada tiene que aparecer).
   const [eligiendoPrecio, setEligiendoPrecio] = useState(null);
   const [pasarABase, setPasarABase] = useState(false);
+  // La ventana de «Fijar precios»: los rubros con un Util% que es un ajuste.
+  const [fijando, setFijando] = useState(false);
+  // El precio que tenía cada rubro al entrar a su casilla, para saber al
+  // salir si de verdad se lo cambió.
+  const precioAlEntrar = useRef({});
   // Armar: capítulos y rubros en su orden. Revisar: la misma información en
   // una tabla que se ordena por precio, cantidad o total, con alertas y NOVA.
   const [modoDetalle, setModoDetalle] = useState("armar");
@@ -80,6 +102,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const [busquedaLista, setBusquedaLista] = useState("");
   const [baseRubros, setBaseRubros] = useState(null);
   const [uploadingCotizacion, setUploadingCotizacion] = useState(false);
+  // Por dónde va la lectura de una cotización larga, que se lee por partes.
+  const [pasoCotizacion, setPasoCotizacion] = useState("");
   const [cotizacionResult, setCotizacionResult] = useState(null);
   const [uploadingBD, setUploadingBD] = useState(false);
   const [bdResult, setBdResult] = useState(null);
@@ -114,12 +138,33 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // uno a otro, los vacíos no se arrastran.
   const pidCargado = useRef(null);
   const [showAddCap, setShowAddCap] = useState(false);
+  // LOS TÍTULOS GENERALES (presupuestos/titulos.js). En qué título entra el
+  // capítulo que se está por agregar: null es «donde entraba siempre», "" sin
+  // título, el nombre de uno que ya hay, o TITULO_NUEVO, y entonces vale lo
+  // escrito en `tituloEscrito`.
+  const [tituloDelNuevo, setTituloDelNuevo] = useState(null);
+  const [tituloEscrito, setTituloEscrito] = useState("");
+  // Lo que no se pudo hacer con un título o un capítulo, dicho en el lugar
+  // donde se intentó: { pid, donde, texto }.
+  const [avisoTitulo, setAvisoTitulo] = useState(null);
+  // Los capítulos de ahora, para lo que termina de guardarse un rato después
+  // de pedido, o se deshace: que no parta de una lista vieja.
+  const capsRef = useRef(capitulosActivos); capsRef.current = capitulosActivos;
+  // EXTRAS OPCIONALES (presupuestos/opcionales.js): capítulos que van debajo
+  // del total y no suman. Todo lo que suma en esta pantalla mira `itemsQueSuman`.
+  // Sin capítulos opcionales es la misma lista de rubros de siempre.
+  const conOpcionales = hayOpcionales(capitulosActivos);
+  const itemsQueSuman = losQueSuman(items, capitulosActivos);
+  const [nuevoOpcional, setNuevoOpcional] = useState("");
+  const titulosEnCurso = useRef(false);
   const [showAdminBD, setShowAdminBD] = useState(false);
   // Comparando cotizaciones: la matriz ocupa el lugar del presupuesto.
   const [comparando, setComparando] = useState(false);
   // Una versión nueva del Excel que alimenta el presupuesto (versionesDelExcel.js).
   const [actualizandoExcel, setActualizandoExcel] = useState(false);
   const [form, setForm] = useState({ nombre:"", cliente_id:"", cliente_nombre:"", lead_id:"", honorarios_pct:0, iva_pct:12, notas:"" });
+  // Si no se pudo guardar dónde va el IVA, se dice al lado del selector.
+  const [avisoIva, setAvisoIva] = useState("");
   // Los proyectos, para que el presupuesto cuelgue de uno y se vea desde ahí.
   const [proyectos, setProyectos] = useState([]);
   // Ver y editar son dos cosas distintas y el módulo las trataba como una:
@@ -159,6 +204,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const puedeBD = puedeEditarPresupuestos;
   const [cambiandoProyecto, setCambiandoProyecto] = useState(false);
   const proyectoDelActivo = proyectos.find(x => x.id === presupuestoActivo?.lead_id) || null;
+  // Para el bloc de notas: con un presupuesto abierto, la hoja es la de su proyecto.
+  useProyectoALaVista("presupuestos", presupuestoActivo?.lead_id || null);
 
   /** Mover este presupuesto a otro proyecto (o dejarlo sin ninguno). */
   /**
@@ -228,9 +275,31 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   useEffect(() => {
     if (subVista !== "detalle" || !presupuestoActivo || !items.length) return;
     if (!items.every(i => i.presupuesto_id === presupuestoActivo.id)) return;
-    const suma = Math.round(items.reduce((s, i) => s + (Number(i.total) || 0), 0) * 100) / 100;
+    // Con los capítulos de OTRO presupuesto todavía en pantalla no se sabe cuáles son opcionales: se espera.
+    if (pidCargado.current !== presupuestoActivo.id) return;
+    const suma = Math.round(losQueSuman(items, capitulosActivos).reduce((s, i) => s + (Number(i.total) || 0), 0) * 100) / 100;
     if (Math.abs((Number(presupuestoActivo.subtotal) || 0) - suma) > 0.01) recalcTotales(items);
-  }, [items, presupuestoActivo?.id, presupuestoActivo?.subtotal, subVista]); // eslint-disable-line
+  }, [items, capitulosActivos, presupuestoActivo?.id, presupuestoActivo?.subtotal, subVista]); // eslint-disable-line
+
+  // LOS OPCIONALES, EN SU LUGAR: al final, debajo del total. Un capítulo nuevo
+  // entra al final de la lista —debajo de los opcionales—. En vez de
+  // enseñárselo a cada camino que agrega capítulos, se endereza acá, un
+  // momento después. Sin capítulos opcionales no hace nada.
+  useEffect(() => {
+    const pid = presupuestoActivo?.id;
+    if (subVista !== "detalle" || !pid || pidCargado.current !== pid || !puedeEditar || congelado(presupuestoActivo)) return;
+    if (estaPartida(capitulosActivos)) return;
+    const espera = setTimeout(async () => {
+      if (pidCargado.current !== pid || titulosEnCurso.current) return;
+      const caps = capsRef.current;
+      if (estaPartida(caps)) return;
+      const lista = partirOpcionales(caps);
+      setCapitulosActivos(lista);
+      await guardarOrden(numerar(lista, itemsRef.current));
+      await guardarCapitulos(lista, pid);
+    }, 400);
+    return () => clearTimeout(espera);
+  }, [capitulosActivos, presupuestoActivo?.id, subVista, puedeEditar]); // eslint-disable-line
 
   async function fetchPresupuestos() {
     const { data } = await supabase.from("presupuestos").select("*").order("created_at",{ascending:false});
@@ -271,16 +340,26 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
   async function duplicarPresupuesto(pre, nombreNuevo) {
     setDuplicando(pre.id);
+    // LA COPIA LLEVA SU LISTA DE CAPÍTULOS, que es donde dice cuáles son
+    // opcionales (y los subcapítulos, y los que todavía están vacíos). Sin
+    // ella, los extras opcionales de la v1 pasaban a sumar en la v2. Se lee de
+    // la base: la de la lista de presupuestos puede ser de antes de un cambio.
+    const { data: deLaBase } = await supabase.from("presupuestos").select("capitulos").eq("id", pre.id).maybeSingle();
+    const listaDeCapitulos = Array.isArray(deLaBase?.capitulos) ? deLaBase.capitulos : Array.isArray(pre.capitulos) ? pre.capitulos : null;
     const { data: nuevo, error } = await supabase.from("presupuestos").insert({
       nombre: nombreNuevo || `${pre.nombre} (copia)`,
+      ...(listaDeCapitulos?.length ? { capitulos: listaDeCapitulos } : {}),
       cliente_id: pre.cliente_id, cliente_nombre: pre.cliente_nombre,
       honorarios_pct: pre.honorarios_pct, iva_pct: pre.iva_pct,
       ...(Array.isArray(pre.honorarios) ? { honorarios: pre.honorarios } : {}),
       // Las notas del documento del cliente son parte del presupuesto, no de
       // un envío: la v2 de un presupuesto del cliente se sigue pudiendo
       // exportar en su formato.
-      ...(pre.exportacion?.notasCliente != null
-        ? { exportacion: { notasCliente: pre.exportacion.notasCliente, origenNotas: pre.exportacion.origenNotas || "cliente" } } : {}),
+      // Y dónde va el IVA también: la v2 se presenta igual que la v1.
+      ...(pre.exportacion?.notasCliente != null || pre.exportacion?.ivaEnRubros
+        ? { exportacion: {
+            ...(pre.exportacion.notasCliente != null ? { notasCliente: pre.exportacion.notasCliente, origenNotas: pre.exportacion.origenNotas || "cliente" } : {}),
+            ...(pre.exportacion.ivaEnRubros ? { ivaEnRubros: true } : {}) } } : {}),
       estado: "borrador", created_by: currentUser.id,
       subtotal: pre.subtotal, honorarios_monto: pre.honorarios_monto,
       iva_monto: pre.iva_monto, total: pre.total,
@@ -300,6 +379,45 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
   // Un precio elegido de la base de rubros reemplaza el precio base: la
   // utilidad del rubro se conserva y el precio final se recalcula con ella.
+  /**
+   * FIJAR EL PRECIO de los rubros elegidos (Hernán, 2/12/2026: el Util% que
+   * traen de otros presupuestos «no es una utilidad, es un ajuste de precio»).
+   * El precio final queda igual, pasa a ser la base, y Util% queda en 0. No
+   * cambia ningún total, así que no hay nada que recalcular.
+   *
+   * Se puede deshacer unos segundos: la base vieja se pierde al fijar, y es
+   * el único dato de este cambio que no vuelve solo.
+   * @returns true si se guardó todo
+   */
+  async function fijarPrecios(ids) {
+    const elegidos = new Set(ids);
+    const antes = new Map(), despues = new Map();
+    for (const i of itemsRef.current) {
+      const c = elegidos.has(i.id) ? alFijarElPrecio(i) : null;
+      if (!c) continue;
+      antes.set(i.id, { precio_base: i.precio_base ?? null, utilidad_pct: i.utilidad_pct ?? 0 });
+      despues.set(i.id, c);
+    }
+    if (!despues.size) return true;
+    const guardar = async campos => {
+      const lista = [...campos.keys()];
+      const res = await Promise.all(lista.map(id => supabase.from("presupuesto_items").update(campos.get(id)).eq("id", id)));
+      const hechos = new Set(lista.filter((id, k) => !res[k].error));
+      const quedan = itemsRef.current.map(i => (hechos.has(i.id) ? { ...i, ...campos.get(i.id) } : i));
+      itemsRef.current = quedan; setItems(quedan);
+      return { hechos, fallo: res.find(r => r.error) };
+    };
+    const { hechos, fallo } = await guardar(despues);
+    if (fallo) { alert(`No se pudieron fijar todos los precios (quedaron ${hechos.size} de ${despues.size}): ${fallo.error.message}`); return false; }
+    const n = hechos.size;
+    avisarAbajo(n === 1 ? "Se fijó el precio de 1 rubro. El total no cambió." : `Se fijó el precio de ${n} rubros. El total no cambió.`, async () => {
+      const vuelta = await guardar(new Map([...hechos].map(id => [id, antes.get(id)])));
+      if (vuelta.fallo) alert("No se pudo deshacer del todo: " + vuelta.fallo.error.message);
+      else avisarAbajo("Quedó como estaba.");
+    });
+    return true;
+  }
+
   async function aplicarPreciosBase(cambios) {
     const porId = new Map(cambios.map(c => [c.id, Number(c.precio_base)]));
     const nuevos = items.map(i => {
@@ -613,7 +731,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // 1—, se juntan acá, en el orden en que aparece cada hoja.
     let juntadas = false;
     if (porBloques(lista.map(c => ({ nombre: c.nombre, subtotal: 0 })))) {
-      const juntos = juntarPorHoja(lista.map(c => c.nombre));
+      // Cada grupo por su lado: los que suman, y los opcionales, que van al final.
+      const juntos = [...juntarPorHoja(lista.filter(c => !esOpcional(c)).map(c => c.nombre)), ...juntarPorHoja(lista.filter(esOpcional).map(c => c.nombre))];
       if (juntos.some((n, i) => n !== lista[i].nombre)) {
         lista = juntos.map((n, i) => ({ ...lista.find(c => c.nombre === n), orden: i + 1 }));
         juntadas = true;
@@ -621,8 +740,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     }
     // Si se juntaron, hay que guardar aunque la numeración ya sea 1, 2, 3…: los
     // rubros llevan el número viejo de su capítulo.
+    // LOS OPCIONALES, AL FINAL: debajo del total.
+    if (!estaPartida(lista)) { lista = partirOpcionales(lista); juntadas = true; }
     const consecutivos = !juntadas && lista.every((c, i) => Number(c.orden) === i + 1);
-    const enderezada = consecutivos ? lista : lista.map((c, i) => ({ nombre: c.nombre, orden: i + 1 }));
+    // Cada capítulo conserva la lista de sus subcapítulos (migración 207).
+    const enderezada = consecutivos ? lista : lista.map((c, i) => ({ nombre: c.nombre, orden: i + 1, ...(c.subcapitulos?.length ? { subcapitulos: c.subcapitulos } : {}), ...(c.opcional ? { opcional: true } : {}) }));
     setCapitulosActivos(enderezada);
 
     if (!consecutivos) {
@@ -659,11 +781,15 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    * El error se avisa: un guardado que falla en silencio es indistinguible de
    * uno que funcionó, y el que lo ordenó se entera recién al día siguiente.
    */
-  async function guardarCapitulos(lista, pid = presupuestoActivo?.id) {
-    if (!pid || !Array.isArray(lista)) return;
-    const limpia = lista.map((c, k) => ({ nombre: c.nombre, orden: c.orden ?? k + 1 }));
+  async function guardarCapitulos(lista, pid = presupuestoActivo?.id, { callado = false } = {}) {
+    if (!pid || !Array.isArray(lista)) return null;
+    // Con sus subcapítulos, en su orden: es donde viven los que todavía no
+    // tienen rubros, igual que los capítulos vacíos.
+    // Y con la marca de los opcionales (presupuestos/opcionales.js), que se guardan siempre al final.
+    const limpia = partirOpcionales(lista).map((c, k) => ({ nombre: c.nombre, orden: c.orden ?? k + 1, ...(c.subcapitulos?.length ? { subcapitulos: c.subcapitulos } : {}), ...(c.opcional ? { opcional: true } : {}) }));
     const { error } = await supabase.from("presupuestos").update({ capitulos: limpia }).eq("id", pid);
-    if (error) alert("No se pudo guardar el orden de los capítulos: " + error.message);
+    if (error && !callado) alert("No se pudo guardar el orden de los capítulos: " + error.message);
+    return error || null;
   }
   async function saveCapituloToDB(nombre) {
     if (!capitulosDB.includes(nombre)) {
@@ -708,11 +834,18 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // abrir el presupuesto, los capítulos se reconstruyen desde ese número
   // (capítulo × 1000 + posición). Mover un capítulo solo en pantalla, como
   // antes, se perdía al recargar.
+  //
+  // CADA SUBCAPÍTULO, JUNTO. La fila de un capítulo se guarda con sus rubros
+  // sueltos primero y después cada subcapítulo con los suyos, que es como se
+  // ve: así la obra y todo lo que lee los rubros por su orden los recibe igual
+  // que el presupuesto. Sin subcapítulos la fila queda como venía.
   function numerar(caps, lista, secuencias = {}) {
     const porId = new Map(lista.map(i => [i.id, { ...i }]));
     caps.forEach(c => {
-      const ids = secuencias[c.nombre] || lista.filter(i => i.capitulo === c.nombre).sort((a, b) => a.orden - b.orden).map(i => i.id);
-      ids.forEach((id, k) => { const x = porId.get(id); if (x) x.orden = c.orden * 1000 + k; });
+      const delCap = lista.filter(i => i.capitulo === c.nombre);
+      const ids = secuencias[c.nombre] || [...delCap].sort((a, b) => a.orden - b.orden).map(i => i.id);
+      const enFila = ids.map(id => porId.get(id)).filter(Boolean);
+      juntosPorSubcapitulo(enFila, subcapitulosDe(c, delCap)).forEach((x, k) => { x.orden = c.orden * 1000 + k; });
     });
     return lista.map(i => porId.get(i.id));
   }
@@ -749,13 +882,87 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const [destinoDeMarcados, setDestinoDeMarcados] = useState("");
   const [avisoAbajo, avisarAbajo] = useAvisoAbajo();
 
-  async function moverRubro(item, direccion) {
-    const ids = items.filter(i => i.capitulo === item.capitulo).sort((a, b) => a.orden - b.orden).map(i => i.id);
-    const k = ids.indexOf(item.id), j = k + direccion;
-    if (k < 0 || j < 0 || j >= ids.length) return;
-    [ids[k], ids[j]] = [ids[j], ids[k]];
-    await guardarOrden(numerar(capitulosActivos, items, { [item.capitulo]: ids }));
+  // CON LOS MARCADOS SE MUEVE O SE DUPLICA (Hernán, 2/12/2026: «duplicar un
+  // rubro pero que no se vaya al final: duplicar y asignar dónde va», y «abajo
+  // al pie la opción de duplicar o mover»). Se elige en la barra de abajo; los
+  // mismos destinos —«acá» en una fila, el título de un capítulo, la lista de
+  // la barra— reciben los rubros o sus copias. Sin nada marcado vuelve a
+  // «mover»: que quedara en «duplicar» de la vez anterior copiaría sin querer.
+  const [copiando, setCopiando] = useState(false);
+  useEffect(() => { if (!moviendo.length) setCopiando(false); }, [moviendo.length]);
+  // LA CALCULADORA ya no vive acá: está en toda la app (App.jsx). Lo único
+  // que este módulo le avisa es que suba mientras está la barra de los rubros
+  // marcados, para no quedar una encima de la otra.
+  const hayMarcados = moviendo.length > 0;
+  useEffect(() => {
+    document.body.classList.toggle("con-barra-de-marcados", hayMarcados);
+    return () => document.body.classList.remove("con-barra-de-marcados");
+  }, [hayMarcados]);
+
+  // LO RECIÉN AGREGADO, MOVIDO O DUPLICADO QUEDA MARCADO (Hernán, 2/12/2026:
+  // «rubro nuevo que se ingresa o se mueve que quede marcado, porque es
+  // difícil encontrarlo»). La fila queda pintada, con su etiqueta. No se
+  // guarda: es de esta pantalla y de este momento.
+  const [recien, setRecien] = useState({});
+  // LA MARCA SE VA CON EL SIGUIENTE TOQUE (Hernán, 2/12/2026: «ya se copió, se
+  // movió… se queda marcada: desmarcar después del siguiente clic»). Quedaba
+  // hasta lo próximo que se agregara o se moviera, y seguía pintada cuando ya
+  // se estaba en otra cosa. Vale cualquier toque en la pantalla, menos el
+  // botón del aviso de abajo: «Ver» lleva hasta el rubro, y llegar a una fila
+  // sin su marca no sirve. Deslizar la lista no es un toque: se puede ir a
+  // buscarlo y sigue marcado.
+  // Se empieza a escuchar un instante después de marcar, para que no la saque
+  // el mismo toque que la puso.
+  useEffect(() => {
+    if (!Object.keys(recien).length) return undefined;
+    const quitar = e => { if (elToqueSacaLaMarca(e.target)) setRecien({}); };
+    const reloj = setTimeout(() => document.addEventListener("click", quitar, true), 0);
+    return () => { clearTimeout(reloj); document.removeEventListener("click", quitar, true); };
+  }, [recien]);
+  // Lleva la pantalla hasta un rubro. Si ya se ve, no la mueve: que la lista
+  // salte debajo del dedo es peor que no encontrarlo.
+  const irAlRubro = (id, siempre = false) => setTimeout(() => {
+    const fila = document.getElementById(`rubro-${id}`);
+    if (!fila) return;
+    const r = fila.getBoundingClientRect();
+    const alto = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (siempre || r.top < 90 || r.bottom > alto - 130) fila.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, 120);
+  function marcarRecien(ids, tipo, { ir = true } = {}) {
+    const lista = (ids || []).filter(id => id != null);
+    if (!lista.length) return;
+    setRecien(recienDe(lista, tipo));
+    if (ir) irAlRubro(lista[0]);
   }
+
+  // Un lugar para arriba o para abajo, entre los que se ven con él: los
+  // sueltos del capítulo, los de su subcapítulo o los extras. Cambia de lugar
+  // con su vecino de pantalla, no con uno de otro grupo.
+  async function moverRubro(item, direccion) {
+    const delCap = items.filter(i => i.capitulo === item.capitulo).sort((a, b) => a.orden - b.orden);
+    const ids = delCap.map(i => i.id);
+    const suyos = delCap.filter(i => mismoGrupo(i, item)).map(i => i.id);
+    const k = suyos.indexOf(item.id), j = k + direccion;
+    if (k < 0 || j < 0 || j >= suyos.length) return;
+    const a = ids.indexOf(suyos[k]), b = ids.indexOf(suyos[j]);
+    [ids[a], ids[b]] = [ids[b], ids[a]];
+    await guardarOrden(numerar(capitulosActivos, items, { [item.capitulo]: ids }));
+    // Con las flechas el rubro queda a un lugar: se marca, pero la pantalla no se mueve.
+    marcarRecien([item.id], "movido", { ir: false });
+  }
+
+  /**
+   * Qué se escribe en un rubro que cambia de lugar: su capítulo y, si hay
+   * subcapítulos en juego, su subcapítulo. El subcapítulo va solo cuando hace
+   * falta —el destino es uno, o el rubro venía de uno—: sin la migración 207
+   * todo lo demás sigue andando como antes.
+   */
+  const lugarNuevo = (movidos, capitulo, sub) => ({
+    capitulo, ...(sub || movidos.some(i => subDe(i)) ? { subcapitulo: sub || null } : {}),
+  });
+  const avisoDeSubcapitulos = error => (/column|schema cache/i.test(error?.message || "")
+    ? "Para usar subcapítulos falta correr en Supabase la migración 207 (subcapítulos del presupuesto)."
+    : null);
 
   /**
    * Mover un rubro a cualquier lugar de su capítulo, en dos toques.
@@ -778,15 +985,20 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // misma operación que antes vivía en un selector aparte: moverlo de lugar
     // y moverlo de capítulo son la misma acción para quien ordena un
     // presupuesto, y tener dos controles al lado solo obligaba a elegir cuál.
-    const deOtroCap = mover.filter(m => m.capitulo !== capDestino);
+    // Y quedan en el subcapítulo de la fila que se tocó: van a su lado.
+    const subDestino = subDe(destino);
+    const deAhora = mover.map(m => items.find(i => i.id === m.id) || m);
+    const deOtroCap = deAhora.filter(m => m.capitulo !== capDestino || subDe(m) !== subDestino);
+    const lugar = lugarNuevo(deOtroCap, capDestino, subDestino);
     if (deOtroCap.length) {
       const { error } = await supabase.from("presupuesto_items")
-        .update({ capitulo: capDestino }).in("id", deOtroCap.map(m => m.id));
-      if (error) { alert("No se pudo mover de capítulo: " + error.message); return; }
+        .update(lugar).in("id", deOtroCap.map(m => m.id));
+      if (error) { alert(avisoDeSubcapitulos(error) || "No se pudo mover de capítulo: " + error.message); return; }
     }
 
     const movidos = new Set(mover.map(m => m.id));
-    const conCapitulo = items.map(i => (movidos.has(i.id) ? { ...i, capitulo: capDestino } : i));
+    const cambiados = new Set(deOtroCap.map(m => m.id));
+    const conCapitulo = items.map(i => (cambiados.has(i.id) ? { ...i, ...lugar } : i));
     const ids = conCapitulo.filter(i => i.capitulo === capDestino)
       .sort((a, b) => a.orden - b.orden).map(i => i.id)
       .filter(id => !movidos.has(id));
@@ -798,7 +1010,8 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // movimiento.
     const enOrden = conCapitulo.filter(i => movidos.has(i.id)).sort((a, b) => a.orden - b.orden).map(i => i.id);
     ids.splice(j, 0, ...enOrden);
-    await guardarOrden(numerar(capitulosActivos, conCapitulo, { [capDestino]: ids }));
+    const guardado = await guardarOrden(numerar(capitulosActivos, conCapitulo, { [capDestino]: ids }));
+    if (guardado) marcarRecien(enOrden, "movido");
   }
 
   /**
@@ -812,21 +1025,185 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    * destino es el capítulo, no una fila: entran al final, en el orden que
    * tenían, y los que ya estaban ahí no se mueven.
    */
-  async function llevarRubrosAlCapitulo(marcados, destino) {
+  //
+  // CON SUBCAPÍTULOS (Hernán, 2/12/2026) el destino puede ser uno de ellos:
+  // `sub` es su nombre, y entran al final de ese subcapítulo. Sin `sub` —el
+  // «Mover acá» del título del capítulo— quedan sueltos en el capítulo, que
+  // es también la forma de sacar un rubro de su subcapítulo.
+  async function llevarRubrosAlCapitulo(marcados, destino, sub = "") {
     const ids = (marcados || []).map(m => m.id);
     if (!ids.length || !capitulosActivos.some(c => c.nombre === destino)) return;
-    const { cambian, fila } = alFinalDelCapitulo(items, ids, destino);
+    const { fila } = alFinalDelCapitulo(items, ids, destino);
+    const van = new Set(ids);
+    const cambian = items.filter(i => van.has(i.id) && (i.capitulo !== destino || subDe(i) !== sub));
+    const lugar = lugarNuevo(cambian, destino, sub);
     if (cambian.length) {
       const { error } = await supabase.from("presupuesto_items")
-        .update({ capitulo: destino }).in("id", cambian);
-      if (error) { alert("No se pudo mover de capítulo: " + error.message); return; }
+        .update(lugar).in("id", cambian.map(i => i.id));
+      if (error) { alert(avisoDeSubcapitulos(error) || "No se pudo mover de capítulo: " + error.message); return; }
     }
-    const van = new Set(ids);
-    const conCapitulo = items.map(i => (van.has(i.id) ? { ...i, capitulo: destino } : i));
+    const cambiados = new Set(cambian.map(i => i.id));
+    const conCapitulo = items.map(i => (cambiados.has(i.id) ? { ...i, ...lugar } : i));
     const guardado = await guardarOrden(numerar(capitulosActivos, conCapitulo, { [destino]: fila }));
     // Se dice a dónde fueron: el capítulo de destino casi nunca está a la vista.
     const n = conCapitulo.filter(i => van.has(i.id)).length;
-    if (guardado) avisarAbajo(n === 1 ? `1 rubro pasó a «${destino}».` : `${n} rubros pasaron a «${destino}».`);
+    const donde = sub ? `«${sub}», en ${destino}` : `«${destino}»`;
+    if (!guardado) return;
+    // Quedan marcados allá, y el aviso lleva hasta ellos: desde la barra de
+    // abajo se sigue marcando donde uno está, así que la pantalla no se mueve sola.
+    const primero = fila.find(id => van.has(id));
+    marcarRecien(fila.filter(id => van.has(id)), "movido", { ir: false });
+    avisarAbajo(n === 1 ? `1 rubro pasó a ${donde}.` : `${n} rubros pasaron a ${donde}.`, () => irAlRubro(primero, true), "Ver");
+  }
+
+  /**
+   * DUPLICAR RUBROS de este presupuesto (Hernán, 2/12/2026: «copiar un rubro
+   * ya existente inmediatamente abajo» y «duplicar y asignar dónde va»).
+   *
+   * @param marcados los rubros a copiar
+   * @param lugar    { debajoDe: rubro } la copia justo debajo de ese ·
+   *                 { encimaDe: rubro } las copias donde se tocó, como al mover ·
+   *                 { capitulo: nombre, sub?: nombre } al final de ese capítulo
+   *                 o, con `sub`, al final de ese subcapítulo
+   *
+   * CON SUBCAPÍTULOS la copia queda en el de la fila que se tocó —o en el de
+   * su original, si va justo debajo—; al título de un subcapítulo, en ese; y
+   * al título del capítulo, suelta. No arrastra el subcapítulo del original a
+   * otro lado: iría a parar lejos de donde se la puso.
+   *
+   * Las copias se escriben al final del capítulo y enseguida se guarda el
+   * orden con ellas en su lugar: si eso segundo fallara, quedan al final y se
+   * avisa, pero no se pierde nada. Los originales no se tocan.
+   */
+  async function duplicarRubros(marcados, lugar = {}) {
+    if (!presupuestoActivo) return;
+    const base = itemsRef.current;
+    const pedidos = new Set((marcados || []).map(m => m.id));
+    const originales = base.filter(i => pedidos.has(i.id)).sort((a, b) => a.orden - b.orden);
+    const ancla = lugar.debajoDe || lugar.encimaDe || null;
+    const capitulo = ancla ? ancla.capitulo : lugar.capitulo;
+    const cap = capitulosActivos.find(c => c.nombre === capitulo);
+    if (!originales.length || !cap) return;
+    const delCap = base.filter(i => i.capitulo === capitulo).sort((a, b) => a.orden - b.orden);
+    const desde = lugarDelRubroNuevo(delCap);
+    const sub = ancla ? subDe(base.find(i => i.id === ancla.id) || ancla) : String(lugar.sub || "").trim();
+    let filas = originales.map((r, k) => ({
+      ...copiaDelRubro(r, { presupuestoId: presupuestoActivo.id, capitulo, orden: cap.orden * 1000 + desde + k }),
+      ...(sub ? { subcapitulo: sub } : {}) }));
+    let { data, error } = await supabase.from("presupuesto_items").insert(filas).select();
+    // Sin las columnas de nota, de extra o de etapa, entran sin eso.
+    if (error && /column|schema cache/i.test(error.message)) {
+      filas = filas.map(({ nota: _n, extra: _e, etapa: _t, ...x }) => x);
+      ({ data, error } = await supabase.from("presupuesto_items").insert(filas).select());
+    }
+    if (error) { alert((sub && avisoDeSubcapitulos(error)) || "No se pudo duplicar: " + error.message); return; }
+    const copias = [...(data || [])].sort((a, b) => a.orden - b.orden);
+    if (!copias.length) return;
+    const idsCopias = copias.map(c => c.id);
+    // La lista se vuelve a leer: mientras se escribían las copias pudo cambiar
+    // una casilla, y armar el orden con la lista de antes pisaría ese cambio.
+    const sonCopias = new Set(idsCopias);
+    const ahora = itemsRef.current.filter(i => !sonCopias.has(i.id));
+    const conCopias = [...ahora, ...copias];
+    const filaDelCap = ahora.filter(i => i.capitulo === capitulo).sort((a, b) => a.orden - b.orden).map(i => i.id);
+    const enSuLugar = filaConCopias(filaDelCap, idsCopias,
+      lugar.debajoDe ? { debajoDe: ancla.id } : lugar.encimaDe ? { encimaDe: ancla.id } : {});
+    const ordenados = numerar(capitulosActivos, conCopias, { [capitulo]: enSuLugar });
+    itemsRef.current = ordenados;
+    await guardarOrden(ordenados);
+    recalcTotales(ordenados);
+    marcarRecien(idsCopias, "copia");
+    avisarAbajo(avisoDeCopias(originales, lugar.debajoDe ? { debajoDe: true } : { capitulo, subcapitulo: sub }), () => deshacerCopias(idsCopias));
+  }
+
+  /** «Deshacer» del aviso de duplicar: se van las copias recién hechas, y nada más. */
+  async function deshacerCopias(ids) {
+    const { error } = await supabase.from("presupuesto_items").delete().in("id", ids);
+    if (error) { alert("No se pudieron quitar las copias: " + error.message); return; }
+    const fuera = new Set(ids);
+    const quedan = itemsRef.current.filter(i => !fuera.has(i.id));
+    itemsRef.current = quedan;
+    setItems(quedan);
+    setMoviendo(ms => ms.filter(x => !fuera.has(x.id)));
+    setRecien({});
+    recalcTotales(quedan);
+  }
+
+  // ── LOS SUBCAPÍTULOS DE UN CAPÍTULO (Hernán, 2/12/2026) ──
+  //
+  // «Siempre en presupuestos hay capítulos y subcapítulos antes de los
+  // rubros». El subcapítulo es un nombre en el rubro; su orden, y los que
+  // todavía no tienen rubros, van en la lista de capítulos del presupuesto.
+  // La cuenta —4, 4.1, 4.1.1— está en presupuestos/subcapitulos.js.
+
+  // El capítulo al que se le está agregando un subcapítulo, y lo que se escribe.
+  const [subNuevo, setSubNuevo] = useState(null);
+  const subsDelCapitulo = (capNombre, lista = itemsRef.current) =>
+    subcapitulosDe(capitulosActivos.find(c => c.nombre === capNombre), lista.filter(i => i.capitulo === capNombre));
+
+  /** Guarda la lista de subcapítulos de un capítulo y deja los rubros en ese orden. */
+  async function guardarSubcapitulos(capNombre, lista, rubros = itemsRef.current) {
+    const caps = conSubcapitulos(capitulosActivos, capNombre, lista);
+    setCapitulosActivos(caps);
+    await guardarCapitulos(caps);
+    await guardarOrden(numerar(caps, rubros));
+  }
+
+  /** Un subcapítulo nuevo entra al final de su capítulo, vacío. */
+  async function agregarSubcapitulo(capNombre, nombre) {
+    const subs = subsDelCapitulo(capNombre);
+    const no = porQueNoEseNombre(subs, nombre);
+    if (no) { avisarAbajo(no); return; }
+    setSubNuevo(null);
+    await guardarSubcapitulos(capNombre, [...subs, nombre.trim()]);
+  }
+
+  /** Cambiarle el nombre: en la lista del capítulo y en cada rubro suyo. */
+  async function renombrarSubcapitulo(capNombre, viejo, escrito) {
+    const nuevo = String(escrito ?? "").trim();
+    if (!nuevo || nuevo === viejo) return false;
+    const subs = subsDelCapitulo(capNombre);
+    const no = porQueNoEseNombre(subs, nuevo, viejo);
+    if (no) { avisarAbajo(no); return false; }
+    const suyos = itemsRef.current.filter(i => i.capitulo === capNombre && subDe(i) === viejo);
+    if (suyos.length) {
+      const { error } = await supabase.from("presupuesto_items").update({ subcapitulo: nuevo }).in("id", suyos.map(i => i.id));
+      if (error) { alert(avisoDeSubcapitulos(error) || "No se pudo cambiar el nombre: " + error.message); return false; }
+    }
+    const ids = new Set(suyos.map(i => i.id));
+    const rubros = itemsRef.current.map(i => (ids.has(i.id) ? { ...i, subcapitulo: nuevo } : i));
+    itemsRef.current = rubros; setItems(rubros);
+    await guardarSubcapitulos(capNombre, subs.map(s => (s === viejo ? nuevo : s)), rubros);
+    return true;
+  }
+
+  /**
+   * Sacar un subcapítulo: se va el título y sus rubros quedan sueltos en el
+   * capítulo. NO BORRA RUBROS: borrar se hace con la ✕ de cada rubro o con la
+   * del capítulo entero, que pide confirmación.
+   */
+  async function quitarSubcapitulo(capNombre, nombre) {
+    const subs = subsDelCapitulo(capNombre);
+    const suyos = itemsRef.current.filter(i => i.capitulo === capNombre && subDe(i) === nombre);
+    if (suyos.length) {
+      const { error } = await supabase.from("presupuesto_items").update({ subcapitulo: null }).in("id", suyos.map(i => i.id));
+      if (error) { alert(avisoDeSubcapitulos(error) || "No se pudo sacar el subcapítulo: " + error.message); return; }
+    }
+    const ids = new Set(suyos.map(i => i.id));
+    const rubros = itemsRef.current.map(i => (ids.has(i.id) ? { ...i, subcapitulo: null } : i));
+    itemsRef.current = rubros; setItems(rubros);
+    await guardarSubcapitulos(capNombre, subs.filter(s => s !== nombre), rubros);
+    const n = suyos.length;
+    avisarAbajo(n === 0 ? `Se sacó el subcapítulo «${nombre}».`
+      : `Se sacó el subcapítulo «${nombre}»: ${n === 1 ? "su rubro quedó suelto" : `sus ${n} rubros quedaron sueltos`} en ${capNombre}.`);
+  }
+
+  /** Un subcapítulo, con sus rubros, un lugar para arriba o para abajo en su capítulo. */
+  async function moverSubcapitulo(capNombre, nombre, dir) {
+    const subs = subsDelCapitulo(capNombre);
+    const corrida = subcapituloCorrido(subs, nombre, dir);
+    if (corrida.every((s, i) => s === subs[i])) return;
+    await guardarSubcapitulos(capNombre, corrida);
   }
 
   /**
@@ -836,17 +1213,29 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    * otro lugar se lo lleva con las flechas o desde el resumen.
    */
   async function agregarCapitulo(nombre) {
-    const trimmed = nombre.trim();
-    if (!trimmed || capitulosActivos.find(c=>c.nombre===trimmed)) return;
+    const pid = presupuestoActivo?.id;
+    // EN QUÉ TÍTULO NACE (presupuestos/titulos.js): después del último capítulo
+    // del título elegido en el cuadro. Sin títulos, o si el título es nuevo,
+    // al final como siempre. Lo que no se puede —sin nombre, repetido— se dice
+    // en el cuadro en vez de no hacer nada.
+    if (tituloElegido === TITULO_NUEVO && !tituloEscrito.trim()) { setAvisoTitulo({ pid, donde: "nuevo", texto: "Escribí el nombre del título nuevo." }); return; }
+    const plan = capituloNuevoEn(capitulosActivos.map(c => c.nombre), tituloElegido === TITULO_NUEVO ? tituloEscrito : tituloElegido, nombre);
+    if (plan.error) { setAvisoTitulo({ pid, donde: "nuevo", texto: plan.error }); return; }
+    setAvisoTitulo(null);
     // Se vuelve a numerar la lista entera desde 1, sin huecos.
-    const reordenados = conCapituloNuevo(capitulosActivos, trimmed);
+    const porNombre = new Map(capitulosActivos.map(c => [c.nombre, c]));
+    const reordenados = plan.orden.map((n, i) => ({ ...(porNombre.get(n) ?? { nombre: n }), orden: i + 1 }));
     setCapitulosActivos(reordenados);
     // Los rubros llevan su capítulo codificado en el orden: si el capítulo se
     // mueve y ellos no, quedan en otro lado.
     await guardarOrden(numerar(reordenados, items));
     await guardarCapitulos(reordenados);
-    saveCapituloToDB(trimmed);
-    setNuevoCapitulo(""); setShowAddCap(false);
+    // A la lista de capítulos de la oficina va su nombre solo, sin el título.
+    saveCapituloToDB(sinTitulo(plan.nuevo));
+    setNuevoCapitulo(""); setShowAddCap(false); setTituloDelNuevo(null); setTituloEscrito("");
+    // Si no quedó último —entró en un título de más arriba—, se lo trae a la vista.
+    const lugar = plan.orden.indexOf(plan.nuevo) + 1;
+    if (lugar < plan.orden.length) setTimeout(() => document.getElementById(`capitulo-${lugar}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
   }
 
   async function eliminarCapitulo(nombre) {
@@ -974,6 +1363,209 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     await guardarCapitulos(reordenados);
   }
 
+  // ── EXTRAS OPCIONALES ──
+  //
+  // PASAR UN CAPÍTULO A OPCIONAL, O INCLUIRLO EN EL PRESUPUESTO. Qué capítulo
+  // es opcional lo dice la lista de capítulos del presupuesto y nada más: es
+  // lo primero que se guarda, y si no se guarda no cambia nada en la pantalla.
+  async function ponerOpcional(nombre, si) {
+    const pid = presupuestoActivo?.id;
+    if (!pid || !puedeEditar || bloqueado || pidCargado.current !== pid || titulosEnCurso.current) return false;
+    const lista = conOpcional(capsRef.current, nombre, si);
+    if (lista === capsRef.current) return false;
+    const error = await guardarCapitulos(lista, pid, { callado: true });
+    if (error) { setAvisoTitulo({ pid, donde: `capitulo:${nombre}`, texto: "No se pudo cambiar: " + error.message }); return false; }
+    if (pidCargado.current !== pid) return false;
+    setAvisoTitulo(null);
+    const numerados = numerar(lista, itemsRef.current);
+    setCapitulosActivos(lista);
+    await guardarOrden(numerados);
+    await recalcTotales(numerados, {}, lista);
+    return true;
+  }
+  /** Un capítulo nuevo que nace opcional: debajo del total, al final. */
+  async function agregarCapituloOpcional(nombre) {
+    const pid = presupuestoActivo?.id, limpio = String(nombre || "").replace(/\s+/g, " ").trim();
+    if (!pid || !limpio || !puedeEditar || bloqueado || pidCargado.current !== pid) return false;
+    const caps = capsRef.current;
+    if (caps.some(c => String(c.nombre).toLowerCase() === limpio.toLowerCase())) { setAvisoTitulo({ pid, donde: "opcional", texto: `Ya hay un capítulo «${limpio}».` }); return false; }
+    const lista = [...caps, { nombre: limpio, orden: caps.length + 1, opcional: true }];
+    const error = await guardarCapitulos(lista, pid, { callado: true });
+    if (error) { setAvisoTitulo({ pid, donde: "opcional", texto: "No se pudo agregar: " + error.message }); return false; }
+    if (pidCargado.current !== pid) return false;
+    setAvisoTitulo(null); setNuevoOpcional("");
+    setCapitulosActivos(lista);
+    saveCapituloToDB(sinTitulo(limpio));
+    return true;
+  }
+
+  // ── LOS TÍTULOS GENERALES ──
+  //
+  // Hernán, 7/12/2026: «el presupuesto tiene capítulos y unos títulos
+  // generales... esos también se deben poder arreglar, esos serían los títulos
+  // que pueden variarse o crear más, de ahí nacen los capítulos y
+  // subcapítulos». Un título es lo que va antes de « · » en el nombre de sus
+  // capítulos. Qué capítulos cambian de nombre y en qué orden queda todo lo
+  // decide presupuestos/titulos.js; acá se guarda y se muestra.
+  const titulosQueHay = titulosDe(capitulosActivos.map(c => c.nombre)).filter(Boolean);
+  // Donde entra un capítulo nuevo si no se elige otra cosa: en el título del
+  // último capítulo. Es donde entraba siempre: al final.
+  const tituloPorDefecto = bloqueDe(capitulosActivos[capitulosActivos.length - 1]?.nombre);
+  const tituloElegido = tituloDelNuevo === TITULO_NUEVO || tituloDelNuevo === "" || titulosQueHay.includes(tituloDelNuevo)
+    ? tituloDelNuevo : tituloPorDefecto;
+  const avisoDe = lugar => (avisoTitulo && avisoTitulo.pid === presupuestoActivo?.id && avisoTitulo.donde === lugar ? avisoTitulo.texto : null);
+  /** Lo que no se pudo hacer, en el lugar donde se intentó. Ocupa todo el ancho, debajo. */
+  const cartelDeTitulo = lugar => {
+    const texto = avisoDe(lugar);
+    return texto ? (
+      <div role="alert" className="aviso-de-titulo"
+        style={{order:9,flex:"1 1 100%",display:"flex",alignItems:"center",gap:8,background:"#fff",border:"1px solid var(--danger-border)",borderRadius:7,padding:"6px 10px",fontSize:12,fontWeight:600,color:"var(--danger)"}}>
+        <span style={{flex:1}}>{texto}</span>
+        <button onClick={()=>setAvisoTitulo(null)} style={{background:"none",border:"none",color:"var(--ink-soft)",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"var(--font)"}}>Entendido</button>
+      </div>
+    ) : null;
+  };
+  /** Abrir el cuadro de «Agregar capítulo» ya parado en un título (o en TITULO_NUEVO). */
+  function abrirAgregarCapitulo(titulo = null) {
+    setTituloDelNuevo(titulo); setTituloEscrito(""); setAvisoTitulo(null);
+    setShowAddCap(true); fetchCapitulosDB();
+    setTimeout(() => document.getElementById("agregar-capitulo")?.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+  }
+
+  // El cronograma que salió de este presupuesto guarda de qué capítulo vino
+  // cada barra, por su nombre. Si el nombre cambia acá y allá no, la barra
+  // pierde su capítulo y deja de saber cuánta plata lleva. Van las barras del
+  // cronograma del presupuesto y las del proyecto que se armó con él.
+  async function renombrarEnElCronograma(pid, renombres) {
+    const { data: suyos, error } = await supabase.from("leads").select("id").eq("crono_presupuesto_id", pid);
+    const deProyectos = (suyos || []).map(l => l.id);
+    const res = await Promise.all(renombres.flatMap(([viejo, nuevo]) => [
+      supabase.from("cronograma_actividades").update({ presupuesto_capitulo: nuevo }).eq("presupuesto_id", pid).eq("presupuesto_capitulo", viejo),
+      ...(deProyectos.length ? [supabase.from("cronograma_actividades").update({ presupuesto_capitulo: nuevo }).in("lead_id", deProyectos).eq("presupuesto_capitulo", viejo)] : []),
+    ]));
+    return error || res.find(r => r.error)?.error || null;
+  }
+
+  /**
+   * GUARDAR UN CAMBIO DE TÍTULOS: los capítulos que cambian de nombre y el
+   * orden en que quedan todos (un plan de presupuestos/titulos.js).
+   *
+   * El nombre del capítulo está escrito en cada rubro, así que renombrar un
+   * título es un guardado por capítulo. Si alguno falla, la pantalla y la lista
+   * guardada quedan con lo que DE VERDAD se guardó —unos capítulos con el
+   * título nuevo y otros con el viejo— y se avisa: volver a escribir el título
+   * termina el trabajo. Nunca se muestra un nombre que no se guardó.
+   *
+   * Parte de `capsRef` e `itemsRef`, no de lo que había al dibujar: también lo
+   * llama «Deshacer», unos segundos después.
+   *
+   * @returns true si se guardó todo
+   */
+  async function aplicarTitulos(plan, pid = presupuestoActivo?.id) {
+    if (!pid || !plan || plan.error || pidCargado.current !== pid || titulosEnCurso.current) return false;
+    const caps = capsRef.current, nombres = caps.map(c => c.nombre), rubros = itemsRef.current;
+    // El plan tiene que ser de ESTA lista. Si mientras tanto se agregó, se
+    // borró o se renombró un capítulo, no se aplica encima de otra cosa.
+    const suyo = new Map(plan.renombres);
+    const esperados = nombres.map(n => suyo.get(n) ?? n).sort(), pedidos = [...plan.orden].sort();
+    if (plan.renombres.some(([viejo]) => !nombres.includes(viejo)) || pedidos.length !== esperados.length || pedidos.some((n, i) => n !== esperados[i])) return false;
+    if (!plan.renombres.length && plan.orden.every((n, i) => n === nombres[i])) return true;
+    titulosEnCurso.current = true;
+    try {
+      const res = await Promise.all(plan.renombres.map(([viejo, nuevo]) =>
+        supabase.from("presupuesto_items").update({ capitulo: nuevo }).eq("presupuesto_id", pid).eq("capitulo", viejo)));
+      const hechos = plan.renombres.filter((_, k) => !res[k].error);
+      const fallo = res.find(r => r.error);
+      const mapa = new Map(hechos), nombre = n => mapa.get(n) ?? n;
+      // La lista, con lo que se guardó. Si mientras se guardaba se movió un
+      // capítulo, vale ese orden; si se abrió otro presupuesto, se termina de
+      // guardar este con lo que tenía y la pantalla no se toca.
+      const aLaVista = pidCargado.current === pid;
+      const frescos = aLaVista ? capsRef.current : caps;
+      const orden = frescos === caps ? loQueQuedo(nombres, plan, hechos) : juntarPorHoja(frescos.map(c => nombre(c.nombre)));
+      const porNombre = new Map(frescos.map(c => [nombre(c.nombre), { ...c, nombre: nombre(c.nombre) }]));
+      const lista = orden.filter(n => porNombre.has(n)).map((n, i) => ({ ...porNombre.get(n), orden: i + 1 }));
+      // Los rubros: con el nombre nuevo de su capítulo y su número, que lo
+      // llevan en el orden.
+      const deAhora = aLaVista ? itemsRef.current : rubros;
+      const ordenDeAntes = new Map(deAhora.map(i => [i.id, i.orden]));
+      const numerados = numerar(lista, deAhora.map(i => (mapa.has(i.capitulo) ? { ...i, capitulo: mapa.get(i.capitulo) } : i)));
+      if (aLaVista) {
+        // Los dos juntos: capítulos con el nombre nuevo y rubros con el viejo
+        // se verían, un instante, como capítulos vacíos.
+        setCapitulosActivos(lista); itemsRef.current = numerados; setItems(numerados);
+        // Y lo que tenía anotado el nombre de un capítulo.
+        setCapDestino(d => nombre(d));
+        setMoviendo(ms => ms.map(x => (mapa.has(x.capitulo) ? { ...x, capitulo: mapa.get(x.capitulo) } : x)));
+      }
+      const guardados = await Promise.all([
+        guardarCapitulos(lista, pid),
+        ...numerados.filter(i => ordenDeAntes.get(i.id) !== i.orden).map(i => supabase.from("presupuesto_items").update({ orden: i.orden }).eq("id", i.id)),
+      ]);
+      const sinOrden = guardados.find(r => r?.error);
+      const crono = hechos.length ? await renombrarEnElCronograma(pid, hechos) : null;
+      if (fallo) alert(`No se pudieron cambiar todos los capítulos: ${fallo.error.message}\n\nLos que faltan siguen como estaban. Volvé a intentarlo.`);
+      else if (sinOrden) alert("No se pudo guardar el orden: " + sinOrden.error.message);
+      else if (crono) alert("Los nombres se cambiaron, pero el cronograma de este presupuesto no se pudo poner al día: " + crono.message);
+      return !fallo && !sinOrden;
+    } finally { titulosEnCurso.current = false; }
+  }
+
+  // «Deshacer» de un cambio de títulos. Vale mientras la lista siga como la
+  // dejó ese cambio: si después se tocó otra cosa, deshacer pisaría eso.
+  const deshacerTitulos = (antes, plan, pid) => async () => {
+    const ahora = capsRef.current.map(c => c.nombre);
+    if (pidCargado.current !== pid || ahora.length !== plan.orden.length || ahora.some((n, i) => n !== plan.orden[i])) {
+      avisarAbajo("Ya cambió algo más: no se puede deshacer."); return;
+    }
+    if (await aplicarTitulos(planInverso(antes, plan), pid)) avisarAbajo("Quedó como estaba.");
+  };
+
+  /**
+   * Cambiarle el nombre a un título, ponérselo a los capítulos que no tienen
+   * (los de «Otros»), o quitarlo (`nuevo` vacío: los capítulos quedan).
+   * `suyos` son los capítulos que la banda tiene debajo.
+   */
+  async function renombrarTitulo(suyos, nuevo, lugar) {
+    const pid = presupuestoActivo?.id, antes = capitulosActivos.map(c => c.nombre);
+    const plan = cambiarTitulo(antes, suyos, nuevo);
+    if (plan.error) { setAvisoTitulo({ pid, donde: lugar, texto: plan.error }); return false; }
+    setAvisoTitulo(null);
+    if (!plan.renombres.length) return true;
+    if (!(await aplicarTitulos(plan, pid))) return false;
+    const de = bloqueDe(suyos[0]), a = bloqueDe(plan.renombres[0][1]), n = plan.renombres.length;
+    avisarAbajo(
+      !a ? `Se quitó el título «${de}»: ${n === 1 ? "su capítulo sigue ahí" : `sus ${n} capítulos siguen ahí`}, sin título.`
+        : !de ? `«${a}» es ahora el título de ${n === 1 ? "1 capítulo" : `${n} capítulos`}.`
+        : titulosDe(antes).includes(a) ? `Los capítulos de «${de}» pasaron al título «${a}».`
+        : `El título «${de}» ahora es «${a}».`,
+      deshacerTitulos(antes, plan, pid));
+    return true;
+  }
+
+  /** Cambiarle el nombre a un capítulo. Lo que se escribe es su nombre solo: el título se le conserva. */
+  async function renombrarCapitulo(viejo, nuevo) {
+    const pid = presupuestoActivo?.id;
+    const plan = cambiarNombre(capitulosActivos.map(c => c.nombre), viejo, nuevo);
+    if (plan.error) { setAvisoTitulo({ pid, donde: `capitulo:${viejo}`, texto: plan.error }); return false; }
+    setAvisoTitulo(null);
+    return plan.renombres.length ? aplicarTitulos(plan, pid) : true;
+  }
+
+  /**
+   * Pasar capítulos —los marcados en el resumen— a otro título, a uno nuevo o
+   * dejarlos sin título (""). Devuelve el texto de lo que no se pudo, o null.
+   */
+  async function pasarCapitulosATitulo(marcados, titulo) {
+    const pid = presupuestoActivo?.id, antes = capitulosActivos.map(c => c.nombre);
+    const plan = pasarATitulo(antes, marcados, titulo);
+    if (plan.error) return plan.error;
+    if (!plan.renombres.length || !(await aplicarTitulos(plan, pid))) return null;
+    const n = plan.renombres.length, a = bloqueDe(plan.renombres[0][1]);
+    avisarAbajo(a ? `${n === 1 ? "1 capítulo pasó" : `${n} capítulos pasaron`} al título «${a}».`
+      : `${n === 1 ? "1 capítulo quedó" : `${n} capítulos quedaron`} sin título.`, deshacerTitulos(antes, plan, pid));
+    return null;
+  }
   // ── TRAER DE OTRO PRESUPUESTO ──
   //
   // Un presupuesto nuevo casi nunca empieza de cero: la carpintería de la obra
@@ -981,12 +1573,18 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // mano, rubro por rubro. Ahora se arrastran —o se traen con un botón— un
   // rubro, varios o un capítulo entero, con sus cantidades, precios y notas.
   // Es una COPIA: el otro presupuesto no se toca.
-  const filaCopiada = (r, capitulo, orden) => ({
+  //
+  // LLEGAN CON EL PRECIO FIJADO (Hernán, 2/12/2026): el mismo precio final,
+  // ese precio como base y Util% en 0. Antes traían la base y el % del otro
+  // presupuesto, y poner Util% en 0 acá los devolvía a un precio viejo.
+  //
+  // Un capítulo que se trae entero llega con sus subcapítulos (`conSub`); los
+  // rubros traídos de a uno entran sueltos al capítulo donde se sueltan.
+  const filaCopiada = (r, capitulo, orden, conSub = false) => ({
+    ...(conSub && subDe(r) ? { subcapitulo: subDe(r) } : {}),
     presupuesto_id: presupuestoActivo.id, capitulo, rubro_id: r.rubro_id ?? null,
     descripcion: r.descripcion, unidad: r.unidad || "", cantidad: Number(r.cantidad) || 0,
-    precio_unitario: centavos(r.precio_unitario),
-    precio_base: centavos(r.precio_base ?? r.precio_unitario),
-    utilidad_pct: Number(r.utilidad_pct) || 0,
+    ...alCopiarElRubro(r),
     total: centavos((Number(r.cantidad) || 0) * centavos(r.precio_unitario)),
     orden,
     ...(r.nota ? { nota: r.nota } : {}),
@@ -994,17 +1592,18 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   });
 
   /** Copia rubros al final de un capítulo de este presupuesto. */
-  async function traerRubros(capitulo, rubros, caps = capitulosActivos, base = itemsRef.current) {
+  async function traerRubros(capitulo, rubros, caps = capitulosActivos, base = itemsRef.current, conSub = false) {
     if (!presupuestoActivo || !rubros?.length) return;
     const capOrden = caps.find(c => c.nombre === capitulo)?.orden;
     if (!capOrden) return;
     const delCap = base.filter(i => i.capitulo === capitulo);
     const desde = delCap.length ? Math.max(...delCap.map(i => (Number(i.orden) || 0) % 1000)) + 1 : 0;
-    let filas = rubros.map((r, k) => filaCopiada(r, capitulo, capOrden * 1000 + desde + k));
+    let filas = rubros.map((r, k) => filaCopiada(r, capitulo, capOrden * 1000 + desde + k, conSub));
     let { data, error } = await supabase.from("presupuesto_items").insert(filas).select();
-    // Sin las columnas de nota o de extra (migraciones 033 y 122), entran sin eso.
+    // Sin las columnas de nota, de extra o de subcapítulo (migraciones 033,
+    // 122 y 207), entran sin eso.
     if (error && /column|schema cache/i.test(error.message)) {
-      filas = filas.map(({ nota: _n, extra: _e, ...x }) => x);
+      filas = filas.map(({ nota: _n, extra: _e, subcapitulo: _s, ...x }) => x);
       ({ data, error } = await supabase.from("presupuesto_items").insert(filas).select());
     }
     if (error) { alert("No se pudieron traer los rubros: " + error.message); return; }
@@ -1012,6 +1611,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     itemsRef.current = ni;
     setItems(ni);
     recalcTotales(ni);
+    // Con subcapítulos, cada uno junto: los que llegan quedan al final del suyo.
+    if (subcapitulosDe(caps.find(c => c.nombre === capitulo), ni.filter(i => i.capitulo === capitulo)).length) await guardarOrden(numerar(caps, ni));
+    marcarRecien((data || []).map(d => d.id), "nuevo");
   }
 
   /**
@@ -1019,7 +1621,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    * suman a ese; si no, el capítulo se crea después de `despuesDe` (o al final).
    */
   async function traerCapitulo(nombre, rubros, despuesDe = null) {
-    if (capitulosActivos.some(c => c.nombre === nombre)) return traerRubros(nombre, rubros);
+    if (capitulosActivos.some(c => c.nombre === nombre)) return traerRubros(nombre, rubros, capitulosActivos, itemsRef.current, true);
     const lista = [...capitulosActivos];
     const pos = despuesDe != null && lista.some(c => c.nombre === despuesDe)
       ? lista.findIndex(c => c.nombre === despuesDe) + 1 : lista.length;
@@ -1029,7 +1631,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     const renumerados = numerar(reordenados, itemsRef.current);
     await guardarOrden(renumerados);
     await guardarCapitulos(reordenados);
-    await traerRubros(nombre, rubros, reordenados, renumerados);
+    await traerRubros(nombre, rubros, reordenados, renumerados, true);
   }
 
   async function agregarItem(capitulo, rubro) {
@@ -1038,7 +1640,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // Entra AL FINAL de su capítulo, en el orden en que se agregan (Hernán,
     // 1/12/2026: igual que los capítulos). Entraba primero, y cargar una lista
     // de a uno la dejaba al revés. Los que ya estaban no se mueven; a otro
-    // lugar se lo lleva con ⇕ y «acá».
+    // lugar se lo lleva marcándolo con su casilla y tocando «acá».
     const delCap = items.filter(i=>i.capitulo===capitulo);
     const orden = capOrden * 1000 + lugarDelRubroNuevo(delCap);
     const { data, error: eIns } = await supabase.from("presupuesto_items").insert({
@@ -1055,7 +1657,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       orden,
       // Solo si lo es: sin la migración 122 un rubro normal entra igual.
       ...(rubro.extra?{extra:true}:{}),
+      // Y su subcapítulo, solo si se agregó desde uno (migración 207).
+      ...(rubro.subcapitulo?{subcapitulo:rubro.subcapitulo}:{}),
     }).select().single();
+    if (eIns && rubro.subcapitulo && avisoDeSubcapitulos(eIns)) { alert(avisoDeSubcapitulos(eIns)); return; }
     if (eIns && rubro.extra) {
       alert(/column|schema cache/i.test(eIns.message)
         ? "Para agregar extras falta correr en Supabase la migración 122 (extras del capítulo)."
@@ -1065,6 +1670,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     if (data) {
       const ni = items.concat(data);
       setItems(ni); recalcTotales(ni);
+      // En un capítulo con subcapítulos la fila se vuelve a guardar: el nuevo
+      // queda al final de su grupo, no al final del capítulo.
+      if (subsDelCapitulo(capitulo, ni).length) await guardarOrden(numerar(capitulosActivos, ni));
+      // Entra al final de su capítulo, que puede no estar a la vista.
+      marcarRecien([data.id], "nuevo");
     }
     setModalRubro(null); setBusquedaRubro("");
     setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});
@@ -1117,7 +1727,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       alert(/column|schema cache/i.test(error.message)
         ? "Para pasar rubros a extras falta correr en Supabase la migración 122 (extras del capítulo)."
         : "No se pudo cambiar: " + error.message);
+      return;
     }
+    // Pasan a la zona de extras del capítulo, o vuelven de ella: cambian de lugar.
+    marcarRecien(ids, "movido", { ir: false });
   }
 
   /**
@@ -1138,7 +1751,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   /**
    * Poner los rubros marcados en una etapa, o sacarles la que tenían.
    *
-   * Aprovecha la misma selección que mover de capítulo: se marcan con ⇕ y se
+   * Aprovecha la misma selección que mover de capítulo: se marcan con su casilla y se
    * etiquetan de una. Etiquetar de a uno en un presupuesto de ciento sesenta
    * renglones es lo que hace que una función así no se use nunca.
    *
@@ -1236,13 +1849,14 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     return null;
   }
 
-  async function recalcTotales(itemsList, overrides={}) {
+  async function recalcTotales(itemsList, overrides={}, caps=capsRef.current) {
     if (!presupuestoActivo) return;
     // La misma cuenta que el PDF y el Excel (honorarios.js), a centavos:
     // guardar 353,265 de IVA hacía que la pantalla y el documento redondearan
     // distinto.
     const conCambios={...presupuestoActivo,...overrides};
-    const t=totalesPresupuesto(itemsList.reduce((s,i)=>s+(Number(i.total)||0),0),{...conCambios,iva_pct:conCambios.iva_pct??12});
+    // Los capítulos opcionales van debajo del total: no entran en él.
+    const t=totalesPresupuesto(losQueSuman(itemsList,caps).reduce((s,i)=>s+(Number(i.total)||0),0),{...conCambios,iva_pct:conCambios.iva_pct??12});
     const subtotal=t.subtotal, honorarios_monto=t.honorarios_monto, iva_monto=t.iva, total=t.total;
     const upd={...conCambios,subtotal,honorarios_monto,iva_monto,total};
     setPresupuestoActivo(upd);
@@ -1251,77 +1865,60 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
   async function leerCotizacion(e) {
     const file=e.target.files[0]; if(!file) return;
-    setUploadingCotizacion(true); setCotizacionResult(null);
+    setUploadingCotizacion(true); setPasoCotizacion(""); setCotizacionResult(null);
     // La proforma se guarda tal como llegó, aunque después se aplique o no.
     if (presupuestoActivo) guardarOriginal(presupuestoActivo.id, file, "cotizacion", currentUser).then(g => { if (g.archivo) setArchivosVersion(v => v + 1); });
     // Los totales escritos en la cotización vienen aparte: son la prueba de que
     // se leyeron todos los rubros, y se muestran antes de aplicarla.
     // Muchas proformas traen dos precios por rubro (P.V.P. y con descuento) o
     // un descuento general al final: NOVA trae los dos y quien importa elige.
-    const prompt = 'Extrae todos los rubros. Responde UNICAMENTE con JSON valido, sin texto adicional, sin markdown: {"proveedor":"nombre o vacio","rubros":[{"descripcion":"texto","unidad":"m2 o u o glb etc","cantidad":1,"precio_unitario":0.00,"precio_pvp":null,"precio_descuento":null}],"subtotal":null,"iva":null,"total":null,"descuento_pct":null,"descuento_monto":null}. Si cada rubro trae DOS precios unitarios (por ejemplo P.V.P. o precio de lista, y precio con descuento o precio neto), pon ambos en precio_pvp y precio_descuento, y en precio_unitario el con descuento; si hay un solo precio, deja precio_pvp y precio_descuento en null. Si al final hay un descuento general, pon su porcentaje en descuento_pct y su monto en descuento_monto. En subtotal, iva y total pon los valores TAL COMO ESTAN ESCRITOS en el documento (subtotal sin IVA, el IVA, y el total a pagar), o null si no aparecen. No los calcules.';
+    const prompt = 'Extrae todos los rubros. Responde UNICAMENTE con JSON valido, sin texto adicional, sin markdown: {"proveedor":"nombre o vacio","rubros":[{"descripcion":"texto","unidad":"m2 o u o glb etc","cantidad":1,"precio_unitario":0.00,"precio_pvp":null,"precio_descuento":null,"hoja":null,"seccion":null}],"subtotal":null,"iva":null,"total":null,"descuento_pct":null,"descuento_monto":null}. Si cada rubro trae DOS precios unitarios (por ejemplo P.V.P. o precio de lista, y precio con descuento o precio neto), pon ambos en precio_pvp y precio_descuento, y en precio_unitario el con descuento; si hay un solo precio, deja precio_pvp y precio_descuento en null. Si al final hay un descuento general, pon su porcentaje en descuento_pct y su monto en descuento_monto. En subtotal, iva y total pon los valores TAL COMO ESTAN ESCRITOS en el documento (subtotal sin IVA, el IVA, y el total a pagar), o null si no aparecen. No los calcules.';
     // Si el presupuesto ya tiene rubros, NOVA dice además a cuál corresponde
     // cada renglón de la cotización: así el precio puede ir a su rubro en vez
     // de a un capítulo aparte.
     const base = presupuestoActivo ? rubrosDeLaBase({ capitulos: capitulosActivos, items: itemsRef.current }) : [];
-    const pedido = prompt + pedidoDeEmparejar(base);
+    // Y de qué hoja y de qué sección es cada rubro, para que entre con sus
+    // capítulos y subcapítulos (Hernán, 2/12/2026): cotizacionDividida.js.
+    // Y bajo qué título está cada renglón en el papel: los que no estén en el presupuesto
+    // entran en ese capítulo, no todos mezclados en uno (sueltosEnSuCapitulo.js).
+    const pedido = prompt + PEDIDO_DE_CANTIDAD + PEDIDO_DE_CAPITULO + NO_SON_RUBROS + PEDIDO_DE_TITULOS + pedidoDeEmparejar(base);
     try {
-      const base64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file);});
-      let msgContent;
-      if (file.type.startsWith("image/")) {
-        msgContent=[{type:"image",source:{type:"base64",media_type:file.type,data:base64}},{type:"text",text:pedido}];
-      } else if (file.type==="application/pdf") {
-        msgContent=[{type:"document",source:{type:"base64",media_type:"application/pdf",data:base64}},{type:"text",text:pedido}];
-      } else if (file.name.match(/\.(xlsx|xls|csv)$/i)) {
-        const XLSX = await import("xlsx");
-        const arrayBuffer = await file.arrayBuffer();
-        const workbook = XLSX.read(arrayBuffer, {type:"array"});
-        let csvText = "";
-        for (const sheetName of workbook.SheetNames) {
-          const sheet = workbook.Sheets[sheetName];
-          csvText += XLSX.utils.sheet_to_csv(sheet);
-        }
-        msgContent=[{type:"text",text:"Excel:\n\n"+csvText.slice(0,15000)+"\n\n"+pedido}];
+      // EL PAPEL VA ENTERO, Y SE LEE HASTA EL FINAL (Hernán, 2/12/2026, con una
+      // cotización de noventa rubros en tres hojas). El Excel se cortaba a
+      // 15.000 letras sin avisar y la respuesta de NOVA, si no entraba en su
+      // techo, llegaba como un JSON a medio escribir que no se podía leer. La
+      // lectura por partes está en presupuestos/leerCotizacionEntera.js.
+      let papel;
+      if (file.type.startsWith("image/")||file.type==="application/pdf") {
+        const base64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(",")[1]);r.onerror=rej;r.readAsDataURL(file);});
+        papel=file.type==="application/pdf"
+          ? {type:"document",source:{type:"base64",media_type:"application/pdf",data:base64}}
+          : {type:"image",source:{type:"base64",media_type:file.type,data:base64}};
       } else {
-        const text=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsText(file);});
-        msgContent=[{type:"text",text:"Archivo:\n\n"+text.slice(0,8000)+"\n\n"+pedido}];
-      }
-      const res=await fetch("/api/nova",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({model:CONTRATO,max_tokens:8000,messages:[{role:"user",content:msgContent}]})});
-      const data=await res.json();
-      console.log("NOVA response:", JSON.stringify(data).slice(0,500));
-      if(data.error){setCotizacionResult({error:"Error API: "+JSON.stringify(data.error)});setUploadingCotizacion(false);e.target.value="";return;}
-      const rawText=(textoDeNova(data)||"").trim();
-      console.log("NOVA text:", rawText.slice(0,300));
-      if(!rawText){setCotizacionResult({error:"NOVA no devolvió respuesta. Intenta con una imagen más clara."});setUploadingCotizacion(false);e.target.value="";return;}
-      // Parse JSON robustly
-      let parsed=null;
-      try {
-        // Remove markdown fences
-        let clean=rawText.replace(/```json|```/g,"").trim();
-        // Try direct parse
-        try { parsed=JSON.parse(clean); } catch {
-          // Find JSON object in text
-          const start=clean.indexOf("{");
-          const end=clean.lastIndexOf("}");
-          if(start>=0&&end>start) {
-            try { parsed=JSON.parse(clean.slice(start,end+1)); } catch {}
-          }
-        }
-      } catch(pe) { console.error("Parse error:",pe); }
-      
-      if(!parsed||!parsed.rubros||parsed.rubros.length===0){
-        // Try to build from partial response
-        if(parsed&&parsed.rubros) {
-          setCotizacionResult({error:"NOVA extrajo 0 rubros del archivo."});
+        let texto;
+        if (file.name.match(/\.(xlsx|xls|csv)$/i)) {
+          const XLSX = await import("xlsx");
+          texto="Excel (cada hoja con su nombre):\n\n"+libroComoTexto(XLSX, XLSX.read(await file.arrayBuffer(), {type:"array"}));
         } else {
-          setCotizacionResult({error:"Error parseando respuesta de NOVA: "+rawText.slice(0,300)});
+          texto="Archivo:\n\n"+await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsText(file);});
         }
-      } else {
-        // Filter valid rubros
-        parsed.rubros = emparejar(parsed.rubros.filter(r=>r.descripcion&&r.descripcion.trim()), base);
-        setCotizacionResult(parsed);
+        const noEntra=noEntraElTexto(texto);
+        if (noEntra) { setCotizacionResult({error:noEntra}); setUploadingCotizacion(false); e.target.value=""; return; }
+        papel={type:"text",text:texto};
       }
-    } catch(err) { setCotizacionResult({error:"Error: "+err.message}); }
+      const r=await leerEnPartes({
+        modelo:CONTRATO, maxTokens:8000, onPaso:setPasoCotizacion,
+        contenidoPara:sigue=>[papel,{type:"text",text:pedido+sigue}],
+        // Los rubros de la BASE que ya emparejó no se repiten en lo que falta.
+        usados:rs=>({de:"de la BASE",numeros:rs.map(x=>x.base).filter(x=>x!=null)}),
+      });
+      if (r.error) setCotizacionResult({error:r.error});
+      else {
+        const rubros=emparejar((r.leido.rubros||[]).filter(x=>x&&String(x.descripcion??"").trim()), base);
+        if (!rubros.length) setCotizacionResult({error:"NOVA no encontró rubros en ese archivo. Probá con una imagen más clara o con el PDF original."});
+        else setCotizacionResult({...r.leido,rubros,...(r.incompleta?{aviso:avisoDeIncompleta(rubros.length)}:{})});
+      }
+    } catch(err) { setCotizacionResult({error:"No se pudo leer la cotización: "+(err?.message||err)}); }
     setUploadingCotizacion(false); e.target.value="";
   }
 
@@ -1331,7 +1928,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
    *  - `llenado`: cada precio a su rubro del presupuesto (`cambios`), y solo
    *    los `sueltos` que se pidió agregar van al capítulo.
    */
-  async function aplicarCotizacion(rubros, capNombre, utilidad, guardarBD, proveedor, clienteNombre, fecha, llenado) {
+  //  - `division`: la cotización entra con sus capítulos y subcapítulos; cada
+  //    hoja va al capítulo que se eligió en el panel (`division.destinos`).
+  async function aplicarCotizacion(rubros, capNombre, utilidad, guardarBD, proveedor, clienteNombre, fecha, llenado, division) {
     const rubrosValidos=rubros.filter(r=>r.descripcion&&r.descripcion.trim());
     const alCapitulo = llenado ? llenado.sueltos : rubrosValidos;
     let lista = itemsRef.current;
@@ -1348,7 +1947,58 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
         return c ? { ...i, precio_unitario: c.precio_unitario, total: c.total, cantidad: c.cantidad, unidad: c.unidad } : i;
       });
     }
-    if (alCapitulo.length) {
+    if (alCapitulo.length && division && !llenado) {
+      // CON SUS CAPÍTULOS Y SUBCAPÍTULOS (Hernán, 2/12/2026). Qué va a dónde
+      // lo decide planDeEntrada; acá se escribe. Primero los rubros: si la
+      // base no los recibe, no queda ningún capítulo ni subcapítulo a medias.
+      const plan = planDeEntrada({ rubros: alCapitulo, destinos: division.destinos, capitulos: capitulosActivos, items: lista });
+      const { data, error } = await supabase.from("presupuesto_items").insert(plan.filas.map(({ rubro: r, capitulo, subcapitulo, orden }) => ({
+        presupuesto_id: presupuestoActivo.id, capitulo,
+        ...(subcapitulo ? { subcapitulo } : {}),
+        descripcion: r.descripcion, unidad: r.unidad || "", cantidad: cantidadCotizada(r.cantidad),
+        precio_unitario: centavos(r.precio_unitario_final || r.precio_unitario),
+        total: centavos(cantidadCotizada(r.cantidad) * centavos(r.precio_unitario_final || r.precio_unitario)),
+        orden,
+      }))).select();
+      if (error) {
+        // Si lo que falta es la columna, la lectura no se pierde: queda en
+        // pantalla y puede entrar «Todo junto», como hasta hoy.
+        const falta = avisoDeSubcapitulos(error);
+        setCotizacionResult(p => (falta
+          ? { ...p, noEntro: falta + " Mientras tanto, la cotización puede entrar «Todo junto»." }
+          : { ...p, error: "No se pudo escribir en el presupuesto: " + error.message }));
+        return;
+      }
+      setCapitulosActivos(plan.capitulos);
+      await guardarCapitulos(plan.capitulos);
+      // Cada subcapítulo junto: lo que entró a uno que ya estaba queda al
+      // final de ese, y solo se vuelve a guardar el orden de lo que se corrió.
+      const conNuevos = [...lista, ...(data || [])];
+      const enFila = numerar(plan.capitulos, conNuevos);
+      const conOtroLugar = enFila.filter((x, k) => x.orden !== conNuevos[k].orden);
+      if (conOtroLugar.length) await Promise.all(conOtroLugar.map(x => supabase.from("presupuesto_items").update({ orden: x.orden }).eq("id", x.id)));
+      lista = enFila;
+    } else if (alCapitulo.length && llenado) {
+      // LO QUE NO ESTABA EN EL PRESUPUESTO ENTRA EN SU CAPÍTULO, como viene en el papel
+      // (Hernán, 7/12/2026: «los ingresa como un capítulo de rubros mezclados»). Al que ya
+      // existe con ese nombre, al final de sus rubros; si no, a uno nuevo, que entra al
+      // final. Primero los rubros: si la base no los recibe, no queda ningún capítulo vacío.
+      const sueltos = planDeSueltos({ sueltos: alCapitulo, capitulos: capitulosActivos, items: lista, resto: capNombre });
+      const { data, error } = await supabase.from("presupuesto_items").insert(sueltos.filas.map(({ rubro: r, capitulo, orden }) => ({
+        presupuesto_id: presupuestoActivo.id, capitulo,
+        descripcion: r.descripcion, unidad: r.unidad || "", cantidad: cantidadCotizada(r.cantidad),
+        precio_unitario: centavos(r.precio_unitario_final || r.precio_unitario),
+        total: centavos(cantidadCotizada(r.cantidad) * centavos(r.precio_unitario_final || r.precio_unitario)),
+        orden,
+      }))).select();
+      if (error) {
+        itemsRef.current = lista; setItems(lista); recalcTotales(lista);
+        setCotizacionResult(p => ({ ...p, error: "Los precios entraron a sus rubros, pero los renglones que no estaban no se pudieron agregar: " + error.message }));
+        return;
+      }
+      if (sueltos.nuevos.length) { setCapitulosActivos(sueltos.capitulos); await guardarCapitulos(sueltos.capitulos); }
+      if (data) lista = [...lista, ...data];
+    } else if (alCapitulo.length) {
       const capN = capNombre||"COTIZACIÓN PROVEEDOR";
       // Al capítulo que ya existe, a continuación de sus rubros; si es
       // nuevo, después del último. Antes el orden salía de contar los
@@ -1366,9 +2016,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
         capitulo:capN,
         descripcion:r.descripcion,
         unidad:r.unidad||"",
-        cantidad:r.cantidad||1,
+        // La cantidad que dice el papel: sin cantidad es un global (1); un 0 escrito es 0.
+        cantidad:cantidadCotizada(r.cantidad),
         precio_unitario:centavos(r.precio_unitario_final||r.precio_unitario),
-        total:centavos((Number(r.cantidad)||1)*centavos(r.precio_unitario_final||r.precio_unitario)),
+        total:centavos(cantidadCotizada(r.cantidad)*centavos(r.precio_unitario_final||r.precio_unitario)),
         orden:capOrden*1000+yaEnCap+idx
       }))).select();
       if (data) lista=[...lista,...data];
@@ -1632,7 +2283,48 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // El costo directo de lo que está en pantalla: la suma de los rubros, no el
   // subtotal guardado, que puede haber quedado atrás si algo cambió sin
   // recalcular.
-  const costoDirecto=items.reduce((s,i)=>s+(Number(i.total)||0),0);
+  const costoDirecto=itemsQueSuman.reduce((s,i)=>s+(Number(i.total)||0),0);
+  // Cada capítulo se dibuja con esta función, que se arma más abajo: los que suman en su lugar de
+  // siempre, y los opcionales debajo del total.
+  let dibujarCapitulo = null;
+
+  // EL IVA, AL FINAL O EN CADA RUBRO (Hernán, 7/12/2026: «una columna al
+  // lado, tener la opción de agregar en los rubros o al final»). Es cómo se
+  // presenta: el total del presupuesto no cambia. La elección queda con el
+  // presupuesto, junto a lo demás que decide cómo sale el documento, así que
+  // el PDF y el Excel salen igual que la pantalla.
+  const ivaRubros = presupuestoActivo && ivaEnRubros(presupuestoActivo)
+    ? ivaPorRubro(itemsQueSuman, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }) : null;
+  // Los opcionales llevan su IVA por rubro aparte: no entran en el cuadre del total.
+  const ivaOpcionales = ivaRubros && conOpcionales
+    ? ivaPorRubro(losOpcionales(items, capitulosActivos), { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }) : null;
+  const ivaDelGrupo = opcional => (opcional ? ivaOpcionales : ivaRubros);
+  async function elegirDondeVaElIva(enRubros) {
+    if (!presupuestoActivo || enRubros === !!ivaRubros) return;
+    const id = presupuestoActivo.id, antes = presupuestoActivo.exportacion || null;
+    const e = { ...(antes || {}) };
+    if (enRubros) e.ivaEnRubros = true; else delete e.ivaEnRubros;
+    const poner = x => {
+      setPresupuestoActivo(p => (p && p.id === id ? { ...p, exportacion: x } : p));
+      setPresupuestos(ps => ps.map(p => (p.id === id ? { ...p, exportacion: x } : p)));
+    };
+    setAvisoIva(""); poner(e);
+    const err = await guardarEleccion(id, e);
+    if (err) { poner(antes); setAvisoIva("No se pudo guardar: " + err); }
+  }
+  // El mismo par de botones va en dos lugares. Arriba, junto al total, que es donde
+  // se busca: al pie de un presupuesto largo no se encontraba (Hernán, 7/12/2026:
+  // «no veo el IVA»). Y al pie, al lado del %, donde estuvo siempre.
+  const selectorDeIva = lugar => (
+    <div className="donde-va-el-iva" data-lugar={lugar} role="group" aria-label="Dónde se muestra el IVA"
+      style={{display:"inline-flex",gap:3,background:"var(--neutral-soft)",borderRadius:7,padding:3,marginLeft:lugar==="pie"?8:0}}>
+      {[[false,"al final"],[true,"en cada rubro"]].map(([v,l])=>(
+        <button key={l} aria-pressed={!!ivaRubros===v} onClick={()=>elegirDondeVaElIva(v)}
+          style={{padding:"3px 10px",borderRadius:5,border:"none",cursor:"pointer",fontFamily:"var(--font)",fontSize:11.5,fontWeight:600,
+            background:!!ivaRubros===v?"#fff":"transparent",color:!!ivaRubros===v?"var(--ink)":"var(--ink-soft)"}}>{l}</button>
+      ))}
+    </div>
+  );
 
   // Dos o más personas pueden trabajar el mismo presupuesto a la vez.
   //
@@ -1688,6 +2380,13 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                 </button>
               )}
               <span style={{color:"var(--muted)"}}>· {presupuestoActivo.cliente_nombre} · Total: ${fmt(presupuestoActivo.total)}</span>
+              {/* DÓNDE SE VE EL IVA, a la vista: al lado del total. */}
+              {items.length>0&&!comparando&&(
+                <span className="iva-a-la-vista" style={{display:"inline-flex",alignItems:"center",gap:6,color:"var(--muted)",flexWrap:"wrap"}}>
+                  · IVA {selectorDeIva("arriba")}
+                  {avisoIva&&<span role="alert" style={{fontSize:11.5,color:"var(--danger)"}}>{avisoIva}</span>}
+                </span>
+              )}
             </div>
           )}
           {subVista==="detalle"&&presupuestoActivo&&cambiandoProyecto&&(
@@ -1745,6 +2444,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             {!bloqueado&&puedeEditar&&!comparando&&presupuestoActivo&&<button className="abrir-actualizar-desde-excel" onClick={()=>setActualizandoExcel(true)}
               title="Subir una versión nueva del Excel: FOREMAN muestra qué cambia, qué entra y qué ya no viene, y elegís qué se acepta"
               style={{background:"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Actualizar desde Excel</button>}
+            {/* FIJAR PRECIOS. Solo está cuando hay algún rubro para fijar. */}
+            {!bloqueado&&puedeEditar&&!comparando&&presupuestoActivo&&paraFijar(items).seFijan.length>0&&<button className="abrir-fijar-precios" onClick={()=>setFijando(true)}
+              title="Rubros con un Util% que es un ajuste de precio y no una utilidad: el precio queda, pasa a ser la base, y Util% queda en 0"
+              style={{background:"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Fijar precios</button>}
             {puedeEditar&&<button onClick={()=>setPasarABase(true)} disabled={items.length===0}
               title={presupuestoActivo?.en_base_at?`Pasado a la base el ${new Date(presupuestoActivo.en_base_at).toLocaleDateString("es-EC")}`:"Cuando lo des por bueno: sus precios entran a la base de rubros"}
               style={{background:"#fff",border:"1.5px solid var(--border)",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>
@@ -1757,6 +2460,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       </div>
 
       {showAdminBD&&puedeBD&&<AdminBD onVolver={()=>setShowAdminBD(false)} currentUser={currentUser}/>}
+      {fijando&&presupuestoActivo&&<FijarPrecios items={items} capitulos={capitulosActivos} onCerrar={()=>setFijando(false)} onFijar={fijarPrecios}/>}
       {pasarABase&&presupuestoActivo&&<PasarABase presupuesto={presupuestoActivo} items={items} onCerrar={()=>setPasarABase(false)}
         onHecho={t=>{setPresupuestoActivo(p=>({...p,en_base_at:t}));setPresupuestos(ps=>ps.map(p=>p.id===presupuestoActivo.id?{...p,en_base_at:t}:p));}}/>}
       {eligiendoPrecio&&<PreciosDeRubro item={items.find(i=>i.id===eligiendoPrecio.id)||eligiendoPrecio} base={baseRubros}
@@ -1775,8 +2479,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       )}
       {!showAdminBD&&!(comparando&&presupuestoActivo)&&<>
       {/* COTIZACIÓN LEÍDA */}
-      {uploadingCotizacion&&<div style={{background:"var(--brand-soft)",border:"1.5px solid var(--border)",borderRadius:10,padding:12,marginBottom:12,fontSize:13,color:"var(--brand)"}}>🤖 NOVA leyendo cotización...</div>}
+      {uploadingCotizacion&&<div style={{background:"var(--brand-soft)",border:"1.5px solid var(--border)",borderRadius:10,padding:12,marginBottom:12,fontSize:13,color:"var(--brand)"}}>🤖 NOVA leyendo cotización...{pasoCotizacion&&<div className="paso-de-la-cotizacion" style={{marginTop:4,fontSize:12}}>{pasoCotizacion}</div>}</div>}
       {cotizacionResult?.error&&<div style={{background:"var(--danger-soft)",border:"1.5px solid var(--danger-border)",borderRadius:10,padding:12,marginBottom:12,fontSize:12,color:"var(--danger)"}}>{cotizacionResult.error} <button onClick={()=>setCotizacionResult(null)} style={{background:"none",border:"none",color:"var(--danger)",cursor:"pointer",fontSize:14,marginLeft:8}}>×</button></div>}
+      {cotizacionResult&&!cotizacionResult.error&&cotizacionResult.aviso&&<div className="cotizacion-incompleta" style={{background:"var(--danger-soft)",border:"1.5px solid var(--danger-border)",borderRadius:10,padding:12,marginBottom:12,fontSize:13,fontWeight:600,color:"var(--danger)"}}>{cotizacionResult.aviso}</div>}
+      {cotizacionResult&&!cotizacionResult.error&&cotizacionResult.noEntro&&<div className="cotizacion-no-entro" style={{background:"var(--danger-soft)",border:"1.5px solid var(--danger-border)",borderRadius:10,padding:12,marginBottom:12,fontSize:13,fontWeight:600,color:"var(--danger)"}}>{cotizacionResult.noEntro}</div>}
       {cotizacionResult&&!cotizacionResult.error&&(
         <CotizacionPanel
           result={cotizacionResult}
@@ -1985,7 +2691,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               archivos, y nadie puede ver el total de la obra sin sumar a
               mano—. Acá el presupuesto es uno y se lee de las dos maneras. */}
           {modoDetalle==="etapas"&&(
-            <PanelEtapas items={items} capitulos={capitulosActivos} soloLectura={bloqueado}
+            <PanelEtapas items={itemsQueSuman} capitulos={capitulosActivos.filter(c=>!esOpcional(c))} soloLectura={bloqueado} iva={ivaRubros}
               onEtapaEnLote={(ids,etapa)=>bloqueado?alert(motivoBloqueo):etapaEnLote(ids,etapa)}/>
           )}
 
@@ -2058,9 +2764,18 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   después de todos los capítulos, y en uno de diecinueve hay que
                   bajar media pantalla para encontrarlo. */}
               {!soloEsteP&&(
-                <button onClick={()=>{setShowAddCap(true);fetchCapitulosDB();setTimeout(()=>document.getElementById("agregar-capitulo")?.scrollIntoView({behavior:"smooth",block:"center"}),60);}}
+                <button onClick={()=>abrirAgregarCapitulo()}
                   style={{background:"var(--brand-soft)",border:"1px solid var(--border)",borderRadius:8,padding:"7px 12px",fontSize:12,fontWeight:600,color:"var(--brand)",cursor:"pointer",fontFamily:"var(--font)",whiteSpace:"nowrap"}}>
                   + Capítulo
+                </button>
+              )}
+              {/* Un título general nuevo. Nace con su primer capítulo: un título
+                  existe mientras tenga alguno. */}
+              {!soloEsteP&&(
+                <button className="agregar-titulo" onClick={()=>abrirAgregarCapitulo(TITULO_NUEVO)}
+                  title="Crear un título general nuevo, con su primer capítulo"
+                  style={{background:"#fff",border:"1px solid var(--border)",borderRadius:8,padding:"7px 12px",fontSize:12,fontWeight:600,color:"var(--brand)",cursor:"pointer",fontFamily:"var(--font)",whiteSpace:"nowrap"}}>
+                  + Título
                 </button>
               )}
             </div>
@@ -2128,10 +2843,10 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               </button>
             </div>
           )}
-          {capitulosActivos.length>1&&!buscaArmar&&(
-            <ResumenCapitulos capitulos={capitulosActivos} items={items}
-              editable={puedeEditar&&!bloqueado} onUbicar={ubicarCapitulo} onReordenar={reordenarCapitulos}
-              onSoltarCapitulo={(p,despuesDe)=>traerCapitulo(p.nombre,p.rubros,despuesDe)}/>
+          {capitulosActivos.filter(c=>!esOpcional(c)).length>1&&!buscaArmar&&(
+            <ResumenCapitulos capitulos={capitulosActivos.filter(c=>!esOpcional(c))} items={itemsQueSuman} iva={ivaRubros}
+              editable={puedeEditar&&!bloqueado} onUbicar={ubicarCapitulo} onReordenar={ns=>reordenarCapitulos([...ns,...capitulosActivos.filter(esOpcional).map(c=>c.nombre)])}
+              onSoltarCapitulo={(p,despuesDe)=>traerCapitulo(p.nombre,p.rubros,despuesDe)} onPasarATitulo={pasarCapitulosATitulo}/>
           )}
 
           {/* LOS MARCADOS, SIEMPRE A LA VISTA. En un presupuesto de ciento
@@ -2140,23 +2855,44 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               Acá se elige el capítulo de una lista y se sigue marcando donde
               uno está. */}
           {moviendo.length>0&&(()=>{
-            const destino=capitulosActivos.some(c=>c.nombre===destinoDeMarcados)?destinoDeMarcados:"";
+            // El destino puede ser un capítulo o uno de sus subcapítulos.
+            const destinos=capitulosActivos.map(c=>({cap:c,subs:partesDelCapitulo(c.orden,c,items.filter(i=>i.capitulo===c.nombre)).subcapitulos}));
+            const [capDestino,subDestino=""]=String(destinoDeMarcados).split(SEP_DESTINO);
+            const destino=destinos.some(d=>d.cap.nombre===capDestino&&(!subDestino||d.subs.some(s=>s.nombre===subDestino)))?destinoDeMarcados:"";
             return(
               <div className="barra-de-marcados" style={{position:"fixed",left:0,right:0,zIndex:240,display:"flex",justifyContent:"center",padding:"0 12px",pointerEvents:"none"}}>
                 <div role="status" style={{pointerEvents:"auto",display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",justifyContent:"center",maxWidth:"100%",
                   background:"#fff",border:"1.5px solid var(--brand)",borderRadius:12,padding:"9px 12px",boxShadow:"0 10px 30px rgba(15,23,42,.22)",fontSize:12.5,color:"var(--ink)"}}>
                   <strong>{moviendo.length===1?"1 rubro marcado":`${moviendo.length} rubros marcados`}</strong>
-                  <span style={{color:"var(--ink-soft)"}}>Llevar a</span>
+                  {/* QUÉ SE HACE CON ELLOS: moverlos o duplicarlos. Va acá, al
+                      pie, que es lo único que está siempre a la vista. */}
+                  <span className="mover-o-duplicar" role="group" aria-label="Qué hacer con los rubros marcados"
+                    style={{display:"inline-flex",border:"1.5px solid var(--brand)",borderRadius:8,overflow:"hidden"}}>
+                    {[[false,"Mover","modo-mover"],[true,"Duplicar","modo-duplicar"]].map(([vale,dice,clase])=>(
+                      <button key={clase} className={clase} aria-pressed={copiando===vale} onClick={()=>setCopiando(vale)}
+                        style={{background:copiando===vale?"var(--brand)":"#fff",color:copiando===vale?"#fff":"var(--brand)",border:"none",
+                          padding:"6px 12px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"var(--font)"}}>
+                        {dice}
+                      </button>
+                    ))}
+                  </span>
+                  <span style={{color:"var(--ink-soft)"}}>{copiando?"Copiar a":"Llevar a"}</span>
                   <select className="destino-de-marcados" value={destino} onChange={e=>setDestinoDeMarcados(e.target.value)}
                     style={{...iS,width:"auto",maxWidth:"min(320px, 70vw)",padding:"6px 9px",fontSize:12.5}}>
                     <option value="">Elegí el capítulo…</option>
-                    {capitulosActivos.map(c=><option key={c.nombre} value={c.nombre}>{c.orden}. {c.nombre}</option>)}
+                    {destinos.map(({cap:c,subs})=>(
+                      <Fragment key={c.nombre}>
+                        <option value={c.nombre}>{c.orden}. {c.nombre}</option>
+                        {subs.map(s=><option key={s.nombre} value={c.nombre+SEP_DESTINO+s.nombre}>{"   "}{s.numero} {s.nombre}</option>)}
+                      </Fragment>
+                    ))}
                   </select>
                   <button className="llevar-marcados" disabled={!destino}
-                    onClick={async()=>{ const ms=moviendo; setMoviendo([]); setDestinoDeMarcados(""); await llevarRubrosAlCapitulo(ms,destino); }}
+                    onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]); setDestinoDeMarcados("");
+                      if(copia) await duplicarRubros(ms,{capitulo:capDestino,sub:subDestino}); else await llevarRubrosAlCapitulo(ms,capDestino,subDestino); }}
                     style={{background:destino?"var(--brand)":"var(--neutral-soft)",border:"none",borderRadius:8,padding:"7px 14px",
                       color:destino?"#fff":"var(--muted)",fontSize:12.5,fontWeight:700,cursor:destino?"pointer":"default",fontFamily:"var(--font)"}}>
-                    Mover
+                    {copiando?"Duplicar ahí":"Mover ahí"}
                   </button>
                   <button onClick={()=>setMoviendo([])} style={{background:"none",border:"none",color:"var(--muted)",cursor:"pointer",fontFamily:"inherit",fontSize:12}}>cancelar</button>
                 </div>
@@ -2165,32 +2901,75 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           })()}
           {avisoAbajo}
 
-          {capitulosActivos.map((cap,capIdx)=>{
+          {capitulosActivos.filter(c=>!esOpcional(c)).map(dibujarCapitulo=cap=>{
+            // LOS OPCIONALES SE DIBUJAN APARTE, debajo del total, con esta misma función:
+            // cada grupo con sus bandas, sus topes y su IVA por rubro.
+            const delGrupo = capitulosActivos.filter(c=>esOpcional(c)===esOpcional(cap)), capIdx = delGrupo.indexOf(cap);
+            const ivaRubros = ivaDelGrupo(esOpcional(cap));
             // LA HOJA DEL EXCEL, como una sección del presupuesto: su banda va
             // antes de su primer capítulo, con lo que suma y para moverla entera.
-            const hojasEd = porBloques(capitulosActivos.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) })));
-            const abreHoja = hojasEd && !buscaArmar && (capIdx===0 || bloqueDe(capitulosActivos[capIdx-1].nombre)!==bloqueDe(cap.nombre));
-            const hojaAca = abreHoja ? hojasEd.find(h=>h.nombre===(bloqueDe(cap.nombre)||"Otros")) : null;
-            const ordenHojas = abreHoja ? hojasEnOrden(capitulosActivos.map(c=>c.nombre)) : [];
+            const capsEd = delGrupo.map(c=>({ nombre:c.nombre, subtotal: items.filter(i=>i.capitulo===c.nombre).reduce((s,i)=>s+(Number(i.total)||0),0) }));
+            const hojasEd = porBloques(capsEd);
+            const abreHoja = hojasEd && !buscaArmar && (capIdx===0 || bloqueDe(delGrupo[capIdx-1].nombre)!==bloqueDe(cap.nombre));
+            // La banda dice lo que suman los capítulos que tiene debajo: su tramo (estructura.js).
+            const hojaAca = abreHoja ? tramoDe(capsEd, capIdx) : null;
+            const ordenHojas = abreHoja ? hojasEnOrden(delGrupo.map(c=>c.nombre)) : [];
             const jHoja = ordenHojas.indexOf(bloqueDe(cap.nombre));
+            // Con títulos, un capítulo sube y baja dentro del suyo: el tope es
+            // el borde de su título, no el de la lista. A otro título se lo
+            // pasa desde el resumen, con «Pasar al título…».
+            const topeArriba = capIdx===0 || (!!hojasEd && bloqueDe(delGrupo[capIdx-1].nombre)!==bloqueDe(cap.nombre));
+            const topeAbajo = capIdx===delGrupo.length-1 || (!!hojasEd && bloqueDe(delGrupo[capIdx+1].nombre)!==bloqueDe(cap.nombre));
             const banda = abreHoja && hojaAca && (
               <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",margin:capIdx===0?"0 0 8px":"18px 0 8px",padding:"10px 14px",
                 background:"var(--brand)",color:"#fff",borderRadius:10}}>
                 {puedeEditar&&!bloqueado&&(
                   <span style={{display:"flex",flexDirection:"column",gap:1}}>
-                    <button disabled={jHoja<=0} onClick={()=>reordenarCapitulos(moverHoja(capitulosActivos.map(c=>c.nombre),bloqueDe(cap.nombre),-1))} title="Subir la hoja entera"
+                    <button disabled={jHoja<=0} onClick={()=>reordenarCapitulos(moverHoja(capitulosActivos.map(c=>c.nombre),bloqueDe(cap.nombre),-1))} title="Subir el título entero"
                       style={{background:"none",border:"none",padding:0,lineHeight:1,fontSize:10,color:jHoja<=0?"rgba(255,255,255,.35)":"#fff",cursor:jHoja<=0?"default":"pointer"}}>▲</button>
-                    <button disabled={jHoja>=ordenHojas.length-1} onClick={()=>reordenarCapitulos(moverHoja(capitulosActivos.map(c=>c.nombre),bloqueDe(cap.nombre),1))} title="Bajar la hoja entera"
+                    <button disabled={jHoja>=ordenHojas.length-1} onClick={()=>reordenarCapitulos(moverHoja(capitulosActivos.map(c=>c.nombre),bloqueDe(cap.nombre),1))} title="Bajar el título entero"
                       style={{background:"none",border:"none",padding:0,lineHeight:1,fontSize:10,color:jHoja>=ordenHojas.length-1?"rgba(255,255,255,.35)":"#fff",cursor:jHoja>=ordenHojas.length-1?"default":"pointer"}}>▼</button>
                   </span>
                 )}
-                <span style={{fontSize:14,fontWeight:800,letterSpacing:.4,flex:1,minWidth:0}}>{hojaAca.nombre}</span>
+                {/* EL TÍTULO GENERAL se cambia acá mismo (presupuestos/titulos.js).
+                    Los capítulos sin título se ven como «Otros»: escribirles
+                    uno se lo pone a todos los de esta banda. */}
+                {puedeEditar&&!bloqueado?(
+                  <input className="titulo-general" key={bloqueDe(cap.nombre)} defaultValue={bloqueDe(cap.nombre)}
+                    placeholder="Otros (sin título): escribí uno"
+                    aria-label={bloqueDe(cap.nombre)?"Nombre del título general":"Título para los capítulos que no tienen"}
+                    title={bloqueDe(cap.nombre)?"Cambiarle el nombre a este título general":"Estos capítulos no tienen título: escribí uno y queda para todos"}
+                    onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){e.currentTarget.value=bloqueDe(cap.nombre);e.currentTarget.blur();}}}
+                    onBlur={async e=>{
+                      const campo=e.currentTarget, antes=bloqueDe(cap.nombre), v=campo.value.trim();
+                      // Vacío no lo quita: para eso está «Quitar título».
+                      if(!v||v===antes){campo.value=antes;return;}
+                      if(!(await renombrarTitulo(hojaAca.capitulos,v,`titulo:${cap.nombre}`))) campo.value=antes;
+                    }}
+                    style={{flex:"1 1 180px",minWidth:0,background:"transparent",border:"none",borderBottom:"1.5px dashed rgba(255,255,255,.45)",outline:"none",color:"#fff",fontSize:14,fontWeight:800,letterSpacing:.4,fontFamily:"var(--font)",padding:"1px 0"}}/>
+                ):(
+                  <span style={{fontSize:14,fontWeight:800,letterSpacing:.4,flex:1,minWidth:0}}>{hojaAca.nombre}</span>
+                )}
+                {puedeEditar&&!bloqueado&&(
+                  <button className="capitulo-en-titulo" onClick={()=>abrirAgregarCapitulo(bloqueDe(cap.nombre))}
+                    title={bloqueDe(cap.nombre)?`Agregar un capítulo a «${bloqueDe(cap.nombre)}»`:"Agregar un capítulo sin título"}
+                    style={{background:"rgba(255,255,255,.14)",border:"1px solid rgba(255,255,255,.45)",borderRadius:6,padding:"3px 9px",color:"#fff",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"var(--font)",whiteSpace:"nowrap"}}>+ Capítulo</button>
+                )}
+                {puedeEditar&&!bloqueado&&bloqueDe(cap.nombre)&&(
+                  <button className="quitar-titulo" onClick={()=>renombrarTitulo(hojaAca.capitulos,"",`titulo:${cap.nombre}`)}
+                    title="Quitar este título: sus capítulos quedan, sin título"
+                    style={{background:"none",border:"1px solid rgba(255,255,255,.3)",borderRadius:6,padding:"3px 9px",color:"rgba(255,255,255,.85)",fontSize:11.5,cursor:"pointer",fontFamily:"var(--font)",whiteSpace:"nowrap"}}>Quitar título</button>
+                )}
+                {cartelDeTitulo(`titulo:${cap.nombre}`)}
                 <span style={{fontSize:11.5,opacity:.8}}>{hojaAca.capitulos.length} capítulos</span>
-                <span style={{fontSize:14,fontWeight:700}}>${fmt(hojaAca.subtotal)}</span>
+                <span className="hoja-total" style={{fontSize:14,fontWeight:700}}>${fmt(ivaRubros?ivaRubros.suma(items.filter(i=>hojaAca.capitulos.includes(i.capitulo))).conIva:hojaAca.subtotal)}{ivaRubros&&<span style={{fontSize:10.5,fontWeight:400,opacity:.8}}> con IVA</span>}</span>
               </div>
             );
-            // Lo pedido primero y los extras al final, como sale impreso.
-            const todosDelCap=items.filter(i=>i.capitulo===cap.nombre).sort((a,b)=>(!!a.extra-!!b.extra)||(a.orden-b.orden));
+            // Lo pedido primero y los extras al final, como sale impreso. Con
+            // subcapítulos: los rubros sueltos, cada subcapítulo con los suyos,
+            // y los extras (la cuenta está en presupuestos/subcapitulos.js).
+            const partes=partesDelCapitulo(cap.orden,cap,items.filter(i=>i.capitulo===cap.nombre));
+            const todosDelCap=partes.enOrden;
             const capExtras=todosDelCap.filter(i=>i.extra).reduce((s,i)=>s+(Number(i.total)||0),0);
             const hayExtras=todosDelCap.some(i=>i.extra);
             const capTotal=todosDelCap.reduce((s,i)=>s+(Number(i.total)||0),0);
@@ -2198,9 +2977,14 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             const capEnCero=cuantosEnCero(todosDelCap);
             // Buscando se ven solo los que calzan, pero el número y las flechas
             // siguen siendo los de su sitio real en el capítulo.
-            const posEnCap=new Map(todosDelCap.map((i,k)=>[i.id,k]));
             const capItems=buscaArmar?todosDelCap.filter(i=>coincideBusqueda(i)):todosDelCap;
             if(buscaArmar&&capItems.length===0) return null;
+            // Las filas que se ven: los rubros y el título de cada subcapítulo.
+            // Buscando, un subcapítulo sale solo si tiene algún rubro a la vista.
+            const aLaVista=new Set(capItems.map(i=>i.id));
+            const filasDelCap=partes.filas.filter(f=>f.tipo==="rubro"?aLaVista.has(f.item.id)
+              :f.tipo==="sub"&&(!buscaArmar||capItems.some(i=>!i.extra&&subDe(i)===f.nombre)));
+            const primerExtra=filasDelCap.find(f=>f.tipo==="rubro"&&f.extra)?.item.id;
             return(
               <Fragment key={cap.nombre}>
               {banda}
@@ -2225,33 +3009,34 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   <div style={{display:"flex",alignItems:"center",gap:8,flex:"1 1 320px",minWidth:0}}>
                     {/* Orden buttons */}
                     <div style={{display:"flex",flexDirection:"column",gap:1}}>
-                      <button onClick={()=>moverCapitulo(cap.nombre,-1)} disabled={capIdx===0}
-                        style={{background:"none",border:"none",color:capIdx===0?"var(--border)":"var(--muted)",cursor:capIdx===0?"default":"pointer",fontSize:10,padding:"0 2px",lineHeight:1}}>▲</button>
-                      <button onClick={()=>moverCapitulo(cap.nombre,1)} disabled={capIdx===capitulosActivos.length-1}
-                        style={{background:"none",border:"none",color:capIdx===capitulosActivos.length-1?"var(--border)":"var(--muted)",cursor:capIdx===capitulosActivos.length-1?"default":"pointer",fontSize:10,padding:"0 2px",lineHeight:1}}>▼</button>
+                      <button onClick={()=>moverCapitulo(cap.nombre,-1)} disabled={topeArriba}
+                        style={{background:"none",border:"none",color:topeArriba?"var(--border)":"var(--muted)",cursor:topeArriba?"default":"pointer",fontSize:10,padding:"0 2px",lineHeight:1}}>▲</button>
+                      <button onClick={()=>moverCapitulo(cap.nombre,1)} disabled={topeAbajo}
+                        style={{background:"none",border:"none",color:topeAbajo?"var(--border)":"var(--muted)",cursor:topeAbajo?"default":"pointer",fontSize:10,padding:"0 2px",lineHeight:1}}>▼</button>
                     </div>
                     <span style={{fontSize:12,fontWeight:700,color:"var(--brand)",marginRight:2}}>{cap.orden}.</span>
+                    {buscaArmar&&bloqueDe(cap.nombre)&&(
+                      <span className="titulo-del-capitulo" style={{fontSize:11.5,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:"40%"}}>{bloqueDe(cap.nombre)} ·</span>
+                    )}
                     <input
-                      defaultValue={cap.nombre}
+                      // Su nombre solo: el título ya está en la banda de arriba, y se
+                      // le conserva al cambiarlo (presupuestos/titulos.js).
+                      defaultValue={sinTitulo(cap.nombre)}
+                      onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();if(e.key==="Escape"){e.currentTarget.value=sinTitulo(cap.nombre);e.currentTarget.blur();}}}
                       onBlur={async e=>{
-                        const nuevoNombre=e.target.value.trim();
-                        if(!nuevoNombre||nuevoNombre===cap.nombre) return;
-                        // Update items with old capitulo name
-                        await supabase.from("presupuesto_items").update({capitulo:nuevoNombre}).eq("presupuesto_id",presupuestoActivo.id).eq("capitulo",cap.nombre);
-                        const renombrada = capitulosActivos.map(c=>c.nombre===cap.nombre?{...c,nombre:nuevoNombre}:c);
-                        setCapitulosActivos(renombrada);
-                        setItems(prev=>prev.map(i=>i.capitulo===cap.nombre?{...i,capitulo:nuevoNombre}:i));
-                        // Y en la lista guardada. Sin esto quedaba con el
-                        // nombre viejo: al volver a abrir, el capítulo
-                        // renombrado no se reconocía, aparecía al final como
-                        // si fuera nuevo, y el nombre viejo seguía ahí como un
-                        // capítulo fantasma sin rubros.
-                        await guardarCapitulos(renombrada);
+                        const campo=e.currentTarget, antes=sinTitulo(cap.nombre), v=campo.value.trim();
+                        if(!v||v===antes){campo.value=antes;return;}
+                        // Cambia el nombre en sus rubros, en la lista guardada —si
+                        // no, al volver a abrir el capítulo aparecía al final como
+                        // nuevo y el nombre viejo seguía ahí, vacío— y en el
+                        // cronograma. Uno repetido no entra: se dice abajo.
+                        if(!(await renombrarCapitulo(cap.nombre,v))) campo.value=antes;
                       }}
                       title={cap.nombre}
                       style={{fontSize:13,fontWeight:700,color:"var(--brand)",background:"transparent",border:"none",borderBottom:"1.5px dashed var(--border)",outline:"none",flex:1,minWidth:0,width:"100%",fontFamily:"var(--font)"}}
                     />
                   </div>
+                  {cartelDeTitulo(`capitulo:${cap.nombre}`)}
                   <div style={{display:"flex",alignItems:"center",gap:8,flexShrink:0,marginLeft:"auto"}}>
                     {capEnCero>0&&(
                       <span className="capitulo-con-ceros" title={`${capEnCero} ${capEnCero===1?"rubro":"rubros"} con la cantidad o el precio en 0`}
@@ -2259,9 +3044,24 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                         <span style={{width:7,height:7,borderRadius:"50%",background:"var(--danger)"}}/>{capEnCero} {capEnCero===1?"rubro":"rubros"} en 0
                       </span>
                     )}
-                    {capTotal>0&&<span style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(capTotal)}</span>}
+                    {/* OPCIONAL: va debajo del total y no suma. Acá se lo incluye, o se pasa a opcional uno que suma. */}
+                    {esOpcional(cap)&&<span className="capitulo-opcional" style={{fontSize:10.5,fontWeight:700,letterSpacing:.3,color:"var(--warning)",background:"var(--warning-soft)",border:"1px solid var(--warning-border)",borderRadius:10,padding:"1px 8px",whiteSpace:"nowrap"}}>OPCIONAL · no suma</span>}
+                    {puedeEditar&&!bloqueado&&!buscaArmar&&(
+                      <button className={esOpcional(cap)?"incluir-en-el-presupuesto":"pasar-a-opcionales"} onClick={()=>ponerOpcional(cap.nombre,!esOpcional(cap))}
+                        title={esOpcional(cap)?"Sube al presupuesto y empieza a sumar en el total":"Va debajo del total, como extra opcional: deja de sumar"}
+                        style={{background:"none",border:"none",padding:0,cursor:"pointer",fontFamily:"var(--font)",fontSize:11,color:"var(--brand)",textDecoration:"underline",whiteSpace:"nowrap"}}>
+                        {esOpcional(cap)?"incluir en el presupuesto":"pasar a opcionales"}
+                      </button>
+                    )}
+                    {/* CON EL IVA EN CADA RUBRO, EL TOTAL DEL CAPÍTULO ES CON IVA (Hernán,
+                        7/12/2026: «los valores totales y de resumen deben tener IVA»). */}
+                    {capTotal>0&&!ivaRubros&&<span style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(capTotal)}</span>}
+                    {ivaRubros&&capTotal>0&&(
+                      <span className="capitulo-con-iva" title="Lo que suma el capítulo, con el IVA de sus rubros"
+                        style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",whiteSpace:"nowrap"}}>${fmt(ivaRubros.suma(todosDelCap).conIva)}<span style={{fontSize:10.5,fontWeight:400,color:"var(--muted)"}}> con IVA</span></span>
+                    )}
                     {/* Cuánto pesa el capítulo en el costo directo (sin honorarios ni IVA). */}
-                    {capTotal>0&&costoDirecto>0&&(
+                    {capTotal>0&&costoDirecto>0&&!esOpcional(cap)&&(
                       <span title="Peso del capítulo en el costo directo, sin honorarios ni IVA"
                         style={{fontSize:11,fontWeight:700,color:"var(--ink)",background:"#fff",border:"1px solid var(--border)",borderRadius:10,padding:"1px 7px",whiteSpace:"nowrap"}}>
                         {(capTotal/costoDirecto*100).toLocaleString("es-EC",{maximumFractionDigits:1})} %
@@ -2283,21 +3083,31 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                         <button className="marcar-capitulo" onClick={()=>marcarVarios(capItems,!todos)}
                           title={todos?"Sacar de la selección los rubros de este capítulo":"Marcar todos los rubros de este capítulo, para moverlos juntos"}
                           style={{background:todos?"var(--brand)":"#fff",border:"1px solid var(--brand)",borderRadius:6,padding:"2px 8px",color:todos?"#fff":"var(--brand)",fontSize:11,cursor:"pointer",fontWeight:600,fontFamily:"inherit"}}>
-                          {todos?"⇕ Desmarcar":"⇕ Marcar todos"}
+                          <span aria-hidden="true" style={{display:"inline-block",width:9,height:9,boxSizing:"border-box",borderRadius:2,marginRight:5,verticalAlign:"-1px",
+                            border:`1.5px solid ${todos?"#fff":"var(--brand)"}`,background:todos?"#fff":"transparent"}}/>
+                          {todos?"Desmarcar":"Marcar todos"}
                         </button>
                       );
                     })()}
                     {/* LOS MARCADOS, A ESTE CAPÍTULO. Está en la cabeza y no en
                         una fila, así que sirve también en un capítulo vacío. */}
                     {moviendo.length>0&&(
-                      <button className="mover-aca" onClick={async()=>{ const ms=moviendo; setMoviendo([]); await llevarRubrosAlCapitulo(ms,cap.nombre); }}
-                        title={moviendo.length===1?"Poner el rubro marcado al final de este capítulo":`Poner los ${moviendo.length} rubros marcados al final de este capítulo`}
+                      <button className="mover-aca" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
+                          if(copia) await duplicarRubros(ms,{capitulo:cap.nombre}); else await llevarRubrosAlCapitulo(ms,cap.nombre); }}
+                        title={copiando
+                          ? (moviendo.length===1?"Poner una copia del rubro marcado al final de este capítulo":`Poner una copia de los ${moviendo.length} rubros marcados al final de este capítulo`)
+                          : (moviendo.length===1?"Poner el rubro marcado al final de este capítulo":`Poner los ${moviendo.length} rubros marcados al final de este capítulo`)}
                         style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:700,fontFamily:"inherit"}}>
-                        ⇣ Mover acá ({moviendo.length})
+                        {copiando?`Duplicar acá (${moviendo.length})`:`⇣ Mover acá (${moviendo.length})`}
                       </button>
                     )}
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"bd"});setBusquedaRubro("");cargarBase();fetchCapitulosDB();}} style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:500}}>+ BD</button>
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"manual"});setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});}} style={{background:"var(--neutral-soft)",border:"1px solid var(--border)",borderRadius:6,padding:"3px 10px",color:"var(--ink-soft)",fontSize:11,cursor:"pointer"}}>+ Manual</button>
+                    {/* UN SUBCAPÍTULO NUEVO (Hernán, 2/12/2026). Abre un renglón
+                        acá abajo para escribirle el nombre; entra al final. */}
+                    <button className="agregar-subcapitulo" onClick={()=>setSubNuevo(p=>p?.cap===cap.nombre?null:{cap:cap.nombre,nombre:""})}
+                      title="Agregar un subcapítulo a este capítulo: sus rubros se numeran 1.1.1 y suman aparte"
+                      style={{background:"#fff",border:"1px solid var(--brand)",borderRadius:6,padding:"3px 10px",color:"var(--brand)",fontSize:11,cursor:"pointer",fontWeight:600,fontFamily:"inherit"}}>+ Subcapítulo</button>
                     <button className="borrar-capitulo" title={todosDelCap.length?"Borrar el capítulo con sus rubros (pide confirmación)":"Borrar el capítulo"}
                       onClick={()=>todosDelCap.length?setCapPorBorrar(p=>p===cap.nombre?null:cap.nombre):eliminarCapitulo(cap.nombre)}
                       style={{background:"none",border:"none",color:"var(--danger)",fontSize:14,cursor:"pointer",padding:"0 2px"}}>✕</button>
@@ -2313,7 +3123,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                       borderTop:"1px solid var(--danger-border)",borderBottom:"1px solid var(--danger-border)",fontSize:12.5,color:"var(--ink)"}}>
                     <span style={{flex:"1 1 280px",lineHeight:1.5}}>
                       ¿Borrar el capítulo <strong>{cap.nombre}</strong> con {todosDelCap.length===1?<strong>su rubro</strong>:<>sus <strong>{todosDelCap.length} rubros</strong></>}
-                      {capTotal>0&&<> (${fmt(capTotal)})</>}? No se puede deshacer.
+                      {capTotal>0&&<> (${fmt(ivaRubros?ivaRubros.suma(todosDelCap).conIva:capTotal)}{ivaRubros?" con IVA":""})</>}? No se puede deshacer.
                     </span>
                     <button className="si-borrar-capitulo" onClick={()=>borrarCapituloEntero(cap.nombre)}
                       style={{background:"var(--danger)",border:"none",borderRadius:8,padding:"7px 14px",color:"#fff",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"var(--font)"}}>
@@ -2325,7 +3135,22 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     </button>
                   </div>
                 )}
-                {capItems.length>0&&(
+                {subNuevo?.cap===cap.nombre&&(
+                  <div className="nombre-del-subcapitulo"
+                    style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"8px 14px",background:"var(--bg)",borderTop:"1px solid var(--border)",borderBottom:"1px solid var(--border)"}}>
+                    <span style={{fontSize:12,color:"var(--ink-soft)"}}>Subcapítulo nuevo:</span>
+                    <input autoFocus value={subNuevo.nombre} onChange={e=>setSubNuevo(p=>({...p,nombre:e.target.value}))}
+                      onKeyDown={e=>{ if(e.key==="Enter") agregarSubcapitulo(cap.nombre,subNuevo.nombre); if(e.key==="Escape") setSubNuevo(null); }}
+                      placeholder="Nombre del subcapítulo" style={{...iS,width:"auto",flex:"1 1 220px",padding:"6px 9px",fontSize:12.5}}/>
+                    <button className="si-agregar-subcapitulo" disabled={!subNuevo.nombre.trim()} onClick={()=>agregarSubcapitulo(cap.nombre,subNuevo.nombre)}
+                      style={{background:subNuevo.nombre.trim()?"var(--brand)":"var(--neutral-soft)",border:"none",borderRadius:8,padding:"7px 14px",
+                        color:subNuevo.nombre.trim()?"#fff":"var(--muted)",fontSize:12.5,fontWeight:700,cursor:subNuevo.nombre.trim()?"pointer":"default",fontFamily:"var(--font)"}}>
+                      Agregar
+                    </button>
+                    <button onClick={()=>setSubNuevo(null)} style={{background:"none",border:"none",color:"var(--muted)",cursor:"pointer",fontFamily:"inherit",fontSize:12}}>cancelar</button>
+                  </div>
+                )}
+                {filasDelCap.length>0&&(
                   <div className="pres-tabla">
                   {/* Qué está pasando, mientras pasa. Un modo invisible —en el
                       que los botones de las filas hacen otra cosa— se nota
@@ -2337,10 +3162,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     <div style={{fontSize:11.5,color:"var(--brand)",background:"var(--brand-soft)",borderRadius:7,
                       padding:"6px 10px",marginBottom:6,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                       <span>
-                        Moviendo <strong>{moviendo.length===1
+                        {copiando?"Duplicando":"Moviendo"} <strong>{moviendo.length===1
                           ? moviendo[0].descripcion?.slice(0,50)
-                          : `${moviendo.length} rubros`}</strong>. Tocá <strong>acá</strong> en la fila donde van, o{" "}
-                        <strong>Mover acá</strong> en el título del capítulo —puede ser otro, y puede estar vacío—.
+                          : `${moviendo.length} rubros`}</strong>. Tocá <strong>acá</strong> en la fila donde {copiando?(moviendo.length===1?"va la copia":"van las copias"):"van"}, o{" "}
+                        <strong>{copiando?"Duplicar acá":"Mover acá"}</strong> en el título del capítulo o de un subcapítulo —puede ser otro, y puede estar vacío—.
+                        {" "}Abajo, al pie, se elige si se mueven o se duplican.
                       </span>
                       <button onClick={()=>setMoviendo([])} style={{background:"none",border:"none",color:"var(--muted)",
                         cursor:"pointer",fontFamily:"inherit",fontSize:11}}>cancelar</button>
@@ -2349,7 +3175,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
 
                   {/* PONER LOS MARCADOS EN UNA ETAPA.
                       Aprovecha la misma selección que mover: se marcan los
-                      rubros con ⇕ y se les pone etapa de una. Etiquetarlos de a
+                      rubros con su casilla y se les pone etapa de una. Etiquetarlos de a
                       uno en un presupuesto de ciento sesenta renglones es lo
                       que hace que nadie use la función. */}
                   {moviendo.length > 0 && (
@@ -2395,25 +3221,83 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       tabla pide 1060 y en una pantalla angosta se desplaza, que es lo que
       hace cualquier planilla. */}
                   <div style={{overflowX:"auto"}}>
-                  <table style={{width:"100%",minWidth:1060,borderCollapse:"collapse",fontSize:12,tableLayout:"fixed"}}>
+                  <table style={{width:"100%",minWidth:ivaRubros?1274:1060,borderCollapse:"collapse",fontSize:12,tableLayout:"fixed"}}>
                     <colgroup>
                       {/* 70 no alcanzaba, y 112 tampoco: con un número de
                           cinco dígitos —11.15— y el "acá" visible el contenido
                           pide 109, y se montaba sobre la descripción. Medido
                           en el navegador con el peor caso, no estimado. */}
                       <col style={{width:134}}/><col/><col style={{width:64}}/><col style={{width:104}}/>
-                      <col style={{width:96}}/><col style={{width:70}}/><col style={{width:112}}/><col style={{width:118}}/><col style={{width:34}}/>
+                      <col style={{width:96}}/><col style={{width:70}}/><col style={{width:112}}/><col style={{width:118}}/>
+                      {/* El IVA en cada rubro: dos columnas más, al lado del total. */}
+                      {ivaRubros&&<><col style={{width:96}}/><col style={{width:118}}/></>}
+                      <col style={{width:74}}/>
                     </colgroup>
                     <thead><tr style={{background:"var(--bg)"}}>
-                      {[["N°","left"],["Descripción","left"],["Unidad","left"],["Cantidad","right"],["P.Base","right"],["Util%","right"],["P.Final","right"],["Total","right"],["",""]].map(([h,al])=>(
+                      {[["N°","left"],["Descripción","left"],["Unidad","left"],["Cantidad","right"],["P.Base","right"],["Util%","right"],["P.Final","right"],["Total","right"],
+                        ...(ivaRubros?[[`IVA ${ivaRubros.tasa.toLocaleString("es-EC",{maximumFractionDigits:2})} %`,"right"],["Total con IVA","right"]]:[]),["",""]].map(([h,al])=>(
                         <th key={h||"x"} style={{padding:"6px 8px",textAlign:al||"left",fontSize:10,color:"var(--ink-soft)",fontWeight:600,borderBottom:"1px solid var(--border)"}}>{h}</th>
                       ))}
                     </tr></thead>
                     <tbody>
-                      {capItems.map((item,k)=>{
-                      const itemIdx=posEnCap.get(item.id);
+                      {filasDelCap.map(f=>{
+                      // EL TÍTULO DE UN SUBCAPÍTULO (Hernán, 2/12/2026): su
+                      // número, su nombre —se cambia acá mismo—, lo que suma, y
+                      // desde dónde se le agregan rubros o se le traen los
+                      // marcados. Las flechas lo mueven con todos sus rubros.
+                      if(f.tipo==="sub") return(
+                        <tr key={`sub-${f.nombre}`} className="fila-subcapitulo" style={{background:"var(--bg)",borderTop:"1.5px solid var(--border)",borderBottom:"1px solid var(--border)"}}>
+                          <td style={{padding:"5px 6px",whiteSpace:"nowrap"}}>
+                            <div style={{display:"flex",alignItems:"center",gap:4}}>
+                              <div style={{display:"flex",flexDirection:"column",flexShrink:0}}>
+                                <button onClick={()=>moverSubcapitulo(cap.nombre,f.nombre,-1)} disabled={f.primero||!!buscaArmar} title="Subir el subcapítulo con sus rubros"
+                                  style={{background:"none",border:"none",padding:"0 2px",lineHeight:1,fontSize:9,cursor:f.primero?"default":"pointer",color:f.primero?"var(--border)":"var(--brand)"}}>▲</button>
+                                <button onClick={()=>moverSubcapitulo(cap.nombre,f.nombre,1)} disabled={f.ultimo||!!buscaArmar} title="Bajar el subcapítulo con sus rubros"
+                                  style={{background:"none",border:"none",padding:"0 2px",lineHeight:1,fontSize:9,cursor:f.ultimo?"default":"pointer",color:f.ultimo?"var(--border)":"var(--brand)"}}>▼</button>
+                              </div>
+                              <span className="numero-del-subcapitulo" style={{fontSize:12,fontWeight:700,color:"var(--brand)"}}>{f.numero}</span>
+                            </div>
+                          </td>
+                          <td colSpan={6} style={{padding:"4px 4px"}}>
+                            <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+                              <input key={f.nombre} defaultValue={f.nombre} title={f.nombre}
+                                onKeyDown={e=>{ if(e.key==="Enter") e.target.blur(); }}
+                                onBlur={async e=>{ const campo=e.target; if(campo.value.trim()===f.nombre) return; const ok=await renombrarSubcapitulo(cap.nombre,f.nombre,campo.value); if(!ok) campo.value=f.nombre; }}
+                                style={{flex:"1 1 200px",minWidth:0,fontSize:12.5,fontWeight:700,color:"var(--brand)",background:"transparent",border:"none",borderBottom:"1.5px dashed var(--border)",outline:"none",fontFamily:"var(--font)"}}/>
+                              {f.rubros===0&&<span style={{fontSize:11,color:"var(--muted)"}}>sin rubros</span>}
+                              {moviendo.length>0&&(
+                                <button className="mover-al-subcapitulo" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
+                                    if(copia) await duplicarRubros(ms,{capitulo:cap.nombre,sub:f.nombre}); else await llevarRubrosAlCapitulo(ms,cap.nombre,f.nombre); }}
+                                  title={copiando
+                                    ? (moviendo.length===1?"Poner una copia del rubro marcado al final de este subcapítulo":`Poner una copia de los ${moviendo.length} rubros marcados al final de este subcapítulo`)
+                                    : (moviendo.length===1?"Poner el rubro marcado al final de este subcapítulo":`Poner los ${moviendo.length} rubros marcados al final de este subcapítulo`)}
+                                  style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:700,fontFamily:"inherit"}}>
+                                  {copiando?`Duplicar acá (${moviendo.length})`:`⇣ Mover acá (${moviendo.length})`}
+                                </button>
+                              )}
+                              <button className="rubro-al-subcapitulo" onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"bd",subcapitulo:f.nombre});setBusquedaRubro("");cargarBase();fetchCapitulosDB();}}
+                                style={{background:"var(--brand)",border:"none",borderRadius:6,padding:"3px 10px",color:"#fff",fontSize:11,cursor:"pointer",fontWeight:500}}>+ BD</button>
+                              <button className="rubro-a-mano-al-subcapitulo" onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"manual",subcapitulo:f.nombre});setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});}}
+                                style={{background:"var(--neutral-soft)",border:"1px solid var(--border)",borderRadius:6,padding:"3px 10px",color:"var(--ink-soft)",fontSize:11,cursor:"pointer"}}>+ Manual</button>
+                            </div>
+                          </td>
+                          <td className="subtotal-del-subcapitulo" style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(f.subtotal)}`:"—"}</td>
+                          {/* Con el IVA en cada rubro, el subcapítulo dice también lo suyo. */}
+                          {ivaRubros&&(()=>{const x=ivaRubros.suma(todosDelCap.filter(i=>!i.extra&&subDe(i)===f.nombre));return(<>
+                            <td style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(x.iva)}`:"—"}</td>
+                            <td style={{padding:"5px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>{f.rubros>0?`$${fmt(x.conIva)}`:"—"}</td>
+                          </>);})()}
+                          <td style={{padding:"5px 4px",textAlign:"center"}}>
+                            {/* Saca el título, no los rubros: quedan sueltos en el capítulo. */}
+                            <button className="quitar-subcapitulo" onClick={()=>quitarSubcapitulo(cap.nombre,f.nombre)}
+                              title="Sacar el subcapítulo. Sus rubros no se borran: quedan sueltos en el capítulo."
+                              style={{background:"none",border:"none",color:"var(--muted)",cursor:"pointer",fontSize:14,padding:0}}>✕</button>
+                          </td>
+                        </tr>
+                      );
+                      const item=f.item;
                       // El subcapítulo de extras empieza en el primero que lo es.
-                      const abreExtras=item.extra&&!capItems[k-1]?.extra;
+                      const abreExtras=item.id===primerExtra;
                       const enCero=loQueEstaEnCero(item);
                       return(
                         <Fragment key={item.id}>
@@ -2421,40 +3305,61 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                           <tr style={{background:"var(--bg)",borderTop:"1.5px solid var(--border)"}}>
                             <td colSpan={7} style={{padding:"6px 8px",fontSize:11,fontWeight:700,color:"var(--brand)",letterSpacing:.3}}>EXTRAS <span style={{fontWeight:400,color:"var(--muted)",letterSpacing:0}}>· suman aparte de lo pedido</span></td>
                             <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(capExtras)}</td>
+                            {ivaRubros&&(()=>{const x=ivaRubros.suma(todosDelCap.filter(i=>i.extra));return(<>
+                              <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(x.iva)}</td>
+                              <td style={{padding:"6px 8px",fontSize:12,fontWeight:700,color:"var(--brand)",textAlign:"right",whiteSpace:"nowrap"}}>${fmt(x.conIva)}</td>
+                            </>);})()}
                             <td/>
                           </tr>
                         )}
-                        <tr style={{borderBottom:"1px solid var(--neutral-soft)",
-                          background: marcado(item.id) ? "var(--brand-soft)" : undefined}}>
-                          <td style={{padding:"5px 6px",color:"var(--muted)",fontSize:11,whiteSpace:"nowrap",fontWeight:500,overflow:"hidden"}}>
+                        <tr id={`rubro-${item.id}`} className={recien[item.id]?"rubro-recien":undefined} data-recien={recien[item.id]||undefined}
+                          style={{borderBottom:"1px solid var(--neutral-soft)",
+                          // Marcado para mover o duplicar, en verde; recién
+                          // agregado, movido o duplicado, en ámbar.
+                          background: marcado(item.id) ? "var(--brand-soft)" : recien[item.id] ? "var(--warning-soft)" : undefined}}>
+                          <td style={{padding:"5px 6px",color:"var(--muted)",fontSize:11,whiteSpace:"nowrap",fontWeight:500,overflow:"hidden",
+                            boxShadow:recien[item.id]?"inset 4px 0 0 var(--warning)":undefined}}>
                             <div style={{display:"flex",alignItems:"center",gap:3,minWidth:0}}>
                               <div style={{display:"flex",flexDirection:"column",flexShrink:0}}>
-                                <button onClick={()=>moverRubro(item,-1)} disabled={itemIdx===0} title="Subir uno"
-                                  style={{background:"none",border:"none",padding:"0 2px",lineHeight:1,fontSize:9,cursor:itemIdx===0?"default":"pointer",color:itemIdx===0?"var(--border)":"var(--muted)"}}>▲</button>
-                                <button onClick={()=>moverRubro(item,1)} disabled={itemIdx===todosDelCap.length-1} title="Bajar uno"
-                                  style={{background:"none",border:"none",padding:"0 2px",lineHeight:1,fontSize:9,cursor:itemIdx===todosDelCap.length-1?"default":"pointer",color:itemIdx===todosDelCap.length-1?"var(--border)":"var(--muted)"}}>▼</button>
+                                {/* Hasta el borde de su grupo: los sueltos, su subcapítulo o los extras. */}
+                                <button onClick={()=>moverRubro(item,-1)} disabled={f.primero} title="Subir uno"
+                                  style={{background:"none",border:"none",padding:"0 2px",lineHeight:1,fontSize:9,cursor:f.primero?"default":"pointer",color:f.primero?"var(--border)":"var(--muted)"}}>▲</button>
+                                <button onClick={()=>moverRubro(item,1)} disabled={f.ultimo} title="Bajar uno"
+                                  style={{background:"none",border:"none",padding:"0 2px",lineHeight:1,fontSize:9,cursor:f.ultimo?"default":"pointer",color:f.ultimo?"var(--border)":"var(--muted)"}}>▼</button>
                               </div>
                               {/* MARCAR Y SOLTAR, Y SE PUEDEN MARCAR VARIOS.
-                                  El ⇕ está SIEMPRE: antes, apenas se marcaba
-                                  uno, las demás filas cambiaban el ⇕ por "acá"
+                                  La casilla está SIEMPRE: antes, apenas se marcaba
+                                  uno, las demás filas la cambiaban por "acá"
                                   y ya no había cómo marcar un segundo. Por eso
                                   solo dejaba mover de a uno.
                                   Ahora marcar y soltar son dos cosas distintas
-                                  y conviven: el ⇕ suma o saca de la selección,
+                                  y conviven: la casilla suma o saca de la selección,
                                   y "acá" —que solo aparece mientras hay algo
                                   marcado— es el destino. */}
-                              <button onClick={()=>marcar(item)}
-                                title={marcado(item.id)?"Sacarlo de la selección":"Marcarlo para moverlo. Podés marcar varios, de cualquier capítulo."}
-                                style={{background:marcado(item.id)?"var(--brand)":"none",
-                                  // Gris de borde era casi invisible, y un
-                                  // control que no se ve es un control que no
-                                  // existe: parte de por qué parecía que solo
-                                  // se podía marcar uno.
-                                  color:marcado(item.id)?"#fff":"var(--muted)",border:"none",borderRadius:5,
-                                  padding:"1px 4px",fontSize:10,cursor:"pointer",fontFamily:"inherit",lineHeight:1.2,flexShrink:0}}>⇕</button>
-                              {moviendo.length > 0 && !marcado(item.id) && (
-                                <button onClick={async()=>{ const ms=moviendo; setMoviendo([]); await moverRubrosJuntoA(ms,item); }}
-                                  title={moviendo.length===1
+                              {/* UN CUADRADO, COMO UNA CASILLA (Hernán,
+                                  2/12/2026: «que sea de un cuadrado tipo
+                                  checkbox sin check»). Vacío, sin marcar;
+                                  lleno, marcado. Sin el ✓ adentro: al lado
+                                  está el ✓ de «listo», y dos se confunden. */}
+                              <button className="marcar-rubro" onClick={()=>marcar(item)} aria-pressed={marcado(item.id)}
+                                aria-label={marcado(item.id)?"Sacarlo de la selección":"Marcar el rubro"}
+                                title={marcado(item.id)?"Sacarlo de la selección":"Marcarlo para moverlo o duplicarlo. Podés marcar varios, de cualquier capítulo."}
+                                // El cuadrado mide 15. Alrededor lleva 3 más
+                                // que no se ven y también se tocan: con el
+                                // dedo, en el iPad, uno de 15 solo se erra.
+                                style={{background:"none",border:"none",padding:3,margin:-3,flexShrink:0,cursor:"pointer",display:"inline-flex",lineHeight:0}}>
+                                <span aria-hidden="true" style={{display:"block",width:15,height:15,boxSizing:"border-box",borderRadius:3,
+                                  border:`1.5px solid ${marcado(item.id)?"var(--brand)":"var(--ink-soft)"}`,
+                                  background:marcado(item.id)?"var(--brand)":"#fff"}}/>
+                              </button>
+                              {/* Al duplicar, «acá» está también en las filas
+                                  marcadas: la copia puede ir junto a su original. */}
+                              {moviendo.length > 0 && (copiando || !marcado(item.id)) && (
+                                <button className="soltar-aca" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
+                                    if(copia) await duplicarRubros(ms,{encimaDe:item}); else await moverRubrosJuntoA(ms,item); }}
+                                  title={copiando
+                                    ? (moviendo.length===1 ? `Poner una copia de «${moviendo[0].descripcion?.slice(0,40)}» acá` : `Poner una copia de los ${moviendo.length} marcados acá`)
+                                    : moviendo.length===1
                                     ? `Poner «${moviendo[0].descripcion?.slice(0,40)}» acá`
                                     : `Poner los ${moviendo.length} marcados acá`}
                                   style={{background:"var(--brand)",color:"#fff",border:"none",borderRadius:5,
@@ -2462,7 +3367,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                   acá
                                 </button>
                               )}
-                              <span style={{flexShrink:0}}>{cap.orden}.{itemIdx+1}</span>
+                              <span className="numero-del-rubro" style={{flexShrink:0}}>{f.numero}</span>
                               {/* LISTO O NO, CON UNA MARCA QUE SE LEE.
                                   Era una casilla del navegador: vacía no dice
                                   "falta", dice nada —y en una lista de cuarenta
@@ -2503,6 +3408,17 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                     color:colorDeEtapa(item.etapa).texto,background:colorDeEtapa(item.etapa).fondo,
                                     border:item.etapa?"none":"1px dashed var(--border)"}}>
                                   {etiquetaDeEtapa(item.etapa)||"sin"}
+                                </span>
+                              )}
+                              {/* RECIÉN LLEGADO: nuevo, movido o copia. La
+                                  marca se va con el siguiente toque en
+                                  cualquier lado de la pantalla. */}
+                              {recien[item.id]&&(
+                                <span className="recien-llegado"
+                                  title="Lo último que se agregó, se movió o se duplicó. La marca se va con el siguiente toque."
+                                  style={{flexShrink:0,marginTop:1,fontSize:9.5,fontWeight:700,letterSpacing:.3,padding:"1px 6px",borderRadius:5,lineHeight:1.5,
+                                    color:"#fff",background:"var(--warning)",fontFamily:"var(--font)"}}>
+                                  {ETIQUETA_DE_RECIEN[recien[item.id]]}
                                 </span>
                               )}
                               <div style={{flex:1,minWidth:0}}>
@@ -2580,32 +3496,51 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                               style={{width:"100%",boxSizing:"border-box",background:"var(--brand-soft)",border:"1px solid var(--border)",borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right"}}/>
                           </td>
                           <td style={{padding:"5px 8px"}}>
+                            {/* CAMBIAR EL PRECIO A MANO ES UN AJUSTE, NO UNA UTILIDAD
+                                (Hernán, 2/12/2026; la regla está en precioYUtilidad.js).
+                                Antes, el precio viejo quedaba de base y la diferencia
+                                se anotaba en Util%: de ahí salían los «342 %» que
+                                después viajaban a otros presupuestos. Ahora la base se
+                                mueve con el precio y Util% queda como estaba. Solo
+                                sobre el costo de una cotización la diferencia es
+                                margen, y ahí se ve mientras se escribe. */}
                             <CampoPrecio valor={item.precio_unitario}
-                              onFoco={()=>{
-                                // La primera vez que se toca el precio de un rubro que ya tiene
-                                // precio, ese precio queda como base: desde ahí se mide la variación.
-                                if(!(Number(item.precio_base)>0)&&Number(item.precio_unitario)>0) actualizarItemMulti(item.id,{precio_base:Number(item.precio_unitario)});
-                              }}
+                              onFoco={()=>{ precioAlEntrar.current[item.id]=centavos(item.precio_unitario); }}
                               onCambio={v=>{
                                 const base=Number(item.precio_base);
-                                // Con base, la utilidad muestra cuánto se apartó el precio final.
-                                // Sin base (rubro que todavía no tenía precio), el primero que se
-                                // escribe es la base.
-                                if(base>0) actualizarItemMulti(item.id,{precio_unitario:v,utilidad_pct:Math.round((Number(v)/base-1)*10000)/100});
+                                if(baseEsCosto(item)&&base>0) actualizarItemMulti(item.id,{precio_unitario:v,utilidad_pct:margenSobre(v,base)});
                                 else actualizarItemMulti(item.id,{precio_unitario:v});
                               }}
                               onSalir={v=>{
-                                // Se fija al salir, no tecla por tecla: si no, el "5" de "50"
-                                // quedaba como base.
-                                const base=Number(item.precio_base);
-                                if(!(base>0)&&v>0) actualizarItemMulti(item.id,{precio_unitario:v,precio_base:v,utilidad_pct:0});
-                                else if(v!==Number(item.precio_unitario)) actualizarItemMulti(item.id,{precio_unitario:v,...(base>0?{utilidad_pct:Math.round((v/base-1)*10000)/100}:{})});
+                                // La base se acomoda al salir, no tecla por tecla: si no, el
+                                // "5" de "50" quedaba como base. Y solo si el precio cambió:
+                                // entrar y salir de la casilla no toca nada.
+                                const antes=precioAlEntrar.current[item.id];
+                                delete precioAlEntrar.current[item.id];
+                                const actual=itemsRef.current.find(i=>i.id===item.id)||item;
+                                if(antes!==undefined&&v!==antes) actualizarItemMulti(item.id,alCambiarElPrecio(actual,v));
+                                else if(v!==Number(actual.precio_unitario)) actualizarItemMulti(item.id,baseEsCosto(actual)&&Number(actual.precio_base)>0?alCambiarElPrecio(actual,v):{precio_unitario:v});
                               }}
                               style={{width:"100%",boxSizing:"border-box",background:enCero.includes("precio")?"var(--danger-soft)":"var(--bg)",border:`1px solid ${enCero.includes("precio")?"var(--danger-border)":"var(--border)"}`,borderRadius:6,padding:"4px 6px",fontSize:12,textAlign:"right"}}/>
                           </td>
                           <td style={{padding:"5px 8px",fontWeight:600,color:"var(--ink)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(item.total)}</td>
-                          <td style={{padding:"5px 4px",textAlign:"center"}}>
-                            <button onClick={()=>eliminarItem(item.id)} style={{background:"none",border:"none",color:"var(--danger)",cursor:"pointer",fontSize:14,padding:0}}>✕</button>
+                          {ivaRubros&&<>
+                            <td className="iva-del-rubro" style={{padding:"5px 8px",color:"var(--ink-soft)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(ivaRubros.de(item).iva)}</td>
+                            <td className="total-con-iva" style={{padding:"5px 8px",fontWeight:600,color:"var(--ink)",whiteSpace:"nowrap",textAlign:"right"}}>${fmt(ivaRubros.de(item).conIva)}</td>
+                          </>}
+                          <td style={{padding:"5px 4px",textAlign:"center",whiteSpace:"nowrap"}}>
+                            {/* DUPLICAR: la copia queda justo debajo (Hernán,
+                                2/12/2026). Para ponerla en otro lado, se marca
+                                el rubro y se elige «Duplicar» al pie.
+                                Va SEPARADO del ✕: el ✕ borra sin preguntar, y
+                                dos botones chicos pegados, con el dedo, son
+                                un rubro borrado por querer copiarlo. */}
+                            <button className="duplicar-rubro" onClick={()=>duplicarRubros([item],{debajoDe:item})}
+                              title="Duplicar este rubro: la copia queda justo debajo" aria-label="Duplicar este rubro"
+                              style={{background:"none",border:"none",color:"var(--ink-soft)",cursor:"pointer",padding:"4px 5px",marginRight:12,verticalAlign:"middle",display:"inline-flex"}}>
+                              <Copy size={14}/>
+                            </button>
+                            <button onClick={()=>eliminarItem(item.id)} style={{background:"none",border:"none",color:"var(--danger)",cursor:"pointer",fontSize:14,padding:0,verticalAlign:"middle"}}>✕</button>
                           </td>
                         </tr>
                         </Fragment>
@@ -2621,7 +3556,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                 {!buscaArmar&&(
                   <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap",padding:"7px 14px",borderTop:"1px dashed var(--border)"}}>
                     <span style={{fontSize:11,color:"var(--muted)"}}>
-                      {hayExtras?<>Extras del capítulo: <strong style={{color:"var(--ink-soft)"}}>${fmt(capExtras)}</strong>, aparte de lo pedido.</>:"Sin extras en este capítulo."}
+                      {hayExtras?<>Extras del capítulo: <strong className="extras-del-capitulo" style={{color:"var(--ink-soft)"}}>${fmt(ivaRubros?ivaRubros.suma(todosDelCap.filter(i=>i.extra)).conIva:capExtras)}</strong>{ivaRubros?" con IVA":""}, aparte de lo pedido.</>:"Sin extras en este capítulo."}
                     </span>
                     <button onClick={()=>{setModalRubro({capitulo:cap.nombre,modo:"manual",extra:true});setManualRubro({descripcion:"",unidad:"",cantidad:1,precio_unitario:0});}}
                       style={{background:"#fff",border:"1px solid var(--brand)",borderRadius:6,padding:"4px 11px",color:"var(--brand)",fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"var(--font)"}}>
@@ -2637,11 +3572,31 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           {/* Agregar capítulo */}
           <div id="agregar-capitulo" style={{marginBottom:16}}>
             {!showAddCap?(
-              <button onClick={()=>{setShowAddCap(true);fetchCapitulosDB();}} style={{width:"100%",background:"#fff",border:"1.5px dashed var(--border)",borderRadius:10,padding:"10px",color:"var(--muted)",fontSize:13,cursor:"pointer"}}>
+              <button onClick={()=>abrirAgregarCapitulo()} style={{width:"100%",background:"#fff",border:"1.5px dashed var(--border)",borderRadius:10,padding:"10px",color:"var(--muted)",fontSize:13,cursor:"pointer"}}>
                 + Agregar capítulo
               </button>
             ):(
               <div style={{background:"#fff",border:"1.5px solid var(--brand)",borderRadius:10,padding:14}}>
+                {/* EN QUÉ TÍTULO GENERAL NACE. Sale si el presupuesto tiene títulos o
+                    si se está creando uno: sin títulos, el cuadro es el de siempre. */}
+                {(titulosQueHay.length>0||tituloElegido===TITULO_NUEVO)&&(
+                  <div className="titulo-del-capitulo-nuevo" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginBottom:10}}>
+                    <span style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)"}}>Título general:</span>
+                    <select value={tituloElegido} onChange={e=>{setTituloDelNuevo(e.target.value);setAvisoTitulo(null);}}
+                      aria-label="Título general del capítulo nuevo" style={{...iS,width:"auto",flex:"0 1 260px"}}>
+                      {titulosQueHay.map(t=><option key={t} value={t}>{t}</option>)}
+                      <option value="">Sin título (Otros)</option>
+                      <option value={TITULO_NUEVO}>+ Título nuevo…</option>
+                    </select>
+                    {tituloElegido===TITULO_NUEVO&&(
+                      <input className="titulo-nuevo" autoFocus value={tituloEscrito} onChange={e=>setTituloEscrito(e.target.value)}
+                        placeholder="Nombre del título nuevo (ej: Obras exteriores)" style={{...iS,width:"auto",flex:"1 1 220px"}}/>
+                    )}
+                    {tituloElegido===TITULO_NUEVO&&(
+                      <span style={{flex:"1 1 100%",fontSize:11.5,color:"var(--muted)"}}>Un título nace con su primer capítulo: elegilo o escribilo acá abajo.</span>
+                    )}
+                  </div>
+                )}
                 <div style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",marginBottom:8}}>Selecciona de la base de datos o escribe uno nuevo:</div>
                 <div style={{display:"flex",flexWrap:"wrap",gap:5,marginBottom:12,maxHeight:120,overflowY:"auto"}}>
                   {capitulosDB.filter(c=>!capitulosActivos.find(ca=>ca.nombre===c)).map(c=>(
@@ -2659,8 +3614,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     placeholder="O escribe capítulo nuevo (ej: Piscina, Generador...)" style={{...iS,flex:1}}/>
                   <button onClick={()=>agregarCapitulo(nuevoCapitulo)} disabled={!nuevoCapitulo.trim()}
                     style={{background:nuevoCapitulo.trim()?"var(--brand)":"var(--neutral-soft)",border:"none",borderRadius:8,padding:"9px 14px",color:nuevoCapitulo.trim()?"#fff":"var(--muted)",fontSize:12,fontWeight:600,cursor:nuevoCapitulo.trim()?"pointer":"default",whiteSpace:"nowrap"}}>Agregar</button>
-                  <button onClick={()=>{setShowAddCap(false);setNuevoCapitulo("");}} style={{background:"var(--neutral-soft)",border:"none",borderRadius:8,padding:"9px 10px",color:"var(--ink-soft)",fontSize:12,cursor:"pointer"}}>×</button>
+                  <button onClick={()=>{setShowAddCap(false);setNuevoCapitulo("");setTituloDelNuevo(null);setTituloEscrito("");setAvisoTitulo(null);}} style={{background:"var(--neutral-soft)",border:"none",borderRadius:8,padding:"9px 10px",color:"var(--ink-soft)",fontSize:12,cursor:"pointer"}}>×</button>
                 </div>
+                {avisoDe("nuevo")&&<div style={{display:"flex",marginTop:8}}>{cartelDeTitulo("nuevo")}</div>}
               </div>
             )}
           </div>
@@ -2681,10 +3637,12 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
           {items.length>0&&(
             <div style={{background:"#fff",border:"1px solid var(--border)",borderRadius:10,padding:16}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid var(--neutral-soft)",fontSize:13,color:"var(--ink-soft)"}}>
-                <span>Subtotal <span style={{fontSize:11,color:"var(--muted)"}}>· costo directo</span></span><span>${fmt(presupuestoActivo.subtotal)}</span>
+                {/* Con el IVA en cada rubro, al pie no se suma nada: cada línea ya lo trae. */}
+                <span>Subtotal <span style={{fontSize:11,color:"var(--muted)"}}>· {ivaRubros?"rubros con IVA":"costo directo"}</span></span><span className="subtotal-del-pie">${fmt(ivaRubros?ivaRubros.conIva:presupuestoActivo.subtotal)}</span>
               </div>
               <EditorHonorarios lista={lineasHonorarios(presupuestoActivo)} subtotal={presupuestoActivo.subtotal}
-                onCambiar={guardarHonorarios} onPasarACapitulo={honorariosACapitulo}/>
+                onCambiar={guardarHonorarios} onPasarACapitulo={honorariosACapitulo}
+                conIva={ivaRubros?{tasa:ivaRubros.tasa,lineas:ivaRubros.honorarios}:null}/>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"6px 0",borderBottom:"1px solid var(--neutral-soft)",fontSize:13,color:"var(--ink-soft)"}}>
                 <div style={{display:"flex",alignItems:"center",gap:6}}>
                   <span>IVA</span>
@@ -2697,9 +3655,16 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     }}
                     className="num-limpio" style={{width:64,background:"var(--bg)",border:"1px solid var(--border)",borderRadius:6,padding:"2px 6px",fontSize:12,textAlign:"right"}}/>
                   <span style={{fontSize:11}}>%</span>
+                  {/* DÓNDE SE VE EL IVA. Al final, como siempre, o en cada
+                      rubro: dos columnas al lado del total. El número de la
+                      derecha no cambia con esto. */}
+                  {selectorDeIva("pie")}
                 </div>
-                <span>${fmt(presupuestoActivo.iva_monto)}</span>
+                {ivaRubros
+                  ? <span className="iva-ya-incluido" style={{fontSize:11.5,color:"var(--muted)"}}>ya está en cada rubro</span>
+                  : <span>${fmt(presupuestoActivo.iva_monto)}</span>}
               </div>
+              {avisoIva&&<div role="alert" style={{fontSize:11.5,color:"var(--danger)",padding:"4px 0"}}>{avisoIva}</div>}
               <div style={{display:"flex",justifyContent:"space-between",padding:"10px 0 0",fontSize:16,fontWeight:700,color:"var(--ink)"}}>
                 <span>TOTAL</span><span style={{color:"var(--brand)"}}>${fmt(presupuestoActivo.total)}</span>
               </div>
@@ -2717,9 +3682,9 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               {tieneEtapas(items)&&(
                 <div style={{marginTop:12,paddingTop:10,borderTop:"1px dashed var(--border)"}}>
                   <div style={{fontSize:10,fontWeight:700,letterSpacing:0.4,color:"var(--muted)",marginBottom:6}}>
-                    POR ETAPAS · costo directo
+                    POR ETAPAS · {ivaRubros?"con IVA":"costo directo"}
                   </div>
-                  {subtotalesPorEtapa(items).map(e=>(
+                  {subtotalesPorEtapa(items, ivaRubros?(i=>ivaRubros.de(i).conIva):undefined).map(e=>(
                     <div key={e.etapa} style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",
                       gap:10,padding:"3px 0",fontSize:12.5,
                       color:e.sinEtapa?"var(--warning)":"var(--ink)"}}>
@@ -2733,7 +3698,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   {subtotalesPorEtapa(items).some(e=>e.sinEtapa)&&(
                     <div style={{fontSize:10.5,color:"var(--muted)",marginTop:4,lineHeight:1.45}}>
                       Lo que está <strong>{SIN_ETAPA.toLowerCase()}</strong> todavía no se asignó a ninguna.
-                      Marcá los rubros con ⇕ y ponelos en una.
+                      Marcá los rubros con su casilla y ponelos en una.
                     </div>
                   )}
                 </div>
@@ -2756,6 +3721,45 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               </div>
             </div>
           )}
+          {/* EXTRAS OPCIONALES (Hernán, 7 y 8/12/2026): capítulos debajo del total, que no suman
+              «por si el cliente desea agregar esos extras». Funcionan igual que los demás.
+              Solo en la vista de armar, que es donde se dibujan los capítulos: en Etapas y
+              en Revisar no hay con qué dibujarlos (`dibujarCapitulo` nace con la lista de arriba). */}
+          {modoDetalle==="armar"&&dibujarCapitulo&&<>
+          {conOpcionales&&(
+            <div className="extras-opcionales" style={{margin:"22px 0 8px",padding:"10px 14px",background:"var(--warning-soft)",border:"1px solid var(--warning-border)",borderRadius:10}}>
+              <div style={{fontSize:12.5,fontWeight:700,letterSpacing:.3,color:"var(--warning)"}}>EXTRAS OPCIONALES <span style={{fontWeight:600,letterSpacing:0}}>· no suman al total</span></div>
+              <div style={{fontSize:11.5,color:"var(--ink-soft)",marginTop:2}}>Capítulos que el cliente puede agregar. No entran al total ni bajan a la obra hasta que toques «incluir en el presupuesto». Al exportar elegís si salen.</div>
+            </div>
+          )}
+          {capitulosActivos.filter(esOpcional).map(dibujarCapitulo)}
+          {conOpcionales&&!buscaArmar&&(()=>{
+            // CUÁNTO SERÍAN SI EL CLIENTE LOS AGREGA: con los mismos honorarios e IVA del presupuesto.
+            const v=valorDeOpcionales(items,capitulosActivos,{...presupuestoActivo,iva_pct:presupuestoActivo.iva_pct??12});
+            const linea={display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,padding:"5px 0",fontSize:13,color:"var(--ink-soft)"};
+            return (
+              <div className="valor-de-opcionales" style={{background:"#fff",border:"1px dashed var(--warning-border)",borderRadius:10,padding:"10px 16px",marginBottom:12}}>
+                <div style={linea}><span>Extras opcionales <span style={{fontSize:11,color:"var(--muted)"}}>· {v.rubros} {v.rubros===1?"rubro":"rubros"}, costo directo</span></span><span className="subtotal-de-opcionales">${fmt(v.subtotal)}</span></div>
+                {v.honorarios.map((h,k)=><div key={k} style={linea}><span>{etiquetaHonorario(h)}</span><span>${fmt(h.monto)}</span></div>)}
+                <div style={linea}><span>IVA {v.iva_pct} %</span><span>${fmt(v.iva)}</span></div>
+                <div style={{...linea,borderTop:"1px solid var(--neutral-soft)",fontWeight:700,color:"var(--ink)"}}><span>Si el cliente los agrega todos</span><span className="total-de-opcionales">${fmt(v.total)}</span></div>
+                <div style={{fontSize:11,color:"var(--muted)"}}>No está sumado en el total del presupuesto.</div>
+              </div>
+            );
+          })()}
+          {puedeEditar&&!bloqueado&&!buscaArmar&&(
+            <div className="agregar-capitulo-opcional" style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",margin:conOpcionales?"0 0 16px":"14px 0 16px"}}>
+              <input className="nombre-del-opcional" value={nuevoOpcional} onChange={e=>setNuevoOpcional(e.target.value)} placeholder="Capítulo de extras opcionales: va debajo del total y no suma"
+                onKeyDown={e=>{ if(e.key==="Enter"){ e.preventDefault(); agregarCapituloOpcional(nuevoOpcional); } }}
+                style={{flex:"1 1 260px",minWidth:0,background:"#fff",border:"1px solid var(--border)",borderRadius:7,padding:"7px 10px",fontSize:12.5,fontFamily:"var(--font)"}}/>
+              <button type="button" className="mas-capitulo-opcional" onClick={()=>agregarCapituloOpcional(nuevoOpcional)} disabled={!nuevoOpcional.trim()}
+                style={{background:"#fff",border:"1px solid var(--brand)",borderRadius:7,padding:"7px 12px",color:"var(--brand)",fontSize:12,fontWeight:600,cursor:nuevoOpcional.trim()?"pointer":"default",opacity:nuevoOpcional.trim()?1:.5,fontFamily:"var(--font)"}}>
+                + Capítulo opcional
+              </button>
+              {cartelDeTitulo("opcional")}
+            </div>
+          )}
+          </>}
           </fieldset>
         </div>
       )}
@@ -2922,7 +3926,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
               <div>
                 <div style={{fontSize:14,fontWeight:700,color:"var(--ink)"}}>{modalRubro.extra?"Agregar extra":"Agregar rubro"}</div>
-                <div style={{fontSize:12,color:"var(--brand)",marginTop:2}}>{capitulosActivos.find(c=>c.nombre===modalRubro.capitulo)?.orden}. {modalRubro.capitulo}{modalRubro.extra?" · Extras: suma aparte de lo pedido":""}</div>
+                <div style={{fontSize:12,color:"var(--brand)",marginTop:2}}>{capitulosActivos.find(c=>c.nombre===modalRubro.capitulo)?.orden}. {modalRubro.capitulo}{modalRubro.subcapitulo?` › ${modalRubro.subcapitulo}`:""}{modalRubro.extra?" · Extras: suma aparte de lo pedido":""}</div>
               </div>
               <button onClick={()=>setModalRubro(null)} style={{background:"var(--neutral-soft)",border:"none",borderRadius:6,width:28,height:28,color:"var(--ink-soft)",cursor:"pointer",fontSize:15}}>×</button>
             </div>
@@ -2936,7 +3940,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   placeholder="Buscar por nombre o parte del nombre" style={iS}/>
                 <div style={{overflowY:"auto",flex:1}}>
                   <ResultadosBase base={baseRubros} texto={busquedaRubro} alto={9999}
-                    onAgregar={(r,precio)=>agregarItem(modalRubro.capitulo,{...r,precio_unitario:precio,extra:!!modalRubro.extra})}/>
+                    onAgregar={(r,precio)=>agregarItem(modalRubro.capitulo,{...r,precio_unitario:precio,extra:!!modalRubro.extra,subcapitulo:modalRubro.subcapitulo||""})}/>
                 </div>
               </div>
             )}
@@ -2955,7 +3959,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                 <div style={{background:"var(--bg)",borderRadius:8,padding:"8px 12px",fontSize:12,color:"var(--ink-soft)",display:"flex",justifyContent:"space-between"}}>
                   <span>Total:</span><span style={{fontWeight:700,color:"var(--brand)"}}>${fmt((Number(manualRubro.cantidad)||0)*(Number(manualRubro.precio_unitario)||0))}</span>
                 </div>
-                <button onClick={()=>agregarItem(modalRubro.capitulo,{...manualRubro,precio_referencia:manualRubro.precio_unitario,extra:!!modalRubro.extra})} disabled={!manualRubro.descripcion}
+                <button onClick={()=>agregarItem(modalRubro.capitulo,{...manualRubro,precio_referencia:manualRubro.precio_unitario,extra:!!modalRubro.extra,subcapitulo:modalRubro.subcapitulo||""})} disabled={!manualRubro.descripcion}
                   style={{background:manualRubro.descripcion?"var(--brand)":"var(--neutral-soft)",border:"none",borderRadius:8,padding:"10px",color:manualRubro.descripcion?"#fff":"var(--muted)",fontSize:13,fontWeight:600,cursor:manualRubro.descripcion?"pointer":"default"}}>
                   + Agregar al presupuesto
                 </button>
@@ -2965,11 +3969,6 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
         </div>
       )}
       </>}
-      {/* LA CALCULADORA, en todo el módulo y fuera de lo que se bloquea: en un
-          presupuesto aprobado no se edita nada, pero las cuentas se hacen
-          igual. Sube un poco mientras está la barra de los rubros marcados,
-          para no quedar una encima de la otra. */}
-      <CalculadoraFlotante subir={moviendo.length>0}/>
     </div>
   );
 }
@@ -3053,13 +4052,16 @@ function NoSeCotizan({ items, onMotivo, onQuitar, onPrecioCero }) {
   );
 }
 
+// Lo que se elige en una lista de títulos cuando no es ninguno de los que hay.
+const TITULO_NUEVO = "__titulo_nuevo__";
+const SIN_TITULO = "__sin_titulo__";
 // EL RESUMEN DE LOS CAPÍTULOS, ARRIBA DEL DETALLE.
 //
 // Es lo primero que se mira de un presupuesto: cuánto es cada capítulo y cuánto
 // pesa. Con extras, lo pedido y lo extra por separado. Tocar un capítulo lleva
 // hasta él, que en un presupuesto de quince capítulos es medio minuto de
 // scroll. Se puede plegar y queda así para la próxima.
-function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReordenar, onSoltarCapitulo }) {
+function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReordenar, onSoltarCapitulo, onPasarATitulo, iva = null }) {
   // Arrastrar una fila la cambia de lugar; soltar un capítulo traído de otro
   // presupuesto lo pone después de la fila donde se suelta.
   const [arrastrada, setArrastrada] = useState(null);
@@ -3071,25 +4073,42 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
   const vigentes = marcados.filter(n => nombres.includes(n));
   const marcar = n => setMarcados(m => (m.includes(n) ? m.filter(x => x !== n) : [...m, n]));
   const mover = lista => onReordenar?.(lista);
+  // PASAR LOS MARCADOS A OTRO TÍTULO GENERAL (presupuestos/titulos.js), o a uno
+  // nuevo: `tituloNuevo` es lo que se va escribiendo, null si no se está creando.
+  const [tituloNuevo, setTituloNuevo] = useState(null);
+  const [errorTitulo, setErrorTitulo] = useState(null);
+  const titulos = titulosDe(nombres).filter(Boolean);
+  const pasar = async titulo => {
+    const error = await onPasarATitulo?.(vigentes, titulo);
+    setErrorTitulo(error || null);
+    if (!error) setTituloNuevo(null);
+  };
   const [abierto, setAbierto] = useState(() => { try { return localStorage.getItem("foreman_resumen_caps") !== "0"; } catch { return true; } });
   const alternar = () => setAbierto(a => { try { localStorage.setItem("foreman_resumen_caps", a ? "0" : "1"); } catch {} return !a; });
   const fmt = v => (Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const filas = [...capitulos].sort((a, b) => a.orden - b.orden).map(c => {
     const suyos = items.filter(i => i.capitulo === c.nombre);
-    const base = suyos.filter(i => !i.extra).reduce((s, i) => s + (Number(i.total) || 0), 0);
-    const extras = suyos.filter(i => i.extra).reduce((s, i) => s + (Number(i.total) || 0), 0);
-    return { ...c, base, extras, total: base + extras, rubros: suyos.length };
+    // Con el IVA en cada rubro (`iva`), lo que suma cada capítulo se lee con IVA.
+    const suma = l => (iva ? iva.suma(l).conIva : l.reduce((s, i) => s + (Number(i.total) || 0), 0));
+    const base = suma(suyos.filter(i => !i.extra));
+    const extras = suma(suyos.filter(i => i.extra));
+    // Sus subcapítulos, con el número y lo que suma cada uno (lo pedido): con
+    // el IVA en cada rubro, también con IVA.
+    const subs = partesDelCapitulo(c.orden, c, suyos).subcapitulos
+      .map(s => (iva ? { ...s, subtotal: iva.suma(suyos.filter(i => !i.extra && subDe(i) === s.nombre)).conIva } : s));
+    return { ...c, base, extras, total: base + extras, rubros: suyos.length, subs };
   });
   const total = filas.reduce((s, f) => s + f.total, 0);
   const conX = filas.some(f => f.extras);
   // Las hojas del Excel original (si vino de varias): cuánto suma cada una.
-  const hojas = porBloques(filas.map(f => ({ nombre: f.nombre, subtotal: f.total, subtotalBase: f.base, subtotalExtras: f.extras })));
+  const capsDeHojas = filas.map(f => ({ nombre: f.nombre, subtotal: f.total, subtotalBase: f.base, subtotalExtras: f.extras }));
+  const hojas = porBloques(capsDeHojas);
   const th = { padding: "5px 8px", fontSize: 10, color: "var(--ink-soft)", fontWeight: 600, borderBottom: "1px solid var(--border)", textAlign: "right", whiteSpace: "nowrap" };
   const td = { padding: "5px 8px", fontSize: 12, textAlign: "right", whiteSpace: "nowrap", borderBottom: "1px solid var(--neutral-soft)" };
   return (
     <div style={{ marginBottom: 12, background: "#fff", border: "1px solid var(--border)", borderRadius: 10, overflow: "hidden" }}>
       <button onClick={alternar} style={{ width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "9px 14px", background: "var(--bg)", border: "none", cursor: "pointer", fontFamily: "var(--font)" }}>
-        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>Resumen de capítulos <span style={{ fontWeight: 400, color: "var(--muted)" }}>({filas.length})</span></span>
+        <span style={{ fontSize: 13, fontWeight: 700, color: "var(--ink)" }}>Resumen de capítulos <span style={{ fontWeight: 400, color: "var(--muted)" }}>({filas.length})</span>{iva && <span className="resumen-con-iva" style={{ fontWeight: 400, color: "var(--muted)", fontSize: 11 }}> · valores con IVA</span>}</span>
         <span style={{ fontSize: 12, color: "var(--ink-soft)" }}>{!abierto && <strong>${fmt(total)} · </strong>}{abierto ? "ocultar ▴" : "ver ▾"}</span>
       </button>
       {abierto && editable && vigentes.length > 0 && (
@@ -3098,15 +4117,40 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
             <strong>{vigentes.length}</strong> {vigentes.length === 1 ? "capítulo marcado" : "capítulos marcados"} — se mueven juntos
           </span>
           {[
-            // Con hojas, cada capítulo se mueve dentro de la suya.
-            [hojas ? "⤒ Al principio de su hoja" : "⤒ Al principio", () => mover(hojas ? llevarEnSuHoja(nombres, vigentes, "inicio") : llevarMarcados(nombres, vigentes, nombres.find(n => !vigentes.includes(n)) ?? null))],
+            // Con títulos, cada capítulo se mueve dentro del suyo.
+            [hojas ? "⤒ Al principio de su título" : "⤒ Al principio", () => mover(hojas ? llevarEnSuHoja(nombres, vigentes, "inicio") : llevarMarcados(nombres, vigentes, nombres.find(n => !vigentes.includes(n)) ?? null))],
             ["▲ Subir", () => mover(hojas ? correrEnSuHoja(nombres, vigentes, -1) : correrMarcados(nombres, vigentes, -1))],
             ["▼ Bajar", () => mover(hojas ? correrEnSuHoja(nombres, vigentes, 1) : correrMarcados(nombres, vigentes, 1))],
-            [hojas ? "⤓ Al final de su hoja" : "⤓ Al final", () => mover(hojas ? llevarEnSuHoja(nombres, vigentes, "final") : llevarMarcados(nombres, vigentes, null))],
+            [hojas ? "⤓ Al final de su título" : "⤓ Al final", () => mover(hojas ? llevarEnSuHoja(nombres, vigentes, "final") : llevarMarcados(nombres, vigentes, null))],
           ].map(([t, fn]) => (
             <button key={t} onClick={fn} style={{ background: "#fff", border: "1px solid var(--brand)", borderRadius: 6, padding: "3px 9px", color: "var(--brand)", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font)" }}>{t}</button>
           ))}
+          {/* A OTRO TÍTULO, o a uno nuevo: así se arma un título con capítulos
+              que ya están, y así nace el primero de un presupuesto sin títulos. */}
+          {onPasarATitulo && (tituloNuevo === null ? (
+            <select className="pasar-a-titulo" value="" aria-label="Pasar los capítulos marcados a un título general"
+              onChange={e => { const v = e.target.value; setErrorTitulo(null); if (v === TITULO_NUEVO) setTituloNuevo(""); else pasar(v === SIN_TITULO ? "" : v); }}
+              style={{ background: "#fff", border: "1px solid var(--brand)", borderRadius: 6, padding: "3px 6px", color: "var(--brand)", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: "var(--font)", maxWidth: 220 }}>
+              <option value="" disabled>Pasar al título…</option>
+              {titulos.map(t => <option key={t} value={t}>{t}</option>)}
+              {titulos.length > 0 && <option value={SIN_TITULO}>Sin título (Otros)</option>}
+              <option value={TITULO_NUEVO}>+ Título nuevo…</option>
+            </select>
+          ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+              <input className="titulo-nuevo-de-marcados" autoFocus value={tituloNuevo} onChange={e => setTituloNuevo(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter" && tituloNuevo.trim()) pasar(tituloNuevo); if (e.key === "Escape") { setTituloNuevo(null); setErrorTitulo(null); } }}
+                placeholder="Nombre del título nuevo" aria-label="Nombre del título nuevo"
+                style={{ background: "#fff", border: "1px solid var(--brand)", borderRadius: 6, padding: "3px 8px", color: "var(--ink)", fontSize: 12, fontFamily: "var(--font)", outline: "none", width: 190 }} />
+              <button onClick={() => pasar(tituloNuevo)} disabled={!tituloNuevo.trim()}
+                style={{ background: tituloNuevo.trim() ? "var(--brand)" : "var(--neutral-soft)", border: "none", borderRadius: 6, padding: "4px 10px", color: tituloNuevo.trim() ? "#fff" : "var(--muted)", fontSize: 11.5, fontWeight: 600, cursor: tituloNuevo.trim() ? "pointer" : "default", fontFamily: "var(--font)" }}>Pasar</button>
+              <button onClick={() => { setTituloNuevo(null); setErrorTitulo(null); }} style={{ background: "none", border: "none", color: "var(--muted)", fontSize: 11.5, cursor: "pointer", fontFamily: "var(--font)" }}>cancelar</button>
+            </span>
+          ))}
           <button onClick={() => setMarcados([])} style={{ background: "none", border: "none", color: "var(--muted)", fontSize: 11.5, cursor: "pointer", fontFamily: "var(--font)" }}>desmarcar</button>
+          {errorTitulo && (
+            <div role="alert" className="aviso-de-titulo" style={{ flex: "1 1 100%", background: "#fff", border: "1px solid var(--danger-border)", borderRadius: 7, padding: "6px 10px", fontSize: 12, fontWeight: 600, color: "var(--danger)" }}>{errorTitulo}</div>
+          )}
         </div>
       )}
       {abierto && (
@@ -3126,7 +4170,7 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                 <Fragment key={f.nombre}>
                 {/* La hoja del Excel original, con lo que suma, antes de sus capítulos. */}
                 {hojas && (k === 0 || bloqueDe(filas[k - 1].nombre) !== bloqueDe(f.nombre)) && (() => {
-                  const h = hojas.find(x => x.nombre === (bloqueDe(f.nombre) || "Otros"));
+                  const h = tramoDe(capsDeHojas, k);
                   return (
                     <tr style={{ background: "var(--bg)" }}>
                       {editable && (() => {
@@ -3134,9 +4178,9 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                         const orden = hojasEnOrden(nombres), clave = bloqueDe(f.nombre), j = orden.indexOf(clave);
                         return (
                           <td style={{ ...td, textAlign: "left", padding: "3px 4px", borderBottom: "1px solid var(--border)" }}>
-                            <button disabled={j <= 0} onClick={() => mover(moverHoja(nombres, clave, -1))} title="Subir la hoja entera"
+                            <button disabled={j <= 0} onClick={() => mover(moverHoja(nombres, clave, -1))} title="Subir el título entero"
                               style={{ background: "none", border: "none", padding: "0 3px", cursor: j <= 0 ? "default" : "pointer", color: j <= 0 ? "var(--border)" : "var(--brand)", fontSize: 11, fontWeight: 700 }}>▲</button>
-                            <button disabled={j >= orden.length - 1} onClick={() => mover(moverHoja(nombres, clave, 1))} title="Bajar la hoja entera"
+                            <button disabled={j >= orden.length - 1} onClick={() => mover(moverHoja(nombres, clave, 1))} title="Bajar el título entero"
                               style={{ background: "none", border: "none", padding: "0 3px", cursor: j >= orden.length - 1 ? "default" : "pointer", color: j >= orden.length - 1 ? "var(--border)" : "var(--brand)", fontSize: 11, fontWeight: 700 }}>▼</button>
                           </td>
                         );
@@ -3206,12 +4250,26 @@ function ResumenCapitulos({ capitulos, items, editable = false, onUbicar, onReor
                   <td style={{ ...td, fontWeight: 600 }}>${fmt(f.total)}</td>
                   <td style={{ ...td, color: "var(--muted)", fontSize: 11 }}>{total > 0 ? `${(f.total / total * 100).toLocaleString("es-EC", { maximumFractionDigits: 1 })} %` : ""}</td>
                 </tr>
+                {/* SUS SUBCAPÍTULOS, debajo y más claros: el capítulo ya los suma. */}
+                {f.subs.map(s => (
+                  <tr key={`${f.nombre}›${s.nombre}`} className="resumen-subcapitulo">
+                    {editable && <td style={td} />}
+                    <td style={{ ...td, textAlign: "left", color: "var(--muted)", fontSize: 11 }}>{s.numero}</td>
+                    <td style={{ ...td, textAlign: "left", whiteSpace: "normal", color: "var(--ink-soft)", fontSize: 11.5, paddingLeft: 20 }}>
+                      {s.nombre} {!s.rubros && <span style={{ color: "var(--muted)", fontSize: 11 }}>· sin rubros</span>}
+                    </td>
+                    {conX && <td style={{ ...td, color: "var(--ink-soft)", fontSize: 11.5 }}>{s.rubros ? `$${fmt(s.subtotal)}` : "—"}</td>}
+                    {conX && <td style={td} />}
+                    <td style={{ ...td, color: "var(--ink-soft)", fontSize: 11.5 }}>{s.rubros ? `$${fmt(s.subtotal)}` : "—"}</td>
+                    <td style={td} />
+                  </tr>
+                ))}
                 </Fragment>
               ))}
               <tr>
                 {editable && <td style={{ ...td, borderBottom: "none" }} />}
                 <td style={{ ...td, borderBottom: "none" }} />
-                <td style={{ ...td, textAlign: "left", fontWeight: 700, borderBottom: "none" }}>TOTAL <span style={{ fontWeight: 400, color: "var(--muted)", fontSize: 11 }}>· costo directo, sin honorarios ni IVA</span></td>
+                <td style={{ ...td, textAlign: "left", fontWeight: 700, borderBottom: "none" }}>TOTAL <span style={{ fontWeight: 400, color: "var(--muted)", fontSize: 11 }}>· {iva ? "rubros con IVA, sin honorarios" : "costo directo, sin honorarios ni IVA"}</span></td>
                 {conX && <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(filas.reduce((s, f) => s + f.base, 0))}</td>}
                 {conX && <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(filas.reduce((s, f) => s + f.extras, 0))}</td>}
                 <td style={{ ...td, fontWeight: 700, borderBottom: "none" }}>${fmt(total)}</td>

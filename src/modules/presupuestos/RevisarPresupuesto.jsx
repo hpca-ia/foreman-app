@@ -10,6 +10,7 @@ import { preciosDeLaBase } from "../../lib/baseRubros";
 import { pedirNova, parseJSONTolerante } from "../../lib/leerExcelPresupuesto";
 import { UNIDADES, normalizarUnidad, etiquetaUnidad } from "../../lib/unidades";
 import { LECTURA, textoDeNova } from "../../lib/modelos";
+import { subDe, numerosDePantalla } from "./subcapitulos";
 
 // Revisar un presupuesto antes de mandarlo: la misma información, mirada de
 // otra forma.
@@ -62,8 +63,13 @@ export default function RevisarPresupuesto({ items, capitulos, presupuesto = {},
     const claves = {};
     items.forEach(i => { const k = pelado(i.descripcion); (claves[k] = claves[k] || []).push(i); });
     const salida = [];
+    // Un capítulo con subcapítulos lleva el número de tres partes de la
+    // pantalla (4.1.1); los demás, el de siempre.
+    const dePantalla = numerosDePantalla(caps, items);
     caps.forEach(c => {
-      items.filter(i => i.capitulo === c.nombre).sort((a, b) => n(a.orden) - n(b.orden)).forEach((i, k) => {
+      const suyos = items.filter(i => i.capitulo === c.nombre);
+      const conSubs = (c.subcapitulos || []).length > 0 || suyos.some(i => subDe(i));
+      suyos.sort((a, b) => n(a.orden) - n(b.orden)).forEach((i, k) => {
         const precioBase = n(i.precio_base) > 0 ? n(i.precio_base) : n(i.precio_unitario);
         const util = n(i.utilidad_pct);
         const pct = n(i.total) / totalGeneral * 100;
@@ -84,7 +90,7 @@ export default function RevisarPresupuesto({ items, capitulos, presupuesto = {},
           const ref = mediana(deBase), dif = (precioBase / ref - 1) * 100;
           if (Math.abs(dif) >= 40) alertas.push(`Base ${dif > 0 ? "+" : ""}${dif.toFixed(0)} % vs. la base de rubros ($${fmt(ref)})`);
         }
-        salida.push({ ...i, numero: `${c.orden}.${k + 1}`, capOrden: c.orden, pos: k, precioBase, util, pct, alertas });
+        salida.push({ ...i, numero: (conSubs && dePantalla.get(i.id)) || `${c.orden}.${k + 1}`, capOrden: c.orden, pos: k, precioBase, util, pct, alertas });
       });
     });
     return salida;

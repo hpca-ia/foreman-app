@@ -3,12 +3,18 @@ import { Plus, ShoppingCart, AlertTriangle, FileText } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
-import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva } from "./compras";
+import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras, decisionesDeLasCompras,
+  anticiposDeLasCompras } from "./compras";
+import { anticiposDeLaOrden, paraLaLista } from "./anticipos.js";
+import { decisionEnPalabras } from "./cuandoSeDecidio.js";
+import { enQueEsta } from "./enQueEsta.js";
+import { montoDelVisto } from "./montoDelVisto.js";
 import { numeroDeCompra, numeroBuscado, leTocaReactivarla } from "./devueltas.js";
 import { esAdmin } from "../../lib/roles";
 import ModalSolicitud from "./ModalSolicitud";
 import BuscadorDeGastos from "../../components/BuscadorDeGastos";
-import { filtrarGastos, sumar } from "../../lib/filtrarGastos";
+import { filtrarGastos } from "../../lib/filtrarGastos";
+import { useProyectoALaVista } from "../../lib/useProyectoALaVista";
 import Proformas from "./Proformas";
 import { montoDeSolicitud } from "../controlObra/calculos";
 import { abiertosDe, papelesDelControl } from "./datosDePendientes";
@@ -16,6 +22,8 @@ import { faltaElPapel, TIPOS_PENDIENTE } from "./pendientes.js";
 import Traza from "../../components/Traza";
 import { trazasDeCompras, trUnidas } from "../../lib/origenes";
 import { codigosEnLaBusqueda, esLaBuscada } from "../../lib/trazabilidad";
+import { CATEGORIAS, CATEGORIA_INICIAL, YA_APROBADAS } from "./categorias.js";
+import { TODOS, OFICINA, delProyecto, opcionesDeProyecto, cuantosPedidos, etiquetaDeOpcion, nombreDeLoElegido, listaVacia, avisoDeOtros, repartoPorProyecto } from "./porProyecto.js";
 
 // Compras: lo que hace falta en obra, pedido, aprobado y comprado.
 //
@@ -37,15 +45,20 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const [cargando, setCargando] = useState(true);
   const [abierta, setAbierta] = useState(null);
   const [nueva, setNueva] = useState(false);
-  const [filtro, setFiltro] = useState("mias");
-  // Por estado: "todos los aprobados", que es como uno busca de verdad. Y por
-  // proveedor y monto, para la otra pregunta: cuánto le compramos a quién.
-  const [estadoF, setEstadoF] = useState("");
+  const [filtro, setFiltro] = useState(CATEGORIA_INICIAL);
+  // Por proveedor, descripción y monto: cuánto le compramos a quién.
   const [busca, setBusca] = useState({ texto: "", min: "", max: "" });
+  // POR PROYECTO, O TODOS (Hernán, 3/12/2026: «cambio de proyecto y no salen
+  // del proyecto… debería poder ver por proyecto y una opción de ver todas
+  // también»). Un solo selector, arriba, que manda sobre la lista y sobre las
+  // proformas: antes el único que había era el de las proformas, y cambiarlo
+  // dejaba la lista de abajo como estaba.
+  const [proyectoPuesto, setProyectoPuesto] = useState(TODOS);
+  // Para el bloc de notas: con un proyecto elegido arriba, la hoja es la de ese proyecto.
+  useProyectoALaVista("compras", /^\d+$/.test(String(proyectoPuesto)) ? Number(proyectoPuesto) : null);
   // La colección de proformas es de un proyecto: preguntar "¿a cómo nos han
   // cotizado el hormigón?" sin decir de qué obra no lleva a ninguna parte.
   const [verProformas, setVerProformas] = useState(false);
-  const [proyectoProformas, setProyectoProformas] = useState("");
 
   // Las proformas de todos los pedidos visibles: ahí está la plata cuando
   // nadie llegó a elegir una.
@@ -54,6 +67,13 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // abiertos, por compra, y las facturas del control para ver si tienen papel.
   const [pendientes, setPendientes] = useState({});
   const [papeles, setPapeles] = useState({});
+  // Lo pagado de cada orden con visto, según el control de obra o el pedido.
+  // Mientras no llega es null, y la fila no dice nada del pago: no se adivina.
+  const [pagos, setPagos] = useState(null);
+  // Los anticipos de después del visto, por orden (migración 212). Sin ella, ninguno.
+  const [masAnticipos, setMasAnticipos] = useState({});
+  // Cuándo se aprobó, se devolvió o se anuló cada una, y quién.
+  const [decisiones, setDecisiones] = useState({});
   // La traza de cada orden: su TR, y la caja y la planilla de su factura.
   const [trazas, setTrazas] = useState({});
   const [unidas, setUnidas] = useState({});
@@ -89,6 +109,9 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     } else setAdjuntos([]);
     abiertosDe(ids).then(setPendientes, () => {});
     papelesDelControl((s || []).map(x => x.factura_id)).then(setPapeles, () => {});
+    pagadoDeLasCompras(s || []).then(setPagos, () => setPagos({}));
+    anticiposDeLasCompras(s || []).then(setMasAnticipos, () => {});
+    decisionesDeLasCompras(s || []).then(setDecisiones, () => {});
     trazasDeCompras(s || []).then(setTrazas, () => {});
     trUnidas().then(setUnidas, () => {});
     setSinTablas(falta);
@@ -111,9 +134,9 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   if (sinTablas) {
     return (
       <div style={{ fontFamily: colors.font }}>
-        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink, marginBottom: 12 }}>Compras</div>
+        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink, marginBottom: 12 }}>Órdenes de compra</div>
         <div style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: 14 }}>
-          Falta correr la migración 048 en Supabase para usar Compras.
+          Falta correr la migración 048 en Supabase para usar Órdenes de compra.
         </div>
       </div>
     );
@@ -132,7 +155,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     ? proyectos
     : proyectos.filter(p => asignados.has(p.id));
 
-  // A quién le toca cada estado: es lo que decide qué ve uno en "Me toca a mí".
+  // A quién le toca cada estado: es lo que marca la fila con el triángulo.
   // QUIÉN PUEDE vs A QUIÉN LE TOCA.
   //
   // El Director puede todo por código —si no, un error de permisos lo deja
@@ -148,11 +171,38 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const pendientesDe = s => pendientes[s.id] || [];
   const faltaSolo = s => faltaElPapel(s, papeles[s.factura_id]);
   const tienePendiente = s => pendientesDe(s).length > 0 || !!faltaSolo(s);
+  // En qué está una orden con visto: lo que falta —comprar, pagar, recibir— y
+  // lo que ya se hizo. El monto es el mismo contra el que el pedido, por
+  // dentro, dice cuánto se le debe al proveedor.
+  // LOS ANTICIPOS DE CADA ORDEN CON VISTO (anticipos.js): cuál espera el
+  // visto —esa orden vuelve a «Por aprobar»— y cuál ya se puede pagar y no se
+  // pagó, que es lo que le toca a compras. La mayoría no tiene ninguno.
+  const SIN_ANTICIPOS = { esperaVisto: "", porPagar: null };
+  const anticiposEnLista = s => {
+    if (!YA_APROBADAS.includes(s.estado)) return SIN_ANTICIPOS;
+    if (!masAnticipos[s.id] && s.anticipo_pct == null && s.anticipo_monto == null) return SIN_ANTICIPOS;
+    return paraLaLista(anticiposDeLaOrden({
+      orden: s, filas: masAnticipos[s.id] || [],
+      base: montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null,
+      pagado: pagos?.[s.id]?.pagado ?? (s.pagado_at ? Number(s.pagado_monto) || 0 : 0),
+    }));
+  };
+  const estaEn = s => (pagos ? enQueEsta({
+    estado: s.estado,
+    base: montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null,
+    ...(pagos[s.id] || { pagado: s.pagado_at ? Number(s.pagado_monto) || 0 : 0, segun: "pedido" }),
+    marcada: !!s.pagado_at, conPendiente: tienePendiente(s),
+    // Comprada o recibida: el anticipo con visto que falta pagar. En una aprobada sin comprar, compras ya la tiene.
+    anticipoPorPagar: s.estado === "aprobada" ? null : anticiposEnLista(s).porPagar,
+  }) : null);
   const meToca = s => {
     // La devuelta que ya tiene su cotización nueva espera a quien la puede reactivar.
     if (leTocaReactivarla({ solicitud: s, conNueva: conNueva.has(s.id), esAdmin: esAdmin(currentUser?.role) })) return true;
     // Un pendiente de una compra hecha que se dejó para esta persona.
     if (pendientesDe(s).some(p => Number(p.para_id) === Number(currentUser.id))) return true;
+    // Un anticipo nuevo que espera el visto, a quien aprueba; el que ya lo tiene y falta pagar, a compras.
+    if (s.espera_visto) return apruebo;
+    if (s.estado !== "aprobada" && anticiposEnLista(s).porPagar) return comproYo;
     if (s.estado === "pendiente_aprobacion") return apruebo;
     if (s.estado === "aprobada") return comproYo;
     if (s.estado === "borrador" || s.estado === "requiere_info" || s.estado === "comprada") {
@@ -163,62 +213,87 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
 
   // Lo primero que se descarta es lo que esta persona no tiene por qué ver:
   // los filtros de abajo son de lectura, no de permisos.
+  // Y a cada una se le anota lo que espera un visto nuevo: con eso las fichas
+  // la ponen en «Por aprobar» y no en «Aprobadas» (categorias.js).
   const visibles = solicitudes.filter(s => veLaCompra({
     compra: s, usuarioId: currentUser.id, nivel: asignados.has(s.lead_id) ? "editar" : null, todasLasObras,
-  }));
+  })).map(s => {
+    const espera = anticiposEnLista(s).esperaVisto;
+    return espera ? { ...s, espera_visto: espera } : s;
+  });
 
-  // Las cuatro preguntas que uno se hace todos los días, y "todas" para el
-  // resto. Antes "aprobadas" y "pagadas" había que buscarlas en la lista.
-  //
-  // Pagada no sale de `estado` sino de `pagado_at`: pagar no es un paso del
-  // flujo —se paga antes, durante o después de recibir—, así que una compra
-  // pagada puede estar en cualquier estado y aun así es lo que uno busca
-  // cuando pregunta "¿qué ya pagamos?".
-  const CUADROS = [
-    { id: "mias",      label: "Me toca a mí", filtra: s => (ABIERTAS.concat("borrador").includes(s.estado) || pendientesDe(s).length > 0) && meToca(s) },
-    { id: "abiertas",  label: "Abiertas",     filtra: s => ABIERTAS.includes(s.estado) || s.estado === "borrador" },
-    { id: "aprobadas", label: "Aprobadas",    filtra: s => s.estado === "aprobada" },
-    // DEVUELTAS. Es la cola que de verdad se atasca: un pedido rebotado no le
-    // aparece a nadie como urgente y se queda vivo para siempre. Sin una ficha
-    // propia había que acordarse de que existen.
-    { id: "devueltas", label: "Devueltas",    filtra: s => s.estado === "requiere_info" },
-    { id: "pagadas",   label: "Pagadas",      filtra: s => !!s.pagado_at },
-    // COMPRADAS O RECIBIDAS QUE NO ESTÁN CERRADAS (Hernán, 28/11/2026: «que
-    // no esté cerrada aún la compra, que salga que tiene algo pendiente»).
-    { id: "pendientes", label: "Con pendientes", filtra: tienePendiente },
-    { id: "todas",     label: "Todas",        filtra: () => true },
-  ];
+  // El proyecto elegido. Se cuenta sobre lo que esta persona ve, y las fichas
+  // de abajo cuentan lo de ese proyecto: si no, «Aprobadas 6» con la lista
+  // vacía. Si el elegido dejó de estar entre las opciones, es como no elegir.
+  const opciones = opcionesDeProyecto(visibles, proyectos, p => todasLasObras || esDirector || asignados.has(p.id));
+  const proyecto = proyectoPuesto === TODOS || opciones.some(o => o.valor === proyectoPuesto) ? proyectoPuesto : TODOS;
+  const nombreDelElegido = nombreDeLoElegido(proyecto, opciones);
+  const delElegido = visibles.filter(s => delProyecto(s, proyecto));
+  const elegirProyecto = valor => setProyectoPuesto(valor);
+  // Las proformas siguen siendo de los proyectos en los que uno está, como antes.
+  const leadDeProformas = misProyectos.some(p => String(p.id) === proyecto) ? Number(proyecto) : null;
+
+  // LAS CINCO CATEGORÍAS, Y NINGUNA MÁS (Hernán, 3/12/2026). Están en
+  // categorias.js: cada pedido cae en una de las cuatro primeras y «Todas» es
+  // la suma. Pagada, con pendientes y a quién espera se leen en la fila.
+  const CUADROS = CATEGORIAS;
   const cuadro = CUADROS.find(c => c.id === filtro) || CUADROS[0];
-  const base = visibles.filter(cuadro.filtra);
-  // El estado y el buscador se aplican encima, no en vez de: "aprobadas de
-  // Disensa por más de 500" es una sola pregunta, no tres pantallas.
-  const porEstado = estadoF ? base.filter(s => s.estado === estadoF) : base;
+  // El buscador se aplica encima de la categoría, no en vez de.
+  const base = delElegido.filter(cuadro.filtra);
+  // De qué proyecto son los de esta ficha: se cuenta sobre todos los que la
+  // persona ve, no solo sobre el elegido, para poder saltar de uno a otro.
+  const reparto = repartoPorProyecto(visibles.filter(cuadro.filtra), opciones);
   // POR SU NÚMERO (Hernán, 26/11/2026: «las compras deberían tener un número
   // de ID para identificarlas»): escribir «37» o «N° 37» trae esa compra
   // primero, y después lo que el buscador encuentre como siempre.
   // Y POR SU CÓDIGO: «TR52», «ODC6», «CC9», «PL2» traen las órdenes de esa
   // transacción, de esa caja o de esa planilla.
   const codigos = codigosEnLaBusqueda(busca?.texto);
-  const porTexto = codigos
-    ? filtrarGastos(porEstado.filter(s => esLaBuscada(trazas[s.id], codigos, unidas)), { ...busca, texto: codigos.resto }, ["proveedor", "descripcion", "solicitante_nombre", "destino"])
-    : filtrarGastos(porEstado, busca, ["proveedor", "descripcion", "solicitante_nombre", "destino"]);
+  // LA PLATA DE CADA PEDIDO ES LA QUE MUESTRA SU FILA. El total de arriba y el
+  // «desde / hasta» del buscador miraban solo `monto` o el estimado, y la fila
+  // muestra el de su cotización cuando nadie eligió una: la lista decía un
+  // total que no era la suma de lo que se veía. Se busca sobre una copia con
+  // ese monto puesto y se vuelve al pedido, que es el que se dibuja.
+  const montoDe = s => montoDeSolicitud(s, adjuntos).monto || 0;
+  const conSuMonto = pedidos => pedidos.map(s => ({ ...s, monto: montoDe(s), monto_estimado: null, _pedido: s }));
+  const camposDeTexto = ["proveedor", "descripcion", "solicitante_nombre", "destino"];
+  const porTexto = (codigos
+    ? filtrarGastos(conSuMonto(base.filter(s => esLaBuscada(trazas[s.id], codigos, unidas))), { ...busca, texto: codigos.resto }, camposDeTexto)
+    : filtrarGastos(conSuMonto(base), busca, camposDeTexto)).map(x => x._pedido);
   const elNumero = numeroBuscado(busca?.texto);
-  const porNumero = elNumero == null ? [] : porEstado.filter(s => Number(s.id) === elNumero);
+  const porNumero = elNumero == null ? [] : base.filter(s => Number(s.id) === elNumero);
   const listas = porNumero.length ? [...porNumero, ...porTexto.filter(s => Number(s.id) !== elNumero)] : porTexto;
-  const sumaListas = sumar(listas);
+  const sumaListas = listas.reduce((t, s) => t + montoDe(s), 0);
 
-  const pendientesMias = visibles.filter(s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0) && meToca(s)).length;
-  // Los estados que quedan por mirar dentro de lo elegido. Los que ya son un
-  // cuadro de arriba no se repiten acá: dos fichas que hacen lo mismo en la
-  // misma pantalla obligan a preguntarse en qué se diferencian.
-  const YA_ARRIBA = ["aprobada"];
+  const esParaMi = s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0
+    || !!s.espera_visto || !!anticiposEnLista(s).porPagar) && meToca(s);
+  // Lo que le toca y quedó fuera del proyecto elegido: se avisa, para que mirar una obra no esconda lo de las otras.
+  const meTocanEnOtros = proyecto === TODOS ? 0 : visibles.filter(esParaMi).length - delElegido.filter(esParaMi).length;
+  const filtrando = !!(busca?.texto || "").trim() || !!busca?.min || !!busca?.max;
 
-  const fila = { display: "grid", gridTemplateColumns: "minmax(160px,2fr) minmax(110px,1fr) 130px 90px", gap: 10, alignItems: "center", padding: "10px 12px", borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer" };
+  const fila = { display: "grid", gridTemplateColumns: "minmax(160px,2fr) minmax(110px,1fr) 170px 90px", gap: 10, alignItems: "center", padding: "10px 12px", borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer" };
 
   return (
     <div style={{ fontFamily: colors.font }}>
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
-        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink }}>Compras</div>
+        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink }}>Órdenes de compra</div>
+        {/* De qué proyecto. Sale también el que no tiene pedidos, con su «sin pedidos»: si no saliera, parecería que falta. */}
+        <select className="proyecto-de-compras" aria-label="Proyecto" value={proyecto} onChange={e => elegirProyecto(e.target.value)}
+          style={{ flex: "0 1 320px", minWidth: 0, maxWidth: "100%", border: `1px solid ${proyecto === TODOS ? colors.border : colors.ink}`, borderRadius: 8, padding: "7px 9px",
+            fontSize: 12.5, fontWeight: proyecto === TODOS ? 400 : 600, fontFamily: colors.font, color: colors.ink, background: "#fff" }}>
+          <option value={TODOS}>Todos los proyectos · {cuantosPedidos(visibles.length)}</option>
+          {opciones.some(o => o.grupo === "obras") && (
+            <optgroup label="Obras y proyectos con pedidos">
+              {opciones.filter(o => o.grupo === "obras").map(o => <option key={o.valor} value={o.valor}>{etiquetaDeOpcion(o)}</option>)}
+            </optgroup>
+          )}
+          {opciones.some(o => o.grupo === "otros") && (
+            <optgroup label="Todavía sin obra">
+              {opciones.filter(o => o.grupo === "otros").map(o => <option key={o.valor} value={o.valor}>{etiquetaDeOpcion(o)}</option>)}
+            </optgroup>
+          )}
+          {opciones.filter(o => o.grupo === "oficina").map(o => <option key={o.valor} value={o.valor}>{etiquetaDeOpcion(o)}</option>)}
+        </select>
         <div style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>
           <Button variant={verProformas ? "primary" : "outline"} size="md" onClick={() => setVerProformas(v => !v)}>
             <FileText size={14} /> Proformas
@@ -232,23 +307,25 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
       {/* Las proformas de un proyecto, por capítulo: el historial de precios
           que la oficina ya tiene y hoy vive en WhatsApp. */}
       {verProformas && (
-        <div style={{ marginBottom: 16 }}>
-          <select value={proyectoProformas} onChange={e => setProyectoProformas(e.target.value)}
-            style={{ width: "100%", maxWidth: 380, border: `1px solid ${colors.border}`, borderRadius: 8, padding: "7px 9px",
-              fontSize: 12.5, fontFamily: colors.font, color: colors.ink, background: "#fff", marginBottom: 10 }}>
-            <option value="">Elegí el proyecto…</option>
-            {misProyectos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-          </select>
-          <Proformas leadId={proyectoProformas ? Number(proyectoProformas) : null}
-            nombreProyecto={nombreProyecto(Number(proyectoProformas))}
-            currentUser={currentUser} puedeAlimentar={puede?.("presupuestos.crear") !== false} />
+        <div className="proformas-del-proyecto" style={{ marginBottom: 16 }}>
+          {proyecto !== TODOS && leadDeProformas == null ? (
+            <div style={{ fontSize: 12.5, color: colors.muted, padding: "30px 0", textAlign: "center" }}>
+              {proyecto === OFICINA
+                ? "Las proformas son de un proyecto: elegí uno arriba."
+                : "Las proformas se ven de los proyectos en los que estás: elegí uno de esos arriba."}
+            </div>
+          ) : (
+            <Proformas leadId={leadDeProformas}
+              nombreProyecto={leadDeProformas == null ? "" : nombreProyecto(leadDeProformas)}
+              currentUser={currentUser} puedeAlimentar={puede?.("presupuestos.crear") !== false} />
+          )}
         </div>
       )}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
         {CUADROS.map(c => {
           const id = c.id, label = c.label;
-          const n = id === "mias" ? pendientesMias : visibles.filter(c.filtra).length;
+          const n = delElegido.filter(c.filtra).length;
           const activo = filtro === id;
           return (
             <button key={id} onClick={() => setFiltro(id)}
@@ -261,30 +338,52 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
         })}
       </div>
 
-      {/* Los estados que de verdad hay, con cuántos: una ficha "Pagadas 0" es
-          una ficha que se toca una vez para descubrir que no hay nada. */}
-      {base.length > 0 && (
-        <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 10 }}>
-          {Object.entries(ESTADOS)
-            .filter(([id]) => !YA_ARRIBA.includes(id))
-            .map(([id, e]) => [id, e, base.filter(s => s.estado === id).length])
-            .filter(([, , n]) => n > 0)
-            .map(([id, e, n]) => {
-              const puesto = estadoF === id;
-              return (
-                <button key={id} onClick={() => setEstadoF(puesto ? "" : id)}
-                  style={{ border: `1px solid ${puesto ? e.color : colors.border}`,
-                    background: puesto ? e.color : "#fff", color: puesto ? "#fff" : e.color,
-                    borderRadius: 20, padding: "4px 11px", fontSize: 11.5, fontWeight: 600,
-                    cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap" }}>
-                  {e.label} <span style={{ opacity: 0.75, fontWeight: 400 }}>{n}</span>
-                </button>
-              );
-            })}
+      {/* DE QUÉ PROYECTO SON (Hernán, 3/12/2026: «no sabemos de qué proyecto
+          son… ¿se puede saber que hay 4 en un proyecto, 2 en otro y 4 en
+          otro?»). El círculo del menú y la ficha dan un número solo; acá va
+          repartido, y tocar un proyecto deja la lista en ese. */}
+      {reparto.length > 0 && (
+        <div className="reparto-por-proyecto" style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginBottom: 12, fontSize: 12, color: colors.muted }}>
+          <span>{cuadro.id === "todas" ? "Por proyecto:" : `«${cuadro.label}» por proyecto:`}</span>
+          {proyecto !== TODOS && (
+            <button className="reparto-todos" onClick={() => elegirProyecto(TODOS)}
+              style={{ border: `1px solid ${colors.border}`, background: "#fff", color: colors.inkSoft, borderRadius: 14, padding: "3px 10px", fontSize: 12, fontWeight: 600, fontFamily: colors.font, cursor: "pointer" }}>
+              Todos <span style={{ opacity: 0.7, fontWeight: 400 }}>{reparto.reduce((t, r) => t + r.cuantos, 0)}</span>
+            </button>
+          )}
+          {reparto.map(r => {
+            const activo = proyecto === r.valor;
+            return (
+              <button key={r.valor} className="reparto-de-un-proyecto" onClick={() => elegirProyecto(r.valor)}
+                style={{ border: `1px solid ${activo ? colors.ink : colors.border}`, background: activo ? colors.ink : "#fff", color: activo ? "#fff" : colors.inkSoft,
+                  borderRadius: 14, padding: "3px 10px", fontSize: 12, fontWeight: 600, fontFamily: colors.font, cursor: "pointer" }}>
+                {r.nombre} <span style={{ opacity: 0.7, fontWeight: 400 }}>{r.cuantos}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
-      <BuscadorDeGastos filas={porEstado} filtro={busca} setFiltro={setBusca}
+      {/* Las palabras de la columna, dichas una vez: «recibir» sola no decía
+          quién recibe ni qué (Hernán, 3/12/2026: «Recibido ¿qué es?»). */}
+      {filtro === "aprobadas" && (
+        <div className="como-leer-las-aprobadas" style={{ fontSize: 11.5, color: colors.muted, marginBottom: 10, lineHeight: 1.5 }}>
+          Cada orden dice lo que le falta: <b>comprar</b>, <b>pagar</b> o <b>recibir</b> (que quien la pidió avise que llegó). Con las tres cosas hechas dice <b style={{ color: colors.success }}>Completa</b>.
+        </div>
+      )}
+
+      {meTocanEnOtros > 0 && (
+        <div className="me-tocan-en-otros" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12, color: colors.warning,
+          background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: "7px 11px", marginBottom: 10 }}>
+          <AlertTriangle size={13} /> {avisoDeOtros(meTocanEnOtros)}
+          <button onClick={() => elegirProyecto(TODOS)}
+            style={{ border: "none", background: "none", padding: 0, color: colors.ink, fontWeight: 700, fontSize: 12, fontFamily: colors.font, cursor: "pointer", textDecoration: "underline" }}>
+            Ver todos los proyectos
+          </button>
+        </div>
+      )}
+
+      <BuscadorDeGastos filas={conSuMonto(base)} filtro={busca} setFiltro={setBusca}
         total={sumaListas} cuantos={listas.length} etiqueta="pedidos" />
 
       {cargando ? (
@@ -292,14 +391,22 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
       ) : !listas.length ? (
         <div style={{ textAlign: "center", color: colors.muted, padding: "50px 20px", fontSize: 13, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
           <ShoppingCart size={30} />
-          {filtro === "mias" ? "Nada esperando por vos." : "Todavía no hay solicitudes. Toca “Pedir algo”."}
+          <span className="lista-vacia">{listaVacia({ cuadro, nombre: nombreDelElegido, delProyectoHay: delElegido.length, filtrando })}</span>
+          {proyecto !== TODOS && (
+            <button className="ver-todos-los-proyectos" onClick={() => elegirProyecto(TODOS)}
+              style={{ border: `1px solid ${colors.border}`, background: "#fff", borderRadius: 20, padding: "6px 14px", color: colors.inkSoft, fontWeight: 600, fontSize: 12.5, fontFamily: colors.font, cursor: "pointer" }}>
+              Ver todos los proyectos
+            </button>
+          )}
         </div>
       ) : (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
           {listas.map(s => {
             const e = ESTADOS[s.estado] || ESTADOS.borrador;
+            const q = estaEn(s);
+            const conVisto = YA_APROBADAS.includes(s.estado);
             return (
-              <div key={s.id} style={fila} onClick={() => setAbierta(s)}>
+              <div key={s.id} style={fila} onClick={() => setAbierta(solicitudes.find(x => x.id === s.id) || s)}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {s.urgente && <span style={{ color: colors.danger, fontSize: 9.5, fontWeight: 700, marginRight: 5 }}>URGENTE</span>}
@@ -336,19 +443,48 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                   </div>
                   {trazas[s.id] && <div><Traza t={trazas[s.id]} /></div>}
                 </div>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: e.color }}>
-                  {e.label}
-                  {/* Pagado no es un paso del flujo sino una marca al costado:
-                      se paga antes, durante o después de recibir. */}
-                  {s.pagado_at && <span style={{ color: colors.success, marginLeft: 5 }}>· PAGADO</span>}
-                  {/* A quién espera. La devuelta que ya tiene su cotización nueva espera a quien da el visto, no a quien la pidió. */}
-                  {e.quien && !s.pagado_at && <span style={{ color: colors.muted, fontWeight: 400 }}> · {conNueva.has(s.id) ? "quien da el visto" : e.quien}</span>}
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: q ? (q.completa ? colors.success : colors.ink) : e.color }}>
+                  {s.espera_visto ? (
+                    <>
+                      {/* YA TENÍA EL VISTO Y PIDE OTRO: un anticipo más, o la
+                          factura que llegó por más (Hernán, 8/12/2026). */}
+                      <span className="espera-otro-visto" style={{ color: ESTADOS.pendiente_aprobacion.color }}>Espera el visto</span>
+                      <div className="que-espera" style={{ color: colors.ink, fontWeight: 600, fontSize: 10.5 }}>{s.espera_visto}</div>
+                      {q && <div className="lo-hecho" style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>{q.hecho}</div>}
+                    </>
+                  ) : q ? (
+                    <>
+                      {/* CON EL VISTO: el título dice lo que falta —comprar,
+                          pagar, recibir— y debajo va lo que ya se hizo. Antes
+                          decía «Aprobada · compras», «Recibida» o «Recibida ·
+                          PAGADO», y había que saber el flujo de memoria para
+                          entender en qué estaba cada una. */}
+                      <span className="en-que-esta">{q.titulo}</span>
+                      <div className="lo-hecho" style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>
+                        {q.hecho}{q.toca ? ` · le toca a ${q.toca}` : ""}
+                      </div>
+                    </>
+                  ) : conVisto ? e.label : (
+                    <>
+                      {e.label}
+                      {s.pagado_at && <span style={{ color: colors.success, marginLeft: 5 }}>· PAGADO</span>}
+                      {/* A quién espera. La devuelta que ya tiene su cotización nueva espera a quien da el visto, no a quien la pidió. */}
+                      {e.quien && !s.pagado_at && <span style={{ color: colors.muted, fontWeight: 400 }}> · {conNueva.has(s.id) ? "quien da el visto" : e.quien}</span>}
+                    </>
+                  )}
+                  {/* CUÁNDO SE APROBÓ, SE DEVOLVIÓ O SE ANULÓ, y quién (Hernán,
+                      3/12/2026). Si la fecha no está escrita, no se dice nada. */}
+                  {decisionEnPalabras(decisiones[s.id]) && (
+                    <div className="cuando-se-decidio" style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>
+                      {decisionEnPalabras(decisiones[s.id])}
+                    </div>
+                  )}
                   {/* Devuelta, pero ya llegó la cotización que se pidió y nadie la reenvió. */}
                   {tienePendiente(s) && (
                     <div className="compra-con-pendiente" style={{ color: colors.warning, fontWeight: 600, fontSize: 10.5 }}>
                       {pendientesDe(s).length
                         ? `pendiente: ${pendientesDe(s).map(p => TIPOS_PENDIENTE[p.tipo]?.corto || "pendiente").join(", ")}${pendientesDe(s)[0].para_nombre ? ` · ${pendientesDe(s)[0].para_nombre}` : ""}`
-                        : faltaSolo(s).toLowerCase()}
+                        : faltaSolo(s).charAt(0).toLowerCase() + faltaSolo(s).slice(1)}
                     </div>
                   )}
                   {conNueva.has(s.id) && (
@@ -363,9 +499,11 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                     columna quedaba vacía en toda la lista y había que abrir uno
                     por uno para saber de cuánta plata se estaba hablando.
 
-                    El estimado se muestra igual, en gris y con una "e": es un
-                    número menos firme, pero un número. Esconderlo no lo hace
-                    más exacto, solo lo hace invisible. */}
+                    El estimado se muestra igual, en gris y con la palabra
+                    «estimado»: es un número menos firme, pero un número.
+                    Esconderlo no lo hace más exacto, solo lo hace invisible.
+                    Antes llevaba una «e» sola, y no se entendía (Hernán,
+                    3/12/2026: «una "e" pequeña a un lado, ¿qué quiere decir?»). */}
                 <div style={{ textAlign: "right", fontSize: 12, whiteSpace: "nowrap" }}>
                   {(() => {
                     // EL DOCUMENTO LE GANA AL ESTIMADO. `monto` solo se
@@ -379,7 +517,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                     return (
                       <span style={{ color: firme ? colors.inkSoft : colors.muted }} title={`Monto: ${de}`}>
                         ${v.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        {firme ? "" : <span style={{ fontSize: 9.5, marginLeft: 2 }}>e</span>}
+                        {firme ? "" : <span className="monto-estimado" style={{ fontSize: 9.5, marginLeft: 3 }}>estimado</span>}
                       </span>
                     );
                   })()}

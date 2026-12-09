@@ -10,13 +10,18 @@ import { HONORARIOS_COMUNES, totalesPresupuesto, honorariosComoItems } from "./h
 
 const fmt = n => (Number(n) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function EditorHonorarios({ lista, subtotal, onCambiar, onPasarACapitulo }) {
+export default function EditorHonorarios({ lista, subtotal, onCambiar, onPasarACapitulo, conIva = null }) {
   // "%" cobra un porcentaje del costo directo; "$" cobra un monto fijo, se
   // acuerde como se acuerde con el cliente.
   const [filas, setFilas] = useState(lista);
   useEffect(() => { setFilas(lista); }, [lista]);
 
   const montos = totalesPresupuesto(subtotal, { honorarios: filas, iva_pct: 0 }).honorarios;
+  const conSuIva = i => {
+    const monto = Number(montos[i]?.monto) || 0, guardado = conIva?.lineas?.[i];
+    return guardado && Math.abs((Number(guardado.monto) || 0) - monto) < 0.005
+      ? guardado.conIva : Math.round(monto * (1 + (Number(conIva?.tasa) || 0) / 100) * 100) / 100;
+  };
   const guardar = nuevas => { setFilas(nuevas); onCambiar(nuevas); };
   const cambiar = (i, campo, valor) => setFilas(f => f.map((h, k) => (k === i ? { ...h, [campo]: valor } : h)));
   const agregar = nombre => guardar([...filas, { nombre, tipo: "pct", valor: 0 }]);
@@ -51,7 +56,11 @@ export default function EditorHonorarios({ lista, subtotal, onCambiar, onPasarAC
           {/* En % se ve cuánto es en plata; en monto fijo, qué porcentaje
               representa: las dos formas de mirar el mismo honorario. */}
           <span style={{ marginLeft: "auto", minWidth: 130, textAlign: "right" }}>
-            ${fmt(montos[i]?.monto)}
+            {/* Con el IVA en cada rubro, el honorario también se lee con el suyo
+                (`conIva` trae la tasa y lo ya calculado). Mientras se escribe, el
+                monto todavía no guardado lleva su IVA calculado acá. */}
+            ${fmt(conIva ? conSuIva(i) : montos[i]?.monto)}
+            {conIva && <span className="honorario-con-iva" style={{ color: "var(--muted)", fontSize: 11 }}> con IVA</span>}
             {h.tipo === "monto" && Number(subtotal) > 0 && (
               <span style={{ color: "var(--muted)", fontSize: 11 }}> · {(Number(h.valor) / Number(subtotal) * 100).toFixed(1)} %</span>
             )}

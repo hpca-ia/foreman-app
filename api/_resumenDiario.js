@@ -156,7 +156,7 @@ const bloqueDeCompras = c => {
   return `
   <div style="font-size:11px;font-weight:700;color:#A16207;letter-spacing:.4px;margin:20px 0 6px">COMPRAS · ${c.total}</div>
   <div style="font-size:13px;color:#374151;padding:3px 0">${esc(partes.join(" · "))}</div>
-  <div style="font-size:11.5px;color:#6B7280;margin-top:3px">Se resuelven en Compras, no en Tareas.</div>`;
+  <div style="font-size:11.5px;color:#6B7280;margin-top:3px">Se resuelven en Órdenes de compra, no en Tareas.</div>`;
 };
 
 const bloqueDeActas = n => (n ? `

@@ -49,6 +49,7 @@ export function fotoParaMandar(f) {
         numero: limpio(r?.numero), descripcion: limpio(r?.descripcion), unidad: limpio(r?.unidad),
         cantidad: num(r?.cantidad), unitario: num(r?.unitario), total: num(r?.total), noCotiza: !!r?.noCotiza,
         deQuien: limpio(r?.deQuien) || null,
+        ...(limpio(r?.subcapitulo) ? { subcapitulo: limpio(r.subcapitulo) } : {}),
       })),
       comparativa: c?.comparativa && Array.isArray(c.comparativa.filas) ? {
         empresas: lista(c.comparativa.empresas).map(e => ({ id: e?.id ?? null, total: num(e?.total), faltan: num(e?.faltan), estimado: !!e?.estimado, elegidas: num(e?.elegidas) })),
@@ -57,6 +58,10 @@ export function fotoParaMandar(f) {
           ofertas: lista(x?.ofertas).map(o => ({ id: o?.id ?? null, cantidad: numONada(o?.cantidad), unitario: numONada(o?.unitario), total: num(o?.total), estimado: !!o?.estimado })),
         })),
       } : null,
+      // Los subcapítulos del capítulo, con lo que suma cada uno. Solo si los tiene.
+      ...(lista(c?.subcapitulos).length
+        ? { subcapitulos: lista(c.subcapitulos).map(s => ({ numero: limpio(s?.numero), nombre: limpio(s?.nombre), total: num(s?.total) })) }
+        : {}),
     })),
     totales: {
       subtotal: num(t.subtotal), honorarios: lista(t.honorarios).map(h => ({ nombre: limpio(h?.nombre), monto: num(h?.monto) })),

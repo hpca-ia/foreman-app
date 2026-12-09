@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { conIvaCuadrado } from "./cuadrarConElPapel";
+import { losQueSuman } from "../presupuestos/opcionales";
 import { ArrowLeft } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { asegurarProyecto } from "../../lib/proyectoDeObra";
@@ -33,7 +34,10 @@ export default function ActivarObra({ currentUser, onCancelar, onCreada }) {
     setSel(p);
     setLead({ id: p.lead_id || null, nombre: "" });
     const { data } = await supabase.from("presupuesto_items").select("*").eq("presupuesto_id", p.id).order("orden");
-    setItems(data || []);
+    // LOS EXTRAS OPCIONALES NO BAJAN A LA OBRA (Hernán, 8/12/2026): van debajo
+    // del total y no suman. El total del presupuesto, contra el que se cuadra
+    // la línea base, tampoco los cuenta.
+    setItems(losQueSuman(data || [], p.capitulos));
   }
 
   async function activar() {

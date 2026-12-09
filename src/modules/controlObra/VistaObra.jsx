@@ -633,7 +633,7 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
           )}
           {tab === "proveedores" && vePlata && (
             <Suspense fallback={<Cargando />}>
-              <PanelProveedores obra={obra} facturas={facturas} currentUser={currentUser} puede={puede} onCambio={cargar} />
+              <PanelProveedores obra={obra} facturas={facturas} solicitudes={solicitudes} adjuntos={adjuntos} currentUser={currentUser} puede={puede} onCambio={cargar} />
             </Suspense>
           )}
           {tab === "ordenes" && (

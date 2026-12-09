@@ -8,13 +8,16 @@ import { avisarFalla } from "./_errores.js";
  * @param responderA  a quién le llega la respuesta. Hace falta cuando el
  *   correo pide una: el remitente es una casilla de avisos que nadie lee, así
  *   que sin esto "respondé si algo no está bien" es una invitación al vacío.
+ * @param copia  a quién va con copia (a la vista de quien lo recibe): lo pide
+ *   quien manda algo al cliente y lo quiere tener también en su correo.
  */
-export async function enviarCorreo({ to, subject, html, adjuntos, responderA }) {
+export async function enviarCorreo({ to, subject, html, adjuntos, responderA, copia }) {
   const destinatarios = (Array.isArray(to) ? to : [to]).filter(Boolean);
   if (!destinatarios.length) return { ok: false, error: "sin destinatarios" };
   if (!process.env.RESEND_API_KEY) return { ok: false, error: "falta RESEND_API_KEY" };
   // En una vista previa o sobre la base de pruebas no sale (_vistaPrevia.js).
   if (noSaleNada()) return { ok: false, error: MOTIVO, vistaPrevia: true };
+  const conCopia = [].concat(copia || []).filter(Boolean);
 
   // SI EL PEDIDO SE CAE, SE CUENTA. `fetch` no devuelve un error: lo lanza, y
   // lo que se lanza acá arriba se lleva puesta la función entera. Del otro
@@ -29,6 +32,7 @@ export async function enviarCorreo({ to, subject, html, adjuntos, responderA }) 
     // adjuntos: [{ filename, content }] con el contenido en base64.
     body: JSON.stringify({
       from: "FOREMAN <notificaciones@hcastudio.com>", to: destinatarios, subject, html,
+      ...(conCopia.length ? { cc: conCopia } : {}),
       ...(responderA ? { reply_to: responderA } : {}),
       ...(adjuntos?.length ? { attachments: adjuntos } : {}),
     }),

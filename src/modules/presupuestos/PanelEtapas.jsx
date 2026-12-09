@@ -24,15 +24,19 @@ import { subtotalesPorEtapa, etapasUsadas, SIN_ETAPA } from "./etapas";
 
 const fmt = v => (Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export default function PanelEtapas({ items = [], capitulos = [], soloLectura = false, onEtapaEnLote }) {
+// `iva` es la cuenta del IVA en cada rubro (ivaPorRubro), o null si va al
+// final. Con el IVA en cada rubro, todo lo que suma esta vista va con IVA,
+// como en el resto del presupuesto (Hernán, 7/12/2026).
+export default function PanelEtapas({ items = [], capitulos = [], soloLectura = false, onEtapaEnLote, iva = null }) {
   const [abierto, setAbierto] = useState(null);
   const [modo, setModo] = useState("capitulo");
   const [nueva, setNueva] = useState("");
   const [ocupado, setOcupado] = useState(false);
 
   const etapas = etapasUsadas(items);
-  const subtotales = subtotalesPorEtapa(items);
-  const total = items.reduce((s, i) => s + (Number(i.total) || 0), 0);
+  const vale = i => (iva ? iva.de(i).conIva : Number(i.total) || 0);
+  const subtotales = subtotalesPorEtapa(items, iva ? vale : undefined);
+  const total = iva ? iva.conIva : items.reduce((s, i) => s + (Number(i.total) || 0), 0);
   const sinEtapa = items.filter(i => !String(i.etapa || "").trim()).length;
 
   const caps = [...capitulos].sort((a, b) => a.orden - b.orden).map(c => {
@@ -40,7 +44,7 @@ export default function PanelEtapas({ items = [], capitulos = [], soloLectura = 
     const susEtapas = [...new Set(suyos.map(i => String(i.etapa || "").trim() || SIN_ETAPA))];
     return {
       ...c, rubros: suyos.length,
-      monto: suyos.reduce((s, i) => s + (Number(i.total) || 0), 0),
+      monto: iva ? iva.suma(suyos).conIva : suyos.reduce((s, i) => s + (Number(i.total) || 0), 0),
       // Un capítulo repartido entre etapas se dice así y no se elige una: el
       // desplegable mostraría una etapa que no es la de todos sus rubros.
       etapa: susEtapas.length === 1 ? susEtapas[0] : null,
@@ -143,7 +147,7 @@ export default function PanelEtapas({ items = [], capitulos = [], soloLectura = 
             ))}
             <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 9px",
               borderTop: `2px solid ${colors.ink}`, marginTop: 3 }}>
-              <span style={{ flex: 1, fontSize: 13, fontWeight: 700, color: colors.ink }}>Toda la obra</span>
+              <span style={{ flex: 1, fontSize: 13, fontWeight: 700, color: colors.ink }}>Toda la obra{iva && <span className="etapas-con-iva" style={{ fontWeight: 400, fontSize: 11, color: colors.muted }}> · rubros con IVA</span>}</span>
               <span style={{ fontSize: 14, fontWeight: 700, color: colors.ink, width: 120, textAlign: "right" }}>
                 ${fmt(total)}
               </span>
@@ -228,7 +232,7 @@ export default function PanelEtapas({ items = [], capitulos = [], soloLectura = 
                       overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                       {i.numero ? `${i.numero} ` : ""}{i.descripcion}
                     </span>
-                    <span style={{ fontSize: 11.5, color: colors.muted, width: 100, textAlign: "right", flexShrink: 0 }}>${fmt(i.total)}</span>
+                    <span style={{ fontSize: 11.5, color: colors.muted, width: 100, textAlign: "right", flexShrink: 0 }}>${fmt(vale(i))}</span>
                     <Selector valor={i.etapa || ""} ancho={140}
                       titulo="La etapa de este rubro"
                       onElegir={v => ponerEtapa([i], v)} />

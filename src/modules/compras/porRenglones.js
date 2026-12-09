@@ -1,0 +1,264 @@
+// APROBAR UNA COTIZACIÓN POR RENGLONES.
+//
+// Hernán, 3/12/2026: «cuando NOVA lee un documento que el residente sube, que
+// lea los ítems, así se puede aprobar por ítem y no toda la cotización». Venía
+// de un pedido con dos trabajos en un mismo papel —unos dinteles y unas cajas
+// de registro—: uno estaba caro, y hubo que devolver los dos.
+//
+// NOVA transcribe los renglones del papel (el mismo lector que las órdenes de
+// cambio y Beneficios). Acá está lo que NO opina: si lo leído suma lo que dice
+// el papel, cuánta plata es lo que se marcó, y qué queda escrito al aprobar.
+// Sin pantalla y sin base, para poder probarlo.
+//
+// LOS RENGLONES VAN SIN IVA, como los escribe el proveedor. El IVA de lo que se
+// aprueba se saca SOLO si el papel lo cobra parejo —un mismo porcentaje sobre
+// todo su subtotal—: ahí la cuenta por renglón es la misma del papel. Si no es
+// parejo, o hay un descuento sobre el total, no se reparte: lo aprobado queda
+// en la suma de sus renglones y se dice.
+
+import { revisarLectura, comoQuedo } from "../lectura/aritmetica.js";
+
+const c2 = v => Math.round((Number(v) || 0) * 100) / 100;
+const num = v => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
+export const plata = v => `${Number(v) < 0 ? "−" : ""}$${Math.abs(c2(v)).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const cuantos = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+/** Los renglones que leyó NOVA, como se guardan. Lo que no tiene texto, o no tiene ni cantidad ni monto, no es un renglón. */
+export function renglonesParaGuardar(items = []) {
+  return (items || [])
+    .filter(x => x && String(x.descripcion || "").trim() && ((Number(x.monto) || 0) !== 0 || (Number(x.cantidad) || 0) !== 0))
+    .map((x, k) => ({
+      orden: k + 1,
+      item: x.item == null || x.item === "" ? null : String(x.item).slice(0, 20),
+      descripcion: String(x.descripcion).trim().slice(0, 400),
+      cantidad: Number(x.cantidad) || null,
+      unidad: String(x.unidad || "").trim().slice(0, 12) || null,
+      // El unitario del papel, tal cual: si el renglón no lo trae, queda vacío.
+      unitario: Number(x.unitario) || null,
+      monto: c2(x.monto),
+    }));
+}
+
+/** Lo que se guarda en el adjunto: el pie del papel y cuándo se leyeron sus renglones. */
+export function pieParaGuardar(leida = {}, cuando = null) {
+  const t = leida?.totales || {};
+  return {
+    leida_at: cuando,
+    renglones: renglonesParaGuardar(leida?.items).length,
+    subtotal: num(t.subtotal), iva: num(t.iva), total: num(t.total),
+    descuento: Math.abs(c2(leida?.descuento)) || null,
+    // Si NOVA no llegó al final del papel, lo leído está incompleto.
+    ...(leida?.cortado ? { cortado: true } : {}),
+  };
+}
+
+/**
+ * ¿LO LEÍDO SUMA LO QUE DICE EL PAPEL? La misma aritmética que juzga toda
+ * lectura (lectura/aritmetica.js): la suma de los renglones contra el subtotal
+ * del pie, y cantidad × unitario contra el total de cada renglón.
+ *
+ * Un papel sin IVA aparte —la cotización de un maestro: renglones y un TOTAL—
+ * no trae subtotal: ahí los renglones tienen que dar el total.
+ *
+ * @returns { quedo: "cuadra" | "no-cuadra" | "sin-comprobar" | "sin-renglones",
+ *            suman, esperado, falta, malos, contra }
+ */
+export function comprobar(items = [], pie = null) {
+  const filas = (items || []).map(x => ({ descripcion: x.descripcion, cantidad: x.cantidad, unitario: x.unitario, monto: x.monto }));
+  if (!filas.length) return { quedo: "sin-renglones", suman: 0, esperado: null, falta: null, malos: [], contra: null };
+  const descuento = Number(pie?.descuento) || 0;
+  let contra = "subtotal";
+  let r = revisarLectura(filas, num(pie?.subtotal) != null ? { subtotal: pie.subtotal } : null, descuento);
+  if (r.cuadra == null && num(pie?.total) != null && !(Number(pie?.iva) > 0)) {
+    r = revisarLectura(filas, { subtotal: pie.total }, descuento);
+    contra = "total";
+  }
+  return { quedo: comoQuedo(r), suman: r.suman, esperado: r.esperado, falta: r.falta, malos: r.malos || [],
+    contra: r.esperado == null ? null : contra };
+}
+
+/** La comprobación, dicha para quien mira la pantalla. */
+export function dichoDeLaComprobacion(c, n = 0) {
+  if (!c || c.quedo === "sin-renglones") return "NOVA no encontró renglones en este papel.";
+  if (c.quedo === "cuadra") return `${n === 1 ? "El renglón suma" : `Los ${n} renglones suman`} ${plata(c.suman)}, lo mismo que el ${c.contra} del papel.`;
+  if (c.quedo === "sin-comprobar") return `Suman ${plata(c.suman)}. No se pudo comprobar contra el papel: no trae subtotal ni total.`;
+  const partes = [];
+  if (c.falta != null && Math.abs(c.falta) > 0.005 && c.esperado != null && Math.abs(c.suman - c.esperado) > Math.max(0.05, n * 0.01)) {
+    partes.push(`los renglones leídos suman ${plata(c.suman)} y el ${c.contra} del papel dice ${plata(c.esperado)}: `
+      + (c.falta > 0 ? `faltan ${plata(c.falta)}` : `sobran ${plata(-c.falta)}`));
+  }
+  if (c.malos?.length) partes.push(`en ${cuantos(c.malos.length, "renglón", "renglones")} cantidad por precio no da su total`);
+  return `Ojo: ${partes.join("; y ")}. Mirá el papel antes de aprobar por renglón, o leelo de nuevo.`;
+}
+
+/** Las tarifas de IVA que cobra un papel de acá: las mismas que separa el control de obra (5 % y 15 %). */
+export const TARIFAS_DE_IVA = [5, 15];
+
+/**
+ * CÓMO COBRA EL IVA ESTE PAPEL.
+ *
+ *   parejo        · una de esas tarifas sobre todo el subtotal: se puede sacar por renglón
+ *   sin-iva       · el papel no cobra IVA aparte
+ *   sin-pie       · no se leyó ningún total: no se sabe
+ *   no-se-reparte · hay IVA pero no es parejo, o hay un descuento sobre el total
+ */
+export function ivaDelPapel(pie = null) {
+  const sub = num(pie?.subtotal), iva = num(pie?.iva), tot = num(pie?.total);
+  if (sub == null && tot == null) return { tipo: "sin-pie" };
+  if ((Number(pie?.descuento) || 0) > 0) return { tipo: "no-se-reparte", porque: "descuento", descuento: c2(pie.descuento) };
+  if (!(iva > 0)) {
+    // El total es más que el subtotal y no se leyó de qué: no se inventa.
+    if (sub != null && tot != null && tot - sub > 0.02) return { tipo: "no-se-reparte", porque: "iva" };
+    return { tipo: "sin-iva" };
+  }
+  const base = sub != null ? sub : c2(tot - iva);
+  if (!(base > 0)) return { tipo: "no-se-reparte", porque: "iva" };
+  const pct = Math.round((iva / base) * 100);
+  // Parejo es UNA de las tarifas que existen sobre todo el subtotal. Un papel
+  // con renglones al 15 % y otros al 0 % puede dar justo un 9 % o un 10 % del
+  // subtotal: tomarlo por parejo le cobraba IVA al renglón que no lo lleva.
+  if (TARIFAS_DE_IVA.includes(pct) && Math.abs(c2(base * pct / 100) - iva) <= 0.02) return { tipo: "parejo", pct };
+  return { tipo: "no-se-reparte", porque: "iva" };
+}
+
+/**
+ * EL MONTO DEL PEDIDO AL APROBARLO ENTERO.
+ *
+ * Aprobar una parte deja en el pedido el monto de esa parte. Si después vuelve
+ * a pedir el visto y se aprueba entero, ese monto ya no vale: el del pedido
+ * vuelve a ser el de su papel.
+ *
+ * Que hubo una parte no se puede saber solo por los renglones —«Leer de
+ * nuevo» los reemplaza, y borrar la cotización se los lleva—. Lo dice el
+ * pedido mismo:
+ *
+ *   · tiene un monto y su cotización elegida ya no existe → el monto es de un
+ *     papel que no está: se saca, con la elección;
+ *   · tiene un monto distinto al de su cotización elegida → vuelve a ser el
+ *     del papel.
+ *
+ * @returns los campos a escribir junto con la aprobación, o null si no hay nada que reponer
+ */
+export function montoAlAprobarEntera({ solicitud, cotizaciones = [], enJuego = null, habiaDecision = false }) {
+  const delPedido = num(solicitud?.monto);
+  const elegida = solicitud?.proforma_id != null
+    ? (cotizaciones || []).find(a => Number(a.id) === Number(solicitud.proforma_id)) || null : null;
+  const delPapel = num(elegida?.monto);
+  if (solicitud?.proforma_id != null && !elegida) {
+    return delPedido != null || habiaDecision ? { monto: null, proforma_id: null } : null;
+  }
+  if (elegida && delPapel > 0 && delPedido != null && Math.abs(delPedido - delPapel) > 0.005) return { monto: c2(delPapel) };
+  if (habiaDecision) return { monto: num(enJuego?.monto) > 0 ? c2(enJuego.monto) : null };
+  return null;
+}
+
+/**
+ * CUÁNTA PLATA ES LO QUE SE MARCÓ.
+ *
+ * Con todo marcado no hay cuenta que hacer: es la cotización entera, por el
+ * monto de su papel. Con algo afuera, es la suma de los renglones marcados y,
+ * si el papel cobra el IVA parejo, ese IVA.
+ *
+ * @param items         los renglones de la cotización
+ * @param fuera         Set con los id de los que NO se aprueban
+ * @param pie           lo guardado en `lectura` del adjunto
+ * @param montoDelPapel el monto de la cotización (el total de su papel)
+ */
+export function cuentaDeLoAprobado({ items = [], fuera = new Set(), pie = null, montoDelPapel = null } = {}) {
+  const si = (items || []).filter(x => !fuera.has(x.id));
+  const no = (items || []).filter(x => fuera.has(x.id));
+  const subtotal = c2(si.reduce((t, x) => t + (Number(x.monto) || 0), 0));
+  if (!no.length) return { parcial: false, si, no, subtotal, iva: null, pct: null, total: num(montoDelPapel), comoVa: "entera" };
+  const elIva = ivaDelPapel(pie);
+  if (elIva.tipo === "parejo") {
+    const iva = c2(subtotal * elIva.pct / 100);
+    return { parcial: true, si, no, subtotal, iva, pct: elIva.pct, total: c2(subtotal + iva), comoVa: "con-iva" };
+  }
+  return { parcial: true, si, no, subtotal, iva: null, pct: null, total: subtotal,
+    comoVa: elIva.tipo === "no-se-reparte" ? `sin-repartir-${elIva.porque}` : elIva.tipo,
+    ...(elIva.descuento ? { descuento: elIva.descuento } : {}) };
+}
+
+/** La cuenta, dicha debajo de los renglones mientras se marca. */
+export function dichoDeLaCuenta(cuenta) {
+  if (!cuenta?.parcial) return "";
+  const n = cuenta.si.length + cuenta.no.length;
+  const cabeza = `Se ${cuenta.si.length === 1 ? "aprueba" : "aprueban"} ${cuenta.si.length} de ${n} renglones`;
+  if (!cuenta.si.length) return "No hay ningún renglón marcado: si no se aprueba nada, devolvela.";
+  if (cuenta.comoVa === "con-iva") return `${cabeza}: ${plata(cuenta.subtotal)} + IVA ${cuenta.pct} % ${plata(cuenta.iva)} = ${plata(cuenta.total)}.`;
+  if (cuenta.comoVa === "sin-repartir-iva") return `${cabeza}: ${plata(cuenta.subtotal)}, sin IVA. El IVA de este papel no es parejo y no se puede sacar por renglón.`;
+  if (cuenta.comoVa === "sin-repartir-descuento") return `${cabeza}: ${plata(cuenta.subtotal)}, a precio de lista y sin IVA. El papel trae un descuento de ${plata(cuenta.descuento)} sobre el total, que no se reparte por renglón.`;
+  if (cuenta.comoVa === "sin-pie") return `${cabeza}: ${plata(cuenta.subtotal)}, la suma de esos renglones.`;
+  return `${cabeza}: ${plata(cuenta.total)}.`;
+}
+
+/** Qué impide aprobar por renglones. Null si se puede. */
+export function faltaParaAprobar(cuenta, comentario = "") {
+  if (!cuenta?.parcial) return null;
+  if (!cuenta.si.length) return "No hay ningún renglón marcado: si no se aprueba nada, devolvela.";
+  if (!(cuenta.total > 0)) return "Los renglones marcados no tienen monto: no hay qué aprobar.";
+  if (!String(comentario || "").trim()) return "Escribí en el comentario por qué no se aprueba lo que queda afuera: es lo que va a leer quien la pidió.";
+  return null;
+}
+
+const corto = (t, n = 70) => { const s = String(t || "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
+const lista = (filas, tope = 8) => {
+  const dichos = filas.slice(0, tope).map(x => `«${corto(x.descripcion)}» (${plata(x.monto)})`);
+  if (filas.length > tope) dichos.push(`y ${filas.length - tope} más`);
+  return dichos.join("; ");
+};
+
+/**
+ * Lo que queda en el historial al aprobar por renglones: qué sí, qué no y por
+ * cuánto. Es lo que lee quien la pidió y quien la compra.
+ */
+export function notaDeLaAprobacion({ cuenta, proveedor = "", comentario = "" }) {
+  const n = cuenta.si.length + cuenta.no.length;
+  const plataDe = cuenta.comoVa === "con-iva"
+    ? `${plata(cuenta.total)} (${plata(cuenta.subtotal)} + IVA ${cuenta.pct} %)`
+    : cuenta.comoVa.startsWith("sin-repartir") ? `${plata(cuenta.total)} sin IVA` : plata(cuenta.total);
+  return [
+    `Aprobada por renglones: ${cuenta.si.length} de ${n}${proveedor ? ` de la cotización de ${proveedor}` : ""}, por ${plataDe}.`,
+    `Se aprueba: ${lista(cuenta.si)}.`,
+    `No se aprueba: ${lista(cuenta.no)}.`,
+    String(comentario || "").trim(),
+  ].filter(Boolean).join(" ");
+}
+
+/** Los renglones que quedaron afuera la última vez que se decidió: así vuelve a abrirse la pantalla. */
+export const fueraDeAntes = (items = []) => new Set((items || []).filter(x => x.aprobado === false).map(x => x.id));
+
+/** ¿Esta cotización ya se decidió por renglones, con alguno afuera? */
+export function comoSeDecidio(items = []) {
+  const no = (items || []).filter(x => x.aprobado === false).length;
+  const si = (items || []).filter(x => x.aprobado === true).length;
+  return { porRenglones: no > 0, si, no };
+}
+
+const TIPOS = {
+  pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp",
+  heic: "image/heic", gif: "image/gif",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12", xls: "application/vnd.ms-excel",
+};
+/** El tipo de un papel por su nombre: el depósito a veces lo devuelve sin tipo, y el lector lo necesita para saber si es un PDF o una foto. */
+export function tipoDelPapel(nombre = "", tipoDelDeposito = "") {
+  const t = String(tipoDelDeposito || "");
+  if (t && t !== "application/octet-stream" && t !== "binary/octet-stream") return t;
+  const ext = /\.([a-z0-9]+)$/i.exec(String(nombre || ""))?.[1]?.toLowerCase();
+  return TIPOS[ext] || t || "application/pdf";
+}
+
+/**
+ * La cotización cuyos renglones se pueden marcar: la elegida, o la única. Con
+ * varias y ninguna elegida todavía no se sabe con cuál se compra, y un pedido
+ * se compra con una sola.
+ */
+export function cotizacionEnJuego(cotizaciones = [], solicitud = null) {
+  const lista2 = cotizaciones || [];
+  if (solicitud?.proforma_id != null) {
+    const elegida = lista2.find(a => Number(a.id) === Number(solicitud.proforma_id));
+    if (elegida) return elegida;
+  }
+  return lista2.length === 1 ? lista2[0] : null;
+}

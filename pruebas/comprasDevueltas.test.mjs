@@ -45,7 +45,7 @@ test("«SI TIENEN UNA NUEVA COTIZACIÓN, ¿NO DEBERÍA ESTAR EN MI DECISIÓN OTR
   assert.equal(vuelveSolaAlSubir.length, 0);
   assert.doesNotMatch(codigoDe("../src/modules/compras/devueltas.js").split("export const vuelveSolaAlSubir")[1].split(";")[0], /solicitante_id|usuarioId/);
   // LA N° 37 DE VERDAD: la cotización se subió a las 13:03 y la regla se publicó a las 16:22. Quedó devuelta, con la cotización nueva.
-  // Le toca a quien la puede reactivar —un administrador—, y le aparece en «Me toca a mí».
+  // Le toca a quien la puede reactivar —un administrador—: la fila se lo marca.
   assert.equal(leTocaReactivarla({ solicitud: N37, conNueva: true, esAdmin: true }), true);
   // A quien no es administrador no: no puede reactivarla. Y sin cotización nueva sigue siendo de quien la pidió.
   assert.equal(leTocaReactivarla({ solicitud: N37, conNueva: true, esAdmin: false }), false);
@@ -108,7 +108,8 @@ test("la pantalla de la solicitud: el número, «Solo comentar» al lado de Apro
   const p = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
   assert.match(p, /Solicitud de compra <span className="numero-de-compra"[^>]*>\{numeroDeCompra\(viva\)\}<\/span>/);
   // LAS TRES SALIDAS DE QUIEN DA EL VISTO, juntas: aprobar, devolver, o solo comentar.
-  assert.match(p, /<Check size=\{13\} \/> Aprobar<\/Button>\s+<Button variant="outline" onClick=\{devolver\} disabled=\{ocupado\}><X size=\{13\} \/> Devolver<\/Button>[\s\S]{0,200}<Button className="solo-comentar" variant="outline" onClick=\{comentar\}/);
+  // (Desde el 3/12/2026 «Aprobar» dice «Aprobar lo marcado» cuando se sacó algún renglón de la cotización.)
+  assert.match(p, /<Button className="aprobar-compra" variant="primary" onClick=\{aprobar\} disabled=\{ocupado\}>[\s\S]{0,200}: "Aprobar"\}\s+<\/Button>\s+<Button variant="outline" onClick=\{devolver\} disabled=\{ocupado\}><X size=\{13\} \/> Devolver<\/Button>[\s\S]{0,200}<Button className="solo-comentar" variant="outline" onClick=\{comentar\}/);
   // Y el botón de comentar del cuadro está siempre, no recién al escribir.
   assert.doesNotMatch(p, /\{comentario\.trim\(\) && \(\s+<div style=\{\{ display: "flex", alignItems: "center", gap: 9, marginTop: 6/);
   assert.match(p, /<div className="comentar-sin-mover"[\s\S]{0,160}disabled=\{ocupado \|\| !comentario\.trim\(\)\} onClick=\{comentar\}/);
@@ -143,6 +144,6 @@ test("la pantalla de la solicitud: el número, «Solo comentar» al lado de Apro
   assert.match(lista, /<span className="numero-de-compra"[^>]*>\{numeroDeCompra\(s\)\}<\/span>/);
   // El buscador guarda { texto, min, max }: el número se lee del texto.
   assert.match(lista, /const elNumero = numeroBuscado\(busca\?\.texto\);/);
-  assert.match(lista, /const porNumero = elNumero == null \? \[\] : porEstado\.filter\(s => Number\(s\.id\) === elNumero\);/);
+  assert.match(lista, /const porNumero = elNumero == null \? \[\] : base\.filter\(s => Number\(s\.id\) === elNumero\);/);
   assert.match(lista, /\{conNueva\.has\(s\.id\) && \(\s+<div className="con-cotizacion-nueva"/);
 });

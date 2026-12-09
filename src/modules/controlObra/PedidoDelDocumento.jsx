@@ -80,8 +80,8 @@ export default function PedidoDelDocumento({ pedidos = [], adjuntos = [], doc = 
       ) : hacer.falta ? (
         <div className="pedido-por-contestar" role="alert" style={{ fontSize: 10.5, color: colors.warning, marginTop: 5, lineHeight: 1.5 }}>
           <strong>{sugerencia.posibles.length === 1
-            ? `Hay un pedido de Compras que puede ser el de ${que}`
-            : `Hay ${sugerencia.posibles.length} pedidos de Compras que pueden ser el de ${que}`}</strong>
+            ? `Hay un pedido de Órdenes de compra que puede ser el de ${que}`
+            : `Hay ${sugerencia.posibles.length} pedidos de Órdenes de compra que pueden ser el de ${que}`}</strong>
           {" "}({[...new Set(sugerencia.posibles.map(porQue))].join("; ")}). Elegí cuál, o que es un documento
           suelto, para poder guardar: sin eso la misma compra queda contada dos veces, como comprometida y como gastada.
         </div>

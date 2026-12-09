@@ -50,6 +50,7 @@
 import { matrizDeCotizaciones, planDeAplicar, SIN_CAPITULO } from "./matrizDeCotizaciones.js";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios.js";
 import { estructura, esNoCotiza } from "./estructura.js";
+import { nombresOpcionales } from "./opcionales.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -91,7 +92,9 @@ function conLoElegido(items, plan) {
 export function elegidosSinUtilidad({ capitulos = [], items = [], cotizaciones = [], elegidos = {} } = {}) {
   const matriz = matrizDeCotizaciones({ capitulos, items, cotizaciones });
   const plan = planDeAplicar({ matriz, elegidos: loVigente(matriz, elegidos), items });
-  return plan.rubros.filter(x => x.precio_unitario <= r2(x.precio_base)).length;
+  // Lo de un capítulo opcional no viaja: no hay nada que avisar de él.
+  const opcionales = nombresOpcionales(capitulos);
+  return plan.rubros.filter(x => !opcionales.has(x.capitulo || "") && x.precio_unitario <= r2(x.precio_base)).length;
 }
 
 /**
@@ -103,7 +106,8 @@ export function elegidosSinUtilidad({ capitulos = [], items = [], cotizaciones =
  *   v, modo, conComparativa, presupuesto: { id, nombre },
  *   empresas: [{ id, proveedor, version, total }],
  *   capitulos: [{ numero, nombre, total,
- *     rubros: [{ numero, descripcion, unidad, cantidad, unitario, total, noCotiza, deQuien }],
+ *     rubros: [{ numero, descripcion, unidad, cantidad, unitario, total, noCotiza, deQuien, subcapitulo? }],
+ *     subcapitulos?: [{ numero, nombre, total }],   (solo si el capítulo los tiene)
  *     comparativa: null | { empresas: [{ id, total, faltan, estimado, elegidas }],
  *       filas: [{ descripcion, unidad, cantidad, elegida, ofertas: [{ id, cantidad, unitario, total, estimado }] }] } }],
  *   totales: { subtotal, honorarios: [{ nombre, monto }], honorarios_monto, iva_pct, iva, total },
@@ -118,7 +122,14 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
   const plan = planDeAplicar({ matriz, elegidos: vigentes, items });
 
   // EL PRESUPUESTO, con lo elegido adentro.
-  const delPre = estructura({ capitulos, items: conLoElegido(items, plan) });
+  //
+  // LOS EXTRAS OPCIONALES NO VIAJAN (Hernán, 8/12/2026: sin marcarlo, el
+  // cliente no los ve). Se sacan acá, que es de donde sale todo lo demás de la
+  // foto: los capítulos, sus comparativas, las empresas y los totales. Tampoco
+  // viaja lo que se haya elegido de una cotización para un capítulo opcional.
+  const opcionales = nombresOpcionales(capitulos);
+  const esDelPresupuesto = x => !opcionales.has(x.capitulo || "");
+  const delPre = estructura({ capitulos: capitulos.filter(c => !opcionales.has(c.nombre)), items: conLoElegido(items, plan).filter(esDelPresupuesto) });
   const porId = new Map(conLoElegido(items, plan).map(i => [String(i.id), i]));
 
   // LA UTILIDAD: la de cada fila es la de su rubro elegido —precio sobre
@@ -141,8 +152,16 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
         unitario: noCotiza ? 0 : unitario, total: noCotiza ? 0 : r2(n(item.cantidad) * unitario), noCotiza,
         // Sin la comparativa no viaja ningún nombre de empresa.
         deQuien: conComparativa ? texto(item.cotizacion_proveedor) || null : null,
+        // Solo si lo tiene: la foto de un presupuesto sin subcapítulos queda
+        // igual, letra por letra, a la que ya se compartió.
+        ...(r.subcapitulo ? { subcapitulo: r.subcapitulo } : {}),
       };
     });
+    // Los subcapítulos, con lo que suma cada uno de lo que el cliente ve.
+    const subcapitulos = (cap.subcapitulos || []).map(s => ({
+      numero: s.numero, nombre: s.nombre,
+      total: r2(rubros.filter(r => r.subcapitulo === s.nombre).reduce((t, r) => t + r.total, 0)),
+    }));
     const g = conComparativa ? matriz.grupos.find(x => x.capitulo === cap.nombre) : null;
     const factor = !conUtilidad ? 1 : delCapitulo(cap.nombre);
     // Con utilidad y sin nada elegido en el capítulo no hay con qué sumarla: la comparativa no viaja.
@@ -169,7 +188,8 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
       })),
       filas,
     };
-    return { numero: cap.numero, nombre: cap.nombre, total: r2(rubros.reduce((t, r) => t + r.total, 0)), rubros, comparativa };
+    return { numero: cap.numero, nombre: cap.nombre, total: r2(rubros.reduce((t, r) => t + r.total, 0)), rubros, comparativa,
+      ...(subcapitulos.length ? { subcapitulos } : {}) };
   });
 
   const subtotal = r2(caps.reduce((t, c) => t + c.total, 0));
@@ -189,7 +209,7 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
       subtotal: t.subtotal, honorarios: t.honorarios.map(h => ({ nombre: etiquetaHonorario(h), monto: h.monto })),
       honorarios_monto: t.honorarios_monto, iva_pct: t.iva_pct, iva: t.iva, total: t.total,
     },
-    elegidos: plan.rubros.length,
+    elegidos: plan.rubros.filter(esDelPresupuesto).length,
     cotizados: conCuadro.reduce((s, c) => s + c.comparativa.filas.length, 0),
   };
 }

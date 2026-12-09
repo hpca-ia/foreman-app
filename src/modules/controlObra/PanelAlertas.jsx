@@ -22,7 +22,7 @@ import AsignarElRol from "./AsignarElRol";
 import { puedeAnularse } from "../../lib/queCambio";
 import { anularFactura, pedirMotivo } from "./anular";
 
-const ORIGEN = { manual: "a mano", nova: "NOVA", caja_chica: "caja chica", compras: "Compras" };
+const ORIGEN = { manual: "a mano", nova: "NOVA", caja_chica: "caja chica", compras: "Órdenes de compra" };
 
 const caja = borde => ({ background: colors.surface, border: `1.5px solid ${borde}`, borderRadius: colors.radiusMd, padding: 12, marginBottom: 10 });
 const fila = fondo => ({ display: "flex", alignItems: "center", gap: 10, padding: "8px 10px", marginBottom: 5, background: fondo, borderRadius: colors.radiusSm });
@@ -152,7 +152,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
         <ShieldCheck size={26} color={colors.success} style={{ marginBottom: 8 }} />
         <div style={{ fontSize: 13, color: colors.success, fontWeight: 600 }}>Nada que revisar</div>
         <div style={{ fontSize: 11, color: colors.inkSoft, marginTop: 4 }}>
-          Ninguna factura se repite, ninguna está asignada de más o de menos, y los pedidos de Compras cuadran con el control.
+          Ninguna factura se repite, ninguna está asignada de más o de menos, y los pedidos de Órdenes de compra cuadran con el control.
         </div>
       </div>
       </div>
@@ -173,7 +173,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
           <Titulo icono={AlertOctagon} color={colors.danger} monto={exactos.length ? deMasRepetidas : null}>
             La misma factura dos veces · {a.repetidas.length}
           </Titulo>
-          <Explica>Sin importar si entró por planilla, caja chica o Compras. La primera se queda; las otras sobran.</Explica>
+          <Explica>Sin importar si entró por planilla, caja chica u Órdenes de compra. La primera se queda; las otras sobran.</Explica>
           {[...exactos, ...posibles].map(g => (
             <div key={g.clave} style={caja(g.tipo === "exacto" ? colors.dangerBorder : colors.warningBorder)}>
               <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8 }}>
@@ -229,7 +229,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
       {a.pedidos.length > 0 && (
         <>
           <Titulo icono={Link2} color={colors.danger} monto={suma(a.pedidos, x => x.deMas)}>
-            Pedidos de Compras ya facturados · {a.pedidos.length}
+            Pedidos de Órdenes de compra ya facturados · {a.pedidos.length}
           </Titulo>
           <Explica>
             El pedido sigue contando como comprometido y su factura ya está en el control: la misma compra, dos veces.
@@ -330,9 +330,9 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
       {a.pagados.length > 0 && (
         <>
           <Titulo icono={FileX} color={colors.warning} monto={suma(a.pagados, x => x.monto)}>
-            Pagados en Compras sin documento en el control · {a.pagados.length}
+            Pagados en Órdenes de compra sin documento en el control · {a.pagados.length}
           </Titulo>
-          <Explica>La plata salió y el control no la tiene de ninguna forma. Falta cargar su factura desde el pedido, en Compras.</Explica>
+          <Explica>La plata salió y el control no la tiene de ninguna forma. Falta cargar su factura desde el pedido, en Órdenes de compra.</Explica>
           {a.pagados.map(x => (
             <div key={x.pedido.id} style={fila(colors.warningSoft)}>
               <div style={{ flex: 1, minWidth: 0 }}>
@@ -341,7 +341,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
               </div>
               <div style={plata}>${fmt(x.monto)}</div>
               {/* No hay documento que abrir: la factura se carga desde la orden. */}
-              <span style={{ fontSize: 10.5, color: colors.inkSoft, whiteSpace: "nowrap", flexShrink: 0 }}>en Compras: ODC{x.pedido.id}</span>
+              <span style={{ fontSize: 10.5, color: colors.inkSoft, whiteSpace: "nowrap", flexShrink: 0 }}>en Órdenes de compra: ODC{x.pedido.id}</span>
             </div>
           ))}
         </>

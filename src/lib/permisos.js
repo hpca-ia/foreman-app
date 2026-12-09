@@ -31,7 +31,7 @@ export const GRUPOS_PERMISOS = [
       { id: "cajaChica.ver", label: "Caja Chica" },
       { id: "cajaChica.administrar", sangria: true, label: "…y corregirla o borrarla",
         nota: "Arreglar el proyecto de una caja mal creada, corregir un anticipo mal cargado, y borrar una caja entera. Es administración, no uso diario" },
-      { id: "compras.ver", label: "Compras", nota: "Pedir lo que hace falta en obra y seguir en qué va" },
+      { id: "compras.ver", label: "Órdenes de compra", nota: "Pedir lo que hace falta en obra y seguir en qué va" },
       { id: "libro.ver", label: "Libro de Obra", nota: "El registro diario de la obra: quién estuvo, qué se hizo, qué llegó. Solo el de sus proyectos" },
       { id: "libro.reabrir", sangria: true, label: "…y volver a abrir un día cerrado",
         nota: "Para completar o corregir lo que faltó. Queda escrito en el libro quién lo reabrió y por qué, así que no es un permiso para repartir" },

@@ -1,5 +1,5 @@
-import { useEffect, useState, useRef, useCallback } from "react";
-import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw } from "lucide-react";
+import { useEffect, useState, useRef, useCallback, Fragment } from "react";
+import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw, Ban } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
@@ -7,8 +7,18 @@ import { inputStyle } from "../../components/ui/Input";
 import InlineFiles from "../../components/InlineFiles";
 import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, historialDe, rubrosDelProyecto,
   adjuntosDe, subirAdjunto, borrarAdjunto, actualizarAdjunto, enlacesDeAdjuntos, elegirProforma, registrarPago,
-  moverDeProyecto, facturarCompra, borrarSolicitud, guardarImputacion, SIN_PROYECTO, leadDe,
-  marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara } from "./compras";
+  moverDeProyecto, facturarCompra, borrarSolicitud, guardarImputacion, SIN_PROYECTO, leadDe, siCambioElPedido,
+  marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara,
+  hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud,
+  anticiposDe, pedirAnticipo, resolverAnticipo, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura } from "./compras";
+import { anticiposDeLaOrden, claseAlCargar, diferenciaPorAprobar, DIFERENCIA, APROBADO } from "./anticipos.js";
+import AnticiposDeLaOrden from "./AnticiposDeLaOrden";
+import LlegoLaFactura from "./LlegoLaFactura";
+import { puedeAnular, trabaParaAnular, avisoAlAnular, puedeReactivarAnulada, puedePedirElVistoDeNuevo, ultimaAnulacion,
+  AL_REACTIVAR_UNA_ANULADA, FALTA_QUE_CAMBIO, NOTA_AL_REACTIVAR_ANULADA } from "./anulacion.js";
+import { anticipoEscrito, anticipoParaGuardar, anticipoDe, anticipoEnPalabras, notaDelAnticipo, plataDeLaCompra,
+  plata as enPlata, TODO, PCT, MONTO } from "./anticipo.js";
+import { montoDelVisto } from "./montoDelVisto.js";
 import { faltaEnElControl, documentoSugerido } from "./alControl";
 import { soloLaEleccionFinal } from "./eleccionDeProforma.js";
 import { avisoDeSobra } from "../controlObra/repartoDeFactura.js";
@@ -20,9 +30,13 @@ import { supabase } from "../../lib/supabase";
 import { registrarPago as registrarPagoDeFactura, CLASES_DOC, FORMAS_PAGO } from "../controlObra/pagos";
 import PanelBodega from "./PanelBodega";
 import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
+import RepartoEntreRubros from "./RepartoEntreRubros";
+import { desdeLosRenglones, repartosParaElControl } from "./repartoDeLaCompra.js";
 import VisorAdjuntos from "./VisorAdjuntos";
 import { CLASES_PEDIDO, vaABodega } from "./bodega";
 import CampoProveedor from "../../components/CampoProveedor";
+import { ClipboardPaste } from "lucide-react";
+import { archivoDeLoPegado, archivoDelPortapapeles, conNombre, esDeOtroLugarParaPegar, esTextoParaElCampo } from "./loPegado.js";
 import { leerProforma, leerDocumentoDeCompra, proveedorCanonico } from "./leerProforma";
 import { numeroDeCompra, tituloDelPaso, ultimaDevolucion, cotizacionesDesdeQueSeDevolvio, vuelveSolaAlSubir, puedeReactivar,
   NOTA_AL_REACTIVAR, NOTA_AL_VOLVER_SOLA } from "./devueltas.js";
@@ -32,6 +46,13 @@ import AnexosDelGasto from "../../components/AnexosDelGasto";
 import Traza from "../../components/Traza";
 import BotonExpediente from "../../components/BotonExpediente";
 import { trazasDeCompras } from "../../lib/origenes";
+import RenglonesDeCotizacion from "./RenglonesDeCotizacion";
+import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego, montoAlAprobarEntera } from "./porRenglones.js";
+import { renglonesDe, leerYGuardar, guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER } from "./renglones";
+
+const sinLaClave = (mapa, clave) => { const copia = { ...mapa }; delete copia[clave]; return copia; };
+// Lo que NOVA sabe leer sola: un PDF, una foto o un Excel. Otro archivo se sube igual y no se intenta leer.
+const seLeeSola = a => /\.(pdf|jpe?g|png|webp|heic|xlsx|xlsm|xls)$/i.test(a?.nombre || a?.name || "") || /^(image\/|application\/pdf)/.test(a?.type || "");
 
 // Una solicitud, de punta a punta, en una sola pantalla.
 //
@@ -74,7 +95,7 @@ function LineaDePasos({ s }) {
     ...((s.clase || "material") === "material" ? [{ id: "bodega", label: "En bodega", cuando: s.bodega_at }] : []),
   ];
   return (
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 12 }}>
+    <div className="pasos-de-la-orden" style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 12 }}>
       {pasos.map(p => {
         const hecho = !!p.cuando;
         return (
@@ -115,6 +136,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     });
   const [historial, setHistorial] = useState([]);
   const [comentario, setComentario] = useState("");
+  // ANULAR pide el motivo en su propio cuadro, y son dos toques: el primero lo
+  // abre y dice qué va a pasar; el segundo anula.
+  const [anulando, setAnulando] = useState(false);
+  const [motivoDeAnular, setMotivoDeAnular] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
   // Lo que Johanna completa al concretar: el documento que llegó y cuánto se
@@ -126,6 +151,32 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     pagaAhora: "", forma: "transferencia",
   });
   const [pago, setPago] = useState({ monto: "" });
+
+  // EL ANTICIPO (migración 209). Hernán, 3/12/2026: «la ODC solo aprueba un
+  // anticipo… [compras] debe saber qué porcentaje o cantidad anticipar».
+  // Lo propone quien pide y lo decide quien da el visto. Sin la 209 no se
+  // muestra nada y todo sigue como antes.
+  const [conAnticipo, setConAnticipo] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    hayAnticipoEnLaBase().then(si => { if (vivo) setConAnticipo(!!si); }, () => {});
+    return () => { vivo = false; };
+  }, []);
+  const [anticipoForm, setAnticipoForm] = useState(() => {
+    const e = anticipoEscrito(solicitud);
+    return { tipo: e.tipo, valor: e.valor == null ? "" : String(e.valor) };
+  });
+  // Lo pagado, según el control si el documento ya está ahí.
+  const [loPagado, setLoPagado] = useState(null);
+  // Los anticipos de después del visto (migración 212). `sinTabla`: la base
+  // todavía no los tiene, o esta orden todavía no se miró (`mirando`).
+  const [masAnticipos, setMasAnticipos] = useState({ filas: [], sinTabla: true, mirando: true });
+  // La factura que llegó después de comprar: lo que NOVA leyó de ella, hasta
+  // que alguien lo mira y la carga al control.
+  const [llego, setLlego] = useState(null);
+  const facturaRef = useRef(null);
+  // De las que esperan a que el pedido exista, cuáles se subieron como factura.
+  const facturasEnEspera = useRef(new WeakSet());
 
   // «COMPRAR CON ESTA».
   //
@@ -206,6 +257,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // comprometida y un proveedor esperando—, y gerencia o compras siempre.
   const puedeBorrar = editando && (gestionaCompras || apruebo
     || (esMia && !["comprada", "recibida"].includes(estado)));
+  // ANULAR Y REACTIVAR (Hernán, 3/12/2026; las reglas, en anulacion.js).
+  // Anula quien la pidió mientras no se haya comprado, y compras y gerencia
+  // siempre. Una anulada la reactivan los mismos: vuelve a esperar el visto.
+  // Y una aprobada que cambió la manda de nuevo al visto quien la pidió.
+  const quienSoy = { solicitud: viva, esMia: editando && esMia, gestiona: gestionaCompras, aprueba: apruebo };
+  const puedeAnularla = editando && puedeAnular(quienSoy);
+  const reactivaAnulada = editando && puedeReactivarAnulada(quienSoy);
+  // Compras ya tiene su botón para lo mismo («Cambió el precio: nuevo visto»).
+  const pideElVistoDeNuevo = editando && !gestionaCompras && puedePedirElVistoDeNuevo(quienSoy);
 
   useEffect(() => { if (viva?.id) historialDe(viva.id).then(setHistorial); }, [viva?.id]);
   const recargarHistorial = useCallback(() => { if (viva?.id) historialDe(viva.id).then(setHistorial); }, [viva?.id]);
@@ -237,6 +297,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const [enEspera, setEnEspera] = useState([]);
   const [verAnexos, setVerAnexos] = useState(!!solicitud);
   const proformaRef = useRef(null);
+  // Pegar una cotización: quién recibe lo pegado, y que no entren dos a la vez.
+  const alPegar = useRef(null);
+  const recibiendo = useRef(false);
   // El documento con el que se concreta la compra: factura, nota de venta o
   // recibo. Lo lee NOVA y llena los campos; no guarda nada hasta que la
   // persona revisa.
@@ -245,6 +308,17 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const [avisoDoc, setAvisoDoc] = useState("");
   // Los renglones que NOVA leyó del documento, cada uno con el rubro al que va.
   const [itemsFactura, setItemsFactura] = useState([]);
+  // EN QUÉ RUBROS ENTRA LA FACTURA (RepartoEntreRubros): a mano, o llenado
+  // con los renglones de NOVA. Vacío, va entera al destino de la orden.
+  const [reparto, setReparto] = useState([]);
+  const [deRenglones, setDeRenglones] = useState(false);
+  // Un renglón cambia de rubro o de monto: el reparto se rehace con todos.
+  const cambiarRenglones = siguientes => {
+    setItemsFactura(siguientes);
+    const r = desdeLosRenglones(siguientes, compra.monto, rubros);
+    if (r.length) { setReparto(r); setDeRenglones(true); }
+    else if (deRenglones) { setReparto([]); setDeRenglones(false); }
+  };
   // Guardar contra qué va la compra, por su cuenta: lo corrige quien no la
   // pidió, y tiene que poder hacerlo sin tocar el resto del pedido.
   // El documento de la compra y el comprobante del pago. Los mira cualquiera
@@ -282,6 +356,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   }, [viva?.id]);
   useEffect(() => { cargarPapeles(); }, [cargarPapeles]);
 
+  const cargarAnticipos = useCallback(async (id = viva?.id) => {
+    if (!id) return;
+    setMasAnticipos(await anticiposDe(id));
+  }, [viva?.id]);
+  useEffect(() => {
+    if (viva?.id && ["aprobada", "comprada", "recibida"].includes(viva.estado)) cargarAnticipos(viva.id);
+  }, [viva?.id, viva?.estado, cargarAnticipos]);
+
   async function comprarConEsta(a) {
     if (eligiendoRef.current) return;
     eligiendoRef.current = true;
@@ -304,6 +386,79 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const conCualSeCompra = apruebo && viva?.proforma_id != null
     ? proformas.find(a => Number(a.id) === Number(viva.proforma_id)) || null : null;
 
+  // LOS RENGLONES DE CADA COTIZACIÓN, PARA APROBAR POR RENGLÓN.
+  //
+  // Hernán, 3/12/2026: «cuando NOVA lee un documento que el residente sube,
+  // que lea los ítems, así se puede aprobar por ítem y no toda la cotización».
+  // Una cotización con dos trabajos se aprobaba entera o se devolvía entera:
+  // si uno estaba caro, el otro esperaba con él.
+  //
+  // NOVA los lee sola al subir la cotización, sin frenar el pedido: se puede
+  // pedir el visto mientras lee. Si quien da el visto abre un pedido cuya
+  // cotización nunca se leyó —las de antes de esto—, se lee ahí. `sinTabla`
+  // arranca en null: todavía no se sabe si la base tiene la migración 208.
+  const [renglones, setRenglones] = useState({ items: [], sinTabla: null });
+  const [leyendoRenglones, setLeyendoRenglones] = useState({});
+  const [noSeLeyo, setNoSeLeyo] = useState({});
+  const [marcado, setMarcado] = useState({ firma: "", fuera: new Set() });
+  const leyendoRef = useRef(new Set());
+  const yaSeIntento = useRef(new Set());
+  const cargarRenglones = useCallback(async (id = viva?.id) => {
+    if (!id) return;
+    setRenglones(await renglonesDe(id));
+  }, [viva?.id]);
+  useEffect(() => { cargarRenglones(); }, [cargarRenglones]);
+
+  const leerRenglones = useCallback(async (adjunto, { archivo = null, forzar = false } = {}) => {
+    if (!adjunto?.id || leyendoRef.current.has(adjunto.id)) return;
+    leyendoRef.current.add(adjunto.id);
+    try {
+      // Sin la 208 no se le pide nada a NOVA: no habría dónde guardarlo.
+      const hay = await renglonesDe(adjunto.solicitud_id);
+      if (hay.sinTabla) { setRenglones(hay); return; }
+      setNoSeLeyo(m => sinLaClave(m, adjunto.id));
+      setLeyendoRenglones(m => ({ ...m, [adjunto.id]: "" }));
+      const r = await leerYGuardar(adjunto, { archivo, forzar,
+        onPaso: p => setLeyendoRenglones(m => (adjunto.id in m ? { ...m, [adjunto.id]: p || "" } : m)) });
+      // `yaSeDecidio`: el pedido se decidió mientras NOVA leía. No es un error; los renglones quedan como estaban.
+      if (r.error && !r.sinTabla) setNoSeLeyo(m => ({ ...m, [adjunto.id]: r.error }));
+      await Promise.all([cargarRenglones(adjunto.solicitud_id), cargarPapeles(adjunto.solicitud_id)]);
+    } finally {
+      leyendoRef.current.delete(adjunto.id);
+      setLeyendoRenglones(m => sinLaClave(m, adjunto.id));
+    }
+  }, [cargarRenglones, cargarPapeles]);
+
+  // Quien decide: el que da el visto, sobre un pedido que lo espera y no es suyo.
+  const puedoDecidir = editando && estado === "pendiente_aprobacion" && apruebo && (!esMia || currentUser?.role === "owner");
+  // Al abrirlo quien da el visto, se leen las cotizaciones que nunca se leyeron. Una vez cada una.
+  useEffect(() => {
+    if (!puedoDecidir || renglones.sinTabla !== false) return;
+    const pendiente = proformas.find(a => a.lectura == null && seLeeSola(a) && !yaSeIntento.current.has(a.id)
+      && !renglones.items.some(x => Number(x.adjunto_id) === Number(a.id)));
+    if (!pendiente) return;
+    yaSeIntento.current.add(pendiente.id);
+    leerRenglones(pendiente);
+  }, [puedoDecidir, renglones, proformas, leerRenglones]);
+
+  // SE MARCAN LOS RENGLONES DE UNA SOLA COTIZACIÓN: la elegida, o la única. Un
+  // pedido se compra con un papel. Lo marcado vale para esos renglones: si
+  // cambia la cotización o se vuelve a leer, se empieza de nuevo.
+  const enJuego = cotizacionEnJuego(proformas, viva);
+  const renglonesEnJuego = enJuego ? renglones.items.filter(x => Number(x.adjunto_id) === Number(enJuego.id)) : [];
+  const firmaDeLosRenglones = `${enJuego?.id ?? ""}:${renglonesEnJuego.map(x => x.id).join(",")}`;
+  const fuera = marcado.firma === firmaDeLosRenglones ? marcado.fuera : fueraDeAntes(renglonesEnJuego);
+  const marcarRenglon = id => {
+    const nuevo = new Set(fuera);
+    if (nuevo.has(id)) nuevo.delete(id); else nuevo.add(id);
+    setMarcado({ firma: firmaDeLosRenglones, fuera: nuevo });
+  };
+  const decidePorRenglon = puedoDecidir && renglones.sinTabla === false && renglonesEnJuego.length > 0;
+  const cuenta = decidePorRenglon
+    ? cuentaDeLoAprobado({ items: renglonesEnJuego, fuera, pie: enJuego.lectura || null, montoDelPapel: enJuego.monto })
+    : null;
+  const puedeLeerRenglones = editando && renglones.sinTabla === false && SE_PUEDE_LEER.includes(estado) && (puedeSubirPapeles || apruebo);
+
   // EL PRESUPUESTO, PARA APROBAR MIRÁNDOLO. Lo ve quien da el visto: cuánto
   // tenía ese rubro o esa agrupación, cuánto se lleva gastado, cuánto ya está
   // hablado en otros pedidos y cuánto queda si aprueba este. Las filas del
@@ -322,7 +477,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     ...delControlDeObra,
     destino: { obra_rubro_id: form.obra_rubro_id ? Number(form.obra_rubro_id) : null, obra_actividad_id: form.obra_actividad_id ? Number(form.obra_actividad_id) : null },
     // Con el estimado que está escrito ahora, aunque todavía no se haya guardado.
-    solicitud: { ...viva, monto_estimado: form.monto_estimado === "" || form.monto_estimado == null ? null : Number(form.monto_estimado) },
+    // Y con lo que está marcado ahora, si se está aprobando una parte: es lo que va a salir del rubro.
+    solicitud: { ...viva, monto_estimado: form.monto_estimado === "" || form.monto_estimado == null ? null : Number(form.monto_estimado),
+      ...(cuenta?.parcial && cuenta.total > 0 ? { monto: cuenta.total } : {}) },
   }) : null;
 
   // EL PRESUPUESTO ENTERO, AL COSTADO DEL PEDIDO. Como en Beneficios: el
@@ -366,6 +523,71 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // eslint-disable-next-line
   }, [sugerido?.proveedor, sugerido?.total]);
   const deObraYDeCompras = sinControl && (puede("compras.gestionar") || puede("compras.aprobar"));
+
+  // EL ANTICIPO: sobre qué monto, quién lo puede tocar y cómo quedaría.
+  // Quien pide lo propone hasta que hay visto; después solo lo cambia quien aprueba.
+  //
+  // COMPRADA LA ORDEN, «CUÁNTO SE PAGA AL COMPRAR» YA NO SE CAMBIA (Hernán,
+  // 8/12/2026). Para darle más plata al proveedor se escribió encima del
+  // anticipo —400 pasó a 1.000—: la orden no volvió a ningún visto, compras no
+  // se enteró y el control siguió diciendo «al día». Más plata antes de la
+  // factura es OTRO anticipo, con su visto: va por «Otro anticipo», abajo.
+  const elAnticipoYaPaso = estado === "comprada" && (masAnticipos.mirando || !masAnticipos.sinTabla);
+  const puedeEditarAnticipo = conAnticipo && !congelada && !elAnticipoYaPaso
+    && (apruebo || (esMia && ["borrador", "requiere_info", "pendiente_aprobacion"].includes(estado)));
+  const delVisto = montoDelVisto({ ...(viva || {}), monto_estimado: form.monto_estimado === "" ? null : form.monto_estimado }, proformas);
+  const baseDelAnticipo = cuenta?.parcial ? cuenta.total : (delVisto?.monto ?? null);
+  const anticipoEscritoAca = anticipoParaGuardar(anticipoForm, baseDelAnticipo);
+  const anticipoEnPantalla = anticipoEscritoAca.campos ? anticipoDe(anticipoEscritoAca.campos, baseDelAnticipo) : null;
+  const anticipoGuardado = conAnticipo && viva ? anticipoDe(viva, delVisto?.monto ?? null) : null;
+  /** Lo escrito, listo para guardar. null: esta persona no lo toca, o la base no lo tiene. */
+  const anticipoListo = base => (puedeEditarAnticipo ? anticipoParaGuardar(anticipoForm, base) : null);
+  /** Guardarlo en un pedido que ya existe, si cambió. Aprobado ya, queda dicho en el historial y les llega a los de la compra. */
+  const guardarElAnticipo = async sol => {
+    const r = anticipoListo(baseDelAnticipo);
+    if (!r) return null;
+    if (r.error) return r.error;
+    const antes = anticipoEscrito(sol), ahora = anticipoEscrito(r.campos);
+    if (antes.tipo === ahora.tipo && Number(antes.valor) === Number(ahora.valor)) return null;
+    const err = await guardarAnticipo(sol.id, r.campos);
+    if (err) return err;
+    setViva(v => (v ? { ...v, ...r.campos } : v));
+    if (["aprobada", "comprada"].includes(sol.estado)) {
+      const a = anticipoDe(r.campos, baseDelAnticipo);
+      await comentarSolicitud(sol, { quien: currentUser,
+        texto: a ? `Cambió lo que se paga al comprar. ${notaDelAnticipo(a)}` : "Cambió lo que se paga al comprar: ya no hay anticipo, se paga todo." });
+    }
+    return null;
+  };
+  useEffect(() => {
+    let vivo = true;
+    if (!viva?.id || !["aprobada", "comprada", "recibida"].includes(viva.estado)) { setLoPagado(null); return; }
+    pagadoDeLaCompra(viva).then(r => { if (vivo) setLoPagado(r); }, () => {});
+    return () => { vivo = false; };
+    // eslint-disable-next-line
+  }, [viva?.id, viva?.estado, viva?.factura_id, viva?.pagado_at, viva?.pagado_monto]);
+  // TODOS LOS ANTICIPOS DE LA ORDEN (anticipos.js): el que se aprobó con el
+  // visto y los de después, cada uno con lo que le falta.
+  const susAnticipos = conAnticipo && viva && ["aprobada", "comprada", "recibida"].includes(estado) && !masAnticipos.sinTabla
+    ? anticiposDeLaOrden({ orden: viva, filas: masAnticipos.filas, base: delVisto?.monto ?? null, pagado: loPagado?.pagado ?? 0 })
+    : null;
+  // Con más de un anticipo, «anticipo aprobado» es la suma de los que tienen visto.
+  const anticipoDeLaPlata = susAnticipos && susAnticipos.lista.some(a => a.id != null && a.tipo !== DIFERENCIA && a.estado === APROBADO)
+    ? { tipo: MONTO, pct: null, monto: susAnticipos.aprobado, base: delVisto?.monto ?? null, saldo: susAnticipos.despues }
+    : anticipoGuardado;
+  // Lo que compras tiene por pagar HOY: el anticipo con visto que falta, o nada dicho.
+  const porPagarHoy = estado !== "aprobada" ? susAnticipos?.porPagar || null : null;
+  // Y lo que falta pagar en total: lo del documento del control, o ese anticipo si el documento todavía es el anticipo.
+  const faltaDelDocumento = loPagado?.documento ? Math.max(0, Math.round((Number(loPagado.documento.total) - (loPagado.pagado || 0)) * 100) / 100) : 0;
+  const faltaPagarDelDocumento = Math.max(faltaDelDocumento, porPagarHoy?.monto || 0);
+  // Con qué clase entra al control lo que compras carga al pagar: el anticipo
+  // aprobado, sin el número de ninguna factura, entra como anticipo.
+  const claseQueEntra = claseAlCargar({ clase: compra.clase, total: compra.monto, numero: compra.numero,
+    anticipo: anticipoGuardado?.monto ?? null, base: delVisto?.monto ?? null });
+  const laPlata = viva && loPagado && ["aprobada", "comprada", "recibida"].includes(estado)
+    ? plataDeLaCompra({ estado, base: delVisto?.monto ?? null, de: delVisto?.de || null, anticipo: anticipoDeLaPlata,
+      pagado: loPagado.pagado, segun: loPagado.segun, documento: loPagado.documento })
+    : null;
   useEffect(() => {
     let vivo = true;
     if (!deObraYDeCompras || !viva?.id) { setDelControl([]); return; }
@@ -440,17 +662,24 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
    *
    * @returns { error } si no se pudo subir, o { aviso } si subió sin leerse
    */
-  async function subirCotizacion(sol, archivo) {
+  async function subirCotizacion(sol, archivo, { esFactura = false } = {}) {
     const leido = await leerProforma(archivo).catch(() => ({}));
     const canon = leido.proveedor ? await proveedorCanonico(leido).catch(() => ({})) : {};
     const r = await subirAdjunto(sol, archivo, {
-      tipo: "cotizacion", quien: currentUser,
+      tipo: "cotizacion", quien: currentUser, esFactura,
       proveedor: canon.proveedor || archivo.name.replace(/\.[^.]+$/, "").slice(0, 60),
       monto: leido.monto || null,
       nota: leido.detalle || null,
     });
     if (r.error) return { error: `No se pudo subir "${archivo.name}": ${r.error}` };
-    return leido.error ? { aviso: "Se subió, pero NOVA no pudo leerla: completá proveedor y monto." } : {};
+    // LOS RENGLONES SE LEEN APARTE Y SIN ESPERAR: es otra lectura, más larga,
+    // y quien sube tiene que poder pedir el visto ya. Quedan guardados cuando
+    // NOVA termina, aunque la ventana se haya cerrado.
+    if (r.adjunto && seLeeSola(archivo)) { yaSeIntento.current.add(r.adjunto.id); leerRenglones(r.adjunto, { archivo }); }
+    if (leido.error) return { aviso: "Se subió, pero NOVA no pudo leerla: completá proveedor y monto." };
+    // Se subió como cotización y NOVA ve una factura: se avisa, y decide quien la subió.
+    if (!esFactura && leido.esFactura) return { aviso: "Se subió como cotización, y NOVA dice que este papel es una factura. Si lo es, tocá «es la factura» en su fila." };
+    return {};
   }
 
   /**
@@ -466,7 +695,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const quedan = [];
     let error = null;
     for (const archivo of enEspera) {
-      const r = await subirCotizacion(sol, archivo);
+      const r = await subirCotizacion(sol, archivo, { esFactura: facturasEnEspera.current.has(archivo) });
       if (r.error) { quedan.push(archivo); error = error || r.error; }
     }
     setEnEspera(quedan);
@@ -474,6 +703,159 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     await cargarPapeles(sol.id);
     return error;
   }
+
+  /**
+   * UNA COTIZACIÓN QUE LLEGA, venga de donde venga: elegida con el botón,
+   * pegada con Cmd+V o con «Pegar». Las tres hacen exactamente lo mismo.
+   */
+  async function recibirCotizacion(archivo, opciones = {}) {
+    if (!archivo) return;
+    // SIN PROYECTO O SIN DESCRIPCIÓN TODAVÍA NO HAY PEDIDO DEL QUE
+    // COLGARLO. El archivo no se pierde: queda en espera, a la
+    // vista, y se sube solo al guardar o al pedir el visto.
+    if (!viva && (!form.lead_id || !form.descripcion?.trim())) {
+      if (opciones.esFactura) facturasEnEspera.current.add(archivo);
+      setEnEspera(l => [...l, archivo]);
+      setAvisoPapel("");
+      return;
+    }
+    // De a una: pegar dos veces seguidas no puede crear el pedido dos veces.
+    if (recibiendo.current) { setAvisoPapel("Todavía se está subiendo la anterior. Esperá a que termine y pegala de nuevo."); return; }
+    recibiendo.current = true;
+    try { await subirLaQueLlego(archivo, opciones); } finally { recibiendo.current = false; }
+  }
+
+  // ¿COTIZACIÓN O FACTURA? (Hernán, 8/12/2026: «importante escoger si se sube
+  // cotización o ya factura… cuando es factura puede ir directo a control,
+  // como en caja chica»). Lo dice quien sube, con el botón que toca.
+  //
+  // La factura de una compra YA HECHA entra directo al control: NOVA la lee,
+  // se mira lo que leyó y se carga. La que se sube antes de comprar queda en
+  // la orden con su marca: es lo que se aprueba, y compras la carga al pagar.
+  const vaDirectoAlControl = !!viva?.lead_id && (estado === "comprada" || estado === "recibida");
+
+  /** NOVA lee la factura y deja lo leído a la vista, sin guardar nada en el control. */
+  async function leerLaFacturaQueLlego(archivo, adjunto) {
+    setLlego({ leyendo: true, adjunto, datos: {}, aviso: "" });
+    const leido = await leerDocumentoDeCompra(archivo).catch(e => ({ error: e.message }));
+    const canon = !leido.error && leido.proveedor ? await proveedorCanonico(leido).catch(() => ({})) : {};
+    const faltan = leido.error ? [] : [!leido.numero && "el número", !leido.fecha && "la fecha", leido.monto == null && "el total"].filter(Boolean);
+    setLlego({
+      leyendo: false, adjunto,
+      datos: {
+        clase: ["nota_venta", "recibo"].includes(leido.clase) ? leido.clase : "factura",
+        proveedor: canon.proveedor || leido.proveedor || adjunto?.proveedor || viva?.proveedor || "",
+        ruc: leido.ruc || canon.ruc || "", numero: leido.numero || "",
+        fecha: leido.fecha || new Date().toISOString().slice(0, 10),
+        total: leido.monto != null ? String(leido.monto) : adjunto?.monto != null ? String(adjunto.monto) : "",
+      },
+      aviso: leido.error ? `NOVA no pudo leerla (${leido.error}). Completá los datos a mano.`
+        : faltan.length ? `Revisá ${faltan.join(" y ")}: no se leyó del papel.` : "",
+    });
+  }
+
+  /** «Subir la factura». */
+  async function recibirFactura(archivo) {
+    if (!archivo) return;
+    if (!vaDirectoAlControl) { recibirCotizacion(archivo, { esFactura: true }); return; }
+    setAvisoPapel("");
+    setSubiendo(true);
+    const r = await subirAdjunto(viva, archivo, { tipo: "respaldo", quien: currentUser, esFactura: true, proveedor: viva.proveedor || null });
+    setSubiendo(false);
+    if (r.error) { setAvisoPapel(`No se pudo subir "${archivo.name}": ${r.error}`); return; }
+    await cargarPapeles();
+    await leerLaFacturaQueLlego(archivo, r.adjunto);
+  }
+
+  /** «Es la factura», en un papel que ya está en la orden. */
+  async function esLaFactura(a) {
+    setAvisoPapel("");
+    if (!vaDirectoAlControl) {
+      const err = await marcarComoFactura(a.id, !a.es_factura);
+      if (err) setAvisoPapel(err);
+      await cargarPapeles();
+      return;
+    }
+    setLlego({ leyendo: true, adjunto: a, datos: {}, aviso: "" });
+    const { data, error: e } = await supabase.storage.from("task-files").download(a.storage_path);
+    if (e || !data) { setLlego(null); setAvisoPapel("No se pudo abrir ese papel: " + (e?.message || "sin archivo")); return; }
+    await leerLaFacturaQueLlego(new File([data], a.nombre || "factura", { type: data.type || "application/pdf" }), a);
+  }
+
+  async function subirLaQueLlego(archivo, opciones = {}) {
+    setSubiendo(true);
+    const sol = await asegurarSolicitud();
+    if (!sol) { setSubiendo(false); return; }
+    const r = await subirCotizacion(sol, archivo, opciones);
+    // Y con ella, las que hubieran quedado esperando.
+    const sinSubir = r.error ? null : await subirLasQueEsperan(sol);
+    setSubiendo(false);
+    if (r.error || sinSubir) { setAvisoPapel(r.error || sinSubir); return; }
+    if (r.aviso) setAvisoPapel(r.aviso);
+    await cargarPapeles(sol.id);
+    // SUBIR LA COTIZACIÓN NUEVA ES MANDARLA (Hernán, 26/11/2026:
+    // «residente envió otra cotización nueva, pero esta sigue como
+    // devuelta»; «si tienen una nueva cotización, ¿no debería estar
+    // en mi decisión otra vez?»). Si el pedido estaba devuelto,
+    // vuelve solo a esperar el visto, la suba quien la suba: no
+    // depende de acordarse de «Reenviar».
+    if (vuelveSolaAlSubir({ solicitud: sol })) {
+      const paraQuien = gerenteDelProyecto();
+      // Pedir el visto arma el PDF y manda el correo: mientras tanto se dice qué está pasando.
+      setVolvio("La cotización se subió. Volviendo a pedir el visto…");
+      // Con la ventana ocupada: «Reenviar» a la vez mandaba dos pedidos de visto.
+      setOcupado(true);
+      const m = paraQuien ? await moverA(sol, "pendiente_aprobacion", {
+        quien: currentUser, comentario: NOTA_AL_VOLVER_SOLA, paraQuien,
+        titulo: tituloDelPaso("Aprobar compra", sol),
+        siguientes: { ok: personaDeCompras(), no: sol.solicitante_id },
+        // Si la sube quien da el visto, no se manda un correo a sí mismo.
+        sinCorreo: String(paraQuien) === String(currentUser?.id),
+      }) : { error: "no hay a quién pedirle el visto" };
+      setOcupado(false);
+      if (m.error) { setVolvio(""); setAvisoPapel(`La cotización se subió, pero el pedido sigue devuelto (${m.error}). Tocá «Reenviar».`); return; }
+      setViva(v => ({ ...v, ...m.campos }));
+      setVolvio("La cotización se subió y el pedido volvió a quien da el visto. No hace falta reenviarlo.");
+      historialDe(sol.id).then(setHistorial);
+      onCambio?.();
+    }
+  }
+
+  // EL BOTÓN «PEGAR»: para el iPad y el teléfono, donde no hay Cmd+V. El
+  // navegador pregunta si deja leer lo copiado; si no hay nada que sirva, se
+  // dice qué hacer.
+  async function pegarCotizacion() {
+    setAvisoPapel("");
+    const r = await archivoDelPortapapeles(typeof navigator !== "undefined" ? navigator.clipboard : null);
+    if (r.error) { setAvisoPapel(r.error); return; }
+    recibirCotizacion(r.archivo);
+  }
+
+  // PEGAR CON CMD+V, EN CUALQUIER PARTE DE LA VENTANA (Hernán, 3/12/2026:
+  // «cuando se suba cotización… también que se pueda pegar un print screen o
+  // doc»). No hay dónde "hacer foco" antes de pegar: una captura o un archivo
+  // copiado entran como cotización, igual que elegidos con el botón.
+  //
+  // Solo mientras el pedido se arma o espera el visto. Después —al comprar, al
+  // pagar— lo que se sube es la factura o el comprobante, y una captura pegada
+  // al aire no puede adivinar cuál de los papeles es: ahí queda el botón.
+  // El texto que se pega en un campo sigue siendo texto, y lo que se pega en
+  // los anexos es de los anexos.
+  const seEscuchaElPegado = puedeSubirPapeles && ["borrador", "requiere_info", "pendiente_aprobacion"].includes(estado);
+  alPegar.current = { escucha: seEscuchaElPegado, recibir: recibirCotizacion };
+  useEffect(() => {
+    const pegar = ev => {
+      const { escucha, recibir } = alPegar.current || {};
+      if (!escucha || ev.defaultPrevented) return;
+      if (esDeOtroLugarParaPegar(ev.target) || esTextoParaElCampo(ev.clipboardData, ev.target)) return;
+      const archivo = archivoDeLoPegado(ev.clipboardData);
+      if (!archivo) return;
+      ev.preventDefault();
+      recibir(conNombre(archivo));
+    };
+    window.addEventListener("paste", pegar);
+    return () => window.removeEventListener("paste", pegar);
+  }, []);
 
   // Mover de proyecto se guarda en el acto —no espera un Guardar— porque lo
   // que se corrige acá es un error que ya está molestando en el control de la
@@ -513,6 +895,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const guardarYMandar = () => hacer(async () => {
     if (!form.lead_id) return { error: "Elegí el proyecto, o marcá que es un gasto de oficina." };
     if (!form.descripcion?.trim()) return { error: "Escribe qué hace falta." };
+    const ant = anticipoListo(baseDelAnticipo);
+    if (ant?.error) return { error: ant.error };
     let s = viva;
     if (!s) {
       const r = await crearSolicitud(form, currentUser);
@@ -521,8 +905,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     } else {
       const err = await guardarSolicitud(s.id, form);
       if (err) return { error: err };
-      s = { ...s, ...form };
+      // Lo escrito en el formulario, sobre el pedido como está HOY: el
+      // formulario es de cuando se abrió la ventana, y su estado y su tarea
+      // pueden ser de antes de que el pedido volviera solo al subir la cotización.
+      s = { ...s, ...form, estado: s.estado, tarea_id: s.tarea_id };
     }
+    const noSeGuardoElAnticipo = await guardarElAnticipo(s);
+    if (noSeGuardoElAnticipo) return { error: noSeGuardoElAnticipo };
+    if (ant?.campos) s = { ...s, ...ant.campos };
     const quien = gerenteDelProyecto();
     if (!quien) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
     // ANTES DE MANDAR, LOS PAPELES. El que da el visto lo recibe por correo
@@ -555,6 +945,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       const err = await guardarSolicitud(sol.id, form);
       if (err) return { error: err };
     }
+    const noSeGuardoElAnticipo = await guardarElAnticipo(sol);
+    if (noSeGuardoElAnticipo) return { error: noSeGuardoElAnticipo };
     const sinSubir = await subirLasQueEsperan(sol);
     return sinSubir ? { error: `${sinSubir} El pedido quedó guardado.` } : {};
   });
@@ -562,12 +954,62 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // Aprobar guarda primero lo que haya corregido de la asignación: no hay un
   // "Guardar" en esta pantalla, y perder ese cambio al aprobar sería peor que
   // no haberlo dejado tocar.
+  //
+  // APROBAR POR RENGLONES. Con todo marcado es la aprobación de siempre. Con
+  // algún renglón afuera se aprueba lo marcado: queda escrito en cada renglón
+  // quién decidió, el pedido pasa a compras por el monto de lo aprobado y con
+  // esa cotización, el historial dice qué entró y qué no, y a quien la pidió le
+  // llega el aviso. Hay que decir por qué: es lo que va a leer esa persona.
   const aprobar = () => hacer(async () => {
+    const falta = faltaParaAprobar(cuenta, comentario);
+    if (falta) return { error: falta };
+    // Mientras NOVA vuelve a leer la cotización, los renglones de la pantalla están por cambiar.
+    if (enJuego && enJuego.id in leyendoRenglones) return { error: "NOVA está leyendo los renglones de esta cotización. Esperá a que termine y revisá lo marcado." };
+    // Y que el pedido siga esperando el visto: si ya se decidió desde otra
+    // pantalla o desde el correo, lo marcado acá no se escribe encima.
+    const cambio = await siCambioElPedido(viva);
+    if (cambio) return { error: cambio };
+    // CUÁNTO SE PAGA AL COMPRAR queda dicho con el visto: en el pedido, en el
+    // historial y en lo que le llega a quien compra.
+    const ant = anticipoListo(baseDelAnticipo);
+    if (ant?.error) return { error: ant.error };
     const err = await guardarSolicitud(viva.id, form);
     if (err) return { error: err };
+    if (cuenta?.parcial) {
+      const notaAnt = ant ? notaDelAnticipo(anticipoDe(ant.campos, cuenta.total)) : "";
+      const nota = notaDeLaAprobacion({ cuenta, proveedor: enJuego.proveedor || enJuego.nombre, comentario }) + (notaAnt ? ` ${notaAnt}` : "");
+      const noSeMarco = await guardarDecisiones(renglonesEnJuego, fuera, currentUser);
+      if (noSeMarco) { await cargarRenglones(); return { error: noSeMarco }; }
+      const m = await moverA(viva, "aprobada", {
+        quien: currentUser, comentario: nota, paraQuien: personaDeCompras(),
+        titulo: tituloDelPaso("Comprar", viva),
+        extra: { proforma_id: enJuego.id, proveedor: enJuego.proveedor || viva.proveedor || null, monto: cuenta.total, ...(ant?.campos || {}) },
+      });
+      // Si no se pudo aprobar, la marca no queda escrita sobre un pedido que sigue esperando.
+      if (m.error) { await borrarDecisiones(viva.id); await cargarRenglones(); return m; }
+      avisarAprobacionPorRenglones(viva.id, nota, currentUser);
+      return m;
+    }
+    // ENTERA. Si antes se había aprobado una parte —volvió de compras, o se
+    // cambió de cotización—, esa decisión ya no vale: se saca, y el monto del
+    // pedido vuelve a ser el de su papel y no el de aquella parte.
+    const habiaDecision = renglones.items.some(x => x.aprobado != null);
+    if (habiaDecision) {
+      const noSeSaco = await borrarDecisiones(viva.id);
+      if (noSeSaco) return { error: noSeSaco };
+    }
+    // Que hubo una parte aprobada no se sabe solo por los renglones: «Leer de
+    // nuevo» los reemplaza, y borrar esa cotización se los lleva. Lo dice el
+    // pedido: un monto que no es el de su cotización elegida, o un monto sin
+    // cotización elegida que siga existiendo.
+    const reponer = montoAlAprobarEntera({ solicitud: viva, cotizaciones: proformas, enJuego, habiaDecision });
+    // Si el monto vuelve al del papel, el porcentaje se dice sobre ese.
+    const notaAnt = ant ? notaDelAnticipo(anticipoDe(ant.campos, reponer?.monto ?? baseDelAnticipo)) : "";
+    const extra = { ...(reponer || {}), ...(ant?.campos || {}) };
     return moverA(viva, "aprobada", {
-      quien: currentUser, comentario: comentario || null, paraQuien: personaDeCompras(),
+      quien: currentUser, comentario: [comentario.trim(), notaAnt].filter(Boolean).join(" — ") || null, paraQuien: personaDeCompras(),
       titulo: tituloDelPaso("Comprar", viva),
+      ...(Object.keys(extra).length ? { extra } : {}),
     });
   });
 
@@ -594,6 +1036,53 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       titulo: tituloDelPaso("Aprobar compra", viva),
       siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
       // Si quien la reactiva es quien da el visto, no se manda un correo a sí mismo.
+      sinCorreo: String(paraQuien) === String(currentUser?.id),
+    });
+  });
+
+  /**
+   * ANULAR LA ORDEN. No se borra: queda en «Anuladas» con sus papeles y su
+   * historial, y deja de contar. El motivo es obligatorio.
+   */
+  const anular = () => hacer(async () => {
+    const m = await anularSolicitud(viva, motivoDeAnular, currentUser);
+    if (!m.error) { setAnulando(false); setMotivoDeAnular(""); }
+    return m;
+  });
+
+  /**
+   * REACTIVAR UNA ANULADA: vuelve a esperar el visto, la reactive quien la
+   * reactive. «Quien crea la ODC debe poder reactivar la ODC en caso de que
+   * deba Admin volver a revisar para aprobación» (Hernán, 3/12/2026).
+   */
+  const reactivarAnulada = () => hacer(async () => {
+    const paraQuien = gerenteDelProyecto();
+    if (!paraQuien) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
+    return moverA(viva, "pendiente_aprobacion", {
+      quien: currentUser, comentario: NOTA_AL_REACTIVAR_ANULADA, paraQuien,
+      titulo: tituloDelPaso("Aprobar compra", viva),
+      siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
+      extra: AL_REACTIVAR_UNA_ANULADA,
+      sinCorreo: String(paraQuien) === String(currentUser?.id),
+    });
+  });
+
+  /**
+   * UNA APROBADA QUE CAMBIÓ VUELVE AL VISTO, y la manda quien la pidió. Se
+   * guarda primero lo que corrigió —es justamente lo que cambió— y hay que
+   * decir qué: es lo que va a leer quien da el visto.
+   */
+  const pedirElVistoDeNuevo = () => hacer(async () => {
+    if (!comentario.trim()) return { error: FALTA_QUE_CAMBIO };
+    const err = await guardarSolicitud(viva.id, form);
+    if (err) return { error: err };
+    const paraQuien = viva.aprobador_id || gerenteDelProyecto();
+    if (!paraQuien) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
+    // Lo escrito en el formulario, sobre el pedido como está hoy (igual que al reenviar).
+    return moverA({ ...viva, ...form, estado: viva.estado, tarea_id: viva.tarea_id }, "pendiente_aprobacion", {
+      quien: currentUser, comentario: comentario.trim(), paraQuien,
+      titulo: tituloDelPaso("Revisar el visto", viva),
+      siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
       sinCorreo: String(paraQuien) === String(currentUser?.id),
     });
   });
@@ -649,12 +1138,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const paga = Number(compra.pagaAhora) || 0;
     if (paga > total + 0.005) return { error: `No se puede pagar más que el documento, que es por $${total.toFixed(2)}.` };
     if (comprobante && !(paga > 0)) return { error: "Adjuntaste un comprobante: escribí cuánto se pagó." };
-    // Los renglones emparejados viajan como repartos: cada uno a su rubro.
-    // Lo que quedó sin rubro no va —se cae al destino del pedido, que es lo
-    // que se hacía siempre.
-    const repartos = itemsFactura
-      .filter(x => x.obra_rubro_id && Number(x.monto) > 0)
-      .map(x => ({ obra_rubro_id: x.obra_rubro_id, monto: Number(x.monto) }));
+    // EL REPARTO ENTRE RUBROS (a mano o por los renglones de NOVA) viaja
+    // línea por línea, y lo que falta va al destino de la orden. Antes lo que
+    // faltaba quedaba sin asignar, aunque la pantalla dijera otra cosa.
+    const destinoDeLaOrden = viva.obra_rubro_id ? { obra_rubro_id: viva.obra_rubro_id }
+      : viva.obra_actividad_id ? { obra_actividad_id: viva.obra_actividad_id } : null;
+    const { repartos } = repartosParaElControl(reparto, total, destinoDeLaOrden);
     // Y NO PUEDEN SUMAR MÁS QUE EL DOCUMENTO. Se mira acá, antes de mover el
     // pedido: si se frenara recién al cargar el documento, el pedido ya
     // habría quedado «comprada» sin su papel en el control.
@@ -668,10 +1157,13 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       const r = await moverA(viva, "comprada", {
         quien: currentUser, comentario: comentario || null, paraQuien: viva.solicitante_id,
         titulo: tituloDelPaso("Recibir", viva),
-        extra: { proveedor: compra.proveedor.trim(), monto: compra.clase === "anticipo" ? (viva.monto ?? null) : total },
+        extra: { proveedor: compra.proveedor.trim(), monto: claseQueEntra === "anticipo" ? (viva.monto ?? null) : total },
       });
       if (r?.error) return r;
-      s = { ...viva, estado: "comprada" };
+      // Si lo que sigue falla, la ventana ya sabe que el pedido quedó
+      // «comprada»: apretar de nuevo no lo vuelve a mover ni crea otra tarea.
+      s = { ...viva, ...r.campos };
+      setViva(s);
     }
     // Un gasto de oficina no entra al control de ninguna obra.
     if (!viva.lead_id) return {};
@@ -679,8 +1171,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // Acá la plata deja de estar hablada: el documento entra al control y
     // descuenta el rubro.
     const con = { ...s, proveedor: compra.proveedor.trim() };
-    const f = await facturarCompra(con, { ...compra, total, repartos }, currentUser);
+    const f = await facturarCompra(con, { ...compra, clase: claseQueEntra, total, repartos }, currentUser);
     if (f.error) return { error: "La compra quedó marcada, pero el documento no entró al control: " + f.error };
+    // El documento ya está en el control: si el pago o el comprobante fallan,
+    // lo que queda por hacer es eso, no cargar la factura otra vez.
+    setViva(v => ({ ...v, factura_id: f.factura.id }));
 
     if (paga > 0) {
       const pg = await registrarPagoDeFactura(f.factura, { monto: paga, fecha: compra.fecha, forma: compra.forma }, currentUser);
@@ -720,6 +1215,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // de ferretería trae cemento, varilla y alambre, y eso es albañilería,
     // estructura e instalaciones.
     setItemsFactura((leido.items || []).map((x, k) => ({ ...x, k, obra_rubro_id: null })));
+    // Un papel nuevo: lo repartido con los renglones del anterior ya no vale.
+    if (deRenglones) { setReparto([]); setDeRenglones(false); }
     setCompra(c => ({
       ...c,
       clase: leido.clase || c.clase,
@@ -764,10 +1261,76 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   }));
 
   const marcarPagada = () => hacer(async () => {
-    const err = await registrarPago(viva, { monto: pago.monto, quien: currentUser, comentario });
+    // En blanco, con un anticipo que falta pagar, se paga ESE anticipo: no
+    // todo lo que falta del documento, que incluye el saldo de después.
+    const escrito = String(pago.monto ?? "").trim() !== "" ? pago.monto : porPagarHoy ? String(porPagarHoy.monto) : pago.monto;
+    const err = await registrarPago(viva, { monto: escrito, quien: currentUser, comentario,
+      anticipoAprobado: susAnticipos?.hay ? susAnticipos.aprobado : null });
     if (err) return { error: err };
     setViva(v => ({ ...v, pagado_at: new Date().toISOString(), pagado_nombre: currentUser.name,
-      pagado_monto: Number(pago.monto) || v.monto || null }));
+      pagado_monto: Math.round(((loPagado?.pagado || 0) + (Number(escrito) || 0)) * 100) / 100 || v.monto || null }));
+    setPago({ monto: "" });
+    historialDe(viva.id).then(setHistorial);
+    // La tarea de «Pagar anticipo…» que se acaba de cumplir se cierra sola.
+    if (!masAnticipos.sinTabla) { await cerrarAnticiposPagados(viva, delVisto?.monto ?? null); await cargarAnticipos(); }
+    return { cerrar: false };
+  });
+
+  // ── OTRO ANTICIPO, Y SU VISTO (anticipos.js) ──
+  const equipoDeAnticipos = () => ({ aprueba: apruebo, paraAprobar: viva.aprobador_id || gerenteDelProyecto(), paraPagar: personaDeCompras() });
+  const alCambiarLosAnticipos = async () => {
+    await cargarAnticipos();
+    historialDe(viva.id).then(setHistorial);
+    onCambio?.();
+  };
+  const pedirOtroAnticipo = async ({ monto, nota }) => {
+    setOcupado(true); setError("");
+    const r = await pedirAnticipo(viva, { numero: susAnticipos.siguiente, monto, nota }, currentUser,
+      { ...equipoDeAnticipos(), despues: susAnticipos.despues != null ? Math.max(0, susAnticipos.despues - monto) : null });
+    setOcupado(false);
+    if (r.error) { setError(r.error); await cargarAnticipos(); return false; }
+    await alCambiarLosAnticipos();
+    return true;
+  };
+  const resolverElAnticipo = async (a, { aprobar, motivo = "" }) => {
+    const fila = masAnticipos.filas.find(f => f.id === a.id);
+    if (!fila) return false;
+    setOcupado(true); setError("");
+    const r = await resolverAnticipo(viva, fila, { aprobar, motivo }, currentUser, equipoDeAnticipos());
+    setOcupado(false);
+    if (r.error) { setError(r.error); await cargarAnticipos(); return false; }
+    await alCambiarLosAnticipos();
+    return true;
+  };
+
+  // LA FACTURA QUE LLEGÓ, AL CONTROL. Con lo que NOVA leyó y alguien miró.
+  const cargarLaFactura = () => hacer(async () => {
+    const d = llego?.datos || {};
+    const proveedor = String(d.proveedor || "").trim();
+    if (!proveedor) return { error: "¿De quién es la factura?" };
+    const total = Math.round((Number(d.total) || 0) * 100) / 100;
+    if (!(total > 0)) return { error: "¿Por cuánto es la factura?" };
+    const antes = delVisto?.monto ?? null;
+    const r = await facturaAlControl(viva, { ...d, total, proveedor, origen: "nova",
+      archivo_url: llego.adjunto?.storage_path, archivo_nombre: llego.adjunto?.nombre }, currentUser);
+    if (r.error) return { error: r.error };
+    if (llego.adjunto?.id) {
+      await actualizarAdjunto(llego.adjunto.id, { proveedor, monto: total });
+      if (!llego.adjunto.es_factura) await marcarComoFactura(llego.adjunto.id, true);
+    }
+    // Llegó por más de lo aprobado, en una orden que se paga entera: esa diferencia pide su visto.
+    const dif = masAnticipos.sinTabla ? 0 : diferenciaPorAprobar({ antes, total, hayAnticipos: !!susAnticipos?.hay });
+    if (dif > 0) {
+      await pedirAnticipo(viva, { tipo: DIFERENCIA, monto: dif, nota: `La factura llegó por ${enPlata(total)}; lo aprobado eran ${enPlata(antes)}.` },
+        currentUser, equipoDeAnticipos());
+    }
+    setViva(v => ({ ...v, factura_id: r.factura.id, monto: total, proveedor }));
+    setLlego(null);
+    // El documento del control cambió de total: lo pagado y lo que falta se vuelven a leer.
+    await pagadoDeLaCompra({ ...viva, factura_id: r.factura.id }).then(setLoPagado, () => {});
+    if (r.sinDestino) setAvisoPapel("La factura quedó en el control, pero la orden no dice contra qué rubro va: asigná la diferencia en el control de obra.");
+    await cargarPapeles();
+    await cargarAnticipos();
     historialDe(viva.id).then(setHistorial);
     return { cerrar: false };
   });
@@ -816,7 +1379,16 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     if (estado === "pendiente_aprobacion") {
       return { mio: apruebo && (!esMia || currentUser?.role === "owner"),
         titulo: apruebo ? "Te toca el visto: aprobalo o devolvelo" : "Esperando el visto del gerente",
-        detalle: "Mirá las proformas y contra qué va. Si el rubro está mal, corregilo acá: al aprobar se guarda." };
+        detalle: "Mirá las proformas y contra qué va. Si el rubro está mal, corregilo acá: al aprobar se guarda."
+          + (decidePorRenglon && renglonesEnJuego.length > 1 ? " Si no aprobás todo, sacale la marca a los renglones que no van." : "") };
+    }
+    if (estado === "anulada") {
+      // QUIÉN, CUÁNDO Y POR QUÉ, dicho arriba y no solo en el historial.
+      const a = ultimaAnulacion(historial);
+      const dia = a?.cuando ? new Date(a.cuando).toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" }) : "";
+      return { mio: reactivaAnulada, titulo: "Orden anulada: no cuenta en ninguna suma",
+        detalle: [a ? `La anuló ${a.quien || "alguien"}${dia ? ` el ${dia}` : ""}${a.comentario ? `: «${a.comentario}»` : ""}.` : "",
+          reactivaAnulada ? "Podés reactivarla abajo: vuelve a esperar el visto." : ""].filter(Boolean).join(" ") || null };
     }
     if (estado === "aprobada") {
       return { mio: gestionaCompras, titulo: gestionaCompras ? "Te toca pagar y cargarla al control de obra" : "Aprobada — compras la está gestionando",
@@ -837,11 +1409,57 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const plata = v => `${Number(v) < 0 ? "−" : ""}$${Math.abs(Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const mini = { ...inputStyle, padding: "8px 10px", fontSize: 12.5 };
 
+  // CUÁNTO SE PAGA AL COMPRAR. Tres botones y, si es un anticipo, un número.
+  const opcionDeAnticipo = activa => ({
+    border: `1px solid ${activa ? colors.brand : colors.border}`, background: activa ? colors.brandSoft : "#fff",
+    color: activa ? colors.brand : colors.inkSoft, borderRadius: 999, padding: "5px 11px", fontSize: 11.5,
+    fontWeight: activa ? 700 : 500, cursor: "pointer", fontFamily: colors.font,
+  });
+  const yaTieneVisto = ["aprobada", "comprada", "recibida"].includes(estado);
+  const campoDelAnticipo = conAnticipo && (puedeEditarAnticipo || (anticipoGuardado && !yaTieneVisto)) ? (
+    <div className="anticipo-de-la-compra">
+      <label style={lbl}>CUÁNTO SE PAGA AL COMPRAR</label>
+      {puedeEditarAnticipo ? (
+        <>
+          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            {[[TODO, "Todo"], [PCT, "Un anticipo, en %"], [MONTO, "Un anticipo, en US$"]].map(([id, dice]) => (
+              <button key={id} type="button" className={`anticipo-${id}`} style={opcionDeAnticipo(anticipoForm.tipo === id)}
+                onClick={() => setAnticipoForm(a => ({ tipo: id, valor: a.tipo === id ? a.valor : "" }))}>{dice}</button>
+            ))}
+            {anticipoForm.tipo !== TODO && (
+              <input className="anticipo-valor" type="number" step="0.01" min="0" value={anticipoForm.valor}
+                onChange={ev => setAnticipoForm(a => ({ ...a, valor: ev.target.value }))}
+                placeholder={anticipoForm.tipo === PCT ? "Qué %" : "Cuánto"} style={{ ...mini, width: 110 }} />
+            )}
+          </div>
+          <div className="anticipo-en-palabras" style={{ fontSize: 10.5, color: colors.muted, marginTop: 4, lineHeight: 1.5 }}>
+            {anticipoForm.tipo === TODO
+              ? "Se paga todo al comprar."
+              : anticipoEnPantalla
+                ? <>Se anticipa <strong style={{ color: colors.ink }}>{anticipoEnPalabras(anticipoEnPantalla)}</strong>.
+                  {anticipoEnPantalla.saldo != null ? ` El saldo, ${enPlata(anticipoEnPantalla.saldo)}, se paga después.` : " El saldo se paga después."}</>
+                : anticipoForm.valor === "" ? "Escribí cuánto se anticipa." : <span style={{ color: colors.warning }}>{anticipoEscritoAca.error}</span>}
+            {" "}{apruebo ? "Queda aprobado así: quien compra lo ve al pagar." : "Lo confirma o lo cambia quien da el visto."}
+          </div>
+        </>
+      ) : (
+        <div className="anticipo-pedido" style={{ fontSize: 12.5, color: colors.ink, lineHeight: 1.5 }}>
+          Se pide un anticipo: <strong>{anticipoEnPalabras(anticipoGuardado)}</strong>.
+          {anticipoGuardado.saldo != null ? ` El saldo, ${enPlata(anticipoGuardado.saldo)}, se paga después.` : " El saldo se paga después."}
+        </div>
+      )}
+    </div>
+  ) : null;
+
   return (
-    <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 920 : 560}>
+    <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 920 : 560} enteraEnTelefono>
       <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
       <div style={{ flex: "1 1 420px", minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, flexWrap: "wrap" }}>
+      {/* LA SALIDA, TAMBIÉN ARRIBA. «Cerrar» está al pie de una ventana larga;
+          en el teléfono, a pantalla completa, hace falta una puerta a la vista
+          al abrir. La × queda siempre arriba a la derecha, no baja de renglón. */}
+      <div className="cabecera-de-la-orden" style={{ display: "flex", alignItems: "flex-start", gap: 6, marginBottom: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", flex: 1, minWidth: 0 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink, flex: 1, minWidth: 140 }}>
           {editando ? <>Solicitud de compra <span className="numero-de-compra" style={{ color: colors.muted, fontWeight: 600 }}>{numeroDeCompra(viva)}</span></> : "Pedir algo para la obra"}
           {/* Su código: la misma TR que va a llevar su factura en el control. */}
@@ -865,6 +1483,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             {verPresupuesto ? "Ocultar el presupuesto" : "Ver el presupuesto"}
           </button>
         )}
+      </div>
+        <button className="cerrar-arriba" onClick={onCerrar} aria-label="Cerrar" title="Cerrar"
+          style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, padding: 3, display: "flex", flexShrink: 0 }}>
+          <X size={19} />
+        </button>
       </div>
 
       {editando && <LineaDePasos s={viva} />}
@@ -898,7 +1521,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         </div>
       )}
 
-      <div style={{ display: "grid", gap: 10 }}>
+      {/* La columna no puede ser más ancha que la ventana: sin el mínimo en
+          cero, un renglón que no corta (el nombre de un papel) ensancha todo
+          lo demás y en el teléfono la ventana se sale por el costado. */}
+      <div className="cuerpo-de-la-orden" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 10 }}>
         {soloMiro && (
           <div style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: "11px 12px", display: "grid", gap: 7 }}>
             <div style={{ fontSize: 14.5, fontWeight: 700, color: colors.ink, lineHeight: 1.35 }}>
@@ -1083,6 +1709,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             </div>
           )}
         </div>
+        {!modoVisto && campoDelAnticipo}
 
         {/* EL PRESUPUESTO DE AQUELLO CONTRA LO QUE SE PIDE. Para aprobar
             mirándolo, sin ir a Control de Obra con el pedido de memoria. Es
@@ -1108,7 +1735,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 <span style={{ borderTop: `1px solid ${colors.border}`, paddingTop: 3, fontWeight: 600, color: colors.ink }}>Queda disponible</span>
                 <strong style={{ borderTop: `1px solid ${colors.border}`, paddingTop: 3, textAlign: "right", color: c.disponible < 0 ? colors.danger : colors.ink }}>{plata(c.disponible)}</strong>
                 {!k && (<>
-                  <span>Este pedido{presupuestoDe.deDonde && presupuestoDe.estePedido ? ` (${presupuestoDe.deDonde})` : ""}</span>
+                  <span>Este pedido{presupuestoDe.deDonde && presupuestoDe.estePedido ? ` (${cuenta?.parcial && cuenta.total > 0 ? "lo marcado" : presupuestoDe.deDonde})` : ""}</span>
                   <span style={{ textAlign: "right" }}>{presupuestoDe.estePedido ? `− ${plata(presupuestoDe.estePedido)}` : "sin monto"}</span>
                   <span style={{ fontWeight: 700, color: colors.ink }}>Si se aprueba, quedaría</span>
                   <strong className="quedaria" style={{ textAlign: "right", color: c.quedaria < 0 ? colors.danger : colors.success }}>{plata(c.quedaria)}</strong>
@@ -1224,8 +1851,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </label>
           {proformas.map(a => {
             const elegida = viva?.proforma_id != null && Number(viva.proforma_id) === Number(a.id);
+            const susRenglones = renglones.items.filter(x => Number(x.adjunto_id) === Number(a.id));
+            const seMarcaAca = decidePorRenglon && Number(enJuego?.id) === Number(a.id);
             return (
-              <div key={a.id} className={elegida ? "cotizacion cotizacion-elegida" : "cotizacion"}
+              <Fragment key={a.id}>
+              <div className={elegida ? "cotizacion cotizacion-elegida" : "cotizacion"}
                 style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px", marginBottom: 4,
                 background: elegida ? colors.brandSoft : colors.bg, borderRadius: 8,
                 border: `1px solid ${elegida ? colors.brand : "transparent"}` }}>
@@ -1248,7 +1878,17 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   )}
                   <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 2, overflowWrap: "anywhere" }}>
                     {elegida && <span style={{ fontWeight: 700, color: colors.brand }}>ELEGIDA · </span>}
+                    {a.es_factura && <span className="es-factura" style={{ fontWeight: 700, color: colors.success }}>FACTURA · </span>}
                     {a.nombre}
+                    {/* ¿ES LA FACTURA? Lo dice quien la subió, o lo corrige acá.
+                        En una compra ya hecha, decirlo la manda al control. */}
+                    {puedeSubirPapeles && editando && estado !== "anulada" && !(vaDirectoAlControl && loPagado?.documento && !loPagado.documento.aCuenta) && (
+                      <button className="es-la-factura" disabled={subiendo || ocupado || !!llego?.leyendo} onClick={() => esLaFactura(a)}
+                        style={{ marginLeft: 6, background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 10.5,
+                          fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
+                        {vaDirectoAlControl ? "es la factura: cargarla al control" : a.es_factura ? "no es la factura" : "es la factura"}
+                      </button>
+                    )}
                   </div>
                 </div>
                 {enlaces[a.id] && (
@@ -1264,14 +1904,31 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   </button>
                 )}
                 {esMia && (
-                  <button onClick={async () => { if (window.confirm("¿Quitar esta proforma?")) { await borrarAdjunto(a); await cargarPapeles(); } }}
+                  <button onClick={async () => { if (window.confirm("¿Quitar esta proforma?")) { await borrarAdjunto(a); await cargarPapeles(); await cargarRenglones(); } }}
                     style={{ background: "none", border: "none", color: colors.border, cursor: "pointer", display: "flex", padding: 0 }}>
                     <X size={13} />
                   </button>
                 )}
               </div>
+              {/* SUS RENGLONES, debajo: lo que NOVA leyó del papel, y las casillas
+                  para quien da el visto. Sin la migración 208 no se muestra nada. */}
+              {renglones.sinTabla === false && (
+                <RenglonesDeCotizacion cotizacion={a} items={susRenglones}
+                  leyendo={a.id in leyendoRenglones ? leyendoRenglones[a.id] : null} error={noSeLeyo[a.id] || ""}
+                  puedeLeer={puedeLeerRenglones} onLeer={forzar => leerRenglones(a, { forzar })}
+                  marcando={seMarcaAca} fuera={seMarcaAca ? fuera : undefined} cuenta={seMarcaAca ? cuenta : null}
+                  onMarcar={marcarRenglon} onTodos={() => setMarcado({ firma: firmaDeLosRenglones, fuera: new Set() })}
+                  ocupado={ocupado} />
+              )}
+              </Fragment>
             );
           })}
+          {/* Con varias cotizaciones y ninguna elegida, todavía no hay de cuál marcar. */}
+          {puedoDecidir && renglones.sinTabla === false && !enJuego && proformas.length > 1 && renglones.items.length > 0 && (
+            <div className="elegi-para-marcar" style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45, margin: "2px 0 6px" }}>
+              Para aprobar solo algunos renglones, primero elegí con cuál se compra: «Comprar con esta».
+            </div>
+          )}
           {conCualSeCompra && (
             <div className="que-se-eligio" role="status" style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45, margin: "2px 0 6px" }}>
               <Check size={12} color={colors.brand} style={{ verticalAlign: "-2px", marginRight: 4 }} />
@@ -1288,59 +1945,60 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               vaciaban el botón volvía a quedar gris: se leía como que no dejaba
               subir una segunda cotización. Ahora se suben las tres seguidas y se
               les pone nombre y precio en su fila. */}
-          {puedeSubirPapeles && (<button onClick={() => proformaRef.current?.click()} disabled={subiendo}
-            style={{ width: "100%", marginTop: proformas.length ? 6 : 0, background: colors.bg,
-              border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px", color: colors.inkSoft,
-              fontSize: 12, cursor: "pointer", fontFamily: colors.font,
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
-            <Upload size={13} /> {subiendo ? "NOVA la está leyendo…" : proformas.length ? "Subir otra cotización" : "Subir una cotización"}
-          </button>)}
+          {/* SUBIR O PEGAR. La cotización llega muchas veces por WhatsApp o por
+              correo: se recorta y se pega, sin guardarla antes en ningún lado. */}
+          {puedeSubirPapeles && (
+            <div className="subir-o-pegar-cotizacion" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: proformas.length ? 6 : 0 }}>
+              <button onClick={() => proformaRef.current?.click()} disabled={subiendo}
+                style={{ flex: 1, minWidth: 0, background: colors.bg,
+                  border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px", color: colors.inkSoft,
+                  fontSize: 12, cursor: "pointer", fontFamily: colors.font,
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <Upload size={13} /> {subiendo ? "NOVA la está leyendo…" : proformas.length ? "Subir otra cotización" : "Subir una cotización"}
+              </button>
+              <button className="subir-la-factura" onClick={() => facturaRef.current?.click()} disabled={subiendo || !!llego?.leyendo}
+                title={vaDirectoAlControl ? "La compra ya se hizo: la factura entra directo al control de obra" : "Queda en la orden, marcada como la factura"}
+                style={{ flex: 1, minWidth: 0, background: colors.bg,
+                  border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px", color: colors.inkSoft,
+                  fontSize: 12, cursor: "pointer", fontFamily: colors.font,
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <FileText size={13} /> Subir la factura
+              </button>
+              <button className="pegar-cotizacion" onClick={pegarCotizacion} disabled={subiendo}
+                title="Sube como cotización la captura que tengas copiada"
+                style={{ flexShrink: 0, background: colors.bg,
+                  border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "9px 14px", color: colors.inkSoft,
+                  fontSize: 12, cursor: "pointer", fontFamily: colors.font,
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>
+                <ClipboardPaste size={13} /> Pegar
+              </button>
+            </div>
+          )}
+          {puedeSubirPapeles && (
+            <div className="como-pegar-cotizacion" style={{ fontSize: 10.5, color: colors.muted, marginTop: 4, lineHeight: 1.45 }}>
+              {seEscuchaElPegado
+                ? "También se puede pegar una captura o un documento copiado: con Cmd+V en cualquier parte de esta ventana, o con «Pegar»."
+                : "«Pegar» sube como cotización la captura que tengas copiada."}
+            </div>
+          )}
           <input ref={proformaRef} type="file" style={{ display: "none" }}
-            onChange={async ev => {
-              const archivo = ev.target.files?.[0]; ev.target.value = "";
-              if (!archivo) return;
-              // SIN PROYECTO O SIN DESCRIPCIÓN TODAVÍA NO HAY PEDIDO DEL QUE
-              // COLGARLO. El archivo no se pierde: queda en espera, a la
-              // vista, y se sube solo al guardar o al pedir el visto.
-              if (!viva && (!form.lead_id || !form.descripcion?.trim())) {
-                setEnEspera(l => [...l, archivo]);
-                setAvisoPapel("");
-                return;
-              }
-              setSubiendo(true);
-              const sol = await asegurarSolicitud();
-              if (!sol) { setSubiendo(false); return; }
-              const r = await subirCotizacion(sol, archivo);
-              // Y con ella, las que hubieran quedado esperando.
-              const sinSubir = r.error ? null : await subirLasQueEsperan(sol);
-              setSubiendo(false);
-              if (r.error || sinSubir) { setAvisoPapel(r.error || sinSubir); return; }
-              if (r.aviso) setAvisoPapel(r.aviso);
-              await cargarPapeles(sol.id);
-              // SUBIR LA COTIZACIÓN NUEVA ES MANDARLA (Hernán, 26/11/2026:
-              // «residente envió otra cotización nueva, pero esta sigue como
-              // devuelta»; «si tienen una nueva cotización, ¿no debería estar
-              // en mi decisión otra vez?»). Si el pedido estaba devuelto,
-              // vuelve solo a esperar el visto, la suba quien la suba: no
-              // depende de acordarse de «Reenviar».
-              if (vuelveSolaAlSubir({ solicitud: sol })) {
-                const paraQuien = gerenteDelProyecto();
-                // Pedir el visto arma el PDF y manda el correo: mientras tanto se dice qué está pasando.
-                setVolvio("La cotización se subió. Volviendo a pedir el visto…");
-                const m = paraQuien ? await moverA(sol, "pendiente_aprobacion", {
-                  quien: currentUser, comentario: NOTA_AL_VOLVER_SOLA, paraQuien,
-                  titulo: tituloDelPaso("Aprobar compra", sol),
-                  siguientes: { ok: personaDeCompras(), no: sol.solicitante_id },
-                  // Si la sube quien da el visto, no se manda un correo a sí mismo.
-                  sinCorreo: String(paraQuien) === String(currentUser?.id),
-                }) : { error: "no hay a quién pedirle el visto" };
-                if (m.error) { setVolvio(""); setAvisoPapel(`La cotización se subió, pero el pedido sigue devuelto (${m.error}). Tocá «Reenviar».`); return; }
-                setViva(v => ({ ...v, ...m.campos }));
-                setVolvio("La cotización se subió y el pedido volvió a quien da el visto. No hace falta reenviarlo.");
-                historialDe(sol.id).then(setHistorial);
-                onCambio?.();
-              }
-            }} />
+            onChange={ev => { const archivo = ev.target.files?.[0]; ev.target.value = ""; recibirCotizacion(archivo); }} />
+          <input ref={facturaRef} className="archivo-de-la-factura" type="file" accept="image/*,.pdf" style={{ display: "none" }}
+            onChange={ev => { const archivo = ev.target.files?.[0]; ev.target.value = ""; recibirFactura(archivo); }} />
+          {puedeSubirPapeles && (
+            <div className="cotizacion-o-factura" style={{ fontSize: 10.5, color: colors.muted, marginTop: 4, lineHeight: 1.45 }}>
+              {vaDirectoAlControl
+                ? "Si lo que llegó ya es la factura, subila como factura: entra directo al control de obra."
+                : "Si ya es la factura, subila como factura: queda marcada, y entra al control cuando se compra."}
+            </div>
+          )}
+          {llego && (
+            <div style={{ marginTop: 8 }}>
+              <LlegoLaFactura datos={llego.datos} onDatos={datos => setLlego(l => (l ? { ...l, datos } : l))}
+                leyendo={llego.leyendo} aviso={llego.aviso} enControl={loPagado?.documento || null} pagado={loPagado?.pagado || 0}
+                ocupado={ocupado} onCargar={cargarLaFactura} onCancelar={() => setLlego(null)} mini={mini} />
+            </div>
+          )}
           {/* LAS QUE ESPERAN: elegidas antes de que el pedido tuviera proyecto
               y descripción. Se ven, se pueden sacar, y dicen cuándo suben. */}
           {enEspera.length > 0 && (
@@ -1430,6 +2088,35 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </div>
         )}
 
+        {/* LO APROBADO CONTRA LO PAGADO (Hernán, 3/12/2026: «coteja con el
+            gasto hecho en Control… así queda atado también cuánto se debe al
+            proveedor»). Lo pagado sale de los pagos del control cuando el
+            documento ya está ahí. */}
+        {laPlata && (laPlata.avisos.length > 0 || laPlata.filas.some(f => f.k !== "compra")) && (
+          <div className="plata-de-la-compra" style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 4 }}>
+            <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>LA PLATA DE ESTA COMPRA</div>
+            {laPlata.filas.map(f => (
+              <div key={f.k} className={`plata-${f.k}`} style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5,
+                color: colors.ink, fontWeight: f.k === "debe" ? 700 : 400 }}>
+                <span>{f.etiqueta}{f.nota ? <span style={{ color: colors.muted, fontSize: 10.5, fontWeight: 400 }}> · {f.nota}</span> : null}</span>
+                <span style={{ whiteSpace: "nowrap" }}>{f.texto ?? enPlata(f.valor)}</span>
+              </div>
+            ))}
+            {laPlata.avisos.map(a => (
+              <div key={a} className="aviso-de-la-plata" style={{ fontSize: 11.5, color: colors.warning, lineHeight: 1.45, marginTop: 2 }}>{a}</div>
+            ))}
+          </div>
+        )}
+
+        {/* LOS ANTICIPOS, DE A UNO (Hernán, 8/12/2026): cuál espera el visto,
+            cuál falta pagar, y el botón para pedir otro. */}
+        {susAnticipos && susAnticipos.lista.length > 0 && (
+          <AnticiposDeLaOrden anticipos={susAnticipos} base={delVisto?.monto ?? null}
+            puedePedir={susAnticipos.hay && estado !== "anulada" && (apruebo || esMia || gestionaCompras)
+              && !(susAnticipos.despues != null && susAnticipos.despues <= 0.005)}
+            apruebo={apruebo} ocupado={ocupado} onPedir={pedirOtroAnticipo} onResolver={resolverElAnticipo} mini={mini} />
+        )}
+
         {/* Lo que compras necesita completar cuando concreta. */}
         {editando && gestionaCompras && (estado === "aprobada" || sinControl) && (
           <div className="cargar-al-control" style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: 10, display: "grid", gap: 8 }}>
@@ -1485,7 +2172,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             </div>
             {avisoDoc && <div style={{ fontSize: 11, color: colors.warning }}>{avisoDoc}</div>}
 
-            <div style={{ display: "grid", gridTemplateColumns: "110px 1fr 130px 120px", gap: 8 }}>
+            <div className="documento-de-la-compra" style={{ display: "grid", gridTemplateColumns: "110px 1fr 130px 120px", gap: 8 }}>
               <select value={compra.clase} onChange={ev => setCompra(c => ({ ...c, clase: ev.target.value }))} style={mini}>
                 {Object.entries(CLASES_DOC).map(([id, x]) => <option key={id} value={id}>{x.label}</option>)}
               </select>
@@ -1495,6 +2182,13 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               <input type="number" step="0.01" value={compra.monto} onChange={ev => setCompra(c => ({ ...c, monto: ev.target.value }))}
                 placeholder="Total" style={mini} />
             </div>
+
+            {claseQueEntra !== compra.clase && (
+              <div className="entra-como-anticipo" style={{ fontSize: 11, color: colors.inkSoft, lineHeight: 1.45 }}>
+                Entra al control como <strong>anticipo a proveedor</strong>: es el anticipo aprobado y todavía falta la factura.
+                Cuando llegue, se sube en esta orden como factura. Si esto ya es la factura, escribí su número.
+              </div>
+            )}
 
             {/* LOS RENGLONES, CADA UNO A SU RUBRO.
                 Una factura sirve a varios capítulos: la de ferretería trae
@@ -1509,7 +2203,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   <span style={{ fontSize: 11.5, fontWeight: 600, color: colors.ink }}>
                     NOVA leyó {itemsFactura.length} {itemsFactura.length === 1 ? "renglón" : "renglones"}
                   </span>
-                  <button onClick={() => setItemsFactura([])}
+                  <button onClick={() => cambiarRenglones([])}
                     style={{ marginLeft: "auto", background: "none", border: "none", color: colors.muted,
                       fontSize: 10.5, cursor: "pointer", fontFamily: colors.font }}>descartar</button>
                 </div>
@@ -1518,10 +2212,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                     <span style={{ minWidth: 0, fontSize: 11, color: colors.ink, overflow: "hidden",
                       textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.descripcion}>{it.descripcion}</span>
                     <input type="number" step="0.01" value={it.monto}
-                      onChange={ev => setItemsFactura(xs => xs.map((x, j) => j === i ? { ...x, monto: ev.target.value } : x))}
+                      onChange={ev => cambiarRenglones(itemsFactura.map((x, j) => j === i ? { ...x, monto: ev.target.value } : x))}
                       style={{ ...mini, padding: "4px 6px", fontSize: 11, textAlign: "right" }} />
                     <select value={it.obra_rubro_id ?? ""}
-                      onChange={ev => setItemsFactura(xs => xs.map((x, j) => j === i
+                      onChange={ev => cambiarRenglones(itemsFactura.map((x, j) => j === i
                         ? { ...x, obra_rubro_id: ev.target.value ? Number(ev.target.value) : null } : x))}
                       style={{ ...mini, padding: "4px 6px", fontSize: 10.5,
                         color: it.obra_rubro_id ? colors.ink : colors.warning }}>
@@ -1538,10 +2232,33 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               </div>
             )}
 
+            {/* REPARTIR ENTRE RUBROS DESDE LA ORDEN (Hernán, 4/12/2026), con
+                las mismas maneras del control. */}
+            {viva.lead_id && rubros.length > 0 && (
+              <RepartoEntreRubros total={compra.monto} rubros={rubros} actividades={actividades}
+                destino={{ obra_actividad_id: viva.obra_actividad_id, obra_rubro_id: viva.obra_rubro_id }}
+                imputado={imputado} reparto={reparto} onReparto={setReparto} desdeRenglones={deRenglones} mini={mini} />
+            )}
+
             {/* El total descuenta el rubro; lo que se paga ahora es otra cosa.
                 Una factura con 40% de anticipo ya se debe entera —el material
                 está en obra y el rubro se consumió—; lo que falta pagar es un
                 problema de caja y vive en Proveedores. */}
+            {anticipoGuardado && (
+              <div className="anticipo-para-compras" style={{ background: colors.warningSoft, borderRadius: 8, padding: "8px 10px",
+                display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={{ fontSize: 12, color: colors.ink, lineHeight: 1.45, flex: 1, minWidth: 190 }}>
+                  <strong>Se aprobó un anticipo: {anticipoEnPalabras(anticipoGuardado)}.</strong>
+                  {anticipoGuardado.saldo != null ? ` El saldo, ${enPlata(anticipoGuardado.saldo)}, se paga después.` : " El saldo se paga después."}
+                </span>
+                {anticipoGuardado.monto != null && (
+                  <Button className="usar-el-anticipo" variant="outline" size="sm"
+                    onClick={() => setCompra(c => ({ ...c, pagaAhora: String(anticipoGuardado.monto) }))}>
+                    Pagar ahora {enPlata(anticipoGuardado.monto)}
+                  </Button>
+                )}
+              </div>
+            )}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 140px", gap: 8, alignItems: "end" }}>
               <div>
                 <label style={lbl}>CUÁNTO SE PAGA AHORA</label>
@@ -1553,6 +2270,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 {FORMAS_PAGO.map(x => <option key={x} value={x}>{x}</option>)}
               </select>
             </div>
+            {anticipoGuardado?.monto != null && Number(compra.pagaAhora) > anticipoGuardado.monto + 0.005 && (
+              <div className="paga-mas-que-el-anticipo" style={{ fontSize: 11, color: colors.warning, lineHeight: 1.45 }}>
+                Es más que el anticipo aprobado ({enPlata(anticipoGuardado.monto)}).
+              </div>
+            )}
             {/* EL COMPROBANTE, ACÁ. Se sube con la carga: así no existe el
                 camino de «pagué y subí la transferencia» sin que el documento
                 entre al control. */}
@@ -1593,12 +2315,33 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             marcaba el pedido, y el control se quedaba sin la factura y sin el
             pago. El pago va con la carga, arriba. Con el documento ya en el
             control —o en un gasto de oficina—, esto registra un abono. */}
-        {editando && (gestionaCompras || apruebo) && estado !== "borrador" && estado !== "pendiente_aprobacion" && pagoSuelto && (
-          viva.pagado_at ? (
+        {editando && (gestionaCompras || apruebo) && estado !== "borrador" && estado !== "pendiente_aprobacion" && pagoSuelto
+          && (estado !== "anulada" || viva.pagado_at) && (
+          // YA HUBO UN PAGO Y FALTA OTRO: el segundo anticipo, el saldo. Antes,
+          // con un pago hecho, acá ya no se podía registrar ninguno más.
+          viva.pagado_at && !(viva.factura_id && estado !== "anulada" && faltaPagarDelDocumento > 0.005) ? (
             <div style={{ fontSize: 11.5, color: colors.success, background: colors.bg, borderRadius: 8, padding: "8px 10px" }}>
               Pagado el {new Date(viva.pagado_at).toLocaleDateString("es-EC", { day: "numeric", month: "long" })}
               {viva.pagado_monto ? ` · $${Number(viva.pagado_monto).toFixed(2)}` : ""}
               {viva.pagado_nombre ? ` · ${viva.pagado_nombre}` : ""}
+            </div>
+          ) : viva.pagado_at ? (
+            <div className="otro-pago" style={{ display: "grid", gap: 6 }}>
+              <div style={{ fontSize: 11.5, color: colors.ink, lineHeight: 1.45 }}>
+                {porPagarHoy
+                  ? <>Falta pagar el <strong>anticipo N° {porPagarHoy.numero}: {enPlata(porPagarHoy.monto)}</strong>.</>
+                  : <>Del documento faltan pagar <strong>{enPlata(faltaPagarDelDocumento)}</strong>.</>}
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
+                <input type="number" step="0.01" value={pago.monto} onChange={ev => setPago({ monto: ev.target.value })}
+                  placeholder={porPagarHoy ? `Cuánto se paga ahora (en blanco: ${enPlata(porPagarHoy.monto)})` : "Cuánto se paga ahora (en blanco: lo que falta)"} style={mini} />
+                <Button variant="outline" onClick={marcarPagada} disabled={ocupado}><Banknote size={13} /> Se pagó</Button>
+              </div>
+              {susAnticipos?.hay && estado !== "recibida" && Number(pago.monto) > susAnticipos.faltaPagar + 0.005 && (
+                <div className="paga-mas-que-lo-aprobado" style={{ fontSize: 11, color: colors.warning, lineHeight: 1.45 }}>
+                  Es más de lo que tiene el visto{susAnticipos.faltaPagar > 0.005 ? ` (${enPlata(susAnticipos.faltaPagar)})` : ""}. Para pagar más, pedí otro anticipo.
+                </div>
+              )}
             </div>
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
@@ -1619,7 +2362,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
 
             Va aparte del "Se pagó" a propósito: muchas veces se marca el pago
             el día que se hace y el comprobante llega después. */}
-        {editando && (gestionaCompras || apruebo || esMia) && estado !== "borrador" && pagoSuelto && (
+        {editando && (gestionaCompras || apruebo || esMia) && estado !== "borrador" && estado !== "anulada" && pagoSuelto && (
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <Button variant="outline" size="sm" disabled={subiendoPago}
               onClick={() => pagoRef.current?.click()}>
@@ -1656,17 +2399,22 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 // comprobante (el saldo de una factura pagada en dos veces) no
                 // vuelve a registrar el total.
                 if (!viva?.pagado_at) {
-                  // Con el documento en el control se paga LO QUE FALTA de
-                  // ese documento —en blanco—; sin él, lo del pedido.
+                  // LO QUE SE ESCRIBIÓ AL LADO, si se escribió algo: un abono
+                  // de 500 sobre un documento de 1.000 quedaba registrado por
+                  // los 1.000 al subir su comprobante. En blanco, con el
+                  // documento en el control se paga LO QUE FALTA de ese
+                  // documento; sin él, lo del pedido.
+                  const escrito = Number(pago.monto) > 0 ? Number(pago.monto) : null;
                   const err = await registrarPago(viva, {
-                    monto: viva?.factura_id ? null : (viva?.monto ?? viva?.monto_estimado ?? null),
+                    monto: escrito ?? (viva?.factura_id ? null : (viva?.monto ?? viva?.monto_estimado ?? null)),
                     quien: currentUser,
                     comentario: "Registrado al subir el comprobante",
                   });
                   if (err) { setSubiendoPago(false); setError("Se subió el comprobante, pero el pago no se registró: " + err); return; }
                   setViva(v => ({ ...v, pagado_at: new Date().toISOString(),
                     pagado_nombre: currentUser.name,
-                    pagado_monto: v.monto ?? v.monto_estimado ?? null }));
+                    pagado_monto: escrito ?? v.monto ?? v.monto_estimado ?? null }));
+                  setPago({ monto: "" });
                   historialDe(viva.id).then(setHistorial);
                 }
 
@@ -1703,12 +2451,16 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
 
         {/* También en una recibida: «aún no me llega la factura» se dice acá
             (Hernán, 28/11/2026). Una anulada ya no tiene a quién avisar. */}
+        {/* Quien da el visto lo decide acá, al lado de los botones. */}
+        {modoVisto && campoDelAnticipo}
+
         {editando && estado !== "anulada" && (
           <div>
             <label style={lbl}>COMENTARIO</label>
             <textarea value={comentario} onChange={ev => setComentario(ev.target.value)} rows={2}
               placeholder={estado === "pendiente_aprobacion" ? "Para comentar sin devolverla, o para decir qué falta si la devolvés"
                 : estado === "aprobada" && gestionaCompras ? "Para devolverla, escribí acá la consulta"
+                : pideElVistoDeNuevo ? "Si cambió algo, escribí acá qué cambió y tocá «Cambió algo: pedir el visto de nuevo»"
                 : "Opcional"}
               style={{ ...mini, resize: "vertical" }} />
             {/* PREGUNTAR SIN APROBAR NI DEVOLVER.
@@ -1725,7 +2477,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 Aparecía recién al escribir, y quien tenía el visto veía dos
                 botones —Aprobar y Devolver—: un comentario salió como una
                 devolución. */}
-            {(
+            {/* UNO SOLO A LA VISTA. Quien da el visto tiene «Solo comentar»
+                abajo, junto a Aprobar y Devolver: con este además eran dos
+                botones para lo mismo, uno arriba del otro. */}
+            {!puedoDecidir && (
               <div className="comentar-sin-mover" style={{ display: "flex", alignItems: "center", gap: 9, marginTop: 6, flexWrap: "wrap" }}>
                 <Button variant="outline" size="sm" disabled={ocupado || !comentario.trim()} onClick={comentar}>
                   <MessageSquare size={12} /> Comentar y avisar
@@ -1740,10 +2495,60 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         )}
       </div>
 
+      {/* ANULAR: el motivo, y qué va a pasar, antes del segundo toque. */}
+      {anulando && puedeAnularla && (() => {
+        const traba = trabaParaAnular(viva);
+        const aviso = avisoAlAnular(viva);
+        return (
+          <div className="anular-la-orden" style={{ marginTop: 12, padding: "10px 12px", borderRadius: 8,
+            background: colors.dangerSoft, border: "1px solid #F3C6C6" }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.danger, marginBottom: 6 }}>Anular la orden {numeroDeCompra(viva)}</div>
+            {traba ? (
+              <div className="no-se-puede-anular" style={{ fontSize: 12, color: colors.ink, lineHeight: 1.45 }}>{traba}</div>
+            ) : (
+              <>
+                <label style={lbl}>¿POR QUÉ SE ANULA?</label>
+                <textarea className="motivo-de-la-anulacion" value={motivoDeAnular} onChange={ev => setMotivoDeAnular(ev.target.value)} rows={2}
+                  placeholder="Por ejemplo: ya no hace falta, se pidió dos veces, se compra con otra orden"
+                  style={{ ...mini, resize: "vertical" }} />
+                <div style={{ fontSize: 11, color: colors.inkSoft, lineHeight: 1.45, margin: "6px 0 0" }}>
+                  No se borra: queda en «Anuladas» con sus papeles y su historial, y deja de contar en todas las sumas.
+                  Se puede reactivar: vuelve a esperar el visto.
+                </div>
+                {aviso && <div className="aviso-al-anular" style={{ fontSize: 11.5, color: colors.danger, fontWeight: 600, lineHeight: 1.45, marginTop: 6 }}>{aviso}</div>}
+              </>
+            )}
+            <div style={{ display: "flex", gap: 8, marginTop: 9, flexWrap: "wrap" }}>
+              {!traba && (
+                <Button className="confirmar-la-anulacion" variant="danger" onClick={anular} disabled={ocupado || !motivoDeAnular.trim()}>
+                  <Ban size={13} /> Anular la orden
+                </Button>
+              )}
+              <Button className="no-anular" variant="outline" onClick={() => { setAnulando(false); setMotivoDeAnular(""); setError(""); }} disabled={ocupado}>
+                {traba ? "Entendido" : "No anular"}
+              </Button>
+            </div>
+          </div>
+        );
+      })()}
+
       {error && <div style={{ color: colors.danger, fontSize: 12, marginTop: 10 }}>{error}</div>}
 
       {/* Solo el botón que le toca a quien está mirando. */}
-      <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
+      {/* EL PIE, EN TRES RENGLONES QUE NO CAMBIAN DE LUGAR (Hernán, 3/12/2026:
+          «como ha habido muchos cambios hay desorden de botones, confuso»).
+          Eran hasta siete botones en una sola fila que se partía donde caía:
+          los del paso, «Guardar», «Cerrar» en el medio y, flotando a la
+          derecha, anular y borrar. Ahora:
+            1 · LO QUE SIGUE: lo que mueve la orden —pedir el visto, aprobar,
+                devolver, comprar, recibir, reactivar—, con el principal primero.
+            2 · GUARDAR Y CERRAR, siempre en el mismo lugar: guardar a la
+                izquierda y cerrar a la derecha.
+            3 · SACAR LA ORDEN: anular y borrar, aparte y en chico.
+          No se quitó ninguna función: cambió dónde está cada botón. En el
+          teléfono los del paso ocupan el ancho entero (tokens.css). */}
+      <div className="pie-de-la-orden">
+      <div className="pie-del-paso">
         {(!editando || estado === "borrador" || estado === "requiere_info") && esMia && (
           <Button variant="primary" onClick={guardarYMandar} disabled={ocupado || subiendo}
             title={subiendo ? "Esperá a que termine de subir la cotización" : ""}>
@@ -1751,23 +2556,23 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </Button>
         )}
 
-        {/* Guardar sin mandar, en cualquier paso donde se pueda corregir: así
-            volver a abrir un pedido para arreglar la cantidad o el rubro no
-            obliga a hacerlo pasar otra vez por la aprobación. */}
-        {puedeEditar && !modoVisto && <Button variant="outline" onClick={soloGuardar} disabled={ocupado || subiendo}>Guardar</Button>}
-
         {/* Nadie da el visto a su propio pedido, ni con el permiso puesto: eso
             lo sube un escalón, al Director. Pedir y aprobar en el mismo clic
             vacía de sentido al paso de la aprobación. */}
         {editando && estado === "pendiente_aprobacion" && apruebo && (!esMia || currentUser?.role === "owner") && (
           <>
-            <Button variant="primary" onClick={aprobar} disabled={ocupado}><Check size={13} /> Aprobar</Button>
+            <Button className="aprobar-compra" variant="primary" onClick={aprobar} disabled={ocupado}>
+              <Check size={13} /> {cuenta?.parcial ? `Aprobar lo marcado${cuenta.total > 0 ? ` · ${plata(cuenta.total)}` : ""}` : "Aprobar"}
+            </Button>
             <Button variant="outline" onClick={devolver} disabled={ocupado}><X size={13} /> Devolver</Button>
             {/* Ni aprobar ni devolver: decir algo y que siga donde está. */}
             <Button className="solo-comentar" variant="outline" onClick={comentar} disabled={ocupado}
               title="Queda en el historial y les llega a los de esta compra. No la aprueba ni la devuelve.">
               <MessageSquare size={13} /> Solo comentar
             </Button>
+            <span className="pie-nota">
+              «Solo comentar» deja lo escrito en el historial y les avisa a los de esta compra: no la aprueba ni la devuelve.
+            </span>
           </>
         )}
         {editando && estado === "pendiente_aprobacion" && apruebo && esMia && currentUser?.role !== "owner" && (
@@ -1801,6 +2606,24 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </Button>
         )}
 
+        {/* UNA ANULADA SE REACTIVA: vuelve a esperar el visto. Quien la pidió,
+            compras y gerencia. */}
+        {reactivaAnulada && (
+          <Button className="reactivar-anulada" variant="primary" onClick={reactivarAnulada} disabled={ocupado}
+            title="Deja de estar anulada y vuelve a «Por aprobar»">
+            <RotateCcw size={13} /> Reactivar: vuelve a esperar el visto
+          </Button>
+        )}
+
+        {/* UNA APROBADA QUE CAMBIÓ: quien la pidió la manda de nuevo al visto,
+            diciendo qué cambió. */}
+        {pideElVistoDeNuevo && (
+          <Button className="pedir-el-visto-de-nuevo" variant="outline" onClick={pedirElVistoDeNuevo} disabled={ocupado || subiendo}
+            title="Si cambió la cantidad, el proveedor o el precio: escribí qué cambió en el comentario y vuelve a «Por aprobar»">
+            <RotateCcw size={13} /> Cambió algo: pedir el visto de nuevo
+          </Button>
+        )}
+
         {editando && estado === "aprobada" && gestionaCompras && (
           <>
             <Button variant="primary" onClick={marcarComprada} disabled={ocupado}>
@@ -1809,10 +2632,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             {/* Compras también puede frenar: una proforma vencida o un precio
                 que cambió no se arreglan comprando igual. */}
             <Button variant="outline" onClick={() => devolverCompras("pide")} disabled={ocupado}>
-              <X size={13} /> Preguntar a quien pidió
+              <MessageSquare size={13} /> Preguntar a quien pidió
             </Button>
             <Button variant="outline" onClick={() => devolverCompras("visto")} disabled={ocupado}>
-              <X size={13} /> Cambió el precio: nuevo visto
+              <RotateCcw size={13} /> Cambió el precio: nuevo visto
             </Button>
           </>
         )}
@@ -1828,11 +2651,31 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           <Button variant="primary" onClick={marcarRecibida} disabled={ocupado}><PackageCheck size={13} /> La recibí</Button>
         )}
 
-        <Button variant="outline" onClick={onCerrar}>Cerrar</Button>
+      </div>
+
+      {/* 2 · GUARDAR Y CERRAR. Guardar sin mandar, en cualquier paso donde se
+          pueda corregir: así volver a abrir un pedido para arreglar la
+          cantidad o el rubro no obliga a hacerlo pasar otra vez por la
+          aprobación. */}
+      <div className="pie-guardar-y-cerrar">
+        {puedeEditar && !modoVisto && (
+          <Button className="guardar-la-orden" variant="outline" onClick={soloGuardar} disabled={ocupado || subiendo}>Guardar</Button>
+        )}
+        <Button className="cerrar-la-orden" variant="outline" onClick={onCerrar}>Cerrar</Button>
+      </div>
+
+      {/* 3 · SACAR LA ORDEN: anular y borrar, lejos de los botones del paso. */}
+      {((puedeAnularla && !anulando) || puedeBorrar) && (
+      <div className="pie-sacar-la-orden">
+        {puedeAnularla && !anulando && (
+          <button className="anular-orden" disabled={ocupado}
+            onClick={() => { setError(""); setAnulando(true); }}>
+            Anular la orden
+          </button>
+        )}
 
         {puedeBorrar && (
-          <button disabled={ocupado} style={{ marginLeft: "auto", background: "none", border: "none",
-            color: colors.danger, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}
+          <button className="borrar-el-pedido" disabled={ocupado}
             onClick={() => hacer(async () => {
               if (!window.confirm(`¿Borrar "${viva.descripcion}"?\n\nSe van también sus cotizaciones y su historial. Esto no se deshace.`)) return { cerrar: false };
               const err = await borrarSolicitud(viva);
@@ -1841,6 +2684,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             Borrar el pedido
           </button>
         )}
+      </div>
+      )}
       </div>
 
       {/* Qué pasó con esto, en orden: quién pidió, quién aprobó, quién compró. */}

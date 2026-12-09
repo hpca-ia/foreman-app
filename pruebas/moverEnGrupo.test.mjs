@@ -60,7 +60,10 @@ test("en un presupuesto que ya tiene capítulos, el nuevo va al final y los dem�
 
 test("la pantalla agrega el capítulo con esa regla, y no arriba", () => {
   const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
-  assert.match(s, /const reordenados = conCapituloNuevo\(capitulosActivos, trimmed\);/);
+  // Desde los títulos generales (7/12/2026) el lugar lo decide capituloNuevoEn (presupuestos/titulos.js):
+  // al final de su título y, sin título elegido, en el del último capítulo: al final, como siempre.
+  assert.match(s, /const plan = capituloNuevoEn\(capitulosActivos\.map\(c => c\.nombre\), tituloElegido === TITULO_NUEVO \? tituloEscrito : tituloElegido, nombre\);/);
+  assert.match(s, /const tituloPorDefecto = bloqueDe\(capitulosActivos\[capitulosActivos\.length - 1\]\?\.nombre\);/);
   assert.doesNotMatch(s, /\[\{ nombre:trimmed \}, \.\.\.capitulosActivos\]/);
 });
 
@@ -147,13 +150,19 @@ test("al llevar rubros a un capítulo no se pierde ni se duplica ninguno", () =>
 
 test("la pantalla lleva los marcados al capítulo desde su título y desde la barra de abajo", () => {
   const s = readFileSync(new URL("../src/modules/ModuloPresupuestos.jsx", import.meta.url), "utf8");
-  assert.match(s, /const \{ cambian, fila \} = alFinalDelCapitulo\(items, ids, destino\);/);
+  // La fila del destino sale de la misma cuenta. Quiénes cambian lo decide la
+  // pantalla: desde el 2/12/2026 también cambia el que pasa de subcapítulo.
+  assert.match(s, /const \{ fila \} = alFinalDelCapitulo\(items, ids, destino\);/);
   // En el título de cada capítulo, también de uno vacío: fuera de la tabla de rubros.
   const titulo = s.indexOf('className="mover-aca"'), tabla = s.indexOf('<div className="pres-tabla">');
   assert.ok(titulo > 0 && titulo < tabla, "«Mover acá» va en la cabeza del capítulo, antes de la tabla");
   assert.match(s, /await llevarRubrosAlCapitulo\(ms,cap\.nombre\)/);
   assert.match(s, /className="barra-de-marcados"/);
-  assert.match(s, /await llevarRubrosAlCapitulo\(ms,destino\)/);
+  // Desde la barra el destino es un capítulo o uno de sus subcapítulos.
+  assert.match(s, /await llevarRubrosAlCapitulo\(ms,capDestino,subDestino\)/);
+  // Y desde el título de un subcapítulo, adentro de la tabla.
+  assert.match(s, /className="mover-al-subcapitulo" onClick=\{async\(\)=>\{ const ms=moviendo, copia=copiando; setMoviendo\(\[\]\);/);
+  assert.match(s, /else await llevarRubrosAlCapitulo\(ms,cap\.nombre,f\.nombre\); \}\}/);
   // «acá», sobre una fila, sigue como estaba.
   assert.match(s, /await moverRubrosJuntoA\(ms,item\)/);
 });

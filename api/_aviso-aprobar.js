@@ -18,8 +18,9 @@
 // POST { tareaId, adjunto?, conAdjuntos?, okPara?, noPara? }
 
 import { randomUUID } from "crypto";
-import { rest, SUPABASE_URL, configurado, sesionValida } from "./_supabase.js";
+import { rest, SUPABASE_URL, configurado, sesionValida, llaveSecreta } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
+import { anticipoDe, anticipoEnPalabras } from "./_anticipo.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const uno = async (tabla, consulta) => (await json(await rest(`${tabla}?${consulta}`)))[0] || null;
@@ -49,7 +50,7 @@ async function llaveDe(tarea) {
  */
 async function bajarAdjuntos(solicitudId, yaUsado = 0) {
   const lista = await json(await rest(`compras_adjuntos?solicitud_id=eq.${solicitudId}&select=*&order=created_at`));
-  const llave = process.env.SUPABASE_SECRET_KEY || "";
+  const llave = llaveSecreta();
   const adjuntos = [];
   const afuera = [];
   let usado = yaUsado;
@@ -147,6 +148,7 @@ export default async function handler(req, res) {
           ${fila("Para qué", esc(compra?.justificacion))}
           ${fila("Dónde va", esc(compra?.destino || compra?.capitulo))}
           ${fila("Monto estimado", compra?.monto_estimado ? `<strong>${plata(compra.monto_estimado)}</strong>` : "")}
+          ${fila("Al comprar se paga", compra && anticipoDe(compra, compra.monto) ? `un anticipo: <strong>${esc(anticipoEnPalabras(anticipoDe(compra, compra.monto)))}</strong>` : "")}
           ${fila("La pidió", esc(pidio))}
           ${fila("Se necesita para", compra?.necesita_para ? dia(compra.necesita_para) : (tarea.due_date ? dia(tarea.due_date) : ""))}
           ${fila("Proyecto", esc(obra))}

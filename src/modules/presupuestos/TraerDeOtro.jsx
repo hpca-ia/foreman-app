@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { empezarArrastre, terminarArrastre } from "./arrastre";
+import { presupuestosParaTraer } from "./deCualTraer";
 
 // TRAER RUBROS O CAPÍTULOS DE OTRO PRESUPUESTO.
 //
@@ -10,7 +11,6 @@ import { empezarArrastre, terminarArrastre } from "./arrastre";
 // toca. Se pueden marcar varios rubros y traerlos juntos.
 
 const fmt = v => (Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const normal = t => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 export default function TraerDeOtro({ actualId, presupuestos = [], capitulosDestino = [], onTraerRubros, onTraerCapitulo, onCerrar }) {
   const [busca, setBusca] = useState("");
@@ -32,10 +32,15 @@ export default function TraerDeOtro({ actualId, presupuestos = [], capitulosDest
     return () => window.removeEventListener("keydown", alTecla);
   }, [onCerrar]);
 
-  const lista = useMemo(() => presupuestos
-    .filter(p => p.id !== actualId && !p.archivado_at)
-    .filter(p => !busca.trim() || normal(`${p.nombre} ${p.cliente_nombre || ""}`).includes(normal(busca)))
-    .slice(0, 60), [presupuestos, actualId, busca]);
+  // Los que se trabajan y los históricos: de los dos se puede traer (deCualTraer.js).
+  const { activos, historicos } = useMemo(() => presupuestosParaTraer(presupuestos, actualId, busca), [presupuestos, actualId, busca]);
+  const fila = p => (
+    <button key={p.id} onClick={() => setElegido(p)} className={p.archivado_at ? "traer-de-historico" : "traer-de-activo"}
+      style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: "none", borderBottom: "1px solid var(--neutral-soft)", padding: "9px 14px", cursor: "pointer", fontFamily: "var(--font)" }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{p.nombre}</div>
+      <div style={{ fontSize: 11, color: "var(--muted)" }}>{p.cliente_nombre || "Sin cliente"}{Number(p.total) ? ` · $${fmt(p.total)}` : ""}{p.archivado_at ? ` · histórico desde el ${new Date(p.archivado_at).toLocaleDateString("es-EC")}` : ""}</div>
+    </button>
+  );
 
   useEffect(() => {
     if (!elegido) return;
@@ -105,7 +110,7 @@ export default function TraerDeOtro({ actualId, presupuestos = [], capitulosDest
           <div title={elegido?.nombre || ""}
             style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)", flex: 1, minWidth: 0,
               overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {elegido ? <>De <span style={{ color: "var(--brand)" }}>{elegido.nombre}</span></> : "Traer de otro presupuesto"}
+            {elegido ? <>De <span style={{ color: "var(--brand)" }}>{elegido.nombre}</span>{elegido.archivado_at && <span style={{ fontWeight: 400, color: "var(--muted)", fontSize: 11.5 }}> · histórico</span>}</> : "Traer de otro presupuesto"}
           </div>
           {elegido && <button onClick={() => setElegido(null)} style={{ ...boton, color: "var(--ink-soft)", flexShrink: 0 }}>← otro</button>}
           <button onClick={onCerrar} title="Cerrar (Esc)"
@@ -141,14 +146,16 @@ export default function TraerDeOtro({ actualId, presupuestos = [], capitulosDest
       </div>
 
       <div style={{ flex: 1, overflowY: "auto", padding: "6px 0", minHeight: 0 }}>
-        {!elegido && lista.map(p => (
-          <button key={p.id} onClick={() => setElegido(p)}
-            style={{ display: "block", width: "100%", textAlign: "left", background: "none", border: "none", borderBottom: "1px solid var(--neutral-soft)", padding: "9px 14px", cursor: "pointer", fontFamily: "var(--font)" }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ink)" }}>{p.nombre}</div>
-            <div style={{ fontSize: 11, color: "var(--muted)" }}>{p.cliente_nombre || "Sin cliente"}{Number(p.total) ? ` · $${fmt(p.total)}` : ""}</div>
-          </button>
-        ))}
-        {!elegido && !lista.length && <div style={{ padding: 14, fontSize: 12, color: "var(--muted)" }}>No hay otros presupuestos{busca ? " con ese nombre" : ""}.</div>}
+        {!elegido && activos.map(fila)}
+        {/* LOS HISTÓRICOS, aparte y después: son los archivados, que quedan de
+            referencia. Se trae de ellos igual: traer copia y no los toca. */}
+        {!elegido && historicos.length > 0 && (
+          <div className="traer-historicos" style={{ padding: "8px 14px 6px", fontSize: 11, fontWeight: 700, letterSpacing: 0.3, color: "var(--ink-soft)", background: "var(--bg)", borderBottom: "1px solid var(--neutral-soft)" }}>
+            HISTÓRICOS (ARCHIVADOS) <span style={{ fontWeight: 400, color: "var(--muted)" }}>· {historicos.length}</span>
+          </div>
+        )}
+        {!elegido && historicos.map(fila)}
+        {!elegido && !activos.length && !historicos.length && <div style={{ padding: 14, fontSize: 12, color: "var(--muted)" }}>No hay otros presupuestos{busca ? " con ese nombre" : ""}.</div>}
 
         {elegido && cargando && <div style={{ padding: 14, fontSize: 12, color: "var(--muted)" }}>Cargando…</div>}
         {elegido && !cargando && !orden.length && <div style={{ padding: 14, fontSize: 12, color: "var(--muted)" }}>Ese presupuesto no tiene rubros.</div>}

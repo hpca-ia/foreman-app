@@ -8,6 +8,7 @@ import { personaDeLaFicha } from "../controlObra/directorioDelProyecto.js";
 import { aQuienAvisar, mensajeDelPedido, enlaceDeWhatsApp, paraWhatsApp, PLAZOS, plazoDe, queSePide, archivosDelPedido } from "./aprobaciones.js";
 import { hoyISO, sumarDias } from "./pipeline";
 import { cuantosDice, porQueNoEntra, pesoLegible } from "./archivosDelCliente.js";
+import EnlaceDelCliente from "../observaciones/EnlaceDelCliente";
 
 // PEDIRLE AL CLIENTE QUE APRUEBE UN PUNTO, Y AVISARLE.
 //
@@ -47,6 +48,20 @@ import { cuantosDice, porQueNoEntra, pesoLegible } from "./archivosDelCliente.js
 // se tilda cuáles: salen tildados los nuevos —los que no aprobó todavía— y los
 // que ya aprobó dicen cuándo. El cliente ve «Lo apruebo» delante de esos, el
 // correo nombra esos, y en el registro quedan esos.
+//
+// Y CON COPIA A QUIEN LO MANDA. Hernán, 9/12/2026, por la liquidación: a veces
+// prefería mandar el papel desde su propio correo, para tenerlo ahí. Una
+// casilla pone a quien lo pide con copia; lo que el cliente conteste al correo
+// ya le llegaba a él. Y `deEntrada` deja abrir esta misma ventana desde otra
+// pantalla con todo ya escrito y el archivo ya elegido: así se manda la
+// liquidación desde «Presupuesto con órdenes», sin un camino aparte.
+//
+// Y EL ENLACE SE PRENDE ACÁ MISMO. Las tres obras de Control tenían el enlace
+// del cliente apagado (9/12/2026): la ventana decía «prendelo al pie del
+// checklist» y no dejaba hacer nada más, y al pie del checklist el control ni
+// aparece mientras no haya algo a la vista del cliente. Ahora está acá, el
+// mismo de siempre, que dice qué va a ver el cliente; al prenderlo, la ventana
+// sigue con lo que ya estaba escrito.
 
 const chico = { ...inputStyle, padding: "5px 8px", fontSize: 12 };
 const linea = { display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: colors.ink, cursor: "pointer" };
@@ -71,17 +86,24 @@ const VACIA = { nombre: "", email: "", telefono: "" };
  * @param plazo        en modo «avisar», la fecha límite que ya tiene el
  *                     pedido: va en el mensaje. En los otros se elige acá
  * @param onCambio     se llama cuando algo cambió, para volver a leer
+ * @param onEnviado    se llama solo cuando el pedido quedó hecho, con
+ *                     { titulo, enviadoA }: para que la pantalla que abrió
+ *                     la ventana diga qué pasó
+ * @param deEntrada    en modo «enviar», lo que ya viene escrito y elegido:
+ *                     { encabezado, titulo, palabras, archivos: [File], copia,
+ *                     adjuntar }. `copia` deja tildada la copia a quien lo
+ *                     manda; `adjuntar` pega los archivos en el correo
  */
-export default function PedirAprobacion({ lead, item = null, modo = "pedir", archivos = [], descripcion = "", etapas = [], etapaId = null, plazo = null, users = [], currentUser, onCambio, onCerrar }) {
+export default function PedirAprobacion({ lead, item = null, modo = "pedir", archivos = [], descripcion = "", etapas = [], etapaId = null, plazo = null, users = [], currentUser, onCambio, onCerrar, deEntrada = null, onEnviado = null }) {
   // HASTA CUÁNDO TIENE PARA APROBAR. Vacío es sin fecha límite.
   const [hasta, setHasta] = useState(modo === "avisar" ? String(plazo || "").slice(0, 10) : "");
   const hoy = hoyISO();
   // LO QUE SE ENVÍA, en modo «enviar»: qué es, unas palabras, sus archivos y
   // en qué etapa del checklist queda. `creado` es el punto, una vez que nació.
-  const [que, setQue] = useState("");
-  const [paraEl, setParaEl] = useState("");
+  const [que, setQue] = useState(deEntrada?.titulo || "");
+  const [paraEl, setParaEl] = useState(deEntrada?.palabras || "");
   const [etapa, setEtapa] = useState(etapaId || "");
-  const [adjuntos, setAdjuntos] = useState([]);
+  const [adjuntos, setAdjuntos] = useState(() => [...(deEntrada?.archivos || [])]);
   const [noEntran, setNoEntran] = useState([]);
   const [encima, setEncima] = useState(false);
   const [creado, setCreado] = useState(null);
@@ -108,6 +130,9 @@ export default function PedirAprobacion({ lead, item = null, modo = "pedir", arc
   const [elegidos, setElegidos] = useState(() => new Set());
   const [otro, setOtro] = useState("");
   const [mensaje, setMensaje] = useState("");
+  // CON COPIA A QUIEN LO MANDA, si tiene correo cargado en FOREMAN.
+  const miCorreo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(currentUser?.email || "").trim()) ? String(currentUser.email).trim().toLowerCase() : "";
+  const [copia, setCopia] = useState(!!deEntrada?.copia);
   // Cargar al cliente acá mismo, si no hay a quién avisarle.
   const [nueva, setNueva] = useState(null);
   const [ocupado, setOcupado] = useState(false);
@@ -201,15 +226,16 @@ export default function PedirAprobacion({ lead, item = null, modo = "pedir", arc
         }
         el = r.item; pedido = true; noSubieron = r.errores || []; aviso = r.aviso || "";
       }
-      let enviadoA = [], noSalio = "", porWhatsApp = [];
+      let enviadoA = [], noSalio = "", porWhatsApp = [], copiaA = "", pegados = [];
       if (conAviso) {
-        const r = await avisarDelPedido({ item: el, correos, whatsapps, mensaje, quien: currentUser });
+        const r = await avisarDelPedido({ item: el, correos, whatsapps, mensaje, quien: currentUser, copia: copia && !!miCorreo, adjuntar: !!deEntrada?.adjuntar });
         porWhatsApp = r.porWhatsApp || [];
         // Lo de cada WhatsApp se dice en su renglón; acá, lo del correo o lo que frenó todo.
         if (r.error) noSalio = correos.length || !porWhatsApp.length ? r.error : "";
-        else { enviadoA = r.enviadoA; noSalio = r.correoError || ""; }
+        else { enviadoA = r.enviadoA; noSalio = r.correoError || ""; copiaA = r.copiaA || ""; pegados = r.adjuntos || []; }
       }
-      setHecho({ pedido, enviadoA, noSalio, porWhatsApp, sinCorreo: !correos.length, errores: noSubieron, aviso });
+      setHecho({ pedido, enviadoA, copiaA, pegados, noSalio, porWhatsApp, sinCorreo: !correos.length, errores: noSubieron, aviso });
+      if (pedido) onEnviado?.({ titulo: el?.texto || que, enviadoA });
       await onCambio?.();
     } finally { setOcupado(false); }
   }
@@ -236,7 +262,7 @@ export default function PedirAprobacion({ lead, item = null, modo = "pedir", arc
       <div onClick={e => e.stopPropagation()}
         style={{ background: "#fff", borderRadius: colors.radiusMd, padding: 16, width: 430, maxWidth: "100%", maxHeight: "90vh", overflowY: "auto", boxShadow: "0 12px 40px rgba(15,23,42,0.2)" }}>
         <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink, lineHeight: 1.35, overflowWrap: "anywhere" }}>
-          {modo === "enviar" ? "Enviarle algo al cliente para que lo apruebe"
+          {modo === "enviar" ? (deEntrada?.encabezado || "Enviarle algo al cliente para que lo apruebe")
             : <>{modo === "avisar" ? "Avisarle al cliente que tiene para aprobar" : "Pedirle al cliente que apruebe"} «{item.texto}»</>}
         </div>
 
@@ -280,12 +306,25 @@ export default function PedirAprobacion({ lead, item = null, modo = "pedir", arc
         {modo === "enviar" && !yaEsta && (
           <div className="lo-que-se-envia" style={{ display: "grid", gap: 6, marginTop: 8 }}>
             <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 }}>
-              Un plano, un presupuesto, un documento. Queda como un punto del checklist del proyecto y el cliente lo ve en su enlace, con «Lo apruebo» y «Tengo una observación».
+              {deEntrada?.encabezado ? "" : "Un plano, un presupuesto, un documento. "}Queda como un punto del checklist del proyecto y el cliente lo ve en su enlace, con «Lo apruebo» y «Tengo una observación».
             </div>
             <input value={que} autoFocus aria-label="Qué tiene que aprobar" placeholder="¿Qué tiene que aprobar? Ej: Plano de cocina, Presupuesto rev. 2"
               onChange={e => { setDijo(""); setQue(e.target.value); }} style={{ ...chico, width: "100%", boxSizing: "border-box", fontSize: 13 }} />
-            <input value={paraEl} aria-label="Unas palabras sobre lo que se envía" placeholder="Unas palabras para él sobre qué es (opcional)"
-              onChange={e => setParaEl(e.target.value)} style={{ ...chico, width: "100%", boxSizing: "border-box" }} />
+            {deEntrada?.descripcionLarga ? (
+              <div className="descripcion-de-lo-trabajado">
+                <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, margin: "2px 0 4px" }}>DESCRIPCIÓN DE LO TRABAJADO</div>
+                <textarea value={paraEl} aria-label="Descripción de lo trabajado" rows={Math.min(10, Math.max(4, paraEl.split("\n").length + 1))}
+                  placeholder="Qué se trabajó en este presupuesto, para que el cliente lo considere"
+                  onChange={e => setParaEl(e.target.value)}
+                  style={{ ...chico, width: "100%", boxSizing: "border-box", resize: "vertical", lineHeight: 1.45 }} />
+                <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45, marginTop: 3 }}>
+                  Va en el correo y queda en su enlace, junto al PDF. Es un borrador armado con lo que dice el papel: corregilo o escribí lo tuyo.
+                </div>
+              </div>
+            ) : (
+              <input value={paraEl} aria-label="Unas palabras sobre lo que se envía" placeholder="Unas palabras para él sobre qué es (opcional)"
+                onChange={e => setParaEl(e.target.value)} style={{ ...chico, width: "100%", boxSizing: "border-box" }} />
+            )}
             <div className="archivos-a-enviar"
               onDragOver={e => { e.preventDefault(); setEncima(true); }} onDragLeave={() => setEncima(false)}
               onDrop={e => { e.preventDefault(); setEncima(false); sumarArchivos(e.dataTransfer?.files); }}
@@ -336,8 +375,11 @@ export default function PedirAprobacion({ lead, item = null, modo = "pedir", arc
         {cargando && <div style={{ fontSize: 12, color: colors.muted, marginTop: 12 }}>Leyendo la gente del proyecto…</div>}
 
         {sinEnlace && (
-          <div className="sin-enlace" role="alert" style={{ fontSize: 12, color: colors.danger, lineHeight: 1.5, marginTop: 10 }}>
-            El enlace del cliente está apagado: sin él no tiene dónde aprobar. Prendelo en «El proyecto», al pie del checklist, en «Lo que ve el cliente», y volvé a pedirlo.
+          <div className="sin-enlace" style={{ marginTop: 10 }}>
+            <div role="alert" style={{ fontSize: 12, color: colors.danger, lineHeight: 1.5, marginBottom: 8 }}>
+              El enlace del cliente está apagado: sin él no tiene dónde aprobar. Prendelo acá y seguís con el envío.
+            </div>
+            <EnlaceDelCliente lead={lead} onCambio={async () => setEnlace(await enlaceDelClienteDe(lead.id))} />
           </div>
         )}
 
@@ -411,8 +453,15 @@ export default function PedirAprobacion({ lead, item = null, modo = "pedir", arc
             <textarea value={mensaje} rows={2} aria-label="Unas líneas para él" placeholder="Unas líneas para él, arriba del correo (opcional)"
               onChange={e => setMensaje(e.target.value)}
               style={{ ...chico, width: "100%", boxSizing: "border-box", marginTop: 5, resize: "vertical", lineHeight: 1.4 }} />
+            {miCorreo && (
+              <label className="con-copia-a-mi" style={{ ...linea, marginTop: 6 }}>
+                <input type="checkbox" checked={copia} onChange={e => setCopia(e.target.checked)} />
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Mandarme una copia a mi correo <span style={{ color: colors.muted }}>· {miCorreo}</span></span>
+              </label>
+            )}
             <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45, marginTop: 5 }}>
-              El correo le dice qué tiene que revisar y lleva el botón «Ver y aprobar» a su enlace. Queda anotado a quién se le avisó.{" "}
+              El correo le dice qué tiene que revisar y lleva el botón «Ver y aprobar» a su enlace.{deEntrada?.adjuntar ? " El PDF va también adjunto en el correo." : ""}
+              {miCorreo ? " Si contesta el correo, la respuesta te llega a tu correo." : ""} Queda anotado a quién se le avisó.{" "}
               {wa
                 ? "Por WhatsApp le llega desde el número de FOREMAN a quien tenga celular cargado, con qué tiene que aprobar, hasta cuándo y el mismo botón. Las líneas de arriba van solo en el correo."
                 : `Por WhatsApp no sale solo todavía: después de ${modo === "enviar" ? "enviar" : "pedir"} te dejo el mensaje listo para mandarlo desde tu WhatsApp.`}
@@ -459,7 +508,8 @@ export default function PedirAprobacion({ lead, item = null, modo = "pedir", arc
             )}
             {hecho.enviadoA?.length > 0 && (
               <div className="correo-enviado" role="status" style={{ fontSize: 12, color: colors.ink, lineHeight: 1.45, overflowWrap: "anywhere" }}>
-                <Mail size={12} color={colors.success} style={{ verticalAlign: "-2px", marginRight: 4 }} />Correo enviado a {hecho.enviadoA.join(", ")}.
+                <Mail size={12} color={colors.success} style={{ verticalAlign: "-2px", marginRight: 4 }} />Correo enviado a {hecho.enviadoA.join(", ")}
+                {hecho.copiaA ? `, con copia a ${hecho.copiaA}` : ""}{hecho.pegados?.length ? `, con ${hecho.pegados.length === 1 ? "el archivo adjunto" : `${hecho.pegados.length} archivos adjuntos`}` : ""}.
               </div>
             )}
             {hecho.noSalio && (

@@ -1,0 +1,314 @@
+// LOS ANTICIPOS DE UNA ORDEN, DE A UNO (migración 212).
+//
+// Hernán, 8/12/2026: «Se debe poder manejar anticipos… vamos a dar otro
+// anticipo… se debería manejar como segundo anticipo y debe volver a
+// aprobación, para que [compras] lo pueda ver y realizar el pago; si no, la
+// info subida queda rezagada en aprobados».
+//
+// El anticipo que se aprueba con el visto está en la orden (anticipo.js): es
+// el N° 1. Los de después son filas de `compras_anticipos`, cada una con su
+// visto. Acá se juntan los dos en una sola lista y se dice, de cada uno, si
+// espera el visto, si ya se puede pagar y cuánto se pagó.
+//
+// LO PAGADO NO SE GUARDA EN NINGÚN ANTICIPO. La orden tiene una sola cuenta de
+// pagos —los del control de obra— y se reparte en orden: primero el N° 1,
+// después el N° 2. Así un pago corregido en el control no deja dos verdades.
+//
+// Sin base ni pantalla, para poder probarlo.
+
+import { anticipoDe } from "./anticipo.js";
+
+export const POR_APROBAR = "por_aprobar";
+export const APROBADO = "aprobado";
+export const NO_APROBADO = "no_aprobado";
+/** El N° 1 de una orden que todavía no tiene el visto: lo propuso quien pide. */
+export const PROPUESTO = "propuesto";
+
+export const ANTICIPO = "anticipo";
+/** La factura llegó por más de lo aprobado: esa diferencia también espera un visto. */
+export const DIFERENCIA = "diferencia";
+
+const CON_VISTO = ["aprobada", "comprada", "recibida"];
+const n = v => (v == null || v === "" || isNaN(Number(v)) ? 0 : Number(v));
+const c2 = v => Math.round(n(v) * 100) / 100;
+const plata = v => `$${c2(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * Todos los anticipos de una orden, en orden, con lo pagado repartido.
+ *
+ * @param orden   la orden: su estado y el anticipo que se aprobó con el visto
+ * @param filas   las de `compras_anticipos` de esa orden
+ * @param base    el monto de la compra, o null si no hay un número cierto
+ * @param pagado  lo pagado de la orden
+ * @returns {
+ *   lista      [{ id, numero, tipo, monto, estado, nota, quien, cuando, pagado, falta }]
+ *   hay        la orden se paga por anticipos (tiene alguno que no se rechazó)
+ *   aprobado   la suma de los anticipos con visto
+ *   esperan    los que esperan el visto (anticipos y diferencias)
+ *   porPagar   el primer anticipo con visto al que le falta plata: { numero, monto } o null
+ *   faltaPagar lo que falta pagar de los anticipos con visto
+ *   retenido   la plata de las diferencias sin visto: todavía no se puede pagar
+ *   despues    lo que queda de la compra después de los anticipos con visto, o null
+ *   siguiente  el número que le toca al próximo anticipo
+ * }
+ */
+export function anticiposDeLaOrden({ orden = {}, filas = [], base = null, pagado = 0 } = {}) {
+  const b = n(base) > 0 ? c2(base) : null;
+  const lista = [];
+  const elPrimero = anticipoDe(orden || {}, b);
+  if (elPrimero) {
+    const conVisto = CON_VISTO.includes(orden?.estado);
+    lista.push({
+      id: null, numero: 1, tipo: ANTICIPO, monto: elPrimero.monto, pct: elPrimero.pct ?? null,
+      estado: conVisto ? APROBADO : PROPUESTO, nota: "",
+      quien: conVisto ? orden.aprobador_nombre || null : null, cuando: conVisto ? orden.aprobado_at || null : null,
+    });
+  }
+  const suyas = (filas || []).filter(Boolean);
+  suyas.filter(f => (f.tipo || ANTICIPO) === ANTICIPO)
+    .sort((x, y) => n(x.numero) - n(y.numero) || String(x.created_at || "").localeCompare(String(y.created_at || "")))
+    .forEach(f => lista.push({
+      id: f.id, numero: n(f.numero), tipo: ANTICIPO, monto: c2(f.monto), pct: null, estado: f.estado || POR_APROBAR,
+      nota: f.nota || "", pidio: f.pedido_nombre || null,
+      quien: f.resuelto_nombre || null, cuando: f.resuelto_at || f.created_at || null, tarea_id: f.tarea_id ?? null,
+      motivo: f.resuelto_nota || "",
+    }));
+
+  // Lo pagado, repartido en orden entre los que ya tienen el visto.
+  let queda = c2(pagado);
+  for (const a of lista) {
+    if (a.estado !== APROBADO || a.monto == null) { a.pagado = 0; a.falta = a.estado === APROBADO ? null : 0; continue; }
+    a.pagado = c2(Math.min(a.monto, Math.max(0, queda)));
+    a.falta = c2(a.monto - a.pagado);
+    queda = c2(queda - a.pagado);
+  }
+
+  const diferencias = suyas.filter(f => f.tipo === DIFERENCIA).map(f => ({
+    id: f.id, numero: null, tipo: DIFERENCIA, monto: c2(f.monto), pct: null, estado: f.estado || POR_APROBAR,
+    nota: f.nota || "", pidio: f.pedido_nombre || null,
+    quien: f.resuelto_nombre || null, cuando: f.resuelto_at || f.created_at || null, tarea_id: f.tarea_id ?? null,
+    motivo: f.resuelto_nota || "",
+    pagado: 0, falta: 0,
+  }));
+
+  const conVisto = lista.filter(a => a.estado === APROBADO);
+  const aprobado = c2(conVisto.reduce((t, a) => t + n(a.monto), 0));
+  const elQueFalta = conVisto.find(a => a.falta > 0.005) || null;
+  const faltaPagar = c2(conVisto.reduce((t, a) => t + n(a.falta), 0));
+  const todos = [...lista, ...diferencias];
+  return {
+    lista: todos,
+    hay: lista.some(a => a.estado !== NO_APROBADO),
+    aprobado,
+    esperan: todos.filter(a => a.estado === POR_APROBAR),
+    porPagar: elQueFalta ? { numero: elQueFalta.numero, monto: faltaPagar } : null,
+    faltaPagar,
+    retenido: c2(diferencias.filter(a => a.estado !== APROBADO).reduce((t, a) => t + a.monto, 0)),
+    despues: b != null ? c2(Math.max(0, b - aprobado)) : null,
+    siguiente: lista.reduce((m, a) => Math.max(m, a.numero), 0) + 1,
+  };
+}
+
+/** Cómo se llama: «Anticipo N° 2», o «Diferencia de la factura». */
+export const nombreDe = a => (a?.tipo === DIFERENCIA ? "Diferencia de la factura" : `Anticipo N° ${a?.numero ?? ""}`.trim());
+
+/** En una línea, para la fila de la lista y el título de la tarea: «anticipo N° 2 · $600,00». */
+export const enCorto = a => (a?.tipo === DIFERENCIA
+  ? `la factura llegó por ${plata(a.monto)} más`
+  : `anticipo N° ${a?.numero}${a?.monto != null ? ` · ${plata(a.monto)}` : ""}`);
+
+/** En el título de la tarea: «Aprobar anticipo N° 2 · $600,00», «Aprobar la diferencia de la factura · $122,50». */
+export const paraElTitulo = a => (a?.tipo === DIFERENCIA ? `la diferencia de la factura · ${plata(a.monto)}` : enCorto(a));
+
+/**
+ * El anticipo nuevo que alguien escribió: ¿se puede pedir?
+ *
+ * No puede pasarse de lo que la compra vale: lo anticipado de más no es un
+ * anticipo, es un pago de otra cosa. Sin un monto cierto de la compra no hay
+ * contra qué medirlo, y se deja.
+ *
+ * @param escrito   lo que se escribió
+ * @param base      el monto de la compra, o null
+ * @param aprobado  lo ya aprobado en anticipos
+ * @param esperan   lo que ya espera el visto
+ * @returns { monto } o { error }
+ */
+export function anticipoNuevo({ escrito, base = null, aprobado = 0, esperan = 0 } = {}) {
+  const monto = c2(escrito);
+  if (!(monto > 0)) return { error: "Escribí de cuánto es el anticipo." };
+  const b = n(base) > 0 ? c2(base) : null;
+  if (b != null) {
+    const libre = c2(b - c2(aprobado) - c2(esperan));
+    if (libre <= 0.005) return { error: `La compra es por ${plata(b)} y ya está toda en anticipos: no queda nada por anticipar.` };
+    if (monto > libre + 0.005) return { error: `De esta compra quedan ${plata(libre)} por anticipar: no se puede pedir un anticipo mayor.` };
+  }
+  return { monto };
+}
+
+/**
+ * Lo que queda escrito en el historial de la orden.
+ *
+ * @param a        el anticipo o la diferencia
+ * @param despues  lo que queda de la compra después de este, o null
+ */
+export function notaAlPedir(a, { aprobado = false, despues = null } = {}) {
+  const que = `${nombreDe(a)}: ${plata(a.monto)}`;
+  const saldo = a.tipo === ANTICIPO && despues != null && despues > 0.005 ? ` El saldo, ${plata(despues)}, se paga después.` : "";
+  const nota = a.nota ? ` ${a.nota}` : "";
+  return aprobado
+    ? `Se aprueba otro pago. ${que}.${saldo}${nota}`
+    : `Se pide el visto para otro pago. ${que}.${nota}`;
+}
+
+export function notaAlResolver(a, { aprobado, motivo = "" } = {}) {
+  const que = `${nombreDe(a)}: ${plata(a.monto)}`;
+  return aprobado ? `Se aprueba. ${que}.` : `No se aprueba. ${que}.${motivo ? ` ${motivo}` : ""}`;
+}
+
+/**
+ * Las tareas de «pagar» que ya se cumplieron: los anticipos con visto que
+ * quedaron pagados enteros y todavía tienen su tarea abierta. La de una
+ * diferencia se cumple cuando la compra quedó pagada entera: esa plata es lo
+ * último que se paga.
+ *
+ * @param anticipos  lo de anticiposDeLaOrden
+ * @param compra     { total, pagado }  lo que vale la compra hoy y lo pagado
+ * @returns [{ id, tarea_id }]
+ */
+export const tareasCumplidas = (anticipos = {}, { total = null, pagado = 0 } = {}) => {
+  const todaPagada = n(total) > 0 && c2(pagado) >= c2(total) - 0.005;
+  return (anticipos.lista || [])
+    .filter(a => a.id != null && a.tarea_id != null && a.estado === APROBADO
+      && (a.tipo === DIFERENCIA ? todaPagada : a.falta != null && a.falta <= 0.005))
+    .map(a => ({ id: a.id, tarea_id: a.tarea_id }));
+};
+
+/**
+ * Lo que la lista de órdenes tiene que decir de los anticipos de una orden.
+ *
+ * @returns { esperaVisto, porPagar }
+ *   · esperaVisto  qué espera el visto, en corto, o "" («anticipo N° 2 · $600,00»)
+ *   · porPagar     { numero, monto } del anticipo con visto que falta pagar, o null
+ */
+export function paraLaLista(anticipos = null) {
+  if (!anticipos) return { esperaVisto: "", porPagar: null };
+  return {
+    esperaVisto: (anticipos.esperan || []).map(enCorto).join(" y "),
+    porPagar: anticipos.porPagar || null,
+  };
+}
+
+/**
+ * Hasta cuánto se puede pagar HOY de una orden, o null si no hay tope.
+ *
+ * Con anticipos, lo que tiene visto y no se pagó. Sin anticipos se paga la
+ * compra entera, menos la diferencia de la factura que todavía espera un
+ * visto. Recibida la compra, el saldo ya se puede pagar: no hay tope.
+ */
+export function topeParaPagar({ estado, base = null, pagado = 0, anticipos = null } = {}) {
+  const b = n(base) > 0 ? c2(base) : null;
+  if (!anticipos) return null;
+  if (anticipos.hay && estado !== "recibida") return c2(anticipos.faltaPagar);
+  if (anticipos.retenido > 0.005 && b != null) return c2(Math.max(0, b - anticipos.retenido - c2(pagado)));
+  return null;
+}
+
+// ── EL DOCUMENTO DEL CONTROL ─────────────────────────────────────────────
+
+/** Los documentos que no cierran la compra: después de ellos tiene que llegar la factura. */
+const A_CUENTA = ["anticipo", "proforma"];
+
+/**
+ * ¿El documento que la orden tiene en el control es «a cuenta», y la factura
+ * que llega lo reemplaza?
+ *
+ * Un anticipo o una proforma, siempre. Y también lo que entró como «factura»
+ * sin número y sin RUC: no es una factura, es el anticipo cargado con la clase
+ * equivocada (así entró el primero, y por eso Proveedores decía «al día»).
+ */
+export const esACuenta = doc => !!doc && !doc.facturada_con_id
+  && (A_CUENTA.includes(doc.clase) || facturaSinDatos(doc));
+
+// Solo la que dice ser FACTURA: un recibo o una nota de venta sin número ni
+// RUC es un recibo de verdad —el de un maestro— y cierra la compra.
+const facturaSinDatos = doc => (doc.clase || "factura") === "factura"
+  && !String(doc.numero_factura || "").trim() && !String(doc.ruc || "").trim() && !String(doc.clave_acceso || "").trim();
+
+/**
+ * Con qué clase entra al control lo que compras carga al pagar.
+ *
+ * Se aprobó un anticipo y se paga ese anticipo, sin el número de ninguna
+ * factura: lo que entra es un ANTICIPO, no la factura de la compra. Cargado
+ * como factura, el control la ve pagada entera y el resto de la compra no
+ * figura en ningún lado.
+ *
+ * Con número de documento es una factura de verdad —el proveedor facturó el
+ * anticipo—, y se respeta. Lo mismo si alguien ya eligió otra clase.
+ *
+ * @param clase     la que está puesta en el formulario
+ * @param total     por cuánto es el documento que se carga
+ * @param numero    el número del documento, si lo tiene
+ * @param anticipo  el monto de los anticipos con visto, o null
+ * @param base      el monto de la compra, o null
+ */
+export function claseAlCargar({ clase = "factura", total = 0, numero = "", anticipo = null, base = null } = {}) {
+  if (clase !== "factura" || String(numero || "").trim()) return clase;
+  const t = c2(total), a = n(anticipo) > 0 ? c2(anticipo) : null, b = n(base) > 0 ? c2(base) : null;
+  if (a == null || !(t > 0) || t > a + 0.005) return clase;
+  if (b != null && t >= b - 0.005) return clase;
+  return "anticipo";
+}
+
+/**
+ * Las asignaciones a rubros del documento, cuando su total cambia.
+ *
+ * El anticipo de $400 que pasa a ser la factura de $1.322,50: lo que ya
+ * estaba asignado queda, y la diferencia va al destino de la orden. Si el
+ * total baja, todo se achica en la misma proporción.
+ *
+ * @param asignaciones  las del documento: [{ id, obra_rubro_id, obra_actividad_id, monto }]
+ * @param total         el total nuevo
+ * @param destino       { obra_rubro_id } o { obra_actividad_id } de la orden, o null
+ * @returns { agregar: [{ ...destino, monto }], cambiar: [{ id, monto }], sinDestino }
+ */
+export function asignacionesAlCambiarElTotal(asignaciones = [], total = 0, destino = null) {
+  const filas = (asignaciones || []).filter(x => x && n(x.monto) > 0);
+  const hoy = c2(filas.reduce((t, x) => t + n(x.monto), 0));
+  const nuevo = c2(total);
+  const dif = c2(nuevo - hoy);
+  if (Math.abs(dif) <= 0.005) return { agregar: [], cambiar: [], sinDestino: false };
+  if (dif > 0) {
+    if (!destino) return { agregar: [], cambiar: [], sinDestino: true };
+    // Si ya hay una fila contra ese mismo destino, crece esa: no se parte en dos.
+    const misma = filas.find(x => (destino.obra_rubro_id != null && Number(x.obra_rubro_id) === Number(destino.obra_rubro_id))
+      || (destino.obra_actividad_id != null && Number(x.obra_actividad_id) === Number(destino.obra_actividad_id)));
+    return misma
+      ? { agregar: [], cambiar: [{ id: misma.id, monto: c2(n(misma.monto) + dif) }], sinDestino: false }
+      : { agregar: [{ ...destino, monto: dif }], cambiar: [], sinDestino: false };
+  }
+  // Baja: en proporción, y el centavo que sobre o falte va a la fila más grande.
+  const cambiar = filas.map(x => ({ id: x.id, monto: c2(n(x.monto) * nuevo / hoy) }));
+  const resto = c2(nuevo - cambiar.reduce((t, x) => t + x.monto, 0));
+  if (cambiar.length && Math.abs(resto) > 0.001) {
+    const mayor = cambiar.reduce((m, x) => (x.monto > m.monto ? x : m), cambiar[0]);
+    mayor.monto = c2(mayor.monto + resto);
+  }
+  return { agregar: [], cambiar, sinDestino: false };
+}
+
+/**
+ * La factura llegó por más de lo aprobado: ¿hay que pedir un visto por la
+ * diferencia?
+ *
+ * Solo en una orden que se paga entera: lo aprobado era ese monto, y la
+ * factura dice otro. En una orden con anticipos el saldo «se paga después» y
+ * lo que se paga ahora ya tiene su visto.
+ *
+ * @returns la diferencia, o 0
+ */
+export function diferenciaPorAprobar({ antes = null, total = 0, hayAnticipos = false } = {}) {
+  const a = n(antes) > 0 ? c2(antes) : null;
+  if (hayAnticipos || a == null) return 0;
+  const dif = c2(c2(total) - a);
+  return dif > 0.005 ? dif : 0;
+}
