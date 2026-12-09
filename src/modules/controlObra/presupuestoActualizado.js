@@ -481,6 +481,31 @@ export const ACLARACION_PROYECTADO = "Todavía no son parte del contrato ni de n
   + "para ver en cuánto quedaría el presupuesto. Suman solo al proyectado.";
 
 /**
+ * QUÉ GRUPOS DE COLUMNAS SE VEN: EL FORMATO ES SIEMPRE EL MISMO.
+ *
+ * Hernán, 9/12/2026: «que se vea la columna de ODC… ese formato se usaría
+ * siempre». La película de la obra tiene siempre los mismos pasos, en el
+ * mismo orden: presupuesto base, órdenes de cambio aprobadas, contrato
+ * vigente, liquidación, órdenes por aprobar y proyectado. Una obra sin
+ * órdenes muestra esas columnas vacías: así el papel de una obra se lee igual
+ * que el de otra. (El 8/12 se habían escondido los grupos vacíos; no era lo
+ * que quería.)
+ *
+ * Lo único que aparece y desaparece es el AJUSTE A MANO, que es una
+ * proyección: se ve cuando hay una, o cuando alguien abre «proyectar a mano».
+ *
+ * La pantalla, el PDF y el Excel preguntan acá, para mostrar lo mismo.
+ *
+ * @param m            lo que devuelve presupuestoActualizado
+ * @param proyectando  alguien abrió «proyectar a mano» y todavía no escribió nada
+ * @returns {{ aprobadas, vigente, porAprobar, ajuste, proyectado }}
+ */
+export function columnasQueSeVen(m, { proyectando = false } = {}) {
+  const ajuste = !!proyectando || !!m?.ajuste?.hay || (m?.proyectados?.filas?.length || 0) > 0;
+  return { aprobadas: true, vigente: true, porAprobar: true, ajuste, proyectado: true };
+}
+
+/**
  * LA MATRIZ, RENGLÓN POR RENGLÓN, EN EL ORDEN EN QUE SE LEE.
  *
  * La pantalla, el Excel y el PDF dibujan lo mismo: de acá salen los tres, así
@@ -490,30 +515,6 @@ export const ACLARACION_PROYECTADO = "Todavía no son parte del contrato ni de n
  *
  * @returns [{ tipo: "capitulo" | "fila" | "bloque" | "pie", ... }]
  */
-/**
- * QUÉ GRUPOS DE COLUMNAS TIENEN ALGO QUE DECIR.
- *
- * Hernán, 8/12/2026, mirando una obra sin órdenes de cambio: «vigente… no
- * entiendo para qué existe», «el formato es confuso». La matriz mostraba
- * siempre sus siete grupos, y en una obra sin órdenes cinco estaban vacíos o
- * repetían la base: el vigente es la base más las órdenes aprobadas, así que
- * sin aprobadas es la base otra vez; y el proyectado es el vigente más lo que
- * está por aprobar y el ajuste a mano, así que sin eso es el vigente otra vez.
- *
- * Un grupo se ve cuando tiene algo propio. La pantalla, el PDF y el Excel
- * preguntan acá, para mostrar lo mismo.
- *
- * @param m            lo que devuelve presupuestoActualizado
- * @param proyectando  alguien abrió «proyectar a mano» y todavía no escribió nada
- * @returns {{ aprobadas, vigente, porAprobar, ajuste, proyectado }}
- */
-export function columnasQueSeVen(m, { proyectando = false } = {}) {
-  const aprobadas = (m?.ordenesAprobadas?.cuantas || 0) > 0 || !!m?.totales?.aprobado;
-  const porAprobar = (m?.porAprobar?.length || 0) > 0 || !!m?.totales?.porAprobar;
-  const ajuste = !!proyectando || !!m?.ajuste?.hay || (m?.proyectados?.filas?.length || 0) > 0;
-  return { aprobadas, vigente: aprobadas, porAprobar, ajuste, proyectado: porAprobar || ajuste };
-}
-
 export function renglonesDeLaMatriz(m) {
   const out = [];
   for (const c of m.capitulos) {

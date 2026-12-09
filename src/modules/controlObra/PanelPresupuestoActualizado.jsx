@@ -10,7 +10,7 @@ import {
 } from "./presupuestoActualizado.js";
 import { excelDelPresupuesto, pdfDelPresupuesto } from "./exportarPresupuestoActualizado.js";
 import { simulacionesDe, guardarSimulacion, borrarSimulacion } from "./simulacionesDePresupuesto.js";
-import { liquidacion, subtotalesDeLiquidacion, modalidadDe, MODALIDADES, claveDe, seMide, costosDe, cantidadEscrita } from "./liquidacion.js";
+import { liquidacion, proyectadoReal, subtotalesDeLiquidacion, modalidadDe, MODALIDADES, claveDe, seMide, costosDe, cantidadEscrita } from "./liquidacion.js";
 import { cargarEjecutado, anotarEjecutado, guardarModalidad } from "./ejecutado.js";
 import DiferenciasDeCantidad from "./DiferenciasDeCantidad";
 import SubirLiquidacionDeProveedor from "./SubirLiquidacionDeProveedor";
@@ -205,6 +205,13 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   const subsLiq = useMemo(() => subtotalesDeLiquidacion(filasDeLaTabla, liq), [filasDeLaTabla, liq]);
   // El pie de la liquidación, en el orden de los renglones del pie: sin IVA, el IVA y el total.
   const piesLiq = matriz.iva > 0 ? [liq.totales.liquidacion, liq.totales.iva, liq.totales.conIva] : [liq.totales.liquidacion];
+  // EL PROYECTADO, CON LAS CANTIDADES REALES (Hernán, 9/12/2026): en cuánto
+  // termina la obra si se aprueba lo pendiente. Es la liquidación que saldría
+  // con las órdenes por aprobar y el ajuste a mano ya dentro del contrato.
+  const proy = useMemo(() => proyectadoReal({ matriz, ejecutado, modalidad, costos: costosDe(rubros), deProveedor: nuevosDeProveedor, cambiados }),
+    [matriz, ejecutado, modalidad, rubros, nuevosDeProveedor, cambiados]);
+  const subsProy = useMemo(() => subtotalesDeLiquidacion(filasDeLaTabla, proy.liq, "proyectado"), [filasDeLaTabla, proy]);
+  const piesProy = matriz.iva > 0 ? [proy.totales.sinIva, proy.totales.iva, proy.totales.conIva] : [proy.totales.sinIva];
   const indiceDelPie = i => filasDeLaTabla.slice(0, i).filter(x => x.tipo === "pie").length;
 
   // Lo ejecutado se guarda al salir de la casilla, y dice al lado si quedó.
@@ -317,9 +324,13 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   const proyecta = proyectando || hayAjustes;
   // Los grupos de columnas que tienen algo que decir, y cuánto ocupan.
   const ve = useMemo(() => columnasQueSeVen(matriz, { proyectando: proyecta }), [matriz, proyecta]);
-  const antesDeLiquidar = 2 + (ve.aprobadas ? 5 : 0);
-  const despuesDeLiquidar = (ve.porAprobar ? 3 : 0) + (ve.ajuste ? 2 : 0) + (ve.proyectado ? 2 : 0);
-  const todasLasColumnas = 4 + antesDeLiquidar + 2 + despuesDeLiquidar;
+  // N°, descripción y unidad; después la base —cantidad, precio unitario y
+  // total, en el orden de un presupuesto (Hernán, 9/12/2026)— y lo demás.
+  const FIJAS = 3;
+  const antesDeLiquidar = 3 + (ve.aprobadas ? 5 : 0);
+  // Lo que va entre la liquidación y el proyectado: por aprobar y el ajuste.
+  const entreLiquidarYProyectar = (ve.porAprobar ? 3 : 0) + (ve.ajuste ? 2 : 0);
+  const todasLasColumnas = FIJAS + antesDeLiquidar + 2 + entreLiquidarYProyectar + (ve.proyectado ? 2 : 0);
   // ── SE GUARDA SOLA ──────────────────────────────────────────────────────
   // Lo que se guardaría ahora mismo va en una referencia: el guardado sale un
   // segundo después del último cambio, y tiene que llevarse lo último escrito,
@@ -406,7 +417,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
       // El papel lleva lo mismo que la pantalla: la matriz, lo que se liquida
       // y los rubros nuevos de proveedores que ya se cobran.
       const datos = { matriz, obra, simulacion: hayAjustes ? (nombre.trim() || simulacion?.nombre || "Proyección") : null,
-        liq: sinEjecutado ? null : liq, deProveedor: nuevosDeProveedor };
+        liq: sinEjecutado ? null : liq, deProveedor: nuevosDeProveedor, proyectado: proy };
       if (que === "excel") await excelDelPresupuesto(datos);
       else await pdfDelPresupuesto(datos);
     } catch (e) { setError("No se pudo armar el archivo: " + e.message); }
@@ -474,7 +485,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   const seccionProyectados = (
     <Fragment key="proyectados">
       <tr style={{ background: "#EDE9FE", borderTop: `2px solid ${VIOLETA}` }}>
-        <td colSpan={4} style={{ ...td, fontWeight: 700, fontSize: 11, color: colors.ink, letterSpacing: 0.2 }}>
+        <td colSpan={FIJAS} style={{ ...td, fontWeight: 700, fontSize: 11, color: colors.ink, letterSpacing: 0.2 }}>
           RUBROS PROYECTADOS · sin cotizar y sin orden de cambio
           <span style={{ marginLeft: 8, fontSize: 9.5, fontWeight: 700, borderRadius: 9, padding: "1px 6px", color: VIOLETA, background: "#fff" }}>ESTIMADO</span>
           <div style={{ fontWeight: 400, fontSize: 10.5, color: colors.inkSoft, marginTop: 2, lineHeight: 1.45, maxWidth: 560 }}>
@@ -510,11 +521,13 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
               <input value={x.unidad} onChange={e => cambiarNuevo(x.id, "unidad", e.target.value)} placeholder="und"
                 title="Unidad: u, m2, glb…" style={{ ...campoDeMatriz, width: 48, textAlign: "center" }} />
             </td>
+            <td style={{ ...td, ...borde }} />
             <td style={{ ...td, ...num }}>
               <input type="number" step="any" value={x.precio} onChange={e => cambiarNuevo(x.id, "precio", e.target.value)}
                 placeholder="precio" title="Precio unitario estimado, sin IVA" style={{ ...campoDeMatriz, width: 78, textAlign: "right" }} />
             </td>
-            <td colSpan={antesDeLiquidar + 2 + (ve.porAprobar ? 3 : 0)} style={{ ...td, ...borde }} />
+            <td style={td} />
+            <td colSpan={antesDeLiquidar - 3 + 2 + (ve.porAprobar ? 3 : 0)} style={{ ...td, ...borde }} />
             <td style={{ ...td, ...num, ...borde }}>
               <input type="number" step="any" value={x.cantidad} onChange={e => cambiarNuevo(x.id, "cantidad", e.target.value)}
                 placeholder="cant" title="Cantidad" style={{ ...campoDeMatriz, width: 62, textAlign: "right" }} />
@@ -563,8 +576,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
   const seccionDeProveedor = nuevosDeProveedor.length === 0 ? null : (
     <Fragment key="deProveedor">
       <tr className="bloque-de-proveedores" style={{ background: FONDO_AMBAR, borderTop: `2px solid ${AMBAR}` }}>
-        <td colSpan={4} style={{ ...td, fontWeight: 700, fontSize: 11, color: colors.ink, letterSpacing: 0.2 }}>
-          LIQUIDACIÓN DE PROVEEDORES · rubros nuevos, sin orden de cambio
+        <td colSpan={FIJAS} style={{ ...td, fontWeight: 700, fontSize: 11, color: colors.ink, letterSpacing: 0.2 }}>
+          ADICIONALES · rubros nuevos de la liquidación de proveedores, sin orden de cambio
           {sumaNuevos.cuantosPorDecidir > 0 && pastilla(`${sumaNuevos.cuantosPorDecidir} POR DECIDIR`, AMBAR, "#fff")}
           <div style={{ fontWeight: 400, fontSize: 10.5, color: colors.inkSoft, marginTop: 2, lineHeight: 1.45, maxWidth: 560 }}>
             Lo que un proveedor liquidó a otro precio, o que no estaba en el presupuesto. Cada uno se cobra a lo del proveedor más
@@ -575,7 +588,14 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
         <td colSpan={antesDeLiquidar} style={{ ...td, ...borde }} />
         <td style={{ ...td, ...borde }} />
         <td style={{ ...td, ...num, fontWeight: 700, fontSize: 11, color: VERDE }}>{sumaNuevos.seCobra ? fmt(sumaNuevos.seCobra) : ""}</td>
-        {despuesDeLiquidar > 0 && <td colSpan={despuesDeLiquidar} style={{ ...td, ...borde }} />}
+        {entreLiquidarYProyectar > 0 && <td colSpan={entreLiquidarYProyectar} style={{ ...td, ...borde }} />}
+        {/* Lo que ya se cobra está en la liquidación, y por eso también en el proyectado. */}
+        {ve.proyectado && (
+          <>
+            <td style={{ ...td, ...borde }} />
+            <td style={{ ...td, ...num, fontWeight: 700, fontSize: 11, color: colors.inkSoft }}>{sumaNuevos.seCobra ? fmt(sumaNuevos.seCobra) : ""}</td>
+          </>
+        )}
       </tr>
       {nuevosDeProveedor.map(x => {
         const porDecidir = x.estado === POR_DECIDIR;
@@ -629,14 +649,22 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
               </div>
             </td>
             <td style={{ ...td, textAlign: "center", color: colors.muted }}>{x.unidad}</td>
+            <td style={{ ...td, ...borde }} />
             <td style={{ ...td, ...num, color: colors.muted }}>{anulado ? "" : fmt(x.precio)}</td>
-            <td colSpan={antesDeLiquidar} style={{ ...td, ...borde }} />
+            <td style={td} />
+            {antesDeLiquidar > 3 && <td colSpan={antesDeLiquidar - 3} style={{ ...td, ...borde }} />}
             <td style={{ ...td, ...num, ...borde, color: anulado ? colors.muted : colors.ink }}>{fmt(x.cantidad)}</td>
             <td className="se-liquida" style={{ ...td, ...num, fontWeight: 700, color: porDecidir ? AMBAR : VERDE }}>
               {anulado ? "" : fmt(x.total)}
               {porDecidir && <div style={{ fontSize: 9.5, fontWeight: 600 }}>por decidir: no suma</div>}
             </td>
-            {despuesDeLiquidar > 0 && <td colSpan={despuesDeLiquidar} style={{ ...td, ...borde }} />}
+            {entreLiquidarYProyectar > 0 && <td colSpan={entreLiquidarYProyectar} style={{ ...td, ...borde }} />}
+            {ve.proyectado && (
+              <>
+                <td style={{ ...td, ...num, ...borde }}>{x.estado === SE_COBRA ? fmt(x.cantidad) : ""}</td>
+                <td style={{ ...td, ...num, fontWeight: 600 }}>{x.estado === SE_COBRA ? fmt(x.total) : ""}</td>
+              </>
+            )}
           </tr>
         );
       })}
@@ -652,8 +680,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
             El contrato rubro por rubro. <strong>A liquidar hoy</strong> es lo que se cobra con las cantidades ejecutadas.
             {ve.aprobadas && <> <strong>Contrato vigente</strong> es la base más las órdenes de cambio aprobadas.</>}
             {ve.porAprobar && <> <strong>Por aprobar</strong> va aparte: no suma hasta que el cliente apruebe.</>}
-            {ve.proyectado && <> <strong>Proyectado</strong> es {ve.aprobadas ? "el contrato vigente" : "la base"}
-              {ve.porAprobar ? " más lo que está por aprobar" : ""}{ve.ajuste ? `${ve.porAprobar ? " y" : " más"} el ajuste a mano` : ""}.</>}
+            {ve.proyectado && <> <strong>Proyectado</strong> es en cuánto termina la obra si se aprueba lo pendiente
+              {ve.ajuste ? " y con el ajuste a mano" : ""}, con las cantidades reales.</>}
             {" "}Todo sin IVA; el impuesto se suma al pie.
           </div>
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
@@ -685,10 +713,9 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
         {error && <div style={{ fontSize: 12, color: colors.danger, marginTop: 8, lineHeight: 1.5 }}>{error}</div>}
       </div>
 
-      {/* LOS TOTALES, EN EL ORDEN EN QUE SE SUMAN. Solo los que tienen algo
-          propio: sin órdenes aprobadas el vigente es la base, y sin nada por
-          aprobar ni proyectado, el proyectado es el vigente. La liquidación
-          va siempre y es la que más se ve: es la que se cobra. */}
+      {/* LOS TOTALES, EN EL ORDEN EN QUE SE SUMAN: la película de la obra, con
+          los mismos pasos siempre. La liquidación es la que más se ve: es la
+          que se cobra. El proyectado parte de ella, no del contrato. */}
       <div className="totales-del-presupuesto" style={{ display: "flex", gap: 9, flexWrap: "wrap", marginBottom: 12, alignItems: "stretch" }}>
         {tarjeta("PRESUPUESTO BASE", t.base, colors.ink, <>el contrato firmado{matriz.iva > 0 ? <><br />{con("base")}</> : null}</>)}
         {ve.aprobadas && tarjeta(`ÓRDENES APROBADAS · ${matriz.ordenesAprobadas.cuantas}`, t.aprobado, t.aprobado < 0 ? colors.danger : colors.ink, con("aprobado"))}
@@ -714,8 +741,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
         )}
         {ve.porAprobar && tarjeta(`POR APROBAR · ${matriz.porAprobar.length}`, t.porAprobar, colors.warning, <>no suma hasta que se apruebe{matriz.iva > 0 ? <><br />{con("porAprobar")}</> : null}</>)}
         {matriz.ajuste.hay && tarjeta("AJUSTE A MANO", t.manual, VIOLETA, <>una proyección: no se cobra{matriz.iva > 0 ? <><br />{con("manual")}</> : null}</>)}
-        {ve.proyectado && tarjeta("PROYECTADO", t.proyectado, colors.inkSoft,
-          <>{ve.aprobadas ? "vigente" : "base"}{ve.porAprobar ? " + por aprobar" : ""}{ve.ajuste ? " + ajuste" : ""}{matriz.iva > 0 ? <><br />{con("proyectado")}</> : null}</>)}
+        {ve.proyectado && tarjeta("PROYECTADO", proy.totales.sinIva, colors.inkSoft,
+          <>lo que se liquida + por aprobar{ve.ajuste ? " + ajuste" : ""}{matriz.iva > 0 ? <><br />{plata(proy.totales.conIva)} con IVA</> : null}</>)}
       </div>
 
       {/* ── CADA ORDEN, ENTERA ────────────────────────────────────────
@@ -983,8 +1010,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
         <table style={{ width: "100%", borderCollapse: "collapse", minWidth: Math.max(760, 75 * todasLasColumnas) }}>
           <thead>
             <tr className="grupos-de-columnas" style={{ background: colors.bg }}>
-              <th colSpan={4} style={th} />
-              <th colSpan={2} style={{ ...th, ...borde, textAlign: "center", color: colors.ink }}>PRESUPUESTO BASE</th>
+              <th colSpan={FIJAS} style={th} />
+              <th colSpan={3} style={{ ...th, ...borde, textAlign: "center", color: colors.ink }}>PRESUPUESTO BASE</th>
               {ve.aprobadas && <th colSpan={3} style={{ ...th, ...borde, textAlign: "center", color: colors.ink }}>ÓRDENES APROBADAS</th>}
               {ve.aprobadas && <th colSpan={2} style={{ ...th, ...borde, textAlign: "center", color: colors.brand }}>CONTRATO VIGENTE</th>}
               <th colSpan={2} style={{ ...th, ...borde, textAlign: "center", color: VERDE }}>LIQUIDACIÓN</th>
@@ -996,8 +1023,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
               <th style={{ ...th, textAlign: "left" }}>N°</th>
               <th style={{ ...th, textAlign: "left" }}>DESCRIPCIÓN</th>
               <th style={th}>UND</th>
-              <th style={{ ...th, ...num }}>P. UNIT</th>
-              <th style={{ ...th, ...num, ...borde }}>CANT</th><th style={{ ...th, ...num }}>TOTAL</th>
+              <th style={{ ...th, ...num, ...borde }}>CANT</th><th style={{ ...th, ...num }}>P. UNIT</th><th style={{ ...th, ...num }}>TOTAL</th>
               {ve.aprobadas && <><th style={{ ...th, ...num, ...borde }}>± CANT</th><th style={{ ...th, ...num }}>± TOTAL</th><th style={th}>ORDEN</th></>}
               {ve.aprobadas && <><th style={{ ...th, ...num, ...borde }}>CANT</th><th style={{ ...th, ...num }}>TOTAL</th></>}
               <th style={{ ...th, ...num, ...borde, color: VERDE }}>EJECUTADO</th><th style={{ ...th, ...num, color: VERDE }}>SE LIQUIDA</th>
@@ -1014,7 +1040,7 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                 const e = { ...td, ...num, fontWeight: 700, fontSize: 11, color: colors.inkSoft };
                 return (
                   <tr key={`c${i}`} style={{ background: colors.neutralSoft }}>
-                    <td colSpan={4} style={{ ...td, fontWeight: 700, fontSize: 11, color: colors.ink, letterSpacing: 0.2 }}>
+                    <td colSpan={FIJAS} style={{ ...td, fontWeight: 700, fontSize: 11, color: colors.ink, letterSpacing: 0.2 }}>
                       {r.nombre}
                       {r.tipo === "bloque" && (
                         <span style={{ marginLeft: 8, fontSize: 9.5, fontWeight: 700, borderRadius: 9, padding: "1px 6px",
@@ -1028,13 +1054,13 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                         </div>
                       )}
                     </td>
-                    <td style={{ ...e, ...borde }} /><td style={e}>{r.sub.base ? fmt(r.sub.base) : ""}</td>
+                    <td style={{ ...e, ...borde }} /><td style={e} /><td style={e}>{r.sub.base ? fmt(r.sub.base) : ""}</td>
                     {ve.aprobadas && <><td style={{ ...e, ...borde }} /><td style={e}><Mov v={r.sub.aprobado} /></td><td style={e} /></>}
                     {ve.aprobadas && <><td style={{ ...e, ...borde }} /><td style={e}>{r.sub.vigente ? fmt(r.sub.vigente) : ""}</td></>}
                     <td style={{ ...e, ...borde }} /><td style={{ ...e, color: VERDE }}>{subsLiq[i] ? fmt(subsLiq[i]) : ""}</td>
                     {ve.porAprobar && <><td style={{ ...e, ...borde }} /><td style={e}><Mov v={r.sub.porAprobar} /></td><td style={e} /></>}
                     {ve.ajuste && <><td style={{ ...e, ...borde }} /><td style={e}><Mov v={r.sub.manual} color={VIOLETA} /></td></>}
-                    {ve.proyectado && <><td style={{ ...e, ...borde }} /><td style={e}>{r.sub.proyectado ? fmt(r.sub.proyectado) : ""}</td></>}
+                    {ve.proyectado && <><td style={{ ...e, ...borde }} /><td style={e}>{subsProy[i] ? fmt(subsProy[i]) : ""}</td></>}
                   </tr>
                 );
               }
@@ -1044,14 +1070,14 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                 const v = r.valores;
                 return (
                   <tr key={`p${i}`} style={{ background: colors.bg, borderTop: `1px solid ${colors.border}` }}>
-                    <td colSpan={4} style={{ ...e, textAlign: "right" }}>{r.etiqueta}</td>
-                    <td style={{ ...e, ...borde }} /><td style={e}>{plata(v.base)}</td>
+                    <td colSpan={FIJAS} style={{ ...e, textAlign: "right" }}>{r.etiqueta}</td>
+                    <td style={{ ...e, ...borde }} /><td style={e} /><td style={e}>{plata(v.base)}</td>
                     {ve.aprobadas && <><td style={{ ...e, ...borde }} /><td style={e}>{plata(v.aprobado)}</td><td style={e} /></>}
                     {ve.aprobadas && <><td style={{ ...e, ...borde }} /><td style={{ ...e, color: r.fuerte ? colors.brand : e.color }}>{plata(v.vigente)}</td></>}
                     <td style={{ ...e, ...borde }} /><td className="pie-de-liquidacion" style={{ ...e, color: r.fuerte ? VERDE : e.color }}>{plata(piesLiq[indiceDelPie(i)] ?? 0)}</td>
                     {ve.porAprobar && <><td style={{ ...e, ...borde }} /><td style={e}>{plata(v.porAprobar)}</td><td style={e} /></>}
                     {ve.ajuste && <><td style={{ ...e, ...borde }} /><td style={{ ...e, color: v.manual ? VIOLETA : e.color }}>{v.manual ? plata(v.manual) : ""}</td></>}
-                    {ve.proyectado && <><td style={{ ...e, ...borde }} /><td style={e}>{plata(v.proyectado)}</td></>}
+                    {ve.proyectado && <><td style={{ ...e, ...borde }} /><td className="pie-del-proyectado" style={e}>{plata(piesProy[indiceDelPie(i)] ?? v.proyectado)}</td></>}
                   </tr>
                 );
               }
@@ -1067,6 +1093,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
               const clave = claveDe(r);
               const l = liq.porFila[clave];
               const medible = seMide(r) && !sinEjecutado;
+              // Su proyectado, con las cantidades reales.
+              const py = proy.porFila[clave] || r.proyectado;
               return (
                 <tr key={r.id} style={{ borderTop: `1px solid ${colors.neutralSoft}`,
                   background: r.manual.total || r.proyectada ? "#F5F3FF" : movido && !r.deOrden ? "#FFFBEB" : "transparent" }}>
@@ -1096,10 +1124,15 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                     {r.honorario && !r.deOrden && (
                       <div style={{ fontSize: 10, color: colors.muted }}>se mueve con las órdenes y con el ajuste a mano</div>
                     )}
+                    {py.mandaLoMedido && (
+                      <div className="manda-lo-medido" style={{ fontSize: 10, color: colors.muted, fontWeight: 600 }}>
+                        ya está medido: en el proyectado vale lo ejecutado, y lo pendiente de este rubro no se suma otra vez.
+                      </div>
+                    )}
                   </td>
                   <td style={{ ...td, textAlign: "center", color: colors.muted }}>{r.unidad}</td>
-                  <td style={{ ...td, ...num, color: colors.muted }}>{r.precio ? fmt(r.precio) : ""}</td>
                   <td style={{ ...td, ...num, ...borde }}>{r.base.cantidad ? fmt(r.base.cantidad) : ""}</td>
+                  <td style={{ ...td, ...num, color: colors.muted }}>{r.precio ? fmt(r.precio) : ""}</td>
                   <td style={{ ...td, ...num }}>{r.base.total ? fmt(r.base.total) : ""}</td>
                   {ve.aprobadas && (
                     <>
@@ -1160,8 +1193,8 @@ export default function PanelPresupuestoActualizado({ obra, rubros, currentUser,
                   {ve.ajuste && <td style={{ ...td, ...num }}><Mov v={r.manual.total} color={VIOLETA} /></td>}
                   {ve.proyectado && (
                     <>
-                      <td style={{ ...td, ...num, ...borde }}>{r.proyectado.cantidad ? fmt(r.proyectado.cantidad) : ""}</td>
-                      <td style={{ ...td, ...num, fontWeight: 600 }}>{r.proyectado.total ? fmt(r.proyectado.total) : (movido ? "0,00" : "")}</td>
+                      <td style={{ ...td, ...num, ...borde }}>{py.cantidad ? fmt(py.cantidad) : ""}</td>
+                      <td className="proyectado-del-rubro" style={{ ...td, ...num, fontWeight: 600 }}>{py.total ? fmt(py.total) : (movido || l?.medida ? "0,00" : "")}</td>
                     </>
                   )}
                 </tr>

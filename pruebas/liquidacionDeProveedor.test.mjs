@@ -229,9 +229,9 @@ const liquidaciones = [
 test("los rubros nuevos de la matriz: numerados, con su precio y sin los de una liquidación anulada", () => {
   const nuevos = rubrosDeLasLiquidaciones(liquidaciones);
   assert.deepEqual(nuevos.map(x => [x.numero, x.estado, x.precio, x.total, x.pct, x.pctPropio]), [
-    ["L-01", POR_DECIDIR, 32.4, 372.6, 20, false],
-    ["L-02", SE_COBRA, 48, 144, 20, false],
-    ["L-03", ANULADA, 780, 780, 0, true],
+    ["ADC.01", POR_DECIDIR, 32.4, 372.6, 20, false],
+    ["ADC.02", SE_COBRA, 48, 144, 20, false],
+    ["ADC.03", ANULADA, 780, 780, 0, true],
   ]);
   assert.equal(nuevos[0].proveedor, "Acabados del Valle");
   assert.deepEqual(sumaDeNuevos(nuevos), { seCobra: 144, porDecidir: 372.6, cuantosSeCobran: 1, cuantosPorDecidir: 1, cuantosAnulados: 1 });
@@ -267,7 +267,7 @@ test("«se cambia»: el rubro del contrato deja de cobrarse y entra el nuevo, si
   assert.deepEqual(rubrosCambiados(cambiada(POR_DECIDIR)), {}, "por decidir todavía no cambia nada");
   assert.deepEqual(rubrosCambiados(cambiada(ANULADA)), {});
   const q = cambiada(SE_COBRA);
-  assert.deepEqual(rubrosCambiados(q), { 2: { numeros: ["L-01"], proveedor: "Acabados del Valle", conCantidad: false } });
+  assert.deepEqual(rubrosCambiados(q), { 2: { numeros: ["ADC.01"], proveedor: "Acabados del Valle", conCantidad: false } });
   const con = liquidacion({ matriz, ejecutado: {}, modalidad: "rubros", costos: costosDe(rubros),
     deProveedor: rubrosDeLasLiquidaciones(q), cambiados: rubrosCambiados(q) });
   // 10,9 × 30,46 = 332,02 del contrato salen; 11,5 × 32,40 = 372,60 entran.

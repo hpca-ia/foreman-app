@@ -14,9 +14,10 @@ import { hayLiquidacion, gruposDelPapel, renglonesDelPapel, totalesDelPapel, not
 //
 // LLEVA LO MISMO QUE LA PANTALLA (Hernán, 8/12/2026: «al hacer el PDF no sale
 // la info completa»): arriba los totales —con lo que se liquida hoy, cuando
-// hay algo medido—, y en la tabla solo los grupos de columnas que tienen algo
-// que decir, con la liquidación y los rubros nuevos que ya se cobran. Qué va y
-// qué no se decide en papelDelPresupuesto.js, que tiene su prueba.
+// hay algo medido—, y en la tabla los mismos grupos de columnas, siempre
+// (Hernán, 9/12/2026: «ese formato se usaría siempre»), con la liquidación,
+// los adicionales que ya se cobran y el proyectado con las cantidades reales.
+// Qué va y qué no se decide en papelDelPresupuesto.js, que tiene su prueba.
 //
 // La columna del AJUSTE A MANO va solo cuando hay una simulación: en el papel
 // de todos los días no hay nada que proyectar, y dos columnas vacías son dos
@@ -75,8 +76,8 @@ function celdasDeExcel(g, r) {
   if (r.tipo === "capitulo" || r.tipo === "bloque") {
     const nombre = r.nombre + (r.aclaracion ? `  —  ${r.aclaracion}` : "");
     return {
-      fijo: [r.tipo === "bloque" ? r.estado : "", nombre, "", ""],
-      base: ["", r.sub.base || ""], aprobado: ["", r.sub.aprobado || "", ""], vigente: ["", r.sub.vigente || ""],
+      fijo: [r.tipo === "bloque" ? r.estado : "", nombre, ""],
+      base: ["", "", r.sub.base || ""], aprobado: ["", r.sub.aprobado || "", ""], vigente: ["", r.sub.vigente || ""],
       liquidacion: ["", r.liquidacion || ""],
       porAprobar: ["", r.sub.porAprobar || "", ""], manual: ["", r.sub.manual || ""], proyectado: ["", r.sub.proyectado || ""],
     }[g.k];
@@ -84,29 +85,30 @@ function celdasDeExcel(g, r) {
   if (r.tipo === "pie") {
     const v = r.valores;
     return {
-      fijo: ["", r.etiqueta, "", ""],
-      base: ["", v.base], aprobado: ["", v.aprobado, ""], vigente: ["", v.vigente], liquidacion: ["", r.liquidacion],
+      fijo: ["", r.etiqueta, ""],
+      base: ["", "", v.base], aprobado: ["", v.aprobado, ""], vigente: ["", v.vigente], liquidacion: ["", r.liquidacion],
       porAprobar: ["", v.porAprobar, ""], manual: ["", v.manual], proyectado: ["", v.proyectado],
     }[g.k];
   }
   const l = r.liquidacion;
   return {
-    fijo: [r.numero, descripcion(r), r.unidad, r.precio || ""],
-    base: [r.base.cantidad || "", r.base.total || ""],
+    fijo: [r.numero, descripcion(r), r.unidad],
+    base: [r.base.cantidad || "", r.precio || "", r.base.total || ""],
     aprobado: [r.aprobado.cantidad || "", r.aprobado.total || "", r.aprobado.ordenes.join(", ")],
     vigente: [r.vigente.cantidad || "", r.vigente.total || ""],
     liquidacion: [l?.cantidad ?? "", l?.total ?? ""],
     porAprobar: [r.porAprobar.cantidad || "", r.porAprobar.total || "", r.porAprobar.ordenes.join(", ")],
     manual: [r.manual.cantidad || "", r.manual.total || ""],
-    proyectado: [r.proyectado.cantidad || "", r.proyectado.total || ""],
+    // El rubro que se midió en cero dice 0, no queda en blanco: es un dato.
+    proyectado: [r.proyectado.cantidad || (l?.cantidad != null ? 0 : ""), r.proyectado.total || (l?.cantidad != null ? 0 : "")],
   }[g.k];
 }
 
-export async function excelDelPresupuesto({ matriz, obra, simulacion = null, liq = null, deProveedor = [] }) {
+export async function excelDelPresupuesto({ matriz, obra, simulacion = null, liq = null, deProveedor = [], proyectado = null }) {
   const conLiquidacion = hayLiquidacion(liq, deProveedor);
   const grupos = gruposDelPapel(matriz, { conLiquidacion });
-  const renglones = renglonesDelPapel({ matriz, liq: conLiquidacion ? liq : null, deProveedor: conLiquidacion ? deProveedor : [] });
-  const totales = totalesDelPapel({ matriz, liq, conLiquidacion });
+  const renglones = renglonesDelPapel({ matriz, liq: conLiquidacion ? liq : null, deProveedor: conLiquidacion ? deProveedor : [], proyectado });
+  const totales = totalesDelPapel({ matriz, liq, conLiquidacion, proyectado });
   const notas = notasDelPapel({ matriz, liq, conLiquidacion, hayNuevos: nuevosQueSeCobran(deProveedor).length > 0 });
   const conIva = matriz.iva > 0;
   const filas = [
@@ -123,7 +125,7 @@ export async function excelDelPresupuesto({ matriz, obra, simulacion = null, liq
     grupos.flatMap(g => g.columnas),
     ...renglones.map(r => grupos.flatMap(g => celdasDeExcel(g, r))),
   ];
-  const ancho = { fijo: [8, 60, 7, 11], base: [10, 13], aprobado: [10, 13, 12], vigente: [10, 13], liquidacion: [12, 13],
+  const ancho = { fijo: [8, 60, 7], base: [10, 11, 13], aprobado: [10, 13, 12], vigente: [10, 13], liquidacion: [12, 13],
     porAprobar: [10, 13, 12], manual: [10, 13], proyectado: [10, 13] };
   const hojas = [{ nombre: "Presupuesto actualizado", filas, anchos: grupos.flatMap(g => ancho[g.k]) }];
   if (matriz.ordenes.length) {
@@ -151,8 +153,8 @@ function celdasDePdf(g, r) {
     const hueco = { content: "", styles: e };
     return {
       fijo: [{ content: r.tipo === "bloque" ? `${r.nombre}  ·  ${r.estado}${r.aclaracion ? `\n${r.aclaracion}` : ""}` : r.nombre,
-        colSpan: 4, styles: { ...e, fontSize: r.tipo === "bloque" ? 6.3 : 6.5 } }],
-      base: [hueco, num(r.sub.base)], aprobado: [hueco, num(r.sub.aprobado), hueco], vigente: [hueco, num(r.sub.vigente)],
+        colSpan: 3, styles: { ...e, fontSize: r.tipo === "bloque" ? 6.3 : 6.5 } }],
+      base: [hueco, hueco, num(r.sub.base)], aprobado: [hueco, num(r.sub.aprobado), hueco], vigente: [hueco, num(r.sub.vigente)],
       liquidacion: [hueco, num(r.liquidacion, VERDE)],
       porAprobar: [hueco, num(r.sub.porAprobar), hueco], manual: [hueco, num(r.sub.manual)], proyectado: [hueco, num(r.sub.proyectado)],
     }[g.k];
@@ -163,8 +165,8 @@ function celdasDePdf(g, r) {
     const hueco = { content: "", styles: e };
     const v = r.valores;
     return {
-      fijo: [{ content: r.etiqueta, colSpan: 4, styles: { ...e, halign: "right" } }],
-      base: [hueco, num(v.base)], aprobado: [hueco, num(v.aprobado), hueco], vigente: [hueco, num(v.vigente)],
+      fijo: [{ content: r.etiqueta, colSpan: 3, styles: { ...e, halign: "right" } }],
+      base: [hueco, hueco, num(v.base)], aprobado: [hueco, num(v.aprobado), hueco], vigente: [hueco, num(v.vigente)],
       liquidacion: [hueco, num(r.liquidacion, VERDE)],
       porAprobar: [hueco, num(v.porAprobar), hueco], manual: [hueco, num(v.manual)], proyectado: [hueco, num(v.proyectado)],
     }[g.k];
@@ -175,8 +177,8 @@ function celdasDePdf(g, r) {
   // Lo que se liquida distinto de lo contratado se ve: en rojo si es menos, en verde si es más.
   const deLiquidar = !l ? {} : l.delta < 0 ? { textColor: ROJO, fontStyle: "bold" } : l.delta > 0 ? { textColor: VERDE, fontStyle: "bold" } : {};
   return {
-    fijo: [r.numero, descripcion(r), r.unidad, r.precio ? plata(r.precio) : ""],
-    base: [cant(r.base.cantidad), r.base.total ? plata(r.base.total) : ""],
+    fijo: [r.numero, descripcion(r), r.unidad],
+    base: [cant(r.base.cantidad), r.precio ? plata(r.precio) : "", r.base.total ? plata(r.base.total) : ""],
     aprobado: [{ content: mov(r.aprobado.cantidad), styles: rojo(r.aprobado.cantidad) },
       { content: mov(r.aprobado.total), styles: rojo(r.aprobado.total) }, r.aprobado.ordenes.join(", ")],
     vigente: [cant(r.vigente.cantidad), r.vigente.total ? plata(r.vigente.total) : ""],
@@ -185,19 +187,20 @@ function celdasDePdf(g, r) {
       { content: mov(r.porAprobar.total), styles: rojo(r.porAprobar.total) }, r.porAprobar.ordenes.join(", ")],
     manual: [{ content: mov(r.manual.cantidad), styles: violeta(r.manual.cantidad) },
       { content: mov(r.manual.total), styles: violeta(r.manual.total) }],
-    proyectado: [cant(r.proyectado.cantidad), r.proyectado.total ? plata(r.proyectado.total) : ""],
+    proyectado: [r.proyectado.cantidad || l?.cantidad == null ? cant(r.proyectado.cantidad) : plata(0),
+      r.proyectado.total || l?.cantidad == null ? (r.proyectado.total ? plata(r.proyectado.total) : "") : plata(0)],
   }[g.k];
 }
 
-export async function pdfDelPresupuesto({ matriz, obra, simulacion = null, liq = null, deProveedor = [] }, modo = "bajar") {
+export async function pdfDelPresupuesto({ matriz, obra, simulacion = null, liq = null, deProveedor = [], proyectado = null }, modo = "bajar") {
   const { jsPDF, autoTable } = await cargarPDF();
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const ANCHO = doc.internal.pageSize.getWidth();
   const M = 28;
   const conLiquidacion = hayLiquidacion(liq, deProveedor);
   const grupos = gruposDelPapel(matriz, { conLiquidacion });
-  const renglones = renglonesDelPapel({ matriz, liq: conLiquidacion ? liq : null, deProveedor: conLiquidacion ? deProveedor : [] });
-  const totales = totalesDelPapel({ matriz, liq, conLiquidacion });
+  const renglones = renglonesDelPapel({ matriz, liq: conLiquidacion ? liq : null, deProveedor: conLiquidacion ? deProveedor : [], proyectado });
+  const totales = totalesDelPapel({ matriz, liq, conLiquidacion, proyectado });
   let y = 38;
 
   try {
@@ -281,8 +284,8 @@ export async function pdfDelPresupuesto({ matriz, obra, simulacion = null, liq =
   const der = w => ({ cellWidth: w, halign: "right" });
   const conOrden = [der(A.c), der(A.mt), { cellWidth: A.o, halign: "center", fontSize: 5.8 }];
   const ancho = {
-    fijo: [{ cellWidth: A.n }, { cellWidth: "auto" }, { cellWidth: A.und, halign: "center" }, der(A.pu)],
-    base: [der(A.c), der(A.t)], aprobado: conOrden, vigente: [der(A.c), { ...der(A.t), fontStyle: "bold" }],
+    fijo: [{ cellWidth: A.n }, { cellWidth: "auto" }, { cellWidth: A.und, halign: "center" }],
+    base: [der(A.c), der(A.pu), der(A.t)], aprobado: conOrden, vigente: [der(A.c), { ...der(A.t), fontStyle: "bold" }],
     // «EJECUTADO» no entra en el ancho de una cantidad: partido en dos renglones se lee mal.
     liquidacion: [der(Math.max(A.c + 6, 46)), { ...der(A.t), fontStyle: "bold" }],
     porAprobar: conOrden, manual: [der(A.c), der(A.mt)], proyectado: [der(A.c), { ...der(A.t), fontStyle: "bold" }],

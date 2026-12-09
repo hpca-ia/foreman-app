@@ -382,6 +382,14 @@ export function ejecutadoQueDeja(lineas = [], { anulada = false } = {}) {
  * @param liquidaciones  [{ id, proveedor, pct, anulada, lineas: [...] }]
  * @returns [{ id, numero, descripcion, unidad, cantidad, costo, pct, precio, total, estado, clase, ... }]
  */
+/**
+ * CÓMO SE NUMERAN LOS ADICIONALES: ADC.01, ADC.02… (Hernán, 9/12/2026: «los
+ * adicionales que no diga L1, L2: deberían decir A1 o ADC.01»). No es ADIC-01
+ * porque así se numeran los ítems de las órdenes de cambio, y en la misma
+ * tabla serían dos cosas distintas con el mismo código.
+ */
+export const PREFIJO_DE_ADICIONAL = "ADC.";
+
 export function rubrosDeLasLiquidaciones(liquidaciones = []) {
   const out = [];
   for (const q of liquidaciones) {
@@ -391,7 +399,7 @@ export function rubrosDeLasLiquidaciones(liquidaciones = []) {
       const pct = pctDe(l, q);
       const precio = precioAlCliente(l.costo_unitario, pct);
       out.push({
-        id: l.id, liquidacionId: q.id, proveedor: q.proveedor || "", numero: `L-${String(out.length + 1).padStart(2, "0")}`,
+        id: l.id, liquidacionId: q.id, proveedor: q.proveedor || "", numero: `${PREFIJO_DE_ADICIONAL}${String(out.length + 1).padStart(2, "0")}`,
         descripcion: l.descripcion || "", unidad: l.unidad || "", cantidad: c4(l.cantidad),
         costo: c4(l.costo_unitario), pct, pctPropio: l.pct != null, precio, total: c2(c4(l.cantidad) * precio),
         estado: l.estado, clase: l.clase, clave: l.clave ?? null,
@@ -422,7 +430,7 @@ export function sumaDeNuevos(nuevos = []) {
  * igual, o uno de otro precio que se anuló), esa parte sí se cobra por el
  * rubro del contrato: `conCantidad`.
  *
- * @returns { [clave]: { numeros: ["L-01"], proveedor, conCantidad } }
+ * @returns { [clave]: { numeros: ["ADC.01"], proveedor, conCantidad } }
  */
 export function rubrosCambiados(liquidaciones = []) {
   const out = {};

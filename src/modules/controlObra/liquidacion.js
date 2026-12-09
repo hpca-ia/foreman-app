@@ -206,16 +206,19 @@ export function liquidacion({ matriz, ejecutado = {}, modalidad = "rubros", cost
  * papel del cliente un centavo es una pregunta—.
  *
  * @param renglones  los de renglonesDeLaMatriz, en el orden en que se dibujan
+ * @param desde      de qué subtotal se parte: "vigente" para la liquidación;
+ *                   "proyectado" para el proyectado con las cantidades reales
+ *                   (con la liquidación de proyectadoReal)
  * @returns { [índice del renglón de capítulo o bloque]: subtotal }
  */
-export function subtotalesDeLiquidacion(renglones = [], liq) {
+export function subtotalesDeLiquidacion(renglones = [], liq, desde = "vigente") {
   const out = {};
   let abierto = null, desdeElVigente = false;
   renglones.forEach((r, i) => {
     if (r.tipo === "capitulo" || r.tipo === "bloque") {
       abierto = i;
-      desdeElVigente = r.sub?.vigente != null;
-      out[i] = desdeElVigente ? c2(r.sub.vigente) : 0;
+      desdeElVigente = r.sub?.[desde] != null;
+      out[i] = desdeElVigente ? c2(r.sub[desde]) : 0;
       return;
     }
     if (r.tipo !== "fila" || abierto == null) { if (r.tipo === "pie") abierto = null; return; }
@@ -223,6 +226,86 @@ export function subtotalesDeLiquidacion(renglones = [], liq) {
     out[abierto] = c2(out[abierto] + n(desdeElVigente ? l?.deltaCobro : l?.cobra));
   });
   return out;
+}
+
+// ── EL PROYECTADO, CON LAS CANTIDADES REALES ─────────────────────────────
+//
+// Hernán, 9/12/2026: «cantidades reales». El proyectado es en cuánto termina
+// la obra si el cliente aprueba lo que está pendiente. Era el contrato vigente
+// más lo por aprobar más el ajuste a mano, sin mirar lo medido: en una obra
+// con rubros ya medidos en menos, prometía plata que se sabía que no se iba a
+// cobrar.
+//
+// ES LA LIQUIDACIÓN QUE SALDRÍA SI LO PENDIENTE YA FUERA CONTRATO: la misma
+// cuenta de la liquidación, con las órdenes por aprobar y el ajuste a mano
+// puestos dentro del vigente. Así:
+//   · el rubro sin medir vale lo contratado más lo pendiente, como antes;
+//   · en el rubro que ya se midió MANDA LO MEDIDO. Una orden por aprobar que
+//     le cambia la cantidad no lo cuenta dos veces: ese trabajo ya está en lo
+//     ejecutado, y aprobar la orden no cambia lo que se cobra por él;
+//   · los rubros nuevos de proveedores que ya se cobran, entran; los que
+//     esperan una decisión, no.
+// Sin nada medido es el proyectado de siempre, al centavo. Y en casi todas las
+// obras es, renglón por renglón, lo que se liquida más lo por aprobar más el
+// ajuste: solo se aparta en el rubro medido que además tiene algo pendiente.
+
+/** La matriz como si lo pendiente ya fuera contrato: lo por aprobar y el ajuste, dentro del vigente. */
+export function comoSiSeAprobara(matriz) {
+  if (!matriz) return matriz;
+  const pasar = f => ({ ...f, vigente: {
+    cantidad: c4(n(f.vigente?.cantidad) + n(f.porAprobar?.cantidad) + n(f.manual?.cantidad)),
+    total: c2(n(f.vigente?.total) + n(f.porAprobar?.total) + n(f.manual?.total)),
+  } });
+  const sub = x => ({ ...x, vigente: n(x?.proyectado) });
+  return {
+    ...matriz,
+    capitulos: (matriz.capitulos || []).map(c => ({ ...c, sub: sub(c.sub), filas: (c.filas || []).map(pasar) })),
+    bloques: (matriz.bloques || []).map(b => ({ ...b, sub: sub(b.sub), filas: (b.filas || []).map(pasar) })),
+    totales: { ...matriz.totales, vigente: n(matriz.totales?.proyectado) },
+    ivas: { ...matriz.ivas, vigente: n(matriz.ivas?.proyectado) },
+    totalesConIva: { ...matriz.totalesConIva, vigente: n(matriz.totalesConIva?.proyectado) },
+  };
+}
+
+/**
+ * El proyectado con las cantidades reales. Recibe lo mismo que `liquidacion`.
+ *
+ * @returns {{
+ *   porFila: { [clave]: { cantidad, total, mandaLoMedido } },
+ *   totales: { sinIva, iva, conIva },
+ *   liq }}  `liq` es la liquidación de la matriz «como si se aprobara»: sirve
+ *           para los subtotales (subtotalesDeLiquidacion(renglones, liq, "proyectado"))
+ */
+export function proyectadoReal({ matriz, ejecutado = {}, modalidad = "rubros", costos = {}, deProveedor = [], cambiados = {} } = {}) {
+  const porRubros = modalidad !== "llave_en_mano";
+  const liq = liquidacion({ matriz: comoSiSeAprobara(matriz), ejecutado, modalidad, costos, deProveedor, cambiados });
+  const porFila = {};
+  const delContrato = [
+    ...(matriz?.capitulos || []).flatMap(c => c.filas || []),
+    ...(matriz?.bloques || []).flatMap(b => b.filas || []),
+  ];
+  for (const f of delContrato) {
+    const x = liq.porFila[claveDe(f)];
+    // Lo que quedó en cero —lo que el ajuste sacó entero— no se liquida: vale lo de la matriz, que es cero.
+    if (!x) { porFila[claveDe(f)] = { cantidad: c4(f.proyectado?.cantidad), total: c2(f.proyectado?.total), mandaLoMedido: false }; continue; }
+    const medido = porRubros && x.medida && !x.honorario;
+    const pendiente = n(f.porAprobar?.cantidad) !== 0 || n(f.porAprobar?.total) !== 0
+      || n(f.manual?.cantidad) !== 0 || n(f.manual?.total) !== 0;
+    porFila[claveDe(f)] = {
+      cantidad: c4(medido ? x.ejecutada : x.vigente.cantidad),
+      total: c2(x.cobra),
+      // Medido y con algo pendiente encima: lo pendiente no le mueve el proyectado.
+      mandaLoMedido: medido && pendiente,
+    };
+  }
+  // Los rubros escritos a mano no son de nadie todavía: no se miden.
+  for (const f of matriz?.proyectados?.filas || []) {
+    porFila[claveDe(f)] = { cantidad: c4(f.proyectado?.cantidad), total: c2(f.proyectado?.total), mandaLoMedido: false };
+  }
+  return {
+    porFila, liq,
+    totales: { sinIva: liq.totales.liquidacion, iva: liq.totales.iva, conIva: liq.totales.conIva },
+  };
 }
 
 /** Los costos por renglón, de los rubros del contrato que tienen uno cargado. */
