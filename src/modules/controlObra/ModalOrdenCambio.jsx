@@ -5,11 +5,15 @@ import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { fmt } from "./calculos";
-import { crearOrden, agregarLinea, subirSoporte, siguienteItem, subtotales, pedirElVistoAlDirector } from "./ordenesDeCambio";
+import { crearOrden, agregarLinea, subirSoporte, siguienteItem, subtotales, pedirElVistoAlDirector,
+  guardarOrden, guardarLinea, borrarLinea } from "./ordenesDeCambio";
 import { pedirANova, JUICIO, textoDeNova } from "../../lib/modelos";
 import { leerConNova, guardarCotizacion } from "./cotizacionesOrden";
 import { partidasDeCotizacion, totalDeCotizacion, margenDeOrden, conMargen } from "./cuentaOrdenCambio.js";
 import { AFECTA, honorariosDe } from "./honorariosDeOrden.js";
+import { formularioDeLaOrden, partidasDeLaOrden, cambiosDeLaCabecera, planDePartidas, seTocoAlgo } from "./seguirLaOrden.js";
+import { cotizacionesParaLaOrden, bajarCotizacion, renglonesDeLaCotizacion, renglonesQueSeTraen } from "./cotizacionesDeCompras.js";
+import { codigoDe } from "./nombreOrden";
 
 // Una orden de cambio entera, de una sola vez.
 //
@@ -51,9 +55,26 @@ const LINEA = () => ({ tipo: "aumenta", descripcion: "", unidad: "u", cantidad: 
 
 const TIPOS = ["Requerimiento del cliente", "Vicio oculto", "Cambio de especificación", "Error de proyecto", "Condición del terreno"];
 
-export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentUser, puedeAprobar = false, anuladas = [], onCerrar, onCreada }) {
-  const [f, setF] = useState(VACIA);
-  const [lineas, setLineas] = useState([LINEA()]);
+// Cómo dice cada orden de compra en qué está, en la lista para traer su cotización.
+const ESTADO_ODC = {
+  aprobada: "aprobada", comprada: "comprada", recibida: "recibida",
+  pendiente_aprobacion: "esperando visto", requiere_info: "devuelta", borrador: "borrador",
+};
+const conAlgo = l => l.id != null || String(l.descripcion || "").trim() || String(l.precio_unitario ?? "").trim();
+
+// `orden`: una orden guardada que se sigue llenando acá (seguirLaOrden.js).
+// Sin ella, es una orden nueva.
+export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentUser, puedeAprobar = false, anuladas = [],
+  orden: laOrden = null, lineasGuardadas = [], fotosGuardadas = 0, onCerrar, onCreada }) {
+  const editando = !!laOrden;
+  // Cómo se abrió: contra esto se mira si hay algo que perder al cancelar.
+  const [inicial] = useState(() => {
+    if (!laOrden) return { f: VACIA, lineas: [LINEA()] };
+    const p = partidasDeLaOrden(lineasGuardadas);
+    return { f: formularioDeLaOrden(laOrden), lineas: p.length ? p : [LINEA()] };
+  });
+  const [f, setF] = useState(inicial.f);
+  const [lineas, setLineas] = useState(inicial.lineas);
   const [fotos, setFotos] = useState([]);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
@@ -66,7 +87,12 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
   // La cotización leída: el archivo y lo que NOVA sacó de él. Espera en
   // memoria hasta que la orden existe, igual que las fotos, y se guarda con
   // ella: es el papel que dice cuánto cuesta lo que se está cobrando.
-  const [cotizacion, setCotizacion] = useState(null);
+  // Pueden ser varias: la de una orden de compra y otra que llegó por
+  // WhatsApp. Cada partida recuerda de cuál salió (`_cot`).
+  const [cotizaciones, setCotizaciones] = useState([]);
+  // Las cotizaciones de las órdenes de compra de la obra, cuando se pidieron.
+  const [deCompras, setDeCompras] = useState(null);
+  const [avisoCot, setAvisoCot] = useState("");
   const [encima, setEncima] = useState(false);
   const [verPresupuesto, setVerPresupuesto] = useState(false);
   // Qué partida está eligiendo un rubro del presupuesto para copiarle el precio.
@@ -95,13 +121,16 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
   // justificación, las partidas y las fotos viven en memoria. Si ya hay algo
   // escrito, Cancelar pregunta una vez; con la pantalla vacía no pregunta
   // nada, porque no hay nada que perder.
-  const hayAlgoEscrito = () =>
-    Object.entries(VACIA).some(([k, v]) => String(f[k] ?? "") !== String(v)) ||
-    fotos.length > 0 ||
-    lineas.some(l => String(l.descripcion || "").trim() || String(l.precio_unitario || "").trim());
+  const hayAlgoEscrito = () => editando
+    ? seTocoAlgo(inicial, { f, lineas }) || fotos.length > 0 || cotizaciones.length > 0
+    : Object.entries(VACIA).some(([k, v]) => String(f[k] ?? "") !== String(v)) ||
+      fotos.length > 0 ||
+      lineas.some(l => String(l.descripcion || "").trim() || String(l.precio_unitario || "").trim());
 
   const cancelar = () => {
-    if (hayAlgoEscrito() && !window.confirm("¿Descartar esta orden de cambio?\n\nLo escrito —el argumento, las partidas y las fotos— no se guardó todavía y no se puede recuperar.")) return;
+    if (hayAlgoEscrito() && !window.confirm(editando
+      ? "¿Cerrar sin guardar los cambios?\n\nLo que la orden ya tenía guardado queda como estaba; lo que cambiaste ahora se pierde."
+      : "¿Descartar esta orden de cambio?\n\nLo escrito —el argumento, las partidas y las fotos— no se guardó todavía y no se puede recuperar.")) return;
     onCerrar();
   };
 
@@ -151,22 +180,84 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
     await leerArchivoDeCotizacion(file);
   }
 
-  async function leerArchivoDeCotizacion(original) {
+  async function leerArchivoDeCotizacion(original, origen = null) {
     if (!original) return;
-    setLeyendo("leyendo"); setErrorNova("");
+    setLeyendo("leyendo"); setErrorNova(""); setAvisoCot("");
     try {
       const { proveedor, items, cortado, archivo, iva } = await leerConNova(original, rubros, p2 => setLeyendo(p2 || "leyendo"));
       // EL COSTO VA SIN IVA: la orden cobra sin IVA, y medir un precio sin IVA
       // contra un costo con IVA se come el margen entero sin que nada lo diga.
       const partidas = partidasDeCotizacion(items, iva);
       if (!partidas.length) throw new Error("NOVA no encontró renglones con precios en la cotización.");
-      setLineas(partidas);
-      setCotizacion({ archivo, proveedor: proveedor || "", items, iva });
+      sumarCotizacion({ archivo, proveedor: proveedor || origen?.proveedor || "", items, iva, origen: origen?.codigo || "" }, partidas);
+      if (origen?.codigo) setAvisoCot(`NOVA leyó la cotización de la ${origen.codigo}: ${partidas.length} renglones. Ajustá cantidad o precio.`);
       if (cortado) setErrorNova("La cotización era larga y NOVA se quedó sin espacio: revisá el final contra el papel.");
     } catch (err) {
       setErrorNova(err.message);
     }
     setLeyendo("");
+  }
+
+  /**
+   * LO LEÍDO SE SUMA A LO QUE YA HAY, NO LO REEMPLAZA.
+   *
+   * Antes la cotización leída reemplazaba todas las partidas: servía para una
+   * orden vacía, pero en una que ya se está llenando —o con dos cotizaciones,
+   * una de una orden de compra y otra que llegó por WhatsApp— borraba lo que
+   * ya estaba escrito. Solo se descartan los renglones vacíos.
+   */
+  function sumarCotizacion(cot, partidas) {
+    const clave = `c${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setCotizaciones(v => [...v, { ...cot, clave }]);
+    setLineas(v => [...v.filter(conAlgo), ...partidas.map(p => ({ ...p, _cot: clave }))]);
+  }
+
+  /** Sacar una cotización que se trajo por error, con las partidas que salieron de ella. */
+  function quitarCotizacion(clave) {
+    setCotizaciones(v => v.filter(c => c.clave !== clave));
+    setLineas(v => { const r = v.filter(l => l._cot !== clave); return r.length ? r : [LINEA()]; });
+  }
+
+  /**
+   * LA COTIZACIÓN DE UNA ORDEN DE COMPRA, SIN BAJARLA NI VOLVER A SUBIRLA.
+   *
+   * Hernán, 10/12/2026: «desde las aprobadas o cotizadas de ODC las subimos y
+   * NOVA las lee, ajustamos cantidad o precio». El papel ya está en FOREMAN,
+   * adjunto a su orden de compra. Si NOVA ya leyó sus renglones allá, entran
+   * tal cual —sin IVA, como en la orden de compra— y si quien dio el visto
+   * aprobó por renglón, solo los aprobados. Si no los leyó, los lee ahora.
+   * El archivo se guarda también con esta orden, como respaldo de su costo.
+   */
+  async function verLasDeCompras() {
+    if (deCompras) { setDeCompras(null); return; }
+    setErrorNova(""); setAvisoCot("");
+    const r = await cotizacionesParaLaOrden(obra);
+    if (r.error) { setErrorNova(r.error); return; }
+    setDeCompras(r.cotizaciones || []);
+  }
+
+  async function traerDeCompras(c) {
+    setLeyendo(`trayendo la cotización de la ${c.codigo}`); setErrorNova(""); setAvisoCot("");
+    const b = await bajarCotizacion(c);
+    if (b.error) { setLeyendo(""); setErrorNova(b.error); return; }
+    setDeCompras(null);
+    const { renglones } = c.leidos ? await renglonesDeLaCotizacion(c.id) : { renglones: [] };
+    const { items, fuera } = renglonesQueSeTraen(renglones);
+    if (renglones.length && !items.length && fuera) {
+      setLeyendo("");
+      setErrorNova(`En la ${c.codigo} no se aprobó ningún renglón de esa cotización: no hay nada que traer.`);
+      return;
+    }
+    const partidas = partidasDeCotizacion(items);
+    if (partidas.length) {
+      sumarCotizacion({ archivo: b.file, proveedor: c.proveedor || "", items, iva: 0, origen: c.codigo }, partidas);
+      setAvisoCot(`De la ${c.codigo}: ${partidas.length} ${partidas.length === 1 ? "renglón" : "renglones"} que NOVA ya había leído`
+        + (fuera ? `. ${fuera} que no se ${fuera === 1 ? "aprobó" : "aprobaron"} en la orden de compra ${fuera === 1 ? "quedó" : "quedaron"} afuera` : "")
+        + ". Ajustá cantidad o precio.");
+      setLeyendo("");
+      return;
+    }
+    await leerArchivoDeCotizacion(b.file, { proveedor: c.proveedor, codigo: c.codigo });
   }
 
   /**
@@ -224,6 +315,105 @@ Si el texto ya está bien escrito, devolvelo igual.`,
   })));
   const margen = margenDeOrden(conMonto.map(l => ({ ...l, costo_unitario: l.costo_unitario === "" ? null : l.costo_unitario })));
 
+  /** Las cotizaciones leídas, guardadas con la orden. @returns { ids: { clave: id }, aviso } */
+  async function guardarLasCotizaciones(ordenId) {
+    const ids = {};
+    let aviso = "";
+    for (const c of cotizaciones) {
+      const rc = await guardarCotizacion(ordenId, c.archivo, c, currentUser);
+      if (rc.error) aviso = `La orden se guardó, pero ${cotizaciones.length === 1 ? "la cotización" : `la cotización${c.origen ? ` de la ${c.origen}` : ""}`} no: ${rc.error}`;
+      else ids[c.clave] = rc.cotizacion.id;
+    }
+    return { ids, aviso };
+  }
+
+  /** Una orden nueva, con sus partidas. */
+  async function escribirNueva() {
+    const r = await crearOrden(obra.id, { ...f, dias_impacto: Number(f.dias_impacto) || null,
+      reemplaza_a: f.reemplaza_a ? Number(f.reemplaza_a) : null }, currentUser);
+    if (r.error) return { error: r.error };
+    const orden = r.orden;
+
+    // El impacto en el cronograma no entra en crearOrden —es de la 056 y vive
+    // aparte—, así que se guarda enseguida.
+    if (f.fecha_limite_aprobacion) {
+      await guardarOrden(orden.id, { fecha_limite_aprobacion: f.fecha_limite_aprobacion });
+    }
+    if (f.impacto_cronograma?.trim() || f.dias_impacto || f.impacta_crono != null) {
+      await guardarOrden(orden.id, {
+        impacta_crono: f.impacta_crono,
+        impacto_cronograma: f.impacto_cronograma?.trim() || null,
+        dias_impacto: f.impacta_crono === false ? null : (Number(f.dias_impacto) || null),
+        soportes: f.soportes?.trim() || null,
+      });
+    }
+
+    // LA COTIZACIÓN, ANTES QUE LAS PARTIDAS: cada partida que salió de ella
+    // apunta a ella. Si no se puede guardar, la orden sigue —es el documento
+    // que se firma— y se avisa qué faltó.
+    const { ids, aviso } = await guardarLasCotizaciones(orden.id);
+    let avisoCotizacion = aviso;
+
+    const puestas = [];
+    // EL ORDEN SE GUARDA. Se leía con `order=orden` y nadie lo escribía, así
+    // que todas las partidas quedaban en cero y el orden salía por casualidad
+    // —el del id—. Acomodar las partidas y que al volver a abrirlas estén
+    // como estaban es la diferencia entre ordenarlas y hacer como que sí.
+    for (const [indice, l] of conMonto.entries()) {
+      const linea = {
+        orden: indice,
+        tipo: l.tipo,
+        obra_rubro_id: l.obra_rubro_id ? Number(l.obra_rubro_id) : null,
+        item: siguienteItem(puestas, l.tipo),
+        // De qué rubro del contrato salió el precio. Es lo que después deja
+        // comparar un adicional contra lo que ya estaba contratado.
+        rubro_codigo: l.rubro_codigo || null,
+        descripcion: l.descripcion.trim(),
+        unidad: l.unidad || "u",
+        cantidad: Number(l.cantidad) || 0,
+        precio_unitario: Number(l.precio_unitario) || 0,
+        costo_unitario: l.tipo === "quita" ? null : (l.costo_unitario === "" ? null : l.costo_unitario),
+        // La cotización de la que salió esta partida: con varias, cada una la suya.
+        cotizacion_id: l.tipo !== "quita" && l.costo_unitario !== "" && l.costo_unitario != null ? (ids[l._cot] ?? null) : null,
+      };
+      const res = await agregarLinea(orden.id, linea, puestas);
+      if (res?.error) return { error: res.error };
+      if (res?.sinCosto && !avisoCotizacion) avisoCotizacion = "La orden se guardó sin el costo de las partidas: falta correr la migración 125 en Supabase.";
+      puestas.push({ ...linea, id: res.linea?.id });
+    }
+    return { orden, puestas, avisoCotizacion };
+  }
+
+  /**
+   * UNA ORDEN GUARDADA QUE SE SIGUE LLENANDO: se escribe solo lo que cambió.
+   * Las partidas que se sacaron se borran, las que siguen se corrigen y las
+   * nuevas se agregan (seguirLaOrden.js).
+   */
+  async function escribirCambios() {
+    const cambios = cambiosDeLaCabecera(laOrden, f);
+    if (Object.keys(cambios).length) {
+      const e = await guardarOrden(laOrden.id, cambios);
+      if (e) return { error: e };
+    }
+    const { ids, aviso } = await guardarLasCotizaciones(laOrden.id);
+    const plan = planDePartidas(lineasGuardadas, lineas, l => ids[l._cot] ?? null);
+    for (const id of plan.borrar) {
+      const e = await borrarLinea(id);
+      if (e) return { error: e };
+    }
+    for (const { id, campos } of plan.cambiar) {
+      const res = await guardarLinea(id, campos);
+      if (res?.error) return { error: res.error };
+    }
+    let avisoCotizacion = aviso;
+    for (const l of plan.agregar) {
+      const res = await agregarLinea(laOrden.id, l, []);
+      if (res?.error) return { error: res.error };
+      if (res?.sinCosto && !avisoCotizacion) avisoCotizacion = "La orden se guardó sin el costo de las partidas nuevas: falta correr la migración 125 en Supabase.";
+    }
+    return { orden: { ...laOrden, ...cambios }, puestas: plan.final, avisoCotizacion };
+  }
+
   // Guardar y, de una, hacer lo que corresponda. El que puede aprobar suele
   // ser el mismo que la escribe —una orden la redacta quien la decidió— y
   // obligarlo a guardar, cerrar, buscarla en la lista, abrirla y recién ahí
@@ -248,69 +438,22 @@ Si el texto ya está bien escrito, devolvelo igual.`,
         : "Para pedir el visto tiene que tener partidas: lo que se revisa es el precio antes de que salga.");
       return;
     }
+    // SEGUIRLA: una partida guardada que quedó sin texto se avisa, no se borra.
+    const plan = editando ? planDePartidas(lineasGuardadas, lineas, () => null) : null;
+    if (plan?.sinDescripcion.length) {
+      const k = plan.sinDescripcion;
+      setError(`${k.length === 1 ? `La partida ${k[0]} quedó` : `Las partidas ${k.join(", ")} quedaron`} sin descripción: `
+        + "escribila, o sacala con el tacho.");
+      return;
+    }
     setGuardando(true); setError("");
 
-    const r = await crearOrden(obra.id, { ...f, dias_impacto: Number(f.dias_impacto) || null,
-      reemplaza_a: f.reemplaza_a ? Number(f.reemplaza_a) : null }, currentUser);
+    const r = editando ? await escribirCambios() : await escribirNueva();
     if (r.error) { setError(r.error); setGuardando(false); return; }
-    const orden = r.orden;
-
-    // El impacto en el cronograma no entra en crearOrden —es de la 056 y vive
-    // aparte—, así que se guarda enseguida.
-    if (f.fecha_limite_aprobacion) {
-      await import("./ordenesDeCambio").then(m => m.guardarOrden(orden.id, {
-        fecha_limite_aprobacion: f.fecha_limite_aprobacion,
-      }));
-    }
-    if (f.impacto_cronograma?.trim() || f.dias_impacto || f.impacta_crono != null) {
-      await import("./ordenesDeCambio").then(m => m.guardarOrden(orden.id, {
-        impacta_crono: f.impacta_crono,
-        impacto_cronograma: f.impacto_cronograma?.trim() || null,
-        dias_impacto: f.impacta_crono === false ? null : (Number(f.dias_impacto) || null),
-        soportes: f.soportes?.trim() || null,
-      }));
-    }
-
-    // LA COTIZACIÓN, ANTES QUE LAS PARTIDAS: cada partida que salió de ella
-    // apunta a ella. Si no se puede guardar, la orden sigue —es el documento
-    // que se firma— y se avisa qué faltó.
-    let avisoCotizacion = "";
-    let cotizacionId = null;
-    if (cotizacion) {
-      const rc = await guardarCotizacion(orden.id, cotizacion.archivo, cotizacion, currentUser);
-      if (rc.error) avisoCotizacion = `La orden se guardó, pero la cotización no: ${rc.error}`;
-      else cotizacionId = rc.cotizacion.id;
-    }
-
-    const puestas = [];
-    // EL ORDEN SE GUARDA. Se leía con `order=orden` y nadie lo escribía, así
-    // que todas las partidas quedaban en cero y el orden salía por casualidad
-    // —el del id—. Acomodar las partidas y que al volver a abrirlas estén
-    // como estaban es la diferencia entre ordenarlas y hacer como que sí.
-    for (const [indice, l] of conMonto.entries()) {
-      const linea = {
-        orden: indice,
-        tipo: l.tipo,
-        obra_rubro_id: l.obra_rubro_id ? Number(l.obra_rubro_id) : null,
-        item: siguienteItem(puestas, l.tipo),
-        // De qué rubro del contrato salió el precio. Es lo que después deja
-        // comparar un adicional contra lo que ya estaba contratado.
-        rubro_codigo: l.rubro_codigo || null,
-        descripcion: l.descripcion.trim(),
-        unidad: l.unidad || "u",
-        cantidad: Number(l.cantidad) || 0,
-        precio_unitario: Number(l.precio_unitario) || 0,
-        costo_unitario: l.tipo === "quita" ? null : (l.costo_unitario === "" ? null : l.costo_unitario),
-        cotizacion_id: l.tipo !== "quita" && l.costo_unitario !== "" && l.costo_unitario != null ? cotizacionId : null,
-      };
-      const res = await agregarLinea(orden.id, linea, puestas);
-      if (res?.error) { setError(res.error); setGuardando(false); return; }
-      if (res?.sinCosto && !avisoCotizacion) avisoCotizacion = "La orden se guardó sin el costo de las partidas: falta correr la migración 125 en Supabase.";
-      puestas.push({ ...linea, id: res.linea?.id });
-    }
+    const { orden, puestas, avisoCotizacion } = r;
 
     for (const [i, archivo] of fotos.entries()) {
-      await subirSoporte(orden, archivo, "", currentUser, i);
+      await subirSoporte(orden, archivo, "", currentUser, fotosGuardadas + i);
     }
 
     let aviso = avisoCotizacion;
@@ -345,9 +488,12 @@ Si el texto ya está bien escrito, devolvelo igual.`,
 
   return (
     <Modal maxWidth={720}>
-      <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink, marginBottom: 2 }}>Nueva orden de cambio</div>
+      <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink, marginBottom: 2 }}>
+        {editando ? `Orden de cambio ${codigoDe(laOrden)}` : "Nueva orden de cambio"}
+      </div>
       <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 12 }}>
-        {proyecto || obra?.nombre} · se numera sola al guardar
+        {proyecto || obra?.nombre}
+        {editando ? " · en borrador: lo que cambies se guarda al tocar Guardar" : " · se numera sola al guardar"}
       </div>
 
       <div style={{ display: "grid", gap: 9 }}>
@@ -418,6 +564,7 @@ Si el texto ya está bien escrito, devolvelo igual.`,
             <select value={f.tipo} onChange={e => setF(v => ({ ...v, tipo: e.target.value }))} style={mini}>
               <option value="">Elegí…</option>
               {TIPOS.map(t => <option key={t} value={t}>{t}</option>)}
+              {f.tipo && !TIPOS.includes(f.tipo) && <option value={f.tipo}>{f.tipo}</option>}
             </select>
           </div>
           <div>
@@ -465,23 +612,70 @@ Si el texto ya está bien escrito, devolvelo igual.`,
             onChange={leerCotizacion_} style={{ display: "none" }} />
           <span style={{ fontSize: 10.5, color: colors.muted }}>
             PDF, foto o Excel. También podés <strong>pegar una captura</strong> (Cmd/Ctrl+V) o arrastrar el archivo acá.
-            Llena las líneas de abajo; después las revisás.
+            {editando ? " Las líneas se suman a las que ya tiene; después las revisás." : " Llena las líneas de abajo; después las revisás."}
           </span>
         </div>
-        {cotizacion && (
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", background: colors.bg,
+
+        {/* O TRAERLA DE UNA ORDEN DE COMPRA, que ya tiene el papel guardado. */}
+        <div>
+          <button onClick={verLasDeCompras} disabled={!!leyendo}
+            style={{ background: "none", border: "none", padding: 0, cursor: leyendo ? "wait" : "pointer",
+              fontFamily: colors.font, fontSize: 11.5, fontWeight: 600, color: colors.brand, textDecoration: "underline" }}>
+            {deCompras ? "ocultar las cotizaciones de las órdenes de compra" : "o traer la cotización de una orden de compra de esta obra"}
+          </button>
+          {deCompras && (deCompras.length ? (
+            <div style={{ marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm,
+              maxHeight: 220, overflowY: "auto" }}>
+              {deCompras.map(c => (
+                <button key={c.id} onClick={() => traerDeCompras(c)} disabled={!!leyendo}
+                  className="cotizacion-de-odc"
+                  style={{ display: "flex", gap: 8, alignItems: "baseline", width: "100%", textAlign: "left",
+                    background: "#fff", border: "none", borderTop: `1px solid ${colors.neutralSoft}`, padding: "6px 10px",
+                    cursor: leyendo ? "wait" : "pointer", fontFamily: colors.font, fontSize: 11.5 }}>
+                  <strong style={{ color: colors.inkSoft, flexShrink: 0 }}>{c.codigo}</strong>
+                  <span style={{ flex: 1, minWidth: 0, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis",
+                    whiteSpace: "nowrap" }} title={`${c.pedido} · ${c.nombre}`}>
+                    {[c.proveedor, c.pedido].filter(Boolean).join(" · ") || c.nombre}
+                  </span>
+                  <span style={{ color: colors.muted, flexShrink: 0 }}>
+                    {ESTADO_ODC[c.estado] || c.estado}
+                    {c.elegida && deCompras.filter(x => x.pedidoId === c.pedidoId).length > 1 && " · la elegida"}
+                    {" · "}{c.leidos ? `${c.leidos} renglones leídos` : "NOVA la lee al traerla"}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: 11, color: colors.muted, marginTop: 4 }}>
+              Las órdenes de compra de esta obra no tienen cotizaciones adjuntas.
+            </div>
+          ))}
+        </div>
+        {avisoCot && <div style={{ fontSize: 11.5, color: colors.success }}>{avisoCot}</div>}
+
+        {cotizaciones.map(cotizacion => (
+          <div key={cotizacion.clave} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", background: colors.bg,
             borderRadius: colors.radiusSm, padding: "6px 10px", fontSize: 11.5 }}>
-            <span style={{ fontWeight: 700, color: colors.inkSoft }}>Cotización:</span>
+            <span style={{ fontWeight: 700, color: colors.inkSoft }}>
+              Cotización{cotizacion.origen ? ` de la ${cotizacion.origen}` : ""}:
+            </span>
             <span style={{ color: colors.ink }}>{cotizacion.archivo?.name || "archivo"}</span>
-            <input value={cotizacion.proveedor} onChange={e => setCotizacion(c => ({ ...c, proveedor: e.target.value }))}
+            <input value={cotizacion.proveedor}
+              onChange={e => setCotizaciones(v => v.map(c => c.clave === cotizacion.clave ? { ...c, proveedor: e.target.value } : c))}
               placeholder="Proveedor" style={{ ...mini, padding: "3px 7px", fontSize: 11.5, width: 180 }} />
             <span style={{ color: colors.muted }}>{cotizacion.items.length} renglones · ${fmt(totalDeCotizacion(cotizacion.items))}</span>
+            <button onClick={() => quitarCotizacion(cotizacion.clave)}
+              title="Saca esta cotización y las partidas que salieron de ella"
+              style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
+                fontSize: 11, color: colors.muted, textDecoration: "underline" }}>
+              quitarla
+            </button>
             <span style={{ color: colors.muted, flexBasis: "100%", fontSize: 10.5 }}>
               Se guarda con la orden: es el respaldo de lo que cuesta. Cada partida nace con el precio igual al
               costo; subile el precio para ponerle el margen.
             </span>
           </div>
-        )}
+        ))}
 
         <div>
           <label style={lbl}>CAPÍTULO I · ARGUMENTOS</label>
@@ -522,7 +716,11 @@ Si el texto ya está bien escrito, devolvelo igual.`,
         {/* Los soportes acá y no después: quien aprueba deja de tener que
             creerle a la palabra escrita, y la foto se saca el mismo día. */}
         <div>
-          <label style={lbl}>SOPORTES GRÁFICOS{fotos.length ? ` · ${fotos.length}` : ""}</label>
+          <label style={lbl}>
+            SOPORTES GRÁFICOS
+            {fotosGuardadas ? ` · ${fotosGuardadas} ya ${fotosGuardadas === 1 ? "guardado" : "guardados"}` : ""}
+            {fotos.length ? ` · ${fotos.length} ${fotosGuardadas ? (fotos.length === 1 ? "nuevo" : "nuevos") : ""}` : ""}
+          </label>
           {fotos.length > 0 && (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
               {fotos.map((x, i) => (
@@ -658,7 +856,8 @@ Si el texto ya está bien escrito, devolvelo igual.`,
                       cantidad: r?.cantidad ?? 1, precio_unitario: r?.precio_unitario ?? "",
                     } : x));
                   }}>
-                  <option value="">¿Qué rubro se reduce?</option>
+                  <option value="">{!l.obra_rubro_id && String(l.descripcion || "").trim()
+                    ? `${String(l.descripcion).slice(0, 60)} (escrita a mano)` : "¿Qué rubro se reduce?"}</option>
                   {/* POR CAPÍTULO. Una obra tiene trescientos rubros y en una
                       lista corrida hay que leerlos todos para encontrar uno:
                       el capítulo es como se busca —"la pintura está en
@@ -931,7 +1130,7 @@ Si el texto ya está bien escrito, devolvelo igual.`,
             vio, bajarlo es una negociación y subirlo es imposible. */}
         {!puedeAprobar && (
           <Button variant="primary" onClick={() => guardar("pedir-visto")} disabled={guardando || !conMonto.length}>
-            Guardar y pedir el visto
+            {editando && laOrden?.visto_pedido_at ? "Guardar y volver a pedir el visto" : "Guardar y pedir el visto"}
           </Button>
         )}
         {puedeAprobar && (
@@ -942,6 +1141,7 @@ Si el texto ya está bien escrito, devolvelo igual.`,
         <Button variant="secondary" onClick={cancelar}>Cancelar</Button>
       </div>
       <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 7, lineHeight: 1.5 }}>
+        {editando && "Lo que no toques queda como estaba. "}
         {!conMonto.length
           ? "Guardar NO la envía a nadie: queda en construcción, en la lista de la obra, y la seguís armando cuando llegue la cotización. El argumento no se pierde."
           : puedeAprobar

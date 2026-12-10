@@ -404,6 +404,14 @@ export async function guardarLinea(id, campos) {
   if (campos.costo_unitario !== undefined) {
     limpio.costo_unitario = campos.costo_unitario === "" || campos.costo_unitario === null ? null : Number(campos.costo_unitario) || 0;
   }
+  // Lo que además cambia al seguirla en la ventana (seguirLaOrden.js): si
+  // suma o resta, a qué rubro del contrato apunta, y su lugar en el cuadro.
+  if (campos.tipo != null) limpio.tipo = campos.tipo === "quita" ? "quita" : "aumenta";
+  if (campos.obra_rubro_id !== undefined) limpio.obra_rubro_id = Number(campos.obra_rubro_id) || null;
+  if (campos.rubro_codigo !== undefined) limpio.rubro_codigo = String(campos.rubro_codigo || "").trim() || null;
+  if (campos.orden != null) limpio.orden = Number(campos.orden) || 0;
+  if (campos.item != null) limpio.item = String(campos.item).trim() || null;
+  if (campos.clase === "nuevo" || campos.clase === "mas") limpio.clase = campos.clase;
   if (!Object.keys(limpio).length) return {};
   const { error } = await supabase.from("orden_cambio_lineas").update(limpio).eq("id", id);
   if (error && falta(error) && "costo_unitario" in limpio) return { error: SIN_125 };

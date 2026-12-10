@@ -6,8 +6,11 @@ import assert from "node:assert/strict";
 // depende que un PDF se lea como PDF y una foto como foto.
 const fuente = await import("node:fs").then(fs => fs.readFileSync(
   new URL("../src/modules/controlObra/cotizacionesDeCompras.js", import.meta.url), "utf8"));
-const sinBase = fuente.replace(/^import \{ supabase \} from "..\/..\/lib\/supabase";\n/, "const supabase = null;\n");
-const { nombreDelArchivo, tipoDelArchivo } = await import(
+// Desde un módulo «data:» no se resuelven rutas relativas: la de los códigos
+// (ODC6) se le pasa entera.
+const sinBase = fuente.replace(/^import \{ supabase \} from "..\/..\/lib\/supabase";\n/, "const supabase = null;\n")
+  .replace('"../../lib/trazabilidad.js"', JSON.stringify(new URL("../src/lib/trazabilidad.js", import.meta.url).href));
+const { nombreDelArchivo, tipoDelArchivo, renglonesQueSeTraen } = await import(
   "data:text/javascript;base64," + Buffer.from(sinBase).toString("base64"));
 
 test("el archivo se entrega con el nombre que le pusieron al subirlo", () => {
@@ -34,4 +37,41 @@ test("el tipo es el que guardó el almacenamiento, y si no dice nada, el de la e
   assert.equal(tipoDelArchivo("presupuesto.xlsx", ""), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   assert.equal(tipoDelArchivo("raro.zzz", ""), "");
   assert.equal(tipoDelArchivo("foto.png", "image/webp"), "image/webp", "si el almacenamiento lo sabe, manda");
+});
+
+// LO QUE PASA DE UNA ORDEN DE COMPRA A UNA ORDEN DE CAMBIO (10/12/2026).
+// Nombres y números inventados.
+
+test("si nadie decidió por renglón, pasan todos los renglones, sin IVA como en la orden de compra", () => {
+  const r = renglonesQueSeTraen([
+    { descripcion: "Dintel de hormigón", cantidad: 4, unidad: "u", unitario: 25, monto: 100, aprobado: null },
+    { descripcion: "Caja de revisión", cantidad: 2, unidad: "u", unitario: 40, monto: 80, aprobado: null },
+  ]);
+  assert.equal(r.fuera, 0);
+  assert.deepEqual(r.items, [
+    { descripcion: "Dintel de hormigón", cantidad: 4, unidad: "u", monto: 100 },
+    { descripcion: "Caja de revisión", cantidad: 2, unidad: "u", monto: 80 },
+  ]);
+});
+
+test("si quien dio el visto aprobó por renglón, pasan solo los aprobados y se cuenta cuántos quedaron afuera", () => {
+  const r = renglonesQueSeTraen([
+    { descripcion: "Dintel de hormigón", cantidad: 4, monto: 100, aprobado: true },
+    { descripcion: "Caja de revisión", cantidad: 2, monto: 80, aprobado: false },
+    { descripcion: "Tapa metálica", cantidad: 1, monto: 30, aprobado: false },
+  ]);
+  assert.deepEqual(r.items.map(x => x.descripcion), ["Dintel de hormigón"]);
+  assert.equal(r.fuera, 2);
+});
+
+test("si no se aprobó ninguno, no pasa nada y se sabe por qué", () => {
+  const r = renglonesQueSeTraen([{ descripcion: "Caja de revisión", cantidad: 2, monto: 80, aprobado: false }]);
+  assert.deepEqual(r.items, []);
+  assert.equal(r.fuera, 1);
+  assert.deepEqual(renglonesQueSeTraen([]), { items: [], fuera: 0 });
+});
+
+test("la lista para la orden de cambio no ofrece las órdenes de compra anuladas y dice su código", () => {
+  assert.match(fuente, /filter\(c => c\.estado !== "anulada"\)/);
+  assert.match(fuente, /codigo: codigoODC\(c\.pedidoId\)/);
 });

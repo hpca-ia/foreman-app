@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { codigoODC } from "../../lib/trazabilidad.js";
 
 // LAS COTIZACIONES QUE YA ESTÁN EN COMPRAS, PARA LEERLAS EN DIFERENCIAS.
 //
@@ -48,7 +49,7 @@ export function tipoDelArchivo(nombre, tipoGuardado = "") {
  */
 export async function cotizacionesDeCompras(obra) {
   if (!obra?.id) return { cotizaciones: [] };
-  let q = supabase.from("compras_solicitudes").select("id,descripcion,proveedor,estado,created_at,obra_id,lead_id");
+  let q = supabase.from("compras_solicitudes").select("id,descripcion,proveedor,estado,created_at,obra_id,lead_id,proforma_id");
   q = obra.lead_id ? q.or(`obra_id.eq.${obra.id},lead_id.eq.${obra.lead_id}`) : q.eq("obra_id", obra.id);
   const { data: pedidos, error } = await q;
   if (error) return { cotizaciones: [], error: error.message };
@@ -64,6 +65,8 @@ export async function cotizacionesDeCompras(obra) {
         id: a.id, storage_path: a.storage_path, nombre: nombreDelArchivo(a),
         pedido: p.descripcion || "", pedidoId: a.solicitud_id, estado: p.estado || "",
         proveedor: a.proveedor || p.proveedor || "", fecha: String(a.created_at || "").slice(0, 10),
+        // La proforma con la que se compra, cuando la orden de compra tiene varias (059).
+        elegida: p.proforma_id != null && Number(p.proforma_id) === Number(a.id),
       };
     }),
   };
@@ -75,4 +78,61 @@ export async function bajarCotizacion(cotizacion) {
   if (error || !data) return { error: `No se pudo traer el archivo del pedido: ${error?.message || "no está"}` };
   const tipo = tipoDelArchivo(cotizacion.nombre, data.type);
   return { file: new File([data], cotizacion.nombre, { type: tipo }) };
+}
+
+// LAS COTIZACIONES DE LAS ÓRDENES DE COMPRA, PARA ARMAR UNA ORDEN DE CAMBIO.
+//
+// Hernán, 10/12/2026: «Poder jalar cotizaciones de las ODC hacia las OC para
+// no estar guardando, bajando y subiendo… desde las aprobadas o cotizadas de
+// ODC las subimos y NOVA las lee, ajustamos cantidad o precio».
+//
+// Es la misma lista que usa Diferencias, con dos datos más: el código de la
+// orden de compra (ODC6) y si NOVA ya leyó sus renglones (migración 208). Lo
+// leído entra a la orden de cambio sin volver a leer el papel; lo que no, NOVA
+// lo lee en ese momento. Las anuladas no se ofrecen: no se compró nada.
+
+/**
+ * Los renglones de una cotización que pasan a la orden de cambio.
+ *
+ * Si quien dio el visto decidió renglón por renglón, pasan los que aprobó: lo
+ * que no se aprobó no se compra, y cobrarlo sería cobrar algo que no se hace.
+ * Si nadie decidió por renglón, pasan todos.
+ *
+ * @returns { items, fuera } — `fuera`: cuántos no se aprobaron y quedaron afuera
+ */
+export function renglonesQueSeTraen(renglones = []) {
+  const todos = (renglones || []).filter(r => r && String(r.descripcion || "").trim());
+  const seDecidio = todos.some(r => r.aprobado === true || r.aprobado === false);
+  const items = (seDecidio ? todos.filter(r => r.aprobado === true) : todos).map(r => ({
+    descripcion: r.descripcion, cantidad: Number(r.cantidad) || 0, unidad: r.unidad || "",
+    monto: Number(r.monto) || 0,
+  }));
+  return { items, fuera: todos.length - (seDecidio ? todos.filter(r => r.aprobado === true).length : todos.length) };
+}
+
+/**
+ * Las cotizaciones de las órdenes de compra de la obra, sin las anuladas, con
+ * su código y cuántos renglones ya leyó NOVA.
+ */
+export async function cotizacionesParaLaOrden(obra) {
+  const r = await cotizacionesDeCompras(obra);
+  if (r.error) return r;
+  const vivas = (r.cotizaciones || []).filter(c => c.estado !== "anulada");
+  if (!vivas.length) return { cotizaciones: [] };
+  const { data, error } = await supabase.from("compras_items")
+    .select("adjunto_id,aprobado").in("adjunto_id", vivas.map(c => c.id));
+  // Sin la 208 se ofrecen igual: NOVA las lee al traerlas.
+  const leidos = new Map();
+  if (!error) for (const x of data || []) leidos.set(x.adjunto_id, (leidos.get(x.adjunto_id) || 0) + 1);
+  return {
+    cotizaciones: vivas.map(c => ({ ...c, codigo: codigoODC(c.pedidoId), leidos: leidos.get(c.id) || 0 })),
+  };
+}
+
+/** Los renglones que NOVA ya leyó de una cotización de Compras, en el orden del papel. */
+export async function renglonesDeLaCotizacion(adjuntoId) {
+  const { data, error } = await supabase.from("compras_items")
+    .select("orden,descripcion,cantidad,unidad,unitario,monto,aprobado").eq("adjunto_id", adjuntoId).order("orden");
+  if (error) return { renglones: [] };
+  return { renglones: data || [] };
 }
