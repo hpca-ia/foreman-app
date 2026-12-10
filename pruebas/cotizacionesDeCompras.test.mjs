@@ -10,7 +10,7 @@ const fuente = await import("node:fs").then(fs => fs.readFileSync(
 // (ODC6) se le pasa entera.
 const sinBase = fuente.replace(/^import \{ supabase \} from "..\/..\/lib\/supabase";\n/, "const supabase = null;\n")
   .replace('"../../lib/trazabilidad.js"', JSON.stringify(new URL("../src/lib/trazabilidad.js", import.meta.url).href));
-const { nombreDelArchivo, tipoDelArchivo, renglonesQueSeTraen } = await import(
+const { nombreDelArchivo, tipoDelArchivo, renglonesQueSeTraen, cotizacionesPorGrupo, coincideLaCotizacion } = await import(
   "data:text/javascript;base64," + Buffer.from(sinBase).toString("base64"));
 
 test("el archivo se entrega con el nombre que le pusieron al subirlo", () => {
@@ -79,4 +79,35 @@ test("la lista para la orden de cambio no ofrece las órdenes de compra anuladas
 test("si el archivo de la cotización no está, se dice en castellano y qué hacer", () => {
   assert.match(fuente, /not found\|no such\|404/);
   assert.match(fuente, /no está guardado en FOREMAN: subilo a mano/);
+});
+
+// Hernán, 10/12/2026: «no veo las que ya están compradas… deberían también estar».
+test("las ya compradas van primero, en su grupo, y nada se pierde aunque su estado sea otro", () => {
+  const lista = [
+    { id: 1, codigo: "ODC41", estado: "pendiente_aprobacion", fecha: "2026-11-30" },
+    { id: 2, codigo: "ODC40", estado: "aprobada", fecha: "2026-11-30" },
+    { id: 3, codigo: "ODC30", estado: "comprada", fecha: "2026-11-18" },
+    { id: 4, codigo: "ODC6", estado: "recibida", fecha: "2026-10-06" },
+    { id: 5, codigo: "ODC33", estado: "recibida", fecha: "2026-11-18" },
+    { id: 6, codigo: "ODC35", estado: "requiere_info", fecha: "2026-11-25" },
+    { id: 7, codigo: "ODC50", estado: "un_estado_nuevo", fecha: "2026-12-01" },
+  ];
+  const g = cotizacionesPorGrupo(lista);
+  assert.deepEqual(g.map(x => x.clave), ["compradas", "aprobadas", "por_aprobar", "otras"]);
+  assert.equal(g[0].titulo, "Ya compradas");
+  assert.deepEqual(g.map(x => x.resumen), ["3 ya compradas", "1 aprobada sin comprar", "2 esperando el visto o devueltas", "1 en otro estado"]);
+  assert.deepEqual(g[0].cotizaciones.map(c => c.codigo), ["ODC30", "ODC33", "ODC6"]);
+  assert.deepEqual(g[2].cotizaciones.map(c => c.codigo), ["ODC41", "ODC35"]);
+  assert.equal(g.reduce((t, x) => t + x.cotizaciones.length, 0), lista.length);
+  assert.deepEqual(cotizacionesPorGrupo([]), []);
+});
+
+test("se busca por código, proveedor o pedido", () => {
+  const c = { codigo: "ODC30", pedidoId: 30, proveedor: "FERRETERÍA DE PRUEBA", pedido: "Drenaje del muro", nombre: "proforma.pdf" };
+  assert.equal(coincideLaCotizacion(c, ""), true);
+  assert.equal(coincideLaCotizacion(c, "odc30"), true);
+  assert.equal(coincideLaCotizacion(c, "30"), true);
+  assert.equal(coincideLaCotizacion(c, "ferretería"), true);
+  assert.equal(coincideLaCotizacion(c, "drenaje"), true);
+  assert.equal(coincideLaCotizacion(c, "pintura"), false);
 });

@@ -12,7 +12,8 @@ import { leerConNova, guardarCotizacion } from "./cotizacionesOrden";
 import { partidasDeCotizacion, totalDeCotizacion, margenDeOrden, conMargen } from "./cuentaOrdenCambio.js";
 import { AFECTA, honorariosDe } from "./honorariosDeOrden.js";
 import { formularioDeLaOrden, partidasDeLaOrden, cambiosDeLaCabecera, planDePartidas, seTocoAlgo } from "./seguirLaOrden.js";
-import { cotizacionesParaLaOrden, bajarCotizacion, renglonesDeLaCotizacion, renglonesQueSeTraen } from "./cotizacionesDeCompras.js";
+import { cotizacionesParaLaOrden, bajarCotizacion, renglonesDeLaCotizacion, renglonesQueSeTraen,
+  cotizacionesPorGrupo, coincideLaCotizacion } from "./cotizacionesDeCompras.js";
 import { codigoDe } from "./nombreOrden";
 
 // Una orden de cambio entera, de una sola vez.
@@ -93,6 +94,7 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
   // Las cotizaciones de las órdenes de compra de la obra, cuando se pidieron.
   const [deCompras, setDeCompras] = useState(null);
   const [avisoCot, setAvisoCot] = useState("");
+  const [buscaCompra, setBuscaCompra] = useState("");
   const [encima, setEncima] = useState(false);
   const [verPresupuesto, setVerPresupuesto] = useState(false);
   // Qué partida está eligiendo un rubro del presupuesto para copiarle el precio.
@@ -230,7 +232,7 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
    */
   async function verLasDeCompras() {
     if (deCompras) { setDeCompras(null); return; }
-    setErrorNova(""); setAvisoCot("");
+    setErrorNova(""); setAvisoCot(""); setBuscaCompra("");
     const r = await cotizacionesParaLaOrden(obra);
     if (r.error) { setErrorNova(r.error); return; }
     setDeCompras(r.cotizaciones || []);
@@ -624,26 +626,51 @@ Si el texto ya está bien escrito, devolvelo igual.`,
             {deCompras ? "ocultar las cotizaciones de las órdenes de compra" : "o traer la cotización de una orden de compra de esta obra"}
           </button>
           {deCompras && (deCompras.length ? (
-            <div style={{ marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm,
-              maxHeight: 220, overflowY: "auto" }}>
-              {deCompras.map(c => (
-                <button key={c.id} onClick={() => traerDeCompras(c)} disabled={!!leyendo}
-                  className="cotizacion-de-odc"
-                  style={{ display: "flex", gap: 8, alignItems: "baseline", width: "100%", textAlign: "left",
-                    background: "#fff", border: "none", borderTop: `1px solid ${colors.neutralSoft}`, padding: "6px 10px",
-                    cursor: leyendo ? "wait" : "pointer", fontFamily: colors.font, fontSize: 11.5 }}>
-                  <strong style={{ color: colors.inkSoft, flexShrink: 0 }}>{c.codigo}</strong>
-                  <span style={{ flex: 1, minWidth: 0, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis",
-                    whiteSpace: "nowrap" }} title={`${c.pedido} · ${c.nombre}`}>
-                    {[c.proveedor, c.pedido].filter(Boolean).join(" · ") || c.nombre}
-                  </span>
-                  <span style={{ color: colors.muted, flexShrink: 0 }}>
-                    {ESTADO_ODC[c.estado] || c.estado}
-                    {c.elegida && deCompras.filter(x => x.pedidoId === c.pedidoId).length > 1 && " · la elegida"}
-                    {" · "}{c.leidos ? `${c.leidos} renglones leídos` : "NOVA la lee al traerla"}
-                  </span>
-                </button>
-              ))}
+            <div style={{ marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm, overflow: "hidden" }}>
+              {/* Cuántas hay de cada clase, arriba: que se vea de entrada que
+                  las ya compradas están, aunque haya que bajar para llegar. */}
+              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "6px 10px",
+                background: colors.bg, borderBottom: `1px solid ${colors.border}`, fontSize: 11, color: colors.muted }}>
+                <span>
+                  {cotizacionesPorGrupo(deCompras).map(g => g.resumen).join(" · ")}
+                </span>
+                {deCompras.length > 6 && (
+                  <input value={buscaCompra} onChange={e => setBuscaCompra(e.target.value)}
+                    placeholder="Buscar: ODC30, proveedor o pedido"
+                    style={{ ...mini, padding: "3px 8px", fontSize: 11.5, width: 220, marginLeft: "auto" }} />
+                )}
+              </div>
+              <div style={{ maxHeight: 340, overflowY: "auto" }}>
+                {cotizacionesPorGrupo(deCompras.filter(c => coincideLaCotizacion(c, buscaCompra))).map(g => (
+                  <div key={g.clave}>
+                    <div style={{ background: colors.bg, padding: "4px 10px", fontSize: 10, fontWeight: 700,
+                      color: colors.inkSoft, letterSpacing: 0.3, position: "sticky", top: 0 }}>
+                      {g.titulo.toUpperCase()} · {g.cotizaciones.length}
+                    </div>
+                    {g.cotizaciones.map(c => (
+                      <button key={c.id} onClick={() => traerDeCompras(c)} disabled={!!leyendo}
+                        className="cotizacion-de-odc" data-grupo={g.clave}
+                        style={{ display: "flex", gap: 8, alignItems: "baseline", width: "100%", textAlign: "left",
+                          background: "#fff", border: "none", borderTop: `1px solid ${colors.neutralSoft}`, padding: "6px 10px",
+                          cursor: leyendo ? "wait" : "pointer", fontFamily: colors.font, fontSize: 11.5 }}>
+                        <strong style={{ color: colors.inkSoft, flexShrink: 0 }}>{c.codigo}</strong>
+                        <span style={{ flex: 1, minWidth: 0, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis",
+                          whiteSpace: "nowrap" }} title={`${c.pedido} · ${c.nombre}`}>
+                          {[c.proveedor, c.pedido].filter(Boolean).join(" · ") || c.nombre}
+                        </span>
+                        <span style={{ color: colors.muted, flexShrink: 0 }}>
+                          {ESTADO_ODC[c.estado] || c.estado}
+                          {c.elegida && deCompras.filter(x => x.pedidoId === c.pedidoId).length > 1 && " · la elegida"}
+                          {" · "}{c.leidos ? `${c.leidos} renglones leídos` : "NOVA la lee al traerla"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ))}
+                {!deCompras.some(c => coincideLaCotizacion(c, buscaCompra)) && (
+                  <div style={{ fontSize: 11, color: colors.muted, padding: "8px 10px" }}>Ninguna coincide con «{buscaCompra}».</div>
+                )}
+              </div>
             </div>
           ) : (
             <div style={{ fontSize: 11, color: colors.muted, marginTop: 4 }}>

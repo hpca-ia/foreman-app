@@ -142,3 +142,43 @@ export async function renglonesDeLaCotizacion(adjuntoId) {
   if (error) return { renglones: [] };
   return { renglones: data || [] };
 }
+
+// LAS YA COMPRADAS, PRIMERO Y A LA VISTA.
+//
+// Hernán, 10/12/2026: «no veo las que ya están compradas… deberían también
+// estar a pesar de que ya se ejecutó la compra». Estaban, pero mezcladas por
+// fecha con las que esperan el visto, y en una lista de treinta se perdían.
+// Una orden de cambio casi siempre cobra algo que ya se compró: van primero,
+// con su título, y después lo aprobado sin comprar y lo que espera el visto.
+const GRUPOS = [
+  ["compradas", "Ya compradas", ["comprada", "recibida"], ["ya comprada", "ya compradas"]],
+  ["aprobadas", "Aprobadas, sin comprar todavía", ["aprobada"], ["aprobada sin comprar", "aprobadas sin comprar"]],
+  ["por_aprobar", "Esperando el visto o devueltas", ["pendiente_aprobacion", "requiere_info", "borrador"],
+    ["esperando el visto o devuelta", "esperando el visto o devueltas"]],
+];
+
+/**
+ * Las cotizaciones en sus grupos, cada grupo de la más nueva a la más vieja.
+ * Un estado que no está en ninguno va al final, para que nada desaparezca.
+ * @returns [{ clave, titulo, resumen, cotizaciones }] — sin los grupos vacíos; `resumen`: «2 ya compradas»
+ */
+export function cotizacionesPorGrupo(cotizaciones = []) {
+  const conocidos = new Set(GRUPOS.flatMap(([, , estados]) => estados));
+  const nuevaPrimero = (a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""));
+  const grupos = GRUPOS.map(([clave, titulo, estados, palabras]) => ({
+    clave, titulo, palabras, cotizaciones: (cotizaciones || []).filter(c => estados.includes(c.estado)).sort(nuevaPrimero),
+  }));
+  grupos.push({ clave: "otras", titulo: "Otras", palabras: ["en otro estado", "en otro estado"],
+    cotizaciones: (cotizaciones || []).filter(c => !conocidos.has(c.estado)).sort(nuevaPrimero) });
+  return grupos.filter(g => g.cotizaciones.length).map(({ palabras, ...g }) => ({
+    ...g, resumen: `${g.cotizaciones.length} ${palabras[g.cotizaciones.length === 1 ? 0 : 1]}`,
+  }));
+}
+
+/** ¿Esta cotización es la que se busca? Por código (ODC30 o 30), proveedor, pedido o nombre del archivo. */
+export function coincideLaCotizacion(c, busca = "") {
+  const t = String(busca || "").trim().toLowerCase();
+  if (!t) return true;
+  return [c.codigo, c.proveedor, c.pedido, c.nombre, String(c.pedidoId ?? "")]
+    .some(x => String(x || "").toLowerCase().includes(t));
+}
