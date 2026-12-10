@@ -25,6 +25,7 @@
 import { lineasHonorarios, totalesPresupuesto } from "./honorarios.js";
 import { estructura } from "./estructura.js";
 import { ivaPorRubro } from "./ivaPorRubro.js";
+import { parteEnEfectivo } from "./efectivoYFactura.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -89,19 +90,40 @@ export const paraValorarOpcionales = (presupuesto = {}) =>
   ({ ...presupuesto, honorarios: lineasHonorarios(presupuesto).filter(h => h.tipo !== "monto") });
 
 /**
+ * LA PARTE EN EFECTIVO DE LOS EXTRAS OPCIONALES (Hernán, 9/12/2026: «también
+ * tienen la condición de pago con IVA y en efectivo, son parte del análisis de
+ * pagos»). La misma cuenta que la del presupuesto (efectivoYFactura.js) —el
+ * porcentaje de cada capítulo, y los rubros con el suyo—, pero sobre los
+ * capítulos opcionales y sus rubros. Siguen sin sumar: lo que va en efectivo
+ * de un extra no entra en el total del presupuesto, sino en lo que costaría
+ * si el cliente lo agrega.
+ *
+ * @returns lo mismo que parteEnEfectivo()
+ */
+export function pagoDeOpcionales(items = [], capitulos = []) {
+  const suyos = (capitulos || []).filter(esOpcional).map(({ opcional, ...c }) => c);
+  return parteEnEfectivo(losOpcionales(items, capitulos), suyos);
+}
+
+/**
  * CUÁNTO SERÍAN LOS OPCIONALES SI EL CLIENTE LOS AGREGA: su subtotal y, con
  * los mismos honorarios e IVA del presupuesto, el total. Un honorario de monto
  * fijo no se repite: ya está cobrado en el presupuesto, y agregar un extra no
- * lo vuelve a cobrar.
+ * lo vuelve a cobrar. Con una parte en efectivo, esa parte no lleva IVA: lo
+ * con factura y lo en efectivo, por separado (`facturado`, `total_factura`,
+ * `efectivo`), como en el presupuesto.
  *
- * @returns { rubros, subtotal, honorarios_monto, iva_pct, iva, total, capitulos: [{ nombre, rubros, subtotal }] }
+ * @returns { rubros, subtotal, honorarios_monto, iva_pct, iva, total, efectivo, facturado, total_factura, pago,
+ *            capitulos: [{ nombre, rubros, subtotal }] }
  */
 export function valorDeOpcionales(items = [], capitulos = [], presupuesto = {}, conIva = true) {
   const suyos = losOpcionales(items, capitulos);
   const subtotal = r2(suyos.reduce((s, i) => s + n(i.total), 0));
-  const t = totalesPresupuesto(subtotal, paraValorarOpcionales(presupuesto), conIva);
+  const pago = pagoDeOpcionales(items, capitulos);
+  const t = totalesPresupuesto(subtotal, paraValorarOpcionales(presupuesto), conIva, pago.efectivo);
   return {
     rubros: suyos.length, subtotal: t.subtotal, honorarios: t.honorarios, honorarios_monto: t.honorarios_monto, iva_pct: t.iva_pct, iva: t.iva, total: t.total,
+    efectivo: t.efectivo, facturado: t.facturado, total_factura: t.total_factura, pago,
     capitulos: (capitulos || []).filter(esOpcional).map(c => {
       const delCap = suyos.filter(i => (i.capitulo || "") === c.nombre);
       return { nombre: c.nombre, rubros: delCap.length, subtotal: r2(delCap.reduce((s, i) => s + n(i.total), 0)) };
@@ -116,21 +138,32 @@ export function valorDeOpcionales(items = [], capitulos = [], presupuesto = {}, 
  *
  * @param opcionales  { capitulos, items }: los capítulos opcionales y sus rubros; null si no salen
  * @param desde       cuántos capítulos tiene el presupuesto antes de estos
+ * CON UNA PARTE EN EFECTIVO (Hernán, 9/12/2026), los extras la llevan como el
+ * presupuesto: cada rubro con su marca o su columna, y su valor partido en lo
+ * con factura y lo en efectivo. Al que cotiza no se le cuenta cómo paga el
+ * cliente: en ese formato salen sin esa marca.
+ *
  * @returns null si no hay nada que escribir; si no
- *          { capitulos, items, caps, tot, iva }: `caps` como los de estructura(),
- *          `tot` como totalesPresupuesto() e `iva` como ivaPorRubro() (o null)
+ *          { capitulos, items, caps, tot, iva, pago }: `caps` como los de estructura(),
+ *          `tot` como totalesPresupuesto(), `iva` como ivaPorRubro() (o null) y
+ *          `pago` como parteEnEfectivo()
  */
 export function opcionalesDelDocumento(opcionales, presupuesto = {}, { conIva = true, ivaEnRubros = false, conPrecio = true, desde = 0 } = {}) {
-  // Un opcional no suma, así que tampoco lleva parte en efectivo: sale sin esa marca.
-  const items = (opcionales?.items || []).map(({ en_efectivo, efectivo_pct, ...i }) => i);
+  const items = (opcionales?.items || []).map(i => {
+    if (conPrecio) return i;
+    const { en_efectivo, efectivo_pct, ...sinMarca } = i;
+    return sinMarca;
+  });
   if (!items.length) return null;
   const capitulos = (opcionales.capitulos || []).map(c => ({ ...c, opcional: true }));
   const caps = estructura({ capitulos, items, desde });
   if (!caps.length) return null;
   const p = paraValorarOpcionales(presupuesto);
+  const pago = conPrecio ? pagoDeOpcionales(items, capitulos) : parteEnEfectivo([], []);
   return {
-    capitulos, items, caps,
-    tot: totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), p, conIva),
-    iva: ivaEnRubros && conIva && conPrecio ? ivaPorRubro(items, p) : null,
+    capitulos, items, caps, pago,
+    tot: totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), p, conIva, pago.efectivo),
+    // Con una parte en efectivo, el IVA de cada rubro es el de lo que le queda con factura.
+    iva: ivaEnRubros && conIva && conPrecio ? ivaPorRubro(items, p, pago.hay ? pago : null) : null,
   };
 }

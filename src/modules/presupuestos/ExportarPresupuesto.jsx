@@ -850,12 +850,14 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
   const tot = totalesDe(items, presupuesto, conIva, capitulos);
   const { base, version } = versionDe(presupuesto.nombre);
   const conPrecio = formato !== "cotizar";
-  // El IVA en cada rubro: las mismas dos columnas que salen en el documento.
-  const iva = ivaEnRubros && conIva && conPrecio ? ivaPorRubro(items, presupuesto, pago.hay ? pago : null) : null;
-  // Con una parte en efectivo y el IVA en cada rubro, una columna más: lo que va en efectivo.
-  const conEf = !!iva?.efectivo;
   // Los extras opcionales, como salen: debajo del total y con su valor aparte.
   const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros, conPrecio, desde: caps.length });
+  // El IVA en cada rubro: las mismas dos columnas que salen en el documento.
+  // Con una parte en efectivo —del presupuesto o de sus extras— y el IVA en
+  // cada rubro, una columna más: lo que va en efectivo.
+  const lleveIva = ivaEnRubros && conIva && conPrecio;
+  const conEf = lleveIva && (pago.hay || !!O?.pago.hay);
+  const iva = lleveIva ? ivaPorRubro(items, presupuesto, conEf ? pago : null) : null;
   const serif = "Georgia, 'Times New Roman', serif";
   const fTitulo = t.fuenteTitulo === "times" ? serif : "Helvetica, Arial, sans-serif";
   const filas = [];
@@ -1031,8 +1033,20 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
               </div>
             ))}
             {O.caps.length > 3 && <div style={{ fontSize: 6.5, color: rgb(t.gris), padding: "2px 0" }}>… y {O.caps.length - 3} capítulos más</div>}
+            {/* Con una parte en efectivo, lo con factura y lo en efectivo, como el presupuesto. */}
+            {conPrecio && O.pago.hay && (
+              <div className="vista-pago-de-opcionales" style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+                <div style={{ fontSize: 7, color: rgb(t.gris), minWidth: 170 }}>
+                  {renglonesDePago(O.tot, { ivaAdentro: !!O.iva }).filter(r => r.k !== "total").map(r => (
+                    <div key={r.k} style={{ display: "flex", gap: 10, padding: "1px 8px" }}>
+                      <span style={{ flex: 1, textAlign: "right" }}>{r.etiqueta}</span><span style={{ color: rgb(t.texto) }}>{money(r.monto)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {conPrecio && (
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: O.pago.hay ? 2 : 4 }}>
                 <div className="vista-total-opcionales" style={{ fontSize: 7.5, fontWeight: 700, padding: "3px 8px", textAlign: "right", color: rgb(t.totalTexto), borderTop: `1px solid ${rgb(t.primario)}` }}>
                   TOTAL DE LOS EXTRAS OPCIONALES $ {money(O.tot.total)}{!conIva && <span style={{ fontWeight: 400, fontStyle: "italic" }}> · sin IVA</span>}
                 </div>

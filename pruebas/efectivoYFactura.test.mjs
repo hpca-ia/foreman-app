@@ -15,7 +15,7 @@ import {
 import { ivaPorRubro } from "../src/modules/presupuestos/ivaPorRubro.js";
 import { estructura } from "../src/modules/presupuestos/estructura.js";
 import { copiaDelRubro } from "../src/modules/presupuestos/duplicarRubro.js";
-import { opcionalesDelDocumento } from "../src/modules/presupuestos/opcionales.js";
+import { opcionalesDelDocumento, pagoDeOpcionales, valorDeOpcionales } from "../src/modules/presupuestos/opcionales.js";
 import { totalesPresupuesto } from "../src/modules/presupuestos/honorarios.js";
 import { fotoParaElCliente, mismaFoto } from "../src/modules/presupuestos/presupuestoParaElCliente.js";
 import { fotoParaMandar } from "../api/_presupuestoCompartido.js";
@@ -244,11 +244,14 @@ test("la pantalla guarda el porcentaje con la lista de capítulos y rehace los t
 
 test("el PDF, el Excel y la vista previa escriben los mismos renglones, también con el IVA en cada rubro", () => {
   const d = fuente("src/modules/presupuestos/documentoPresupuesto.js");
-  assert.equal(d.split("ivaEnRubros && conIva && !cotizar ? ivaPorRubro(items, presupuesto, pago.hay ? pago : null)").length - 1, 2);
+  // La columna del efectivo va si el presupuesto o sus extras tienen esa parte: el PDF y el Excel igual.
+  assert.equal(d.split("const conEf = lleveIva && (pago.hay || !!O?.pago.hay);").length - 1, 2);
+  assert.equal(d.split("const ivaRubros = lleveIva ? ivaPorRubro(items, presupuesto, conEf ? pago : null) : null;").length - 1, 2);
   assert.equal(d.split("renglonesDePago(tot").length - 1, 3);
   assert.equal(d.split("NOTA_REFERENCIAL").length - 1 >= 3, true);
   const v = fuente("src/modules/presupuestos/ExportarPresupuesto.jsx");
-  assert.match(v, /ivaEnRubros && conIva && conPrecio \? ivaPorRubro\(items, presupuesto, pago\.hay \? pago : null\)/);
+  assert.match(v, /const conEf = lleveIva && \(pago\.hay \|\| !!O\?\.pago\.hay\);/);
+  assert.match(v, /const iva = lleveIva \? ivaPorRubro\(items, presupuesto, conEf \? pago : null\) : null;/);
   assert.match(v, /renglonesDePago\(tot, \{ ivaAdentro: !!iva \}\)/);
   // El botón «IVA en cada rubro» ya no se apaga con una parte en efectivo.
   assert.doesNotMatch(v, /noSePuede/);
@@ -319,7 +322,7 @@ test("el cuadro del documento: sin rubros marcados dice el porcentaje y el valor
   assert.equal(comoSePaga({ rubros: 0, pct: 12.5 }), "12,5 %");
 });
 
-test("la marca viaja con el rubro: al documento, a su copia, y no a los opcionales ni al que cotiza", () => {
+test("la marca viaja con el rubro: al documento, a su copia y a los opcionales, y no al que cotiza", () => {
   const caps = [{ nombre: "A", orden: 1 }];
   const items = [{ id: 1, capitulo: "A", descripcion: "Uno", total: 10, cantidad: 1, precio_unitario: 10, orden: 1000, en_efectivo: true },
     { id: 2, capitulo: "A", descripcion: "Dos", total: 20, cantidad: 2, precio_unitario: 10, orden: 2000, en_efectivo: false }];
@@ -328,8 +331,13 @@ test("la marca viaja con el rubro: al documento, a su copia, y no a los opcional
   assert.equal("en_efectivo" in rubros[1], false);
   assert.equal(copiaDelRubro(items[0], { presupuestoId: 9, capitulo: "A", orden: 5 }).en_efectivo, true);
   assert.equal("en_efectivo" in copiaDelRubro(items[1], { presupuestoId: 9, capitulo: "A", orden: 5 }), false);
+  // Los extras opcionales también llevan su parte en efectivo (Hernán, 9/12/2026); al que cotiza no se le cuenta.
   const O = opcionalesDelDocumento({ capitulos: caps, items }, { iva_pct: 15 });
-  assert.equal(O.caps[0].rubros.some(r => r.en_efectivo), false);
+  assert.equal(O.caps[0].rubros.some(r => r.en_efectivo), true);
+  assert.equal(O.pago.efectivo, 10);
+  const paraCotizar = opcionalesDelDocumento({ capitulos: caps, items }, { iva_pct: 15 }, { conPrecio: false });
+  assert.equal(paraCotizar.caps[0].rubros.some(r => r.en_efectivo), false);
+  assert.equal(paraCotizar.pago.hay, false);
   const d = fuente("src/modules/presupuestos/documentoPresupuesto.js");
   assert.equal(d.split('formato === "cotizar" ? sinMarcaDePago(estructura({ capitulos, items }))').length - 1, 2);
   assert.match(d, /const delPago = conMarca \? marcaDelRubro\(r\) : "";/);
@@ -464,7 +472,7 @@ test("el pie con el IVA en cada rubro: el total con factura, el de efectivo y el
   assert.deepEqual(renglonesDePago(totalesPresupuesto(16000, { iva_pct: 15 }), { ivaAdentro: true }), []);
 });
 
-test("el porcentaje viaja con el rubro: al documento, a su copia, a lo que ve el cliente, y no a los opcionales ni al que cotiza", () => {
+test("el porcentaje viaja con el rubro: al documento, a su copia, a lo que ve el cliente y a los opcionales, y no al que cotiza", () => {
   const caps = [{ nombre: "A", orden: 1 }];
   const items = [{ id: 1, capitulo: "A", descripcion: "Uno", total: 1000, cantidad: 10, precio_unitario: 100, orden: 1000, efectivo_pct: 25 },
     { id: 2, capitulo: "A", descripcion: "Dos", total: 20, cantidad: 2, precio_unitario: 10, orden: 2000, efectivo_pct: null }];
@@ -474,7 +482,9 @@ test("el porcentaje viaja con el rubro: al documento, a su copia, a lo que ve el
   assert.equal(copiaDelRubro(items[0], { presupuestoId: 9, capitulo: "A", orden: 5 }).efectivo_pct, 25);
   assert.equal("efectivo_pct" in copiaDelRubro(items[1], { presupuestoId: 9, capitulo: "A", orden: 5 }), false);
   const O = opcionalesDelDocumento({ capitulos: caps, items }, { iva_pct: 15 });
-  assert.equal(O.caps[0].rubros.some(r => "efectivo_pct" in r), false);
+  assert.equal(O.caps[0].rubros[0].efectivo_pct, 25);
+  assert.equal(O.pago.efectivo, 250);
+  assert.equal(opcionalesDelDocumento({ capitulos: caps, items }, { iva_pct: 15 }, { conPrecio: false }).caps[0].rubros.some(r => "efectivo_pct" in r), false);
   const d = fuente("src/modules/presupuestos/documentoPresupuesto.js");
   assert.match(d, /const sinMarcaDePago = caps => caps\.map\(c => \(\{ \.\.\.c, rubros: c\.rubros\.map\(\(\{ en_efectivo, efectivo_pct, \.\.\.r \}\) => r\) \}\)\);/);
   // En el Excel, el rubro con su porcentaje lleva una fórmula sobre su total.
@@ -490,7 +500,7 @@ test("el porcentaje viaja con el rubro: al documento, a su copia, a lo que ve el
 test("la pantalla: la casilla de cada rubro, los totales de arriba, el resumen y la lista", () => {
   const m = fuente("src/modules/ModuloPresupuestos.jsx");
   assert.match(m, /async function ponerPctEnEfectivo\(item, texto\)/);
-  assert.match(m, /const colEf = pago\.hay && !esOpcional\(cap\);/);
+  assert.match(m, /const colEf = esOpcional\(cap\) \? \(pagoO\.hay \|\| pago\.hay\) : pago\.hay;/);
   assert.match(m, /className="efectivo-del-rubro"[\s\S]{0,2000}onBlur=\{e=>ponerPctEnEfectivo\(item,e\.target\.value\)\}[\s\S]{0,800}className="efectivo-del-rubro-monto"/);
   assert.match(m, /\.\.\.\(colEf\?\[\["En efectivo","right"\]\]:\[\]\)/);
   assert.match(m, /className="totales-de-arriba">Con factura \(con IVA\)/);
@@ -504,4 +514,83 @@ test("la pantalla: la casilla de cada rubro, los totales de arriba, el resumen y
   const sql = fuente("supabase/migrations/215_porcentaje_en_efectivo_del_rubro.sql");
   assert.match(sql, /alter table presupuesto_items add column if not exists efectivo_pct numeric\(5,2\)\n  check \(efectivo_pct is null or \(efectivo_pct >= 0 and efectivo_pct <= 100\)\);/);
   assert.match(sql, /alter table presupuestos add column if not exists efectivo_monto numeric\(14,2\) not null default 0;/);
+});
+
+// ── LOS EXTRAS OPCIONALES TAMBIÉN (Hernán, 9/12/2026: «también tienen la
+//    condición de pago con IVA y en efectivo, son parte del análisis de pagos») ──
+
+const CAPS_O = [
+  { nombre: "ESTRUCTURA", orden: 1, efectivo_pct: 30 },
+  { nombre: "PISCINA", orden: 2, opcional: true, efectivo_pct: 50 },
+  { nombre: "PÉRGOLA", orden: 3, opcional: true },
+];
+const ITEMS_O = [
+  { id: 1, capitulo: "ESTRUCTURA", total: 1000 },
+  { id: 2, capitulo: "PISCINA", total: 800 },
+  { id: 3, capitulo: "PÉRGOLA", total: 1000, efectivo_pct: 40 },
+  { id: 4, capitulo: "PÉRGOLA", total: 200 },
+];
+
+test("los extras llevan su parte en efectivo aparte: la del presupuesto no cambia", () => {
+  const o = pagoDeOpcionales(ITEMS_O, CAPS_O);
+  // Piscina: 50 % de 800. Pérgola: un rubro con su 40 %, el otro sin nada.
+  assert.equal(o.efectivo, 800);
+  assert.deepEqual(o.capitulos.map(c => [c.nombre, c.efectivo, c.factura]), [["PISCINA", 400, 400], ["PÉRGOLA", 400, 800]]);
+  assert.equal(o.de(ITEMS_O[2]), 400);
+  assert.equal(o.de(ITEMS_O[3]), 0);
+  // El presupuesto: solo lo suyo.
+  assert.equal(parteEnEfectivo(ITEMS_O, CAPS_O).efectivo, 300);
+  // Sin capítulos opcionales, nada.
+  assert.equal(pagoDeOpcionales(ITEMS_O, CAPS_O.map(({ opcional, ...c }) => c)).hay, false);
+});
+
+test("lo que costarían los extras, partido: con factura con su IVA, en efectivo sin IVA, y el total si los agrega", () => {
+  const v = valorDeOpcionales(ITEMS_O, CAPS_O, { iva_pct: 15, honorarios: [{ nombre: "Dirección", tipo: "pct", valor: 10 }, { nombre: "Fijo", tipo: "monto", valor: 500 }] });
+  // 2000 de costo directo, 10 % de honorarios (el fijo no se repite), 800 en efectivo.
+  assert.deepEqual([v.subtotal, v.honorarios_monto, v.efectivo, v.facturado, v.iva, v.total_factura, v.total], [2000, 200, 800, 1400, 210, 1610, 2410]);
+  assert.equal(v.total_factura + v.efectivo, v.total);
+  // Sin parte en efectivo, la cuenta de siempre.
+  const sin = valorDeOpcionales(ITEMS_O.map(({ efectivo_pct, ...i }) => i), CAPS_O.map(({ efectivo_pct, ...c }) => c), { iva_pct: 15 });
+  assert.deepEqual([sin.efectivo, sin.iva, sin.total], [0, 300, 2300]);
+  assert.equal(renglonesDePago(sin).length, 0);
+  // Los renglones del cuadro, los mismos del presupuesto.
+  assert.deepEqual(renglonesDePago(v).map(r => r.k), ["factura", "iva", "totalFactura", "efectivo", "total"]);
+});
+
+test("en el documento: los extras con su parte en efectivo, y con el IVA en cada rubro cada uno con el suyo", () => {
+  const opc = { capitulos: CAPS_O.filter(c => c.opcional), items: ITEMS_O.filter(i => i.capitulo !== "ESTRUCTURA") };
+  const O = opcionalesDelDocumento(opc, { iva_pct: 15 }, { ivaEnRubros: true });
+  assert.equal(O.pago.efectivo, 800);
+  assert.deepEqual([O.tot.efectivo, O.tot.iva, O.tot.total], [800, 180, 2180]);
+  // El IVA de cada rubro, sobre lo que le queda con factura.
+  assert.deepEqual(O.iva.de(opc.items[1]), { iva: 90, conIva: 1090, efectivo: 400 });
+  assert.equal(O.iva.total, O.tot.total);
+  // Sin IVA en cada rubro, no hay cuenta por rubro; al que cotiza, ni efectivo.
+  assert.equal(opcionalesDelDocumento(opc, { iva_pct: 15 }).iva, null);
+  assert.equal(opcionalesDelDocumento(opc, { iva_pct: 15 }, { conPrecio: false }).tot.efectivo, 0);
+});
+
+test("el PDF y el Excel: el pie de los extras partido y su forma de pago; la columna va si cualquiera de los dos la tiene", () => {
+  const d = fuente("src/modules/presupuestos/documentoPresupuesto.js");
+  const pdf = d.slice(d.indexOf("export async function pdfPresupuesto("), d.indexOf("export async function excelPresupuesto("));
+  const excel = d.slice(d.indexOf("export async function excelPresupuesto("));
+  assert.match(pdf, /renglonesDePago\(VO\.tot, \{ ivaAdentro: VO\.adentro \}\)/);
+  assert.match(pdf, /if \(O\.pago\.hay\) formaDePago\(O\.pago, "FORMA DE PAGO DE LOS EXTRAS OPCIONALES", !pago\.hay\);/);
+  assert.match(excel, /celdaEfO = pieConEfectivo\(baseO, O\.tot, VO\.adentro, "TOTAL DE OPCIONALES"\)/);
+  assert.match(excel, /formaDePago\(O\.pago, celdasDeCapO, celdaEfO, "FORMA DE PAGO DE LOS EXTRAS OPCIONALES", !\(pago\.hay && !cotizar\)\)/);
+  // El honorario de los extras, con su fórmula sobre sus celdas.
+  assert.match(excel, /honorarioEnPct\(h, subO, celdasO\)/);
+});
+
+test("la pantalla: los opcionales con su casilla, su botón, su columna y su cuadro partido", () => {
+  const m = fuente("src/modules/ModuloPresupuestos.jsx");
+  assert.match(m, /const pagoO = pagoDeOpcionales\(items, capitulosActivos\);/);
+  assert.match(m, /const pagoG = esOpcional\(cap\) \? pagoO : pago;/);
+  assert.match(m, /const ef=Math\.round\(\(Number\(pagoG\.de\(item\)\)\|\|0\)\*100\)\/100/);
+  // La casilla del capítulo y el botón del rubro ya no se esconden en los opcionales.
+  assert.doesNotMatch(m, /!esOpcional\(cap\)&&\(puedeEditar&&!bloqueado&&!buscaArmar\?\(/);
+  assert.doesNotMatch(m, /!esOpcional\(cap\)&&\(\s*<button className="rubro-en-efectivo"/);
+  assert.match(m, /\{v\.pago\.hay\?renglonesDePago\(v\)\.filter\(r=>r\.k!=="total"\)/);
+  // El IVA por rubro de los opcionales, sobre lo que les queda con factura.
+  assert.match(m, /ivaPorRubro\(losOpcionales\(items, capitulosActivos\), \{ \.\.\.presupuestoActivo, iva_pct: presupuestoActivo\.iva_pct \?\? 12 \}, pagoO\.hay \? pagoO : null\)/);
 });

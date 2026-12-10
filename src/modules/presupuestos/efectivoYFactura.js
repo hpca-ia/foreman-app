@@ -43,6 +43,12 @@
 // una vez—, y lo que le toca a cada rubro se cuadra a eso. Los centavos que
 // falten o sobren van al rubro más grande, como con el IVA (ivaPorRubro.js).
 //
+// LOS EXTRAS OPCIONALES TAMBIÉN (Hernán, 9/12/2026: «también tienen la
+// condición de pago con IVA y en efectivo, son parte del análisis de pagos»).
+// Sus capítulos y sus rubros llevan su porcentaje igual que los demás, y lo
+// que costarían si el cliente los agrega sale partido en las dos formas de
+// pago. Siguen sin sumar en el total del presupuesto (opcionales.js).
+//
 // Un presupuesto sin parte en efectivo no cambia en nada: todo vale lo mismo
 // que antes y estas funciones no agregan ningún renglón.
 //
@@ -148,7 +154,8 @@ export function parteEnEfectivo(items = [], capitulos = []) {
   const todos = items || [];
   const subtotal = r2(todos.reduce((s, i) => s + n(i.total), 0));
   const lista = capitulos || [];
-  // Un capítulo opcional no suma en el presupuesto: tampoco lleva parte en efectivo.
+  // Un capítulo opcional no suma en el presupuesto: su parte en efectivo no
+  // entra acá. Se cuenta aparte, con la de los demás extras (pagoDeOpcionales).
   const opcionales = new Set(lista.filter(c => c?.opcional).map(c => c.nombre));
   // Los de la lista, en su orden; y después cualquier otro que tengan los rubros.
   const nombres = [...new Set([...lista.map(c => c.nombre), ...todos.map(i => i.capitulo || "")])].filter(x => !opcionales.has(x));
