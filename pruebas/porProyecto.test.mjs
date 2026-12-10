@@ -114,7 +114,9 @@ test("hay un solo selector de proyecto y manda sobre la lista, las fichas y las 
   // La lista y la cuenta de cada ficha salen de lo del proyecto elegido.
   assert.match(p, /const delElegido = visibles\.filter\(s => delProyecto\(s, proyecto\)\);/);
   assert.match(p, /const base = delElegido\.filter\(cuadro\.filtra\);/);
-  assert.match(p, /const n = delElegido\.filter\(c\.filtra\)\.length;/);
+  // Más los pagos de facturas sin orden de ese mismo proyecto (Hernán, 10/12/2026).
+  assert.match(p, /const n = delElegido\.filter\(c\.filtra\)\.length \+ pagosDelElegido\.filter\(p => enLaFicha\(p, c\.id\)\)\.length;/);
+  assert.match(p, /const pagosDelElegido = pagosSinOrden\.filter\(p => delProyecto\(\{ lead_id: p\.leadId \}, proyecto\)\);/);
   // Las proformas ya no tienen su propio selector: el que se cambiaba sin mover la lista.
   assert.doesNotMatch(p, /proyectoProformas/);
   assert.match(p, /<Proformas leadId=\{leadDeProformas\}/);
@@ -122,7 +124,7 @@ test("hay un solo selector de proyecto y manda sobre la lista, las fichas y las 
 
 test("elegir un proyecto no esconde lo que a uno le toca en los otros", () => {
   const p = codigoDe("../src/modules/compras/ModuloCompras.jsx");
-  assert.match(p, /const meTocanEnOtros = proyecto === TODOS \? 0 : visibles\.filter\(esParaMi\)\.length - delElegido\.filter\(esParaMi\)\.length;/);
+  assert.match(p, /const meTocanEnOtros = proyecto === TODOS \? 0 : visibles\.filter\(esParaMi\)\.length - delElegido\.filter\(esParaMi\)\.length\s*\+ pagosSinOrden\.filter\(tocaElPago\)\.length - pagosDelElegido\.filter\(tocaElPago\)\.length;/);
   assert.match(p, /\{meTocanEnOtros > 0 && \(/);
 });
 
@@ -169,6 +171,6 @@ test("cada valor del reparto es el que entiende el selector: tocarlo deja la lis
 
 test("la pantalla reparte lo de la ficha elegida sobre todo lo que la persona ve, no solo sobre el proyecto elegido", () => {
   const lista = codigoDe("../src/modules/compras/ModuloCompras.jsx");
-  assert.match(lista, /const reparto = repartoPorProyecto\(visibles\.filter\(cuadro\.filtra\), opciones\);/);
+  assert.match(lista, /const reparto = repartoPorProyecto\(\[\.\.\.visibles\.filter\(cuadro\.filtra\),\s*\.\.\.pagosSinOrden\.filter\(p => enLaFicha\(p, cuadro\.id\)\)\.map\(p => \(\{ lead_id: p\.leadId \}\)\)\], opciones\);/);
   assert.match(lista, /className="reparto-de-un-proyecto" onClick=\{\(\) => elegirProyecto\(r\.valor\)\}/);
 });

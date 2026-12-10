@@ -6,8 +6,9 @@ import Button from "../../components/ui/Button";
 import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras, decisionesDeLasCompras,
   anticiposDeLasCompras } from "./compras";
 import { anticiposDeLaOrden, paraLaLista } from "./anticipos.js";
-import { autorizadosDeLaFactura, paraLaListaDeOrdenes } from "../controlObra/pagosAutorizados.js";
-import { autorizadosDeLasFacturas } from "../controlObra/pagosAutorizadosEnLaBase.js";
+import { autorizadosDeLaFactura, paraLaListaDeOrdenes, pagoSinOrden, enLaFicha, esElPagoBuscado, plata } from "../controlObra/pagosAutorizados.js";
+import { pagosAutorizadosParaCompras } from "../controlObra/pagosAutorizadosEnLaBase.js";
+import ModalPagoDeFactura from "./ModalPagoDeFactura";
 import { decisionEnPalabras } from "./cuandoSeDecidio.js";
 import { enQueEsta } from "./enQueEsta.js";
 import { montoDelVisto } from "./montoDelVisto.js";
@@ -74,8 +75,10 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const [pagos, setPagos] = useState(null);
   // Los anticipos de después del visto, por orden (migración 212). Sin ella, ninguno.
   const [masAnticipos, setMasAnticipos] = useState({});
-  // Lo autorizado para pagar de la factura de cada orden (migración 216), por factura.
-  const [autorizados, setAutorizados] = useState({});
+  // Los pagos autorizados que siguen abiertos (migración 216): los de la factura
+  // de cada orden, por orden, y los de facturas sin orden, que van como fila propia.
+  const [autorizados, setAutorizados] = useState({ porOrden: {}, sinOrden: [] });
+  const [pagoAbierto, setPagoAbierto] = useState(null);
   // Cuándo se aprobó, se devolvió o se anuló cada una, y quién.
   const [decisiones, setDecisiones] = useState({});
   // La traza de cada orden: su TR, y la caja y la planilla de su factura.
@@ -96,10 +99,13 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const todasLasObras = gestionaCompras || apruebo;
 
   const cargar = useCallback(async () => {
-    const [{ solicitudes: s, sinTablas: falta }, { data: ls }] = await Promise.all([
+    // Los pagos autorizados vienen con los pedidos: el aviso de uno sin orden se abre apenas carga la lista.
+    const [{ solicitudes: s, sinTablas: falta }, { data: ls }, aut] = await Promise.all([
       cargarSolicitudes(),
       supabase.from("leads").select("id,nombre,obra_id,resultado").order("nombre"),
+      pagosAutorizadosParaCompras().catch(() => ({ porOrden: {}, sinOrden: [] })),
     ]);
+    setAutorizados(aut);
     setSolicitudes(s);
     devueltasConCotizacionNueva(s).then(setConNueva, () => {});
     // Las proformas de esos pedidos. Una consulta más, y es la que hace que la
@@ -115,8 +121,6 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     papelesDelControl((s || []).map(x => x.factura_id)).then(setPapeles, () => {});
     pagadoDeLasCompras(s || []).then(setPagos, () => setPagos({}));
     anticiposDeLasCompras(s || []).then(setMasAnticipos, () => {});
-    autorizadosDeLasFacturas((s || []).filter(x => YA_APROBADAS.includes(x.estado)).map(x => x.factura_id))
-      .then(setAutorizados, () => {});
     decisionesDeLasCompras(s || []).then(setDecisiones, () => {});
     trazasDeCompras(s || []).then(setTrazas, () => {});
     trUnidas().then(setUnidas, () => {});
@@ -129,13 +133,17 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // Alguien tocó el aviso en su tablero: se abre ese pedido y no la lista.
   // Por id de solicitud si la 069 ya corrió; si no, por la tarea, que la
   // solicitud guarda desde siempre.
+  // Si la tarea es la de un pago de una factura sin orden, se abre ese pago.
   useEffect(() => {
-    if (!abrir || !solicitudes.length) return;
+    if (!abrir || cargando) return;
     const s = solicitudes.find(x =>
       (abrir.compraId && x.id === abrir.compraId) || (abrir.tareaId && x.tarea_id === abrir.tareaId));
+    const p = !s && !abrir.compraId && abrir.tareaId
+      ? autorizados.sinOrden.map(pagoSinOrden).find(x => x?.tareas.includes(Number(abrir.tareaId))) : null;
     if (s) setAbierta(s);
+    else if (p) setPagoAbierto(p);
     onAbierta?.();
-  }, [abrir, solicitudes, onAbierta]);
+  }, [abrir, cargando, solicitudes, autorizados, onAbierta]);
 
   if (sinTablas) {
     return (
@@ -199,7 +207,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // a compras.
   const SIN_AUTORIZADOS = { esperaVisto: "", porPagar: 0 };
   const autorizadoEnLista = s => {
-    const suyos = YA_APROBADAS.includes(s.estado) && s.factura_id != null ? autorizados[s.factura_id] : null;
+    const suyos = YA_APROBADAS.includes(s.estado) ? autorizados.porOrden[s.id] : null;
     return suyos ? paraLaListaDeOrdenes(autorizadosDeLaFactura(suyos)) : SIN_AUTORIZADOS;
   };
   const estaEn = s => (pagos ? enQueEsta({
@@ -238,6 +246,14 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     return espera ? { ...s, espera_visto: espera } : s;
   });
 
+  // LOS PAGOS DE FACTURAS SIN ORDEN DE COMPRA (Hernán, 10/12/2026: «fila en
+  // Órdenes de compra»): la factura se cargó directo al control y no tiene una
+  // orden donde decirlo. Van como fila propia, en «Por aprobar» o «Aprobadas».
+  // Los ve quien ve las órdenes de esa obra.
+  const pagosSinOrden = autorizados.sinOrden.map(pagoSinOrden).filter(Boolean)
+    .filter(p => todasLasObras || esDirector || (p.leadId != null && asignados.has(p.leadId)));
+  const tocaElPago = p => (p.esperaVisto ? apruebo : comproYo);
+
   // El proyecto elegido. Se cuenta sobre lo que esta persona ve, y las fichas
   // de abajo cuentan lo de ese proyecto: si no, «Aprobadas 6» con la lista
   // vacía. Si el elegido dejó de estar entre las opciones, es como no elegir.
@@ -245,6 +261,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const proyecto = proyectoPuesto === TODOS || opciones.some(o => o.valor === proyectoPuesto) ? proyectoPuesto : TODOS;
   const nombreDelElegido = nombreDeLoElegido(proyecto, opciones);
   const delElegido = visibles.filter(s => delProyecto(s, proyecto));
+  const pagosDelElegido = pagosSinOrden.filter(p => delProyecto({ lead_id: p.leadId }, proyecto));
   const elegirProyecto = valor => setProyectoPuesto(valor);
   // Las proformas siguen siendo de los proyectos en los que uno está, como antes.
   const leadDeProformas = misProyectos.some(p => String(p.id) === proyecto) ? Number(proyecto) : null;
@@ -258,7 +275,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const base = delElegido.filter(cuadro.filtra);
   // De qué proyecto son los de esta ficha: se cuenta sobre todos los que la
   // persona ve, no solo sobre el elegido, para poder saltar de uno a otro.
-  const reparto = repartoPorProyecto(visibles.filter(cuadro.filtra), opciones);
+  const reparto = repartoPorProyecto([...visibles.filter(cuadro.filtra),
+    ...pagosSinOrden.filter(p => enLaFicha(p, cuadro.id)).map(p => ({ lead_id: p.leadId }))], opciones);
   // POR SU NÚMERO (Hernán, 26/11/2026: «las compras deberían tener un número
   // de ID para identificarlas»): escribir «37» o «N° 37» trae esa compra
   // primero, y después lo que el buscador encuentre como siempre.
@@ -280,11 +298,14 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const porNumero = elNumero == null ? [] : base.filter(s => Number(s.id) === elNumero);
   const listas = porNumero.length ? [...porNumero, ...porTexto.filter(s => Number(s.id) !== elNumero)] : porTexto;
   const sumaListas = listas.reduce((t, s) => t + montoDe(s), 0);
+  const enRango = v => (!busca?.min || v >= Number(busca.min)) && (!busca?.max || v <= Number(busca.max));
+  const pagosDeLaFicha = pagosDelElegido.filter(p => enLaFicha(p, cuadro.id) && esElPagoBuscado(p, busca?.texto || "", codigos) && enRango(p.monto));
 
   const esParaMi = s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0
     || !!s.espera_visto || !!anticiposEnLista(s).porPagar || !!autorizadoEnLista(s).porPagar) && meToca(s);
   // Lo que le toca y quedó fuera del proyecto elegido: se avisa, para que mirar una obra no esconda lo de las otras.
-  const meTocanEnOtros = proyecto === TODOS ? 0 : visibles.filter(esParaMi).length - delElegido.filter(esParaMi).length;
+  const meTocanEnOtros = proyecto === TODOS ? 0 : visibles.filter(esParaMi).length - delElegido.filter(esParaMi).length
+    + pagosSinOrden.filter(tocaElPago).length - pagosDelElegido.filter(tocaElPago).length;
   const filtrando = !!(busca?.texto || "").trim() || !!busca?.min || !!busca?.max;
 
   const fila = { display: "grid", gridTemplateColumns: "minmax(160px,2fr) minmax(110px,1fr) 170px 90px", gap: 10, alignItems: "center", padding: "10px 12px", borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer" };
@@ -341,7 +362,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
         {CUADROS.map(c => {
           const id = c.id, label = c.label;
-          const n = delElegido.filter(c.filtra).length;
+          const n = delElegido.filter(c.filtra).length + pagosDelElegido.filter(p => enLaFicha(p, c.id)).length;
           const activo = filtro === id;
           return (
             <button key={id} onClick={() => setFiltro(id)}
@@ -404,7 +425,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
 
       {cargando ? (
         <div style={{ textAlign: "center", color: colors.muted, padding: "40px 0", fontSize: 13 }}>Cargando…</div>
-      ) : !listas.length ? (
+      ) : !listas.length && !pagosDeLaFicha.length ? (
         <div style={{ textAlign: "center", color: colors.muted, padding: "50px 20px", fontSize: 13, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
           <ShoppingCart size={30} />
           <span className="lista-vacia">{listaVacia({ cuadro, nombre: nombreDelElegido, delProyectoHay: delElegido.length, filtrando })}</span>
@@ -416,6 +437,49 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
           )}
         </div>
       ) : (
+        <>
+        {pagosDeLaFicha.length > 0 && (
+          <div className="pagos-sin-orden" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden", marginBottom: listas.length ? 12 : 0 }}>
+            <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.4, color: colors.muted, padding: "8px 12px 6px" }}>
+              PAGOS DE FACTURAS SIN ORDEN DE COMPRA
+            </div>
+            {pagosDeLaFicha.map(p => (
+              <div key={p.clave} className="pago-sin-orden" style={fila} onClick={() => setPagoAbierto(p)}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.proveedor}</div>
+                  <div style={{ fontSize: 11, color: colors.muted }}>
+                    {p.factura.numero_factura ? `factura ${p.factura.numero_factura}` : "factura sin número"}
+                  </div>
+                </div>
+                <div style={{ fontSize: 12, color: colors.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {p.obra?.nombre || (p.leadId != null ? nombreProyecto(p.leadId) : "—")}
+                  <div style={{ fontSize: 10.5, lineHeight: 1.4 }}>
+                    <span style={{ color: colors.success }}>en el control de obra</span>
+                  </div>
+                  {Number(p.factura.tr) > 0 && <div style={{ fontSize: 10.5, fontWeight: 700, color: colors.inkSoft }}>TR{Number(p.factura.tr)}</div>}
+                </div>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: colors.ink }}>
+                  {p.esperaVisto ? (
+                    <>
+                      <span style={{ color: ESTADOS.pendiente_aprobacion.color }}>Espera el visto</span>
+                      <div style={{ color: colors.ink, fontWeight: 600, fontSize: 10.5 }}>{p.esperaVisto}</div>
+                    </>
+                  ) : (
+                    <>
+                      <span className="en-que-esta">Por pagar los {plata(p.porPagar)} autorizados</span>
+                      <div style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>sin orden de compra · le toca a compras</div>
+                    </>
+                  )}
+                </div>
+                <div style={{ textAlign: "right", fontSize: 12, whiteSpace: "nowrap", color: colors.inkSoft }}>
+                  {plata(p.monto)}
+                  {tocaElPago(p) && <AlertTriangle size={12} color={colors.warning} style={{ marginLeft: 6, verticalAlign: "middle" }} />}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {listas.length > 0 && (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
           {listas.map(s => {
             const e = ESTADOS[s.estado] || ESTADOS.borrador;
@@ -543,6 +607,13 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
             );
           })}
         </div>
+        )}
+        </>
+      )}
+
+      {pagoAbierto && (
+        <ModalPagoDeFactura pago={pagoAbierto} currentUser={currentUser} puede={puede} users={users}
+          onCerrar={() => setPagoAbierto(null)} onCambio={() => { cargar(); }} />
       )}
 
       {(abierta || nueva) && (

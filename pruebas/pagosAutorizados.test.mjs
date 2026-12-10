@@ -11,7 +11,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { POR_APROBAR, APROBADO, NO_APROBADO, autorizadosDeLaFactura, autorizacionNueva, enQueAnda, tituloDeLaTarea,
-  notaAlPedir, notaAlResolver, tareasCumplidas, porFactura, nombreDeLaFactura, paraLaListaDeOrdenes } from "../src/modules/controlObra/pagosAutorizados.js";
+  notaAlPedir, notaAlResolver, tareasCumplidas, porFactura, nombreDeLaFactura, paraLaListaDeOrdenes,
+  pagoSinOrden, enLaFicha, esElPagoBuscado, esAvisoDePago } from "../src/modules/controlObra/pagosAutorizados.js";
 import { enQueEsta } from "../src/modules/compras/enQueEsta.js";
 
 const codigoDe = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
@@ -149,10 +150,76 @@ test("si la factura vino de una orden, el aviso va a esa orden: abre la orden y 
   const f = { razon_social: "Aceros del Valle", numero_factura: "001-002-000345", tr: 52 };
   assert.equal(liso(tituloDeLaTarea("Pagar", { monto: 400 }, f, { id: 62 })), "Pagar $400,00 a Aceros del Valle · factura 001-002-000345 · TR52 · ODC62");
   const base = codigoDe("../src/modules/controlObra/pagosAutorizadosEnLaBase.js");
-  assert.match(base, /type: "Compra", compra_id: odc\.id, compra_estado: paso/);
+  assert.match(base, /type: "Compra", compra_id: odc\?\.id \?\? null, compra_estado: paso/);
   assert.match(base, /if \(odc\) await anotar\(odc\.id/);
   const lista = codigoDe("../src/modules/compras/ModuloCompras.jsx");
   assert.match(lista, /autorizadoPorPagar: autorizadoEnLista\(s\)\.porPagar/);
+  assert.match(lista, /autorizados\.porOrden\[s\.id\]/);
   assert.match(lista, /\[anticiposEnLista\(s\)\.esperaVisto, autorizadoEnLista\(s\)\.esperaVisto\]/);
   assert.match(lista, /anticiposEnLista\(s\)\.porPagar \|\| autorizadoEnLista\(s\)\.porPagar\)\) return comproYo/);
+});
+
+// Hernán, 10/12/2026: eligió «fila en Órdenes de compra» para las facturas sin orden.
+test("factura sin orden: su pago es una fila de la lista de órdenes, en «Por aprobar» o en «Aprobadas»", () => {
+  const factura = { id: 7, obra_id: 3, tr: 50, razon_social: "Ferretería del Barrio", numero_factura: "001-001-000123", total: 1000 };
+  const obra = { id: 3, nombre: "Casa de prueba", lead_id: 9 };
+  const espera = { id: 3, factura_id: 7, monto: 250, estado: POR_APROBAR, tarea_id: 41, created_at: "2026-12-09T10:00:00Z" };
+
+  // Autorizado y sin pagar: en «Aprobadas», le toca a compras.
+  const p = pagoSinOrden({ factura, obra, filas: [{ ...autorizado, tarea_id: 40 }], pagos: [] });
+  assert.equal(p.clave, "pago-7");
+  assert.equal(p.leadId, 9);
+  assert.equal(p.proveedor, "Ferretería del Barrio");
+  assert.equal(liso(p.porPagar), "400");
+  assert.equal(p.monto, 400);
+  assert.deepEqual(p.tareas, [40]);
+  assert.equal(enLaFicha(p, "aprobadas"), true);
+  assert.equal(enLaFicha(p, "por_aprobar"), false);
+  assert.equal(enLaFicha(p, "todas"), true);
+  assert.equal(enLaFicha(p, "devueltas"), false);
+
+  // Esperando el visto: en «Por aprobar», con lo que espera.
+  const q = pagoSinOrden({ factura, obra, filas: [espera], pagos: [] });
+  assert.equal(liso(q.esperaVisto), "pago de la factura · $250,00");
+  assert.equal(q.monto, 250);
+  assert.equal(enLaFicha(q, "por_aprobar"), true);
+  assert.equal(enLaFicha(q, "aprobadas"), false);
+
+  // Pagado entero, anulada o sin factura: no hay fila.
+  assert.equal(pagoSinOrden({ factura, obra, filas: [autorizado], pagos: [{ monto: 400, created_at: "2026-12-10T12:00:00Z" }] }), null);
+  assert.equal(pagoSinOrden({ factura: { ...factura, anulada_at: "2026-12-10" }, obra, filas: [autorizado], pagos: [] }), null);
+  assert.equal(pagoSinOrden({ factura: null, filas: [autorizado] }), null);
+
+  // El buscador: por la TR, por el proveedor sin tildes, por la obra; otro código no.
+  assert.equal(esElPagoBuscado(p, "ferreteria"), true);
+  assert.equal(esElPagoBuscado(p, "casa prueba"), true);
+  assert.equal(esElPagoBuscado(p, "vidrios"), false);
+  assert.equal(esElPagoBuscado(p, "TR50", { tr: 50, resto: "" }), true);
+  assert.equal(esElPagoBuscado(p, "TR51", { tr: 51, resto: "" }), false);
+  assert.equal(esElPagoBuscado(p, "ODC3", { odc: 3, resto: "" }), false);
+});
+
+test("el aviso de un pago que espera a alguien es de compras, y el menú lo cuenta", () => {
+  const aviso = { type: "Compra", status: "en-progreso", title: "Pagar $400,00 a X · factura 1 · TR50", notes: "Gestión de compras · pago de una factura" };
+  assert.equal(esAvisoDePago(aviso), true);
+  assert.equal(esAvisoDePago({ ...aviso, title: "Aprobar el pago de $400,00 a X" }), true);
+  assert.equal(esAvisoDePago({ ...aviso, status: "listo" }), false);
+  // El «no se aprobó» es una tarea de las de siempre, y no espera a nadie.
+  assert.equal(esAvisoDePago({ ...aviso, title: "No se aprobó el pago de $400,00 a X" }), false);
+  assert.equal(esAvisoDePago({ type: "Gestión", status: "en-progreso", title: "Pagar $400,00", notes: "Proveedores · pago de una factura" }), false);
+  // Sin la 069, la nota basta.
+  assert.equal(esAvisoDePago({ ...aviso, type: "Gestión" }), true);
+
+  const app = codigoDe("../src/App.jsx");
+  assert.match(app, /tareas\.filter\(t => esAvisoDePago\(t\) && String\(t\.assignee_id\) === String\(usuario\.id\)/);
+  const lista = codigoDe("../src/modules/compras/ModuloCompras.jsx");
+  assert.match(lista, /autorizados\.sinOrden\.map\(pagoSinOrden\)/);
+  assert.match(lista, /<ModalPagoDeFactura pago=\{pagoAbierto\}/);
+  assert.match(lista, /delElegido\.filter\(c\.filtra\)\.length \+ pagosDelElegido\.filter\(p => enLaFicha\(p, c\.id\)\)\.length/);
+  // Desde la lista no se paga más de lo que falta: no hay un window.confirm nuevo.
+  const ventana = codigoDe("../src/modules/compras/ModalPagoDeFactura.jsx");
+  assert.doesNotMatch(ventana, /window\.confirm/);
+  assert.match(ventana, /disabled=\{ocupado \|\| !\(monto > 0\) \|\| deMas\}/);
+  // Lo que espera el visto no se paga desde la lista.
+  assert.match(ventana, /pagoYo && saldo > 0\.005 && res\?\.porPagar > 0\.005/);
 });

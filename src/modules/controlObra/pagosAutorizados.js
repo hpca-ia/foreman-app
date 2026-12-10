@@ -179,3 +179,74 @@ export function porFactura(filas = []) {
   (filas || []).filter(Boolean).forEach(f => { (res[f.factura_id] = res[f.factura_id] || []).push(f); });
   return res;
 }
+
+// LOS DE FACTURAS SIN ORDEN DE COMPRA (Hernán, 10/12/2026: eligió «fila en
+// Órdenes de compra»). Una factura cargada directo al control no tiene orden
+// donde mostrar su pago; va en la lista de órdenes como una fila propia, en
+// «Por aprobar» mientras espera el visto y en «Aprobadas» mientras falta
+// pagarlo. No se crea ninguna orden.
+
+const sinTildes = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+/**
+ * @param factura  { id, obra_id, tr, razon_social, numero_factura, detalle, total, anulada_at }
+ * @param obra     { id, nombre, lead_id } o null
+ * @returns null si no queda nada por hacer; si no
+ *   { clave, facturaId, leadId, proveedor, factura, obra, res, esperaVisto, porPagar, monto, tareas }
+ */
+export function pagoSinOrden({ factura, obra = null, filas = [], pagos = [] } = {}) {
+  if (!factura || factura.anulada_at) return null;
+  const res = autorizadosDeLaFactura({ filas, pagos });
+  const espera = c2(res.esperan.reduce((t, a) => t + a.monto, 0));
+  if (!res.esperan.length && !(res.porPagar > 0.005)) return null;
+  return {
+    clave: `pago-${factura.id}`, facturaId: Number(factura.id),
+    leadId: Number(obra?.lead_id) > 0 ? Number(obra.lead_id) : null,
+    proveedor: String(factura.razon_social || "").trim() || "Proveedor sin nombre",
+    factura, obra, res,
+    esperaVisto: paraLaListaDeOrdenes(res).esperaVisto,
+    porPagar: res.porPagar > 0.005 ? res.porPagar : 0,
+    // Lo que se muestra: lo que falta pagar, o lo que espera el visto.
+    monto: res.porPagar > 0.005 ? res.porPagar : espera,
+    tareas: filas.map(f => f.tarea_id).filter(x => x != null).map(Number),
+  };
+}
+
+/** En qué ficha de la lista va: lo que espera el visto en «Por aprobar», lo autorizado sin pagar en «Aprobadas». */
+export function enLaFicha(p, ficha) {
+  if (!p) return false;
+  if (ficha === "todas") return true;
+  if (ficha === "por_aprobar") return !!p.esperaVisto;
+  if (ficha === "aprobadas") return !p.esperaVisto && p.porPagar > 0.005;
+  return false;
+}
+
+/**
+ * ¿Lo que se busca es este pago? Con códigos, solo la TR de su factura; el
+ * resto del texto, contra el proveedor, el número de la factura y la obra.
+ *
+ * @param codigos  lo de codigosEnLaBusqueda, o null
+ */
+export function esElPagoBuscado(p, texto = "", codigos = null) {
+  if (!p) return false;
+  let resto = texto;
+  if (codigos) {
+    const { resto: r, ...cods } = codigos;
+    if (Object.keys(cods).some(k => k !== "tr") || Number(cods.tr) !== Number(p.factura?.tr)) return false;
+    resto = r;
+  }
+  const q = sinTildes(resto).trim();
+  if (!q) return true;
+  const donde = sinTildes([p.proveedor, p.factura?.numero_factura, p.factura?.detalle, p.obra?.nombre].filter(Boolean).join(" "));
+  return q.split(/\s+/).every(w => donde.includes(w));
+}
+
+/**
+ * ¿Esta tarea es el aviso de un pago autorizado que todavía espera a alguien
+ * —darle el visto o pagarlo—? Es un aviso de compras: no sale en Tareas, y el
+ * número del menú de Compras lo cuenta.
+ */
+export const esAvisoDePago = t => !!t && t.status !== "listo"
+  && (t.type === "Compra" || /^Gestión de compras/.test(t.notes || ""))
+  && /pago de una factura/.test(t.notes || "")
+  && /^(Pagar|Aprobar el pago de) /.test(t.title || "");
