@@ -69,6 +69,8 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
   const [sinTablas, setSinTablas] = useState(false);
   const [abierta, setAbierta] = useState(null);
   const [nueva, setNueva] = useState(null);       // { titulo, justificacion, solicitado_por }
+  // La orden en borrador que se sigue llenando en la ventana con la que se creó.
+  const [enVentana, setEnVentana] = useState(null);
   const [linea, setLinea] = useState(LINEA_VACIA);
   // Los dos campos que casi nunca se usan, plegados hasta que alguien los pida.
   const [verDetalle, setVerDetalle] = useState(false);
@@ -895,6 +897,28 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
           }} />
       )}
 
+      {/* SEGUIRLA EN LA MISMA VENTANA. Hernán, 10/12/2026: «Una vez abierta y
+          guardada una orden de cambio poder abrir el mismo cuadro de diálogo
+          con el que se inició». La fila sirve para corregir un número; para
+          seguir escribiéndola hace falta tener todo delante, como al crearla. */}
+      {enVentana && (() => {
+        const o = ordenes.find(x => Number(x.id) === Number(enVentana));
+        if (!o) return null;
+        return (
+          <ModalOrdenCambio obra={obra} proyecto={proyecto} rubros={rubros} currentUser={currentUser}
+            puedeAprobar={esDirector}
+            orden={o} lineasGuardadas={lineas[o.id] || []} fotosGuardadas={(fotos[o.id] || []).length}
+            anuladas={ordenes.filter(x => x.anulada
+              && !ordenes.some(y => Number(y.reemplaza_a) === Number(x.id) && Number(y.id) !== Number(o.id)))}
+            onCerrar={() => setEnVentana(null)}
+            onCreada={async (orden, avisoCot, opciones) => {
+              setEnVentana(null); await cargar(); onCambio?.(); setAbierta(orden.id);
+              if (avisoCot) setAviso(avisoCot);
+              if (opciones?.mandar) setMandando({ orden, cuerpo: "", sueltos: "", gente: genteDeLaOrden(orden) });
+            }} />
+        );
+      })()}
+
       {nueva && nueva !== true && (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, margin: "10px 0" }}>
           <div style={{ display: "grid", gap: 8 }}>
@@ -1043,6 +1067,18 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
 
             {esta && (
               <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${colors.neutralSoft}` }}>
+                {editable && !o.anulada && (
+                  <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap", marginBottom: 9 }}>
+                    <Button variant="primary" size="sm" className="seguir-en-la-ventana"
+                      onClick={() => setEnVentana(o.id)} disabled={ocupado}>
+                      <FileText size={12} /> Seguir llenándola en la ventana
+                    </Button>
+                    <span style={{ fontSize: 10.5, color: colors.muted }}>
+                      La misma con la que se creó: argumentos, cotización —subida o traída de una orden de compra—,
+                      partidas y plazo, todo junto.
+                    </span>
+                  </div>
+                )}
                 {o.anulada && (
                   <div style={{ background: "#FEF2F2", color: colors.danger, fontSize: 11.5,
                     padding: "7px 10px", borderRadius: 6, marginBottom: 8, lineHeight: 1.5 }}>

@@ -6,8 +6,11 @@ import assert from "node:assert/strict";
 // depende que un PDF se lea como PDF y una foto como foto.
 const fuente = await import("node:fs").then(fs => fs.readFileSync(
   new URL("../src/modules/controlObra/cotizacionesDeCompras.js", import.meta.url), "utf8"));
-const sinBase = fuente.replace(/^import \{ supabase \} from "..\/..\/lib\/supabase";\n/, "const supabase = null;\n");
-const { nombreDelArchivo, tipoDelArchivo } = await import(
+// Desde un módulo «data:» no se resuelven rutas relativas: la de los códigos
+// (ODC6) se le pasa entera.
+const sinBase = fuente.replace(/^import \{ supabase \} from "..\/..\/lib\/supabase";\n/, "const supabase = null;\n")
+  .replace('"../../lib/trazabilidad.js"', JSON.stringify(new URL("../src/lib/trazabilidad.js", import.meta.url).href));
+const { nombreDelArchivo, tipoDelArchivo, renglonesQueSeTraen, cotizacionesPorGrupo, coincideLaCotizacion } = await import(
   "data:text/javascript;base64," + Buffer.from(sinBase).toString("base64"));
 
 test("el archivo se entrega con el nombre que le pusieron al subirlo", () => {
@@ -34,4 +37,77 @@ test("el tipo es el que guardó el almacenamiento, y si no dice nada, el de la e
   assert.equal(tipoDelArchivo("presupuesto.xlsx", ""), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   assert.equal(tipoDelArchivo("raro.zzz", ""), "");
   assert.equal(tipoDelArchivo("foto.png", "image/webp"), "image/webp", "si el almacenamiento lo sabe, manda");
+});
+
+// LO QUE PASA DE UNA ORDEN DE COMPRA A UNA ORDEN DE CAMBIO (10/12/2026).
+// Nombres y números inventados.
+
+test("si nadie decidió por renglón, pasan todos los renglones, sin IVA como en la orden de compra", () => {
+  const r = renglonesQueSeTraen([
+    { descripcion: "Dintel de hormigón", cantidad: 4, unidad: "u", unitario: 25, monto: 100, aprobado: null },
+    { descripcion: "Caja de revisión", cantidad: 2, unidad: "u", unitario: 40, monto: 80, aprobado: null },
+  ]);
+  assert.equal(r.fuera, 0);
+  assert.deepEqual(r.items, [
+    { descripcion: "Dintel de hormigón", cantidad: 4, unidad: "u", monto: 100 },
+    { descripcion: "Caja de revisión", cantidad: 2, unidad: "u", monto: 80 },
+  ]);
+});
+
+test("si quien dio el visto aprobó por renglón, pasan solo los aprobados y se cuenta cuántos quedaron afuera", () => {
+  const r = renglonesQueSeTraen([
+    { descripcion: "Dintel de hormigón", cantidad: 4, monto: 100, aprobado: true },
+    { descripcion: "Caja de revisión", cantidad: 2, monto: 80, aprobado: false },
+    { descripcion: "Tapa metálica", cantidad: 1, monto: 30, aprobado: false },
+  ]);
+  assert.deepEqual(r.items.map(x => x.descripcion), ["Dintel de hormigón"]);
+  assert.equal(r.fuera, 2);
+});
+
+test("si no se aprobó ninguno, no pasa nada y se sabe por qué", () => {
+  const r = renglonesQueSeTraen([{ descripcion: "Caja de revisión", cantidad: 2, monto: 80, aprobado: false }]);
+  assert.deepEqual(r.items, []);
+  assert.equal(r.fuera, 1);
+  assert.deepEqual(renglonesQueSeTraen([]), { items: [], fuera: 0 });
+});
+
+test("la lista para la orden de cambio no ofrece las órdenes de compra anuladas y dice su código", () => {
+  assert.match(fuente, /filter\(c => c\.estado !== "anulada"\)/);
+  assert.match(fuente, /codigo: codigoODC\(c\.pedidoId\)/);
+});
+
+test("si el archivo de la cotización no está, se dice en castellano y qué hacer", () => {
+  assert.match(fuente, /not found\|no such\|404/);
+  assert.match(fuente, /no está guardado en FOREMAN: subilo a mano/);
+});
+
+// Hernán, 10/12/2026: «no veo las que ya están compradas… deberían también estar».
+test("las ya compradas van primero, en su grupo, y nada se pierde aunque su estado sea otro", () => {
+  const lista = [
+    { id: 1, codigo: "ODC41", estado: "pendiente_aprobacion", fecha: "2026-11-30" },
+    { id: 2, codigo: "ODC40", estado: "aprobada", fecha: "2026-11-30" },
+    { id: 3, codigo: "ODC30", estado: "comprada", fecha: "2026-11-18" },
+    { id: 4, codigo: "ODC6", estado: "recibida", fecha: "2026-10-06" },
+    { id: 5, codigo: "ODC33", estado: "recibida", fecha: "2026-11-18" },
+    { id: 6, codigo: "ODC35", estado: "requiere_info", fecha: "2026-11-25" },
+    { id: 7, codigo: "ODC50", estado: "un_estado_nuevo", fecha: "2026-12-01" },
+  ];
+  const g = cotizacionesPorGrupo(lista);
+  assert.deepEqual(g.map(x => x.clave), ["compradas", "aprobadas", "por_aprobar", "otras"]);
+  assert.equal(g[0].titulo, "Ya compradas");
+  assert.deepEqual(g.map(x => x.resumen), ["3 ya compradas", "1 aprobada sin comprar", "2 esperando el visto o devueltas", "1 en otro estado"]);
+  assert.deepEqual(g[0].cotizaciones.map(c => c.codigo), ["ODC30", "ODC33", "ODC6"]);
+  assert.deepEqual(g[2].cotizaciones.map(c => c.codigo), ["ODC41", "ODC35"]);
+  assert.equal(g.reduce((t, x) => t + x.cotizaciones.length, 0), lista.length);
+  assert.deepEqual(cotizacionesPorGrupo([]), []);
+});
+
+test("se busca por código, proveedor o pedido", () => {
+  const c = { codigo: "ODC30", pedidoId: 30, proveedor: "FERRETERÍA DE PRUEBA", pedido: "Drenaje del muro", nombre: "proforma.pdf" };
+  assert.equal(coincideLaCotizacion(c, ""), true);
+  assert.equal(coincideLaCotizacion(c, "odc30"), true);
+  assert.equal(coincideLaCotizacion(c, "30"), true);
+  assert.equal(coincideLaCotizacion(c, "ferretería"), true);
+  assert.equal(coincideLaCotizacion(c, "drenaje"), true);
+  assert.equal(coincideLaCotizacion(c, "pintura"), false);
 });
