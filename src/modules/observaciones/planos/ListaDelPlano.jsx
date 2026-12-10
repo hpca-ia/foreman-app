@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { X, Plus } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import { ESTADOS_OBS, responsablesDe } from "../observaciones";
 import { COLOR_DEL_ESTADO, ESTADOS_DEL_CAMBIO, etiquetaDeCambio, etiquetaDeRonda } from "./marcas";
@@ -11,6 +11,11 @@ import { COLOR_DEL_ESTADO, ESTADOS_DEL_CAMBIO, etiquetaDeCambio, etiquetaDeRonda
 // pines) y los cambios al plano (el mark-up) de la revisión que se mira, en
 // todas sus hojas, con el mismo número y el mismo color. Tocar una fila lleva
 // el plano a su lugar y la abre.
+//
+// Y acá se anotan las observaciones GENERALES, las que no son de un punto
+// (Hernán, 10/12/2026: «pueden ser referentes a algo general como limpieza,
+// estas se anotan en la parte de texto»): están en la lista con su número, y
+// dicen «general» en vez de la hoja.
 
 const titulo = { fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, margin: "10px 0 5px" };
 const vacio = { fontSize: 12, color: colors.muted, padding: "4px 2px" };
@@ -36,10 +41,11 @@ function Fila({ elegida, insignia, redonda, color, arriba, abajo, deshabilitada,
  * @param revisiones      las versiones del documento, para decir en cuál se incorporó un cambio
  * @param encima          en una pantalla angosta va encima del plano; si no, al costado
  * @param deshabilitada   mientras se dibuja o se llena algo nuevo, no se elige
- * @param onElegir        ({ tipo: "observacion" | "cambio", id, hoja, x, y })
+ * @param onGeneral       anotar una observación general, sin pin; null si acá no se puede marcar
+ * @param onElegir        ({ tipo: "observacion" | "cambio", id, hoja, x, y, general })
  */
 export default function ListaDelPlano({ lista, ronda = null, cerrada = false, hojas = 1, soloPendientes = false, revisiones = [], elegida = null, cambioElegido = null,
-  encima = false, deshabilitada = false, onElegir, onCerrar }) {
+  encima = false, deshabilitada = false, onGeneral = null, onElegir, onCerrar }) {
   const [responsables, setResponsables] = useState({});
   const clave = lista.observaciones.map(o => o.id).join(",");
   useEffect(() => {
@@ -72,10 +78,17 @@ export default function ListaDelPlano({ lista, ronda = null, cerrada = false, ho
         return (
           <Fila key={`o${o.id}`} elegida={elegida === o.id} insignia={o.numero || "·"} redonda color={COLOR_DEL_ESTADO[o.estado] || "#666666"}
             dice={`Observación ${o.numero || ""}: ${o.observacion?.titulo || ""}`} deshabilitada={deshabilitada}
-            arriba={o.observacion?.titulo || "—"} abajo={`${ESTADOS_OBS[o.estado]?.label || o.estado}${quienes ? ` · ${quienes}` : ""}${enLaHoja(o.hoja)}`}
+            arriba={o.observacion?.titulo || "—"} abajo={`${ESTADOS_OBS[o.estado]?.label || o.estado}${quienes ? ` · ${quienes}` : ""}${o.general ? " · general, sin pin" : enLaHoja(o.hoja)}`}
             onClick={() => onElegir?.({ tipo: "observacion", ...o })} />
         );
       })}
+      {onGeneral && (
+        <button className="anotar-general" onClick={onGeneral}
+          style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, width: "100%", background: "#fff", border: `1px dashed ${colors.brand}`, borderRadius: 8,
+            padding: "7px 8px", marginBottom: 5, color: colors.brand, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
+          <Plus size={13} /> Observación general, sin pin
+        </button>
+      )}
 
       <div style={titulo}>MARK-UP · CAMBIOS AL PLANO · {lista.cambios.length}</div>
       {!lista.cambios.length && <div style={vacio}>{nada || "Ningún cambio pedido en esta revisión."}</div>}

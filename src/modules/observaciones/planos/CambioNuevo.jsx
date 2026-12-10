@@ -15,9 +15,10 @@ const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginB
 
 /**
  * @param inicial    { texto, responsable_id, responsable_nombre } de uno que ya está, para corregirlo
+ * @param cancelar   lo que dice el botón de salir: de un cambio nuevo se vuelve al dibujo, que no se pierde
  * @param onGuardar  ({ texto, responsable: { id, name } | null }) → null o el error
  */
-export default function CambioNuevo({ users = [], inicial = null, dice = "Cambio nuevo al plano", boton = "Guardar el cambio", onGuardar, onCancelar }) {
+export default function CambioNuevo({ users = [], inicial = null, dice = "Cambio nuevo al plano", boton = "Guardar el cambio", cancelar = "Cancelar", onGuardar, onCancelar }) {
   const [texto, setTexto] = useState(inicial?.texto || "");
   const [quienId, setQuienId] = useState(inicial?.responsable_id ?? null);
   const [ocupado, setOcupado] = useState(false);
@@ -59,7 +60,7 @@ export default function CambioNuevo({ users = [], inicial = null, dice = "Cambio
       {aviso && <div role="alert" style={{ fontSize: 11.5, color: colors.warning, marginBottom: 8 }}>{aviso}</div>}
       <div style={{ display: "flex", gap: 6 }}>
         <Button variant="primary" size="md" disabled={!texto.trim() || ocupado} onClick={guardar}>{ocupado ? "Guardando…" : boton}</Button>
-        <Button variant="secondary" size="md" disabled={ocupado} onClick={onCancelar}>Cancelar</Button>
+        <Button variant="secondary" size="md" disabled={ocupado} onClick={onCancelar}>{cancelar}</Button>
       </div>
       {!inicial && <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 7 }}>Queda en la lista de este plano, con su número. No va a la lista de Observaciones de obra.</div>}
     </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Check, Eye, RotateCcw, Camera, Move, X, Wrench } from "lucide-react";
+import { Check, Eye, RotateCcw, Camera, Move, MapPin, X, Wrench } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import Badge from "../../../components/ui/Badge";
@@ -17,17 +17,19 @@ import { accionesDe, etiquetaDeRonda } from "./marcas";
 //
 // En una revisión cerrada se ve cómo estaba ese día, y no se toca: se trabaja
 // en la abierta. En el plano, la observación es su pin (migración 513): para
-// mostrar un área, se dibuja sobre su foto.
+// mostrar un área, se dibuja sobre su foto. Una observación general (514) no
+// tiene pin: está en la lista del plano, y se le puede poner uno.
 
 const fecha = f => (f ? new Date(String(f).length <= 10 ? `${f}T12:00:00` : f).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
 
 /**
  * @param cerrada          se mira una revisión cerrada: solo se lee
  * @param estadoEnLaRonda  en una revisión cerrada, el estado que tenía ese día
+ * @param general          no está en un punto del plano: en vez de correr el pin, se le pone
  * @param onVerFoto        abre una foto para mirarla y dibujar encima
  */
 export default function TarjetaDeObservacion({ observacion: obs, numero, quien, entra = false, editable = false, cerrada = false, estadoEnLaRonda = null, ronda = null,
-  puedeMover = false, onMover, onVerFoto, onCambio, onCerrar }) {
+  general = false, puedeMover = false, onMover, onVerFoto, onCambio, onCerrar }) {
   const [fotos, setFotos] = useState([]);
   const [enlaces, setEnlaces] = useState({});
   const [responsables, setResponsables] = useState([]);
@@ -81,7 +83,7 @@ export default function TarjetaDeObservacion({ observacion: obs, numero, quien, 
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, lineHeight: 1.3 }}>{obs.titulo}</div>
           <div style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>
-            Anotada por {obs.created_nombre || "—"} el {fecha(obs.fecha_visto || obs.created_at)}{obs.fecha_limite ? ` · para el ${fecha(obs.fecha_limite)}` : ""}
+            {general ? "General, sin pin · " : ""}Anotada por {obs.created_nombre || "—"} el {fecha(obs.fecha_visto || obs.created_at)}{obs.fecha_limite ? ` · para el ${fecha(obs.fecha_limite)}` : ""}
           </div>
         </div>
         <button aria-label="Cerrar la observación" onClick={onCerrar} style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, padding: 2, display: "flex" }}><X size={16} /></button>
@@ -113,7 +115,7 @@ export default function TarjetaDeObservacion({ observacion: obs, numero, quien, 
             <RotateCcw size={12} /> No quedó bien
           </Button>
         )}
-        {!cerrada && puedeMover && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onMover}><Move size={12} /> Correr el pin</Button>}
+        {!cerrada && puedeMover && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onMover}>{general ? <><MapPin size={12} /> Ponerle un pin</> : <><Move size={12} /> Correr el pin</>}</Button>}
       </div>
       <input ref={fotoRef} aria-label="Foto de cómo quedó" type="file" accept="image/*" capture="environment" style={{ display: "none" }}
         onChange={e => { const f = e.target.files?.[0] || null; e.target.value = ""; if (f) hacer(async () => (await subirFotoObs(obs, f, { momento: "solucion", quien })).error || null); }} />

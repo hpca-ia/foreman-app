@@ -1,8 +1,9 @@
-// LEER Y GUARDAR LAS MARCAS DE LAS OBSERVACIONES Y LOS CAMBIOS AL PLANO (migraciones 512 y 513).
+// LEER Y GUARDAR LAS MARCAS DE LAS OBSERVACIONES Y LOS CAMBIOS AL PLANO (migraciones 512 a 514).
 //
-// En el plano, un pin es de una observación de obra del módulo de ADMIN: la
-// observación se crea, se resuelve y se verifica con sus mismas funciones
-// (observaciones.js). Un dibujo es de un cambio que se le pide al plano
+// En el plano, un pin es de una observación de obra: la observación se crea,
+// se resuelve y se verifica con sus mismas funciones (observaciones.js). Una
+// observación general (514) es lo mismo, sin un punto: está en la lista del
+// plano. Un dibujo es de un cambio que se le pide al plano
 // (`documento_cambios`): pendiente, incorporado en una versión nueva, o
 // descartado con su motivo. Sobre una foto, el dibujo es de su observación.
 // Acá se guarda dónde está y qué se dibujó, y las revisiones de cada documento
@@ -12,15 +13,16 @@ import { enlaceArchivo } from "../../../lib/archivos";
 import { crearObservacion, asignarResponsables, subirFotoObs, borrarObservacion, guardarObservacion } from "../observaciones";
 import { cargarDocumentos, cargarConfiguracion, enlacesDeVistas } from "../../documentos/datos";
 import { enTandas } from "../../documentos/reglas";
-import { ubicacionDe, resumenPorDocumento, hoyLocal, numerosDeObservaciones } from "./marcas";
+import { ubicacionDe, ubicacionGeneral, esGeneral, resumenPorDocumento, hoyLocal, numerosDeObservaciones, LARGO_DEL_TEXTO } from "./marcas";
 
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
-export const SIN_TABLAS = "Faltan las migraciones 512 y 513 del CDE en esta base.";
+export const SIN_TABLAS = "Faltan las migraciones 512 a 514 del CDE en esta base.";
 const dice = e => (falta(e) ? SIN_TABLAS : e?.message || "No se pudo.");
 const OTRA_VERSION = "La revisión abierta de este plano está sobre otra versión. Cerrá y volvé a abrir el plano.";
 
 const COLUMNAS = "id,observacion_id,cambio_id,documento_id,revision_id,ronda_id,foto_id,hoja,x,y,tipo,trazo,color,texto,estado_al_cerrar,borrada_at,viene_de,creado_por,creado_nombre,created_at";
-const conNumeros = m => ({ ...m, x: Number(m.x), y: Number(m.y), hoja: Number(m.hoja) || 1 });
+// Una observación general no tiene lugar: x e y vienen vacíos, y vacíos quedan (Number(null) sería 0, una esquina).
+const conNumeros = m => ({ ...m, x: m.x == null ? null : Number(m.x), y: m.y == null ? null : Number(m.y), hoja: Number(m.hoja) || 1 });
 const quienEs = quien => ({ creado_por: quien?.id ?? null, creado_nombre: quien?.name || null });
 
 const MIL = 1000;
@@ -122,36 +124,44 @@ export async function nuevaRonda(documento, { fecha = null, quien = null, anteri
   const ronda = Array.isArray(data) ? data[0] : data;
   if (ronda && anterior && anterior.revision_id !== ronda.revision_id) {
     const version = (documento.revisiones || []).find(r => r.id === ronda.revision_id);
-    const { data: pasaron } = await supabase.from("observacion_marcas").select("observacion_id,hoja,observacion:obra_observaciones(ubicacion)")
+    const { data: pasaron } = await supabase.from("observacion_marcas").select("observacion_id,hoja,tipo,observacion:obra_observaciones(ubicacion)")
       .eq("ronda_id", ronda.id).not("observacion_id", "is", null);
     const vistas = new Set();
     for (const p of pasaron || []) {
       if (p.observacion_id == null || vistas.has(p.observacion_id) || !version) continue;
       vistas.add(p.observacion_id);
       const conHoja = Number(p.hoja) > 1 || /· hoja \d+/.test(p.observacion?.ubicacion || "");
-      await guardarObservacion(p.observacion_id, { ubicacion: ubicacionDe(documento.codigo, version.revision, p.hoja, conHoja ? 2 : 1) });
+      await guardarObservacion(p.observacion_id, {
+        ubicacion: esGeneral(p) ? ubicacionGeneral(documento.codigo, version.revision) : ubicacionDe(documento.codigo, version.revision, p.hoja, conHoja ? 2 : 1),
+      });
     }
   }
   return { ronda };
 }
 
-/** La fila de una marca: de una observación (`dueno.observacion`) o de un cambio (`dueno.cambio`). */
+/** Lo que se guarda de lo escrito en una marca: solo el texto y el cuadro de texto dicen algo. */
+const textoDe = m => (LARGO_DEL_TEXTO[m.tipo] ? String(m.texto || "").slice(0, LARGO_DEL_TEXTO[m.tipo]) : null);
+/** ¿Es un dibujo? El pin y la observación general no llevan trazo ni color. */
+const esDibujo = m => !!m.tipo && m.tipo !== "pin" && !esGeneral(m);
+
+/** La fila de una marca: de una observación (`dueno.observacion`) o de un cambio (`dueno.cambio`). La general no tiene lugar. */
 const filaDe = (m, base, dueno, quien) => ({
   ...(dueno.cambio ? { cambio_id: dueno.cambio.id } : { observacion_id: dueno.observacion.id }),
   ...(base.foto
     ? { foto_id: base.foto.id, hoja: 1 }
     : { documento_id: base.documento.id, revision_id: base.ronda.revision_id, ronda_id: base.ronda.id, hoja: base.hoja || 1 }),
-  x: m.x, y: m.y, tipo: m.tipo || "pin", trazo: m.tipo && m.tipo !== "pin" ? m.trazo : null,
-  color: m.tipo && m.tipo !== "pin" ? m.color || null : null, texto: m.tipo === "texto" ? String(m.texto || "").slice(0, 500) : null,
+  x: esGeneral(m) ? null : m.x, y: esGeneral(m) ? null : m.y, tipo: m.tipo || "pin", trazo: esDibujo(m) ? m.trazo : null,
+  color: esDibujo(m) ? m.color || null : null, texto: textoDe(m),
   ...quienEs(quien),
 });
 
 /**
- * Una observación nueva marcada en un documento, con su pin. Se crea la
- * observación de obra —con su ubicación escrita sola—, su pin, sus
- * responsables y su foto. Si el pin no se puede guardar, la observación se
- * deshace: sin su lugar en el plano quedaría suelta.
- * @param marcas  [{ tipo: "pin", x, y }]
+ * Una observación nueva en un documento: con su pin, o general, sin un punto
+ * (Hernán, 10/12/2026: «pueden ser referentes a algo general como limpieza»).
+ * Se crea la observación de obra —con su ubicación escrita sola—, su marca,
+ * sus responsables y su foto. Si la marca no se puede guardar, la observación
+ * se deshace: sin su lugar en el plano quedaría suelta.
+ * @param marcas  [{ tipo: "pin", x, y }] o [{ tipo: "general" }]
  * @param gente   [{ id, name }] — los del equipo que la arreglan
  * @returns { observacion, ronda, aviso } o { error }
  */
@@ -162,7 +172,8 @@ export async function marcarObservacion({ lead, documento, revision, hoja = 1, h
   if (r.ronda.revision_id !== revision.id) return { error: OTRA_VERSION };
   const o = await crearObservacion(lead, {
     ...datos, obra_id: datos.obra_id ?? lead.obra_id ?? null,
-    ubicacion: ubicacionDe(documento.codigo, revision.revision, hoja, hojas), origen: datos.origen || "recorrida",
+    ubicacion: marcas.every(esGeneral) ? ubicacionGeneral(documento.codigo, revision.revision) : ubicacionDe(documento.codigo, revision.revision, hoja, hojas),
+    origen: datos.origen || "recorrida",
   }, quien);
   if (o.error) return { error: o.error };
   const obs = o.observacion;
@@ -200,6 +211,29 @@ export async function agregarMarcas({ observacion = null, cambio = null, base, m
   }
   const { error } = await supabase.from("observacion_marcas").insert(marcas.map(m => filaDe(m, donde, cambio ? { cambio } : { observacion }, quien)));
   return error ? dice(error) : null;
+}
+
+/**
+ * Lo que cambió al dibujar sobre algo que ya estaba (edicion.js →
+ * cambiosDelDibujo): las formas nuevas se agregan; las guardadas que se
+ * movieron o cambiaron, se corrigen; las que se borraron quedan marcadas como
+ * borradas. Primero lo nuevo: así un cambio al plano nunca queda sin dibujo.
+ * @param base  { documento, revision, hoja } (con `cambio`) o { foto } (con `observacion`)
+ * @returns null o el error
+ */
+export async function guardarDibujo({ observacion = null, cambio = null, base, nuevas = [], cambiadas = [], borradas = [], quien = null }) {
+  const e = await agregarMarcas({ observacion, cambio, base, marcas: nuevas, quien });
+  if (e) return e;
+  for (const f of cambiadas) {
+    const { error } = await supabase.from("observacion_marcas")
+      .update({ trazo: f.trazo, x: f.x, y: f.y, color: f.color || null, texto: textoDe(f) }).eq("id", f.id);
+    if (error) return dice(error);
+  }
+  for (const f of borradas) {
+    const error = await borrarMarca(f, quien);
+    if (error) return error;
+  }
+  return null;
 }
 
 // ── Los cambios al plano ─────────────────────────────────────────────────────
@@ -264,10 +298,22 @@ export async function borrarMarca(marca, quien = null) {
   return error ? dice(error) : null;
 }
 
-/** Correr un pin: otro punto, u otra hoja. @returns null o el error */
-export async function moverPin(marca, { hoja, x, y }) {
-  const { error } = await supabase.from("observacion_marcas").update({ hoja, x, y }).eq("id", marca.id);
-  return error ? dice(error) : null;
+/**
+ * Correr un pin —a otro punto o a otra hoja—, o ponerle un pin a una
+ * observación general. La ubicación en palabras de la observación se corrige
+ * sola, si sigue siendo la que se escribió sola (lo escrito a mano no se pisa).
+ * @param plano  { codigo, revision, hojas } del documento, para la ubicación en palabras
+ * @returns null o el error
+ */
+export async function moverPin(marca, { hoja, x, y }, plano = null) {
+  const { error } = await supabase.from("observacion_marcas").update({ tipo: "pin", hoja, x, y }).eq("id", marca.id);
+  if (error) return dice(error);
+  if (plano && marca.observacion) {
+    const antes = esGeneral(marca) ? ubicacionGeneral(plano.codigo, plano.revision) : ubicacionDe(plano.codigo, plano.revision, marca.hoja, plano.hojas);
+    const despues = ubicacionDe(plano.codigo, plano.revision, hoja, plano.hojas);
+    if (antes !== despues && (marca.observacion.ubicacion || "") === antes) await guardarObservacion(marca.observacion_id, { ubicacion: despues });
+  }
+  return null;
 }
 
 /** Las fotos de una observación: la del problema y la de cómo quedó. */

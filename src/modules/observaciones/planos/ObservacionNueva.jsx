@@ -9,12 +9,21 @@ import { PRIORIDADES_OBS, TIPOS_RECORRIDA, cargarRecorridas } from "../observaci
 //
 // Lo mismo que se anota en la lista de Observaciones: qué se vio, una foto, qué
 // tan urgente es, quiénes lo arreglan —del equipo, o un contratista por su
-// nombre—, para cuándo y de qué recorrida. Dónde está no se escribe: lo dicen
-// el pin o el dibujo.
+// nombre—, para cuándo y de qué recorrida. Dónde está no se escribe: lo dice
+// el pin.
+//
+// O es GENERAL, sin pin (Hernán, 10/12/2026: «las observaciones escritas no
+// necesariamente son referentes a un pin. Pueden ser referentes a algo general
+// como limpieza»): queda en la lista del plano, con su número. Con el
+// formulario abierto, tocar el plano le pone el pin, y «sin pin» se lo saca.
 
 const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginBottom: 4, display: "block" };
 
-export default function ObservacionNueva({ lead, users = [], dice = "Observación nueva en este punto", onGuardar, onCancelar }) {
+/**
+ * @param general   no está en un punto del plano: se anota sin pin
+ * @param onSinPin  pasa una observación con pin a general
+ */
+export default function ObservacionNueva({ lead, users = [], dice = "Observación nueva en este punto", general = false, onSinPin, onGuardar, onCancelar }) {
   const [titulo, setTitulo] = useState("");
   const [detalle, setDetalle] = useState("");
   const [prioridad, setPrioridad] = useState("media");
@@ -52,8 +61,17 @@ export default function ObservacionNueva({ lead, users = [], dice = "Observació
 
   return (
     <div className="observacion-nueva">
-      <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, marginBottom: 9 }}>{dice}</div>
-      <input aria-label="Qué se observó" value={titulo} autoFocus onChange={e => setTitulo(e.target.value)} placeholder="¿Qué se observó? «Fisura en la losa», «Falta el sello»…"
+      <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", marginBottom: 9 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink }}>{dice}</div>
+        {!general && onSinPin && (
+          <button type="button" onClick={onSinPin} style={{ background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
+            Es general: sin pin
+          </button>
+        )}
+      </div>
+      {general && <div style={{ fontSize: 11.5, color: colors.inkSoft, marginBottom: 8 }}>No está en un punto del plano: queda en su lista. Si es de un lugar, tocalo en el plano y queda con su pin.</div>}
+      <input aria-label="Qué se observó" value={titulo} autoFocus onChange={e => setTitulo(e.target.value)}
+        placeholder={general ? "¿Qué se observó? «Falta limpieza», «No hay señalización»…" : "¿Qué se observó? «Fisura en la losa», «Falta el sello»…"}
         style={{ ...inputStyle, marginBottom: 8 }} />
       <textarea aria-label="Detalle" rows={2} value={detalle} onChange={e => setDetalle(e.target.value)} placeholder="Más detalle (opcional)" style={{ ...inputStyle, resize: "vertical", marginBottom: 8 }} />
 

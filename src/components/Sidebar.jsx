@@ -104,15 +104,19 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
       puede("libro.ver") && item("libro", "Libro de Obra", BookOpen, "Libro"),
       puede("cronograma.ver") && item("cronograma", "Cronograma", GanttChartSquare, "Crono."),
       puede("manoObra.ver") && item("manoObra", "Mano de obra", HardHat, "Personal"),
-      puede("observaciones.ver") && item("observaciones", "Observaciones", ClipboardList, "Observ."),
       puede("actas.ver") && item("actas", "Actas de reunión", FileSignature, "Actas"),
       puede("compras.ver") && item("compras", "Órdenes de compra", ShoppingCart, "O. compra"),
       puede("cajaChica.ver") && item("cajaChica", "Caja Chica", PiggyBank, "Caja"),
     ]],
-    // El CDE: la gestión técnica. Escondido detrás de un permiso por persona
-    // mientras se construye, módulo por módulo.
+    // El CDE: la gestión técnica. Documentos va escondido detrás de un permiso
+    // por persona mientras se construye, módulo por módulo.
+    // Observaciones es del CDE (Hernán, 10/12/2026: «Bajá las observaciones al
+    // módulo CDE de gestión. Es parte de CDE, no de Admin»): la sigue viendo
+    // quien ya la veía, con su permiso de siempre; lo nuevo de adentro —los
+    // planos con sus pines y su mark-up— va detrás del permiso del CDE.
     ["GESTIÓN TÉCNICA", [
       puede("cde.ver") && item("documentos", "Documentos", FolderOpen, "Docs"),
+      puede("observaciones.ver") && item("observaciones", "Observaciones", ClipboardList, "Observ."),
     ]],
   ].map(([titulo, hijos]) => [titulo, hijos.filter(Boolean)]).filter(([, hijos]) => hijos.length);
 

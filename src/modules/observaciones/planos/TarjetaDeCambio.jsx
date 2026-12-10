@@ -12,8 +12,9 @@ import CambioNuevo from "./CambioNuevo";
 // Qué hay que cambiar, quién lo pidió, quién lo cambia y en qué quedó:
 // pendiente, incorporado en una versión nueva del plano, o descartado con su
 // motivo. Se marca incorporado al empezar la revisión sobre la versión nueva;
-// acá se corrige, se le dibuja más o se descarta. En una revisión cerrada se ve
-// como estaba ese día, y no se toca.
+// acá se corrige, se edita su dibujo —se le suma, se mueven o se cambian sus
+// formas, se borran— o se descarta. En una revisión cerrada se ve como estaba
+// ese día, y no se toca.
 
 const fecha = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
 
@@ -94,7 +95,7 @@ export default function TarjetaDeCambio({ cambio, quien, users = [], editable = 
       )}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 5 }}>
-        {puede.dibujar && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onDibujar}><PenLine size={12} /> Dibujar en este</Button>}
+        {puede.dibujar && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onDibujar} title="Sumarle dibujos, o mover, cambiar y borrar los que tiene"><PenLine size={12} /> Editar el dibujo</Button>}
         {puede.corregir && <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => setCorrigiendo(true)}><Pencil size={12} /> Corregir</Button>}
         {puede.descartar && <Button variant="secondary" size="sm" disabled={ocupado} onClick={descartar}><Ban size={12} /> Descartar</Button>}
         {puede.volver && <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => hacer(() => volverAPendiente(cambio))}><RotateCcw size={12} /> Volver a pendiente</Button>}

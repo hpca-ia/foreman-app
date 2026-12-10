@@ -1,4 +1,4 @@
-// Las observaciones sobre planos, PDFs y fotos (CDE, migraciones 512 y 513).
+// Las observaciones sobre planos, PDFs y fotos (CDE, migraciones 512 a 514).
 //
 // Hernán, 9/12/2026: «Planos y documentos son un módulo, en donde solo se ven
 // planos en su versión más actualizada. El otro módulo es Observaciones, en
@@ -14,6 +14,13 @@
 // dibujo es de un cambio al plano (M1, M2…); sobre una foto, el dibujo es de
 // su observación (513).
 //
+// Y al probarlo, el 10/12/2026 (514): «Bajá las observaciones al módulo CDE de
+// gestión»; «las observaciones escritas no necesariamente son referentes a un
+// pin. Pueden ser referentes a algo general como limpieza»; del mark-up,
+// «quiero poder hacer líneas rectas, borrar con borrador y editar sus formas,
+// cuadros de texto aparte del texto normal»; y «esos comentarios tener la
+// capacidad de exportar y enviar por correo o WP».
+//
 // Un número que se corre o un dibujo que aparece donde no estaba manda a
 // arreglar otra cosa: estas reglas no se dejan a ojo.
 import { test } from "node:test";
@@ -26,7 +33,12 @@ import {
   cambiosPendientesEn, cambiosEn, listaDeLaRevision, colorDeLaMarca, etiquetaDeCambio, esDeCambio, accionesDelCambio,
   rondaAbiertaDe, rondaQueSeMira, hayVersionNueva, hoyLocal, fechaCorta, etiquetaDeRonda, resumenPorDocumento,
   ubicacionDe, accionesDe, puedeTocarMarca, altoDeLaCapa, HERRAMIENTAS, COLORES, COLOR_DEL_ESTADO, COLOR_DEL_CAMBIO, ESTADOS_DEL_CAMBIO, PENDIENTES,
+  caminoDeLinea, renglonesDe, cajaDelCuadro, distanciaALaTinta, esGeneral, ubicacionGeneral, DIBUJOS, ELEGIR, GOMA, LARGO_DEL_TEXTO,
 } from "../src/modules/observaciones/planos/marcas.js";
+import {
+  manijasDe, manijaTocada, moverForma, estirarForma, cuadroPorDefecto, cortarLapiz, pasarLaGoma, cambiosDelDibujo, hayCambios, formaDe,
+} from "../src/modules/observaciones/planos/edicion.js";
+import { hojasParaExportar, filasDeObservaciones, filasDeCambios, nombreDelPdf, resumenParaMandar } from "../src/modules/observaciones/planos/exportarPlano.js";
 
 const leer = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
 
@@ -128,7 +140,10 @@ test("tocar un dibujo: adentro de una nube es tocarla; cerca de una flecha, con 
 });
 
 test("las herramientas, los colores y los estados son los que se acordaron", () => {
-  assert.deepEqual(HERRAMIENTAS.map(h => h.id), ["nube", "flecha", "lapiz", "rect", "texto"]);
+  assert.deepEqual(HERRAMIENTAS.map(h => h.id), ["nube", "flecha", "linea", "lapiz", "rect", "texto", "cuadro"]);
+  assert.deepEqual(DIBUJOS, HERRAMIENTAS.map(h => h.id), "lo que se dibuja es lo que acepta la base (514)");
+  assert.ok(!DIBUJOS.includes(ELEGIR) && !DIBUJOS.includes(GOMA), "elegir y el borrador no dibujan: cambian lo dibujado");
+  assert.deepEqual(LARGO_DEL_TEXTO, { texto: 200, cuadro: 2000 }, "lo escrito entra en lo que deja la base (2.000)");
   assert.equal(COLORES.length, 4);
   for (const c of COLORES) assert.match(c.id, /^#[0-9A-F]{6}$/, "lo mismo que acepta la base");
   assert.deepEqual(PENDIENTES, ["abierta", "en_proceso", "resuelta"]);
@@ -413,4 +428,373 @@ test("con el Apple Pencil, el lápiz dibuja y el dedo mueve el plano", () => {
   assert.match(visor, /addEventListener\("touchstart", alTocar, \{ passive: false \}\)/, "sin esto, el lápiz arrastra el plano en vez de dibujar");
   assert.match(visor, /touchType === "stylus"/);
   assert.match(visor, /e\.pointerType === "pen" && dedoDibuja/, "al ver un lápiz, el dedo pasa a mover");
+});
+
+// ══ Lo que pidió al probarlo (10/12/2026, migración 514) ══
+
+// ── La línea recta y el cuadro de texto ──
+
+// Para que las cuentas no dependan de una pantalla: cada letra mide 10.
+const DIEZ_POR_LETRA = t => String(t ?? "").length * 10;
+
+test("la línea recta y el cuadro de texto se guardan con sus dos puntas; la línea se dibuja y el cuadro se escribe", () => {
+  assert.deepEqual(trazoParaGuardar("linea", [{ x: 0.1, y: 0.1 }, { x: 0.2, y: 0.15 }, { x: 0.3, y: 0.2 }]), [[0.1, 0.1], [0.3, 0.2]], "recta: de donde se apoyó a donde se soltó");
+  assert.equal(trazoParaGuardar("linea", [{ x: 0.1, y: 0.1 }, { x: 0.101, y: 0.1 }]), null, "un toque no es una línea");
+  assert.deepEqual(trazoParaGuardar("cuadro", [{ x: 0.5, y: 0.5 }, { x: 0.7, y: 0.6 }]), [[0.5, 0.5], [0.7, 0.6]]);
+  assert.deepEqual(anclaDe("linea", [[0.3, 0.2], [0.1, 0.1]]), { x: 0.3, y: 0.2 }, "el número, donde empieza");
+  assert.deepEqual(anclaDe("cuadro", [[0.7, 0.6], [0.5, 0.5]]), { x: 0.5, y: 0.5 }, "el número, arriba a la izquierda");
+  assert.equal(caminoDeLinea([0, 0], [0.1, 0.05], 1000), "M0,0 L100,50");
+  assert.equal(caminoDe({ tipo: "linea", trazo: [[0, 0], [0.1, 0.05]] }, 1000), "M0,0 L100,50");
+  assert.equal(caminoDeLinea([0.1, 0.1], [0.1, 0.1], 1000), "");
+  assert.equal(caminoDe({ tipo: "cuadro", trazo: [[0.1, 0.1], [0.3, 0.2]], texto: "Ojo" }, 1000), "", "el cuadro de texto se escribe, no es un camino");
+});
+
+test("lo escrito en un cuadro se parte en renglones que entran en su ancho: por palabras, y una palabra larga por letras", () => {
+  assert.deepEqual(renglonesDe("Mover la puerta 30 cm", 100, DIEZ_POR_LETRA), ["Mover la", "puerta 30", "cm"]);
+  assert.deepEqual(renglonesDe("uno\n\ndos", 100, DIEZ_POR_LETRA), ["uno", "", "dos"], "un Enter es un renglón; dos, un renglón en blanco");
+  assert.deepEqual(renglonesDe("abcdefghijklmnopqrstuvwxy", 100, DIEZ_POR_LETRA), ["abcdefghij", "klmnopqrst", "uvwxy"]);
+  assert.deepEqual(renglonesDe("ver abcdefghijklmno", 100, DIEZ_POR_LETRA), ["ver", "abcdefghij", "klmno"]);
+  assert.deepEqual(renglonesDe("abc", 5, DIEZ_POR_LETRA), ["a", "b", "c"], "aunque no entre ni una letra, termina");
+  assert.deepEqual(renglonesDe("", 100, DIEZ_POR_LETRA), [""]);
+  assert.deepEqual(renglonesDe(null, 100, DIEZ_POR_LETRA), [""]);
+  assert.deepEqual(renglonesDe("  muchos   espacios  ", 200, DIEZ_POR_LETRA), ["muchos espacios"]);
+});
+
+test("el cuadro de texto tiene el ancho que se le dio y crece hacia abajo con lo escrito: nunca queda texto escondido", () => {
+  const cuadro = { tipo: "cuadro", trazo: [[0.1, 0.1], [0.3, 0.12]], texto: "Mover la puerta 30 cm" };
+  const c = cajaDelCuadro(cuadro, 1000, DIEZ_POR_LETRA);
+  assert.deepEqual(c.renglones, ["Mover la puerta 30", "cm"], "200 de ancho menos los márgenes: entran 18 letras");
+  assert.deepEqual([c.izq, c.arr, c.ancho, c.alto], [100, 100, 200, 50], "se le dieron 20 de alto; dos renglones piden 50");
+  const alto = cajaDelCuadro({ ...cuadro, trazo: [[0.3, 0.4], [0.1, 0.1]] }, 1000, DIEZ_POR_LETRA);
+  assert.deepEqual([alto.izq, alto.arr, alto.ancho, alto.alto], [100, 100, 200, 300], "si se lo dibujó más alto, queda así; y da igual de qué esquina se empezó");
+  assert.equal(cajaDelCuadro({ tipo: "cuadro", trazo: [[0.1, 0.1], [0.11, 0.3]], texto: "a" }, 1000, DIEZ_POR_LETRA).ancho, 60, "no queda más angosto que 60");
+  assert.equal(cajaDelCuadro({ tipo: "cuadro", trazo: [] }, 1000), null);
+  // Tocarlo: todo el cuadro que se ve, también lo que creció.
+  assert.equal(distanciaA(cuadro, { x: 0.2, y: 0.14 }, 1000, DIEZ_POR_LETRA), 0);
+  assert.equal(distanciaA(cuadro, { x: 0.2, y: 0.16 }, 1000, DIEZ_POR_LETRA), 10);
+  assert.equal(distanciaALaTinta(cuadro, { x: 0.2, y: 0.14 }, 1000, DIEZ_POR_LETRA), 0, "es macizo: el borrador lo borra tocándolo en cualquier parte");
+});
+
+test("tocar un dibujo: primero la tinta; adentro de una nube, la forma más chica", () => {
+  const nube = { id: 1, tipo: "nube", trazo: [[0.1, 0.1], [0.5, 0.5]] };
+  const flecha = { id: 2, tipo: "flecha", trazo: [[0.2, 0.3], [0.4, 0.3]] };
+  const rect = { id: 3, tipo: "rect", trazo: [[0.2, 0.35], [0.3, 0.45]] };
+  assert.equal(distanciaALaTinta(nube, { x: 0.3, y: 0.3 }, 1000), 200, "adentro de una nube no hay tinta: la más cercana es su borde");
+  assert.equal(distanciaALaTinta(nube, { x: 0.1, y: 0.3 }, 1000), 0);
+  assert.equal(distanciaALaTinta(nube, { x: 0.05, y: 0.3 }, 1000), 50);
+  assert.equal(distanciaA(nube, { x: 0.3, y: 0.3 }, 1000), 0, "para abrirla, adentro sigue siendo tocarla");
+  assert.equal(marcaTocada([nube, flecha], { x: 0.3, y: 0.305 }, 1000, 14), flecha, "la flecha dibujada adentro de la nube se puede tocar");
+  assert.equal(marcaTocada([flecha, nube], { x: 0.3, y: 0.305 }, 1000, 14), flecha, "en cualquier orden");
+  assert.equal(marcaTocada([nube, flecha], { x: 0.3, y: 0.45 }, 1000, 14), nube, "lejos de toda tinta, pero adentro de la nube");
+  assert.equal(marcaTocada([nube, flecha, rect], { x: 0.25, y: 0.4 }, 1000, 14), rect, "adentro de dos, la más chica");
+  assert.equal(marcaTocada([nube, flecha, rect], { x: 0.8, y: 0.8 }, 1000, 14), null);
+  assert.equal(marcaTocada([{ id: 9, tipo: "general", observacion_id: 1, x: null, y: null }, { id: 8, tipo: "pin", x: 0.3, y: 0.3 }], { x: 0.3, y: 0.3 }, 1000, 14), null, "un pin y una general no son dibujos");
+});
+
+// ── La observación general, sin pin ──
+
+const LIMPIEZA = { id: 106, estado: "abierta", titulo: "Falta limpieza" };
+const GENERAL = { id: 30, ronda_id: 2, hoja: 1, tipo: "general", x: null, y: null, observacion_id: 106, observacion: LIMPIEZA, created_at: "2026-12-21T10:00:00Z" };
+const CON_GENERAL = [...MARCAS, GENERAL];
+
+test("una observación general no está en ninguna hoja: se cuenta y está en la lista, con su número, sin lugar", () => {
+  const ids = o => marcasQueSeVen(CON_GENERAL, o).map(m => m.id);
+  assert.equal(esGeneral(GENERAL), true);
+  assert.equal(esGeneral(porId(4)), false);
+  assert.deepEqual(ids({ ronda: R2, hoja: 1 }), [4, 5, 22, 23], "en el plano no se dibuja, en ninguna hoja");
+  assert.deepEqual(ids({ ronda: R2, hoja: 2 }), [7, 25]);
+  assert.deepEqual(ids({ ronda: R2 }), [4, 5, 7, 22, 23, 25, 30], "en la lista y en las cuentas, sí");
+  assert.equal(pendientesEn(CON_GENERAL, R2), 4);
+  assert.equal(observacionesEn(CON_GENERAL, R2), 4);
+  const numeros = numerosDeObservaciones(CON_GENERAL);
+  assert.equal(numeros[106], 7, "lleva número como las demás, en el orden en que se anotó");
+  const suya = insigniasDe(marcasQueSeVen(CON_GENERAL, { ronda: R2 })).find(i => i.observacion_id === 106);
+  assert.deepEqual([suya.x, suya.y], [null, null], "sin lugar: no un 0, que sería la esquina de la hoja");
+  const fila = listaDeLaRevision(CON_GENERAL, { ronda: R2, numeros }).observaciones.at(-1);
+  assert.deepEqual([fila.numero, fila.id, fila.estado, fila.general, fila.hoja, fila.x, fila.y], [7, 106, "abierta", true, null, null, null]);
+  assert.equal(listaDeLaRevision(CON_GENERAL, { ronda: R2, numeros }).observaciones[0].general, false);
+  assert.deepEqual(resumenPorDocumento([R2], [GENERAL])[7], { ronda: R2, pendientes: 1, cambios: 0 }, "cuenta en la lista de planos del proyecto");
+  assert.equal(ubicacionGeneral("RBG-ARQ-101", "B"), "Del plano RBG-ARQ-101 rev B · general");
+  // Verificada, deja de estar pendiente como cualquier otra.
+  const lista = [{ ...GENERAL, observacion: { ...LIMPIEZA, estado: "verificada" } }];
+  assert.equal(pendientesEn(lista, R2), 0);
+  assert.equal(observacionesEn(lista, R2), 1);
+});
+
+// ── Editar lo dibujado ──
+
+const RECT = { clave: "r", tipo: "rect", trazo: [[0.1, 0.2], [0.3, 0.4]], color: "#DC2626" };
+const LINEA = { clave: "l", tipo: "linea", trazo: [[0.1, 0.1], [0.3, 0.2]], color: "#2563EB" };
+
+test("una forma se agarra de sus puntas o de sus esquinas; el lápiz y el texto solo se mueven", () => {
+  assert.deepEqual(manijasDe(LINEA, 1000), [{ id: "a", x: 0.1, y: 0.1 }, { id: "b", x: 0.3, y: 0.2 }]);
+  assert.deepEqual(manijasDe({ tipo: "flecha", trazo: [[0.5, 0.5], [0.7, 0.5]] }, 1000).map(m => m.id), ["a", "b"]);
+  assert.deepEqual(manijasDe({ ...RECT, trazo: [[0.3, 0.4], [0.1, 0.2]] }, 1000),
+    [{ id: "no", x: 0.1, y: 0.2 }, { id: "ne", x: 0.3, y: 0.2 }, { id: "se", x: 0.3, y: 0.4 }, { id: "so", x: 0.1, y: 0.4 }], "las mismas esquinas, se haya dibujado desde donde sea");
+  assert.equal(manijasDe({ tipo: "nube", trazo: [[0.1, 0.2], [0.3, 0.4]] }, 1000).length, 4);
+  assert.deepEqual(manijasDe({ tipo: "lapiz", trazo: [[0, 0], [0.1, 0.1]] }, 1000), []);
+  assert.deepEqual(manijasDe({ tipo: "texto", trazo: [[0.5, 0.5]], texto: "Ojo" }, 1000), []);
+  assert.equal(manijaTocada(RECT, { x: 0.305, y: 0.395 }, 1000, 16), "se");
+  assert.equal(manijaTocada(RECT, { x: 0.2, y: 0.3 }, 1000, 16), null, "en el medio no hay manija");
+  assert.equal(manijaTocada(LINEA, { x: 0.1, y: 0.11 }, 1000, 16), "a");
+  // En una foto parada la hoja es más alta: la misma diferencia en «y» está más lejos.
+  assert.equal(manijaTocada(RECT, { x: 0.3, y: 0.41 }, 2000, 16), null);
+});
+
+test("mover una forma: entera, sin deformarse, y sin salirse de la hoja", () => {
+  const m = moverForma(RECT, 0.05, -0.05);
+  assert.deepEqual(m.trazo, [[0.15, 0.15], [0.35, 0.35]]);
+  assert.deepEqual([m.x, m.y], [0.15, 0.15], "su número se mueve con ella");
+  assert.equal(m.color, "#DC2626");
+  assert.deepEqual(moverForma(RECT, 0.9, 0).trazo, [[0.8, 0.2], [1, 0.4]], "se frena en el borde, del mismo tamaño");
+  assert.deepEqual(moverForma(RECT, -0.5, -0.5).trazo, [[0, 0], [0.2, 0.2]]);
+  assert.equal(moverForma(RECT, 0, 0), RECT, "sin moverse, es la misma");
+  assert.deepEqual(moverForma({ tipo: "texto", trazo: [[0.5, 0.5]], texto: "Ojo" }, 0.1, 0.2).trazo, [[0.6, 0.7]]);
+  const lapiz = moverForma({ tipo: "lapiz", trazo: [[0.1, 0.1], [0.2, 0.3], [0.15, 0.4]] }, 0.1, 0.1);
+  assert.deepEqual(lapiz.trazo, [[0.2, 0.2], [0.3, 0.4], [0.25, 0.5]]);
+});
+
+test("estirar una forma: la punta o la esquina va adonde se la lleva, y la opuesta se queda", () => {
+  assert.deepEqual(estirarForma(LINEA, "b", { x: 0.5, y: 0.5 }, 1000).trazo, [[0.1, 0.1], [0.5, 0.5]]);
+  const desdeLaCola = estirarForma(LINEA, "a", { x: 0, y: 0 }, 1000);
+  assert.deepEqual(desdeLaCola.trazo, [[0, 0], [0.3, 0.2]]);
+  assert.deepEqual([desdeLaCola.x, desdeLaCola.y], [0, 0]);
+  assert.deepEqual(estirarForma(RECT, "se", { x: 0.5, y: 0.6 }, 1000).trazo, [[0.1, 0.2], [0.5, 0.6]]);
+  const desdeArriba = estirarForma(RECT, "no", { x: 0.05, y: 0.1 }, 1000);
+  assert.deepEqual(desdeArriba.trazo, [[0.3, 0.4], [0.05, 0.1]]);
+  assert.deepEqual([desdeArriba.x, desdeArriba.y], [0.05, 0.1], "el número sigue arriba a la izquierda");
+  assert.deepEqual(estirarForma(RECT, "se", { x: 0, y: 0 }, 1000).trazo, [[0.1, 0.2], [0, 0]], "se puede dar vuelta");
+  assert.deepEqual(estirarForma(RECT, "se", { x: 1.4, y: -0.2 }, 1000).trazo, [[0.1, 0.2], [1, 0]], "no se sale de la hoja");
+  assert.equal(estirarForma(RECT, "se", { x: 0.101, y: 0.3 }, 1000), RECT, "si quedaría un pelo, no cambia");
+  assert.equal(estirarForma(LINEA, "b", { x: 0.1005, y: 0.1 }, 1000), LINEA);
+  assert.equal(estirarForma({ tipo: "lapiz", trazo: [[0, 0], [0.1, 0.1]] }, "a", { x: 0.5, y: 0.5 }, 1000).trazo.length, 2, "el lápiz no se estira");
+  // El cuadro de texto se agarra de las esquinas que se ven: si creció con lo escrito, desde ahí.
+  const cuadro = { tipo: "cuadro", trazo: [[0.1, 0.1], [0.3, 0.12]], texto: "Mover la puerta 30 cm" };
+  assert.deepEqual(manijasDe(cuadro, 1000, DIEZ_POR_LETRA).find(m => m.id === "se"), { id: "se", x: 0.3, y: 0.15 });
+  assert.deepEqual(estirarForma(cuadro, "no", { x: 0.05, y: 0.05 }, 1000, DIEZ_POR_LETRA).trazo, [[0.3, 0.15], [0.05, 0.05]]);
+});
+
+test("un toque con el cuadro de texto da un cuadro cómodo, adentro de la hoja", () => {
+  assert.deepEqual(cuadroPorDefecto({ x: 0.5, y: 0.5 }, 1000), [[0.5, 0.5], [0.74, 0.56]]);
+  assert.deepEqual(cuadroPorDefecto({ x: 0.95, y: 0.99 }, 1000), [[0.76, 0.94], [1, 1]]);
+  assert.deepEqual(cuadroPorDefecto({ x: 0.5, y: 0.5 }, 2000), [[0.5, 0.5], [0.74, 0.53]], "en una hoja parada mide lo mismo en la pantalla");
+});
+
+test("el borrador le borra al lápiz solo lo que toca, justo en su borde", () => {
+  const raya = [[0, 0.5], [0.1, 0.5], [0.2, 0.5], [0.3, 0.5]];
+  assert.deepEqual(cortarLapiz(raya, { x: 0.15, y: 0.5 }, 1000, 20), [[[0, 0.5], [0.1, 0.5], [0.13, 0.5]], [[0.17, 0.5], [0.2, 0.5], [0.3, 0.5]]]);
+  assert.equal(cortarLapiz(raya, { x: 0.15, y: 0.6 }, 1000, 20), null, "si no lo toca, queda igual");
+  assert.deepEqual(cortarLapiz(raya, { x: 0, y: 0.5 }, 1000, 20), [[[0.02, 0.5], [0.1, 0.5], [0.2, 0.5], [0.3, 0.5]]], "borrar una punta lo acorta");
+  assert.deepEqual(cortarLapiz(raya, { x: 0.1, y: 0.5 }, 1000, 20), [[[0, 0.5], [0.08, 0.5]], [[0.12, 0.5], [0.2, 0.5], [0.3, 0.5]]], "aunque caiga justo sobre un punto");
+  assert.deepEqual(cortarLapiz([[0.1, 0.5], [0.11, 0.5]], { x: 0.105, y: 0.5 }, 1000, 20), [], "uno corto se borra entero");
+  assert.deepEqual(cortarLapiz([[0, 0.5], [0.022, 0.5]], { x: 0, y: 0.5 }, 1000, 20), [], "no deja motas");
+  // En una hoja parada, el borrador sigue siendo redondo: 20 hacia abajo son 20.
+  assert.equal(cortarLapiz(raya, { x: 0.15, y: 0.515 }, 2000, 20), null);
+  assert.equal(cortarLapiz([], { x: 0, y: 0 }, 1000, 20), null);
+});
+
+test("el borrador saca entera la forma que toca; adentro de una nube no hay nada que borrar", () => {
+  const nube = { clave: "n", tipo: "nube", trazo: [[0.1, 0.1], [0.5, 0.5]] };
+  const flecha = { clave: "f", tipo: "flecha", trazo: [[0.2, 0.3], [0.4, 0.3]] };
+  const lapiz = { clave: "p", id: 77, tipo: "lapiz", trazo: [[0.6, 0.8], [0.7, 0.8], [0.8, 0.8]], color: "#111827" };
+  const texto = { clave: "t", tipo: "texto", trazo: [[0.6, 0.2]], texto: "Ojo" };
+  const formas = [nube, flecha, lapiz, texto];
+  assert.equal(pasarLaGoma(formas, { x: 0.3, y: 0.45 }, 1000, 13), formas, "adentro de la nube y lejos de todo: no cambia nada (el mismo arreglo)");
+  assert.deepEqual(pasarLaGoma(formas, { x: 0.3, y: 0.305 }, 1000, 13).map(f => f.clave), ["n", "p", "t"], "la flecha se va; la nube que la rodea, no");
+  assert.deepEqual(pasarLaGoma(formas, { x: 0.1, y: 0.3 }, 1000, 13).map(f => f.clave), ["f", "p", "t"], "por el borde de la nube, se va la nube");
+  assert.deepEqual(pasarLaGoma(formas, { x: 0.61, y: 0.195 }, 1000, 13).map(f => f.clave), ["n", "f", "p"], "el texto, tocándolo");
+  const cortado = pasarLaGoma(formas, { x: 0.7, y: 0.8 }, 1000, 20);
+  assert.deepEqual(cortado.map(f => f.tipo), ["nube", "flecha", "lapiz", "lapiz", "texto"]);
+  const [uno, otro] = cortado.filter(f => f.tipo === "lapiz");
+  assert.deepEqual([uno.clave, uno.id, uno.trazo], ["p", 77, [[0.6, 0.8], [0.68, 0.8]]], "el primer pedazo sigue siendo el dibujo guardado");
+  assert.deepEqual([otro.id, otro.trazo, otro.color], [undefined, [[0.72, 0.8], [0.8, 0.8]], "#111827"], "el otro es un dibujo nuevo, del mismo color");
+  assert.notEqual(otro.clave, "p");
+  assert.deepEqual([otro.x, otro.y], [0.72, 0.8]);
+  assert.deepEqual(pasarLaGoma([lapiz], { x: 0.7, y: 0.8 }, 1000, 150), [], "con un borrador más grande que el trazo, no queda nada");
+  assert.equal(pasarLaGoma(formas, null, 1000, 13), formas);
+});
+
+test("al terminar se guarda solo lo que cambió: lo nuevo, lo que se movió o cambió, y lo que se borró", () => {
+  const guardadas = [
+    { id: 1, tipo: "nube", trazo: [[0.1, 0.1], [0.3, 0.3]], color: "#DC2626", texto: null, x: 0.1, y: 0.1 },
+    { id: 2, tipo: "flecha", trazo: [[0.5, 0.5], [0.7, 0.5]], color: "#DC2626", texto: null, x: 0.5, y: 0.5 },
+    { id: 3, tipo: "texto", trazo: [[0.8, 0.8]], color: null, texto: "Ojo", x: 0.8, y: 0.8 },
+    { id: 4, tipo: "lapiz", trazo: [[0, 0.5], [0.1, 0.5], [0.2, 0.5], [0.3, 0.5]], color: "#111827", texto: null, x: 0, y: 0.5 },
+  ];
+  const antes = guardadas.map(formaDe);
+  assert.deepEqual(antes[0], { clave: "g1", id: 1, tipo: "nube", trazo: [[0.1, 0.1], [0.3, 0.3]], color: "#DC2626", texto: null, x: 0.1, y: 0.1 });
+  assert.deepEqual(cambiosDelDibujo(antes, antes), { nuevas: [], cambiadas: [], borradas: [] });
+  assert.equal(hayCambios(antes, antes), false);
+  assert.equal(hayCambios([], []), false);
+
+  const movida = moverForma(antes[1], 0.1, 0.1);
+  const otroColor = { ...antes[0], color: "#2563EB" };
+  const nueva = { clave: "n1", tipo: "linea", trazo: [[0.1, 0.9], [0.4, 0.9]], color: "#16A34A", x: 0.1, y: 0.9 };
+  const c = cambiosDelDibujo(antes, [otroColor, movida, antes[3], nueva]);
+  assert.deepEqual(c.nuevas, [nueva]);
+  assert.deepEqual(c.cambiadas.map(f => [f.id, f.color, f.trazo[0]]), [[1, "#2563EB", [0.1, 0.1]], [2, "#DC2626", [0.6, 0.6]]]);
+  assert.deepEqual(c.borradas.map(f => f.id), [3], "el texto ya no está: se borró");
+  assert.equal(hayCambios(antes, [otroColor, movida, antes[3], nueva]), true);
+  assert.deepEqual(cambiosDelDibujo(antes, [antes[0], antes[1], { ...antes[2], texto: "Ojo acá" }, antes[3]]).cambiadas.map(f => f.id), [3], "cambiarle lo escrito es cambiarla");
+
+  // El borrador partió el lápiz guardado: su primer pedazo es el mismo dibujo, corregido; el otro, uno nuevo.
+  const conGoma = cambiosDelDibujo(antes, pasarLaGoma(antes, { x: 0.15, y: 0.5 }, 1000, 20));
+  assert.deepEqual(conGoma.cambiadas.map(f => [f.id, f.trazo.length]), [[4, 3]]);
+  assert.deepEqual(conGoma.nuevas.map(f => [f.id, f.trazo[0]]), [[undefined, [0.17, 0.5]]]);
+  assert.deepEqual(conGoma.borradas, []);
+  // Y sin nada al empezar, todo es nuevo.
+  assert.deepEqual(cambiosDelDibujo([], [nueva]), { nuevas: [nueva], cambiadas: [], borradas: [] });
+});
+
+// ── Exportar y mandar ──
+
+test("al PDF van las hojas que tienen algo marcado; si no hay ninguna, la primera", () => {
+  assert.deepEqual(hojasParaExportar(marcasQueSeVen(CON_GENERAL, { ronda: R2 }), 3), [1, 2]);
+  assert.deepEqual(hojasParaExportar(marcasQueSeVen(CON_GENERAL, { ronda: R2, soloPendientes: true }), 3), [1, 2]);
+  assert.deepEqual(hojasParaExportar([{ hoja: 3, tipo: "pin" }, { hoja: 9, tipo: "nube" }, { hoja: 1, tipo: "general" }], 3), [3], "una hoja que el plano no tiene no sale; la general no es de ninguna");
+  assert.deepEqual(hojasParaExportar([GENERAL], 3), [1], "solo generales: la primera, para que se vea de qué plano se habla");
+  assert.deepEqual(hojasParaExportar([], 1), [1]);
+});
+
+test("la lista del PDF dice lo mismo que la del plano: número, qué, estado, quién y dónde", () => {
+  const numeros = numerosDeObservaciones(CON_GENERAL);
+  const conTitulos = CON_GENERAL.map(m => (m.id === 4 ? { ...m, observacion: { ...m.observacion, titulo: "Fisura en la losa", detalle: "Junto al eje B", fecha_limite: "2026-12-24", responsable_externo: "Hormigones SA" } } : m));
+  const lista = listaDeLaRevision(conTitulos, { ronda: R2, numeros });
+  const obs = filasDeObservaciones(lista, { responsables: { 100: [{ nombre: "Luis" }, { nombre: "Ana" }] }, hojas: 2 });
+  assert.deepEqual(obs[0], { numero: "1", que: "Fisura en la losa", detalle: "Junto al eje B", estado: "Abierta", quien: "Luis, Ana, Hormigones SA", limite: "24/12/2026", donde: "Hoja 1", color: COLOR_DEL_ESTADO.abierta });
+  assert.deepEqual([obs.at(-1).numero, obs.at(-1).que, obs.at(-1).donde, obs.at(-1).quien], ["7", "Falta limpieza", "General", ""]);
+  assert.equal(filasDeObservaciones(lista, { hojas: 1 })[0].donde, "En el plano", "con una sola hoja no hace falta decir cuál");
+  const cambios = filasDeCambios(lista, { revisiones: [{ id: 21, revision: "C" }], hojas: 2 });
+  assert.deepEqual(cambios.map(c => [c.numero, c.que, c.estado, c.donde]), [["M1", "Mover la puerta 30 cm", "Pendiente", "Hoja 1"], ["M3", "Cambiar el sello", "Descartado: El plano ya lo tenía", "Hoja 2"]]);
+  assert.equal(cambios[0].color, "#7C3AED");
+  const cerrada = filasDeCambios(listaDeLaRevision(MARCAS, { ronda: R1, numeros }), { revisiones: [{ id: 21, revision: "C" }], hojas: 2 });
+  assert.deepEqual(cerrada.map(c => [c.numero, c.estado]), [["M2", "Incorporado en la rev. C"]]);
+  assert.deepEqual(filasDeObservaciones(null), []);
+  assert.deepEqual(filasDeCambios({ observaciones: [], cambios: [] }), []);
+});
+
+test("el archivo y el mensaje que acompaña: con nombre que cualquier aparato acepta, y la lista en texto", () => {
+  assert.equal(nombreDelPdf({ codigo: "RBG-ARQ-101", revision: "B", hoy: "2026-12-10" }), "RBG-ARQ-101 rev B - observaciones - 2026-12-10.pdf");
+  assert.equal(nombreDelPdf({ codigo: "Diseño/Ñandú: 3", revision: "Á", hoy: "2026-12-10" }), "Diseno-Nandu- 3 rev A - observaciones - 2026-12-10.pdf");
+  assert.match(nombreDelPdf({}), /^plano rev - - observaciones - \d{4}-\d{2}-\d{2}\.pdf$/);
+  const observaciones = [{ numero: "1", que: "Fisura en la losa", estado: "Abierta", quien: "Luis", donde: "Hoja 2" }, { numero: "7", que: "Falta limpieza", estado: "En proceso", quien: "", donde: "General" }];
+  const cambios = [{ numero: "M1", que: "Mover la puerta 30 cm", estado: "Pendiente", quien: "Ana" }];
+  const base = { proyecto: "RES Banderas", documento: { codigo: "RBG-ARQ-101", titulo: "Planta baja" }, revision: "B", ronda: R2 };
+  assert.equal(resumenParaMandar({ ...base, observaciones, cambios }), [
+    "Plano RBG-ARQ-101 · rev. B — Planta baja",
+    "Proyecto: RES Banderas",
+    "Revisión 2 · 20/12/2026",
+    "",
+    "OBSERVACIONES DE OBRA (2)",
+    "1. Fisura en la losa — Abierta — Luis — hoja 2",
+    "7. Falta limpieza — En proceso — general",
+    "",
+    "CAMBIOS AL PLANO (1)",
+    "M1. Mover la puerta 30 cm — Pendiente — lo cambia Ana",
+  ].join("\n"));
+  assert.match(resumenParaMandar({ ...base, soloPendientes: true }), /Revisión 2 · 20\/12\/2026 · solo lo pendiente\n\nNada pendiente\.$/);
+  assert.match(resumenParaMandar({ ...base }), /\n\nSin observaciones ni cambios\.$/);
+  const muchas = Array.from({ length: 80 }, (_, i) => ({ numero: String(i + 1), que: "Una observación con su texto bastante largo", estado: "Abierta", quien: "Luis", donde: "Hoja 1" }));
+  const largo = resumenParaMandar({ ...base, observaciones: muchas });
+  assert.ok(largo.length <= 1400 + 25, "entra en un enlace");
+  assert.ok(largo.endsWith("\n… (sigue en el PDF)"));
+  assert.match(largo.split("\n").at(-2), /— hoja 1$/, "se corta en un renglón entero, no por la mitad");
+});
+
+// ── La base (514) ──
+
+const LA_514 = "../supabase/migrations/514_observaciones_sin_pin_y_mas_formas.sql";
+
+test("la 514 no toca las tablas de ADMIN, no borra nada y no abre nada a nadie", () => {
+  const sql = leer(LA_514).replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /alter table public\.(?!observacion_marcas\b)/, "solo la tabla de las marcas, que es del CDE");
+  assert.doesNotMatch(sql, /\b(drop table|drop column|delete from|truncate|update public\.)/i, "no borra ni cambia ninguna fila");
+  assert.doesNotMatch(sql, /\b(grant|create policy|security definer)\b/i, "no abre nada: valen las reglas de la 512");
+  assert.doesNotMatch(sql, /create (or replace )?function/i, "no reescribe ninguna función");
+  for (const regla of sql.match(/add constraint (\w+)/g)) {
+    assert.ok(sql.includes(`drop constraint if exists ${regla.replace("add constraint ", "")};`), `${regla}: se puede correr más de una vez`);
+  }
+  assert.match(sql, /create unique index if not exists observacion_marcas_una_general/);
+});
+
+test("la 514: la general es de una observación y no tiene lugar; todo lo demás, sí", () => {
+  const sql = leer(LA_514).replace(/--.*$/gm, "").replace(/\s+/g, " ");
+  assert.match(sql, /check \(tipo in \('pin', 'general', 'lapiz', 'linea', 'nube', 'flecha', 'rect', 'texto', 'cuadro'\)\)/);
+  for (const h of DIBUJOS) assert.ok(sql.includes(`'${h}'`), `${h}: lo que se dibuja, la base lo acepta`);
+  assert.match(sql, /alter column x drop not null; alter table public\.observacion_marcas alter column y drop not null;/);
+  assert.match(sql, /case when tipo = 'general' then x is null and y is null else x is not null and y is not null end/, "un pin o un dibujo sin lugar no pasa");
+  assert.match(sql, /case when tipo in \('pin', 'general'\) then true when jsonb_typeof\(trazo\) = 'array' then jsonb_array_length\(trazo\) between 1 and 2000 else false end/, "un dibujo sin trazo sigue sin pasar");
+  assert.match(sql, /when foto_id is not null then observacion_id is not null and cambio_id is null and tipo not in \('pin', 'general'\) when tipo in \('pin', 'general'\) then observacion_id is not null and cambio_id is null else cambio_id is not null and observacion_id is null end/,
+    "la general, como el pin, es de una observación; el dibujo en el plano sigue siendo de un cambio; en una foto no hay pines ni generales");
+  assert.match(sql, /on public\.observacion_marcas \(ronda_id, observacion_id\) where tipo = 'general' and borrada_at is null/, "una observación está una sola vez como general en cada revisión");
+  assert.match(sql, /check \(texto is null or length\(texto\) <= 2000\)/);
+  assert.ok(Math.max(...Object.values(LARGO_DEL_TEXTO)) <= 2000);
+  assert.match(sql, /case when tipo in \('texto', 'cuadro'\) then length\(btrim\(coalesce\(texto, ''\)\)\) > 0 else true end/, "un texto vacío no es una marca");
+});
+
+// ── Las pantallas ──
+
+test("Observaciones está en el menú de la gestión técnica (CDE), con su permiso de siempre", () => {
+  const menu = leer("../src/components/Sidebar.jsx");
+  const obra = menu.indexOf('["OBRA", ['), tecnica = menu.indexOf('["GESTIÓN TÉCNICA", ['), suya = menu.indexOf('item("observaciones"');
+  assert.ok(obra > 0 && tecnica > obra && suya > tecnica, "va debajo de GESTIÓN TÉCNICA, no de OBRA");
+  assert.equal(menu.split('item("observaciones"').length, 2, "una sola vez");
+  assert.match(menu, /puede\("observaciones\.ver"\) && item\("observaciones", "Observaciones"/, "la sigue viendo quien ya la veía");
+  assert.match(leer("../src/App.jsx"), /puede\("observaciones\.ver"\) && vista === "observaciones"/);
+  const permisos = leer("../src/lib/permisos.js");
+  assert.equal(permisos.split('id: "observaciones.ver"').length, 2, "el permiso sigue estando, una vez");
+  assert.ok(permisos.indexOf('id: "observaciones.ver"') > permisos.indexOf('id: "cde.ver"'), "en la ficha de permisos va con los del CDE");
+});
+
+test("la observación general se guarda sin lugar, y lo que no tiene lugar no se convierte en una esquina", () => {
+  const datos = leer("../src/modules/observaciones/planos/datosDePlanos.js");
+  assert.match(datos, /x: m\.x == null \? null : Number\(m\.x\), y: m\.y == null \? null : Number\(m\.y\)/, "Number(null) es 0: la general aparecería arriba a la izquierda");
+  assert.match(datos, /x: esGeneral\(m\) \? null : m\.x, y: esGeneral\(m\) \? null : m\.y/);
+  assert.match(datos, /marcas\.every\(esGeneral\) \? ubicacionGeneral\(documento\.codigo, revision\.revision\)/, "su ubicación en palabras dice que es general");
+  assert.match(datos, /update\(\{ tipo: "pin", hoja, x, y \}\)/, "ponerle un pin a una general es lo mismo que correr un pin");
+  assert.match(datos, /\(marca\.observacion\.ubicacion \|\| ""\) === antes\) await guardarObservacion/, "la ubicación escrita a mano no se pisa");
+  const lista = leer("../src/modules/observaciones/planos/ListaDelPlano.jsx");
+  assert.match(lista, /Observación general, sin pin/);
+  assert.match(lista, /o\.general \? " · general, sin pin" : enLaHoja\(o\.hoja\)/);
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  assert.match(visor, /if \(esGeneral\(suya\)\) return;/, "«Ver en el plano» no lleva el plano a ningún lado");
+  assert.match(visor, /if \(!general && suHoja != null && x != null && y != null\)/, "tocar su fila tampoco");
+});
+
+test("el mark-up se edita: lo que estaba se corrige en su lugar, y un cambio no queda sin dibujo", () => {
+  const datos = leer("../src/modules/observaciones/planos/datosDePlanos.js");
+  const guardar = datos.slice(datos.indexOf("export async function guardarDibujo"), datos.indexOf("// ── Los cambios al plano"));
+  const agrega = guardar.indexOf("agregarMarcas({ observacion, cambio, base, marcas: nuevas, quien })");
+  const corrige = guardar.indexOf("for (const f of cambiadas)"), borra = guardar.indexOf("for (const f of borradas)");
+  assert.ok(agrega > 0 && corrige > agrega && borra > corrige, "primero lo nuevo, después lo corregido y al final lo borrado");
+  assert.match(guardar, /\.update\(\{ trazo: f\.trazo, x: f\.x, y: f\.y, color: f\.color \|\| null, texto: textoDe\(f\) \}\)\.eq\("id", f\.id\)/);
+  assert.match(guardar, /await borrarMarca\(f, quien\)/, "lo borrado no se borra de la base: queda marcado");
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  assert.doesNotMatch(visor, /window\.prompt/, "el texto se escribe en su ventana, no en un cartel del navegador");
+  assert.match(visor, /no puede quedar sin dibujo\. Si ya no va, descartalo\./);
+  assert.match(visor, /puedeTocarMarca\(m, \{ editable, quienId: quien\?\.id, abierta: esFoto \? entra : puedeMarcar \}\)/, "se editan solo los dibujos que esta persona puede tocar");
+  assert.match(visor, /window\.confirm\("¿Salir sin guardar lo que dibujaste o cambiaste\?"\)/);
+  const barra = leer("../src/modules/observaciones/planos/BarraDeDibujo.jsx");
+  for (const dice of ["Elegir una forma", "Borrador", "Cambiar el texto", "Borrar la forma", "Deshacer"]) assert.ok(barra.includes(dice), dice);
+  // «Editar el dibujo» empieza eligiendo: lo primero que se toca es la forma que se quiere cambiar.
+  assert.match(visor, /\{ paraCorregir: !!cambio \}\);/);
+  const sesion = leer("../src/modules/observaciones/planos/useDibujo.js");
+  assert.match(sesion, /if \(paraCorregir && iniciales\.length\) setHerramienta\(ELEGIR\);/);
+  // Los botones de la forma elegida van en un renglón que está siempre: la barra no cambia de alto
+  // (y el plano no salta) justo cuando se está tocando una forma. Y un arrastre mide contra la hoja
+  // donde estaba al apoyar, por si igual algo se corre.
+  assert.match(barra, /className="renglon-de-la-forma"[^>]*minHeight: 30/);
+  assert.match(visor, /puntoDentro\(trazo\.current\.donde, e\.clientX, e\.clientY\)/);
+});
+
+test("mandar el plano: lo manda la persona desde su WhatsApp o su correo; FOREMAN no manda nada ni elige a quién", () => {
+  const compartir = leer("../src/modules/observaciones/planos/CompartirPlano.jsx");
+  assert.match(compartir, /navigator\.share\(\{ files: \[pdf\.archivo\], title: pdf\.titulo \}\)/);
+  assert.match(compartir, /href=\{`https:\/\/wa\.me\/\?text=\$\{texto\}`\}/, "sin número: a quién, lo elige quien lo manda");
+  assert.match(compartir, /href=\{`mailto:\?subject=/, "sin dirección");
+  for (const f of ["CompartirPlano.jsx", "exportarPlano.js"]) {
+    assert.doesNotMatch(leer(`../src/modules/observaciones/planos/${f}`), /fetch\(|\/api\/|supabase/, `${f}: no pasa por el servidor ni lee la base`);
+  }
+  const exportar = leer("../src/modules/observaciones/planos/exportarPlano.js");
+  assert.match(exportar, /Promise\.all\(\[import\("jspdf"\), import\("jspdf-autotable"\)\]\)/, "el PDF pesa: se carga recién cuando se pide");
 });

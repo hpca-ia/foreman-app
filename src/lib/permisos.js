@@ -35,7 +35,6 @@ export const GRUPOS_PERMISOS = [
       { id: "libro.ver", label: "Libro de Obra", nota: "El registro diario de la obra: quién estuvo, qué se hizo, qué llegó. Solo el de sus proyectos" },
       { id: "libro.reabrir", sangria: true, label: "…y volver a abrir un día cerrado",
         nota: "Para completar o corregir lo que faltó. Queda escrito en el libro quién lo reabrió y por qué, así que no es un permiso para repartir" },
-      { id: "observaciones.ver", label: "Observaciones de obra", nota: "Lo que se ve en la recorrida y hay que arreglar. Se anota con una foto y se cierra con otra" },
       { id: "actas.ver", label: "Actas de reunión", nota: "Lo que se decidió en la reunión de obra, con sus compromisos. Se envía firmada a los correos" },
       // Separado de escribirla, igual que el visto de una compra: el acta la
       // escribe quien lleva la obra, pero el documento que sale con el nombre
@@ -51,7 +50,7 @@ export const GRUPOS_PERMISOS = [
       // del CDE van ocultos detrás de un interruptor por usuario (al inicio solo
       // para mí)». No está en ningún POR_DEFECTO a propósito: lo que no está,
       // es apagado. Se le prende a cada persona en su ficha de permisos.
-      { id: "cde.ver", label: "Documentos (CDE)", nota: "La gestión técnica: los documentos publicados de cada proyecto, con sus revisiones. En construcción: prendelo solo a quien lo vaya a probar" },
+      { id: "cde.ver", label: "Gestión técnica (CDE)", nota: "Los documentos de cada proyecto, con sus revisiones; y, en Observaciones, los planos con sus pines y su mark-up. En construcción: prendelo solo a quien lo vaya a probar" },
       // Hernán, 1/12/2026: «que el equipo siempre vea solo la más actual, y a un
       // lado las previas como referencia». Prendido para la oficina y apagado
       // para la obra: con un plano reemplazado no se construye.
@@ -61,6 +60,11 @@ export const GRUPOS_PERMISOS = [
       // (migración 507).
       { id: "cde.aprobar", label: "Documentos: aprobar revisiones", nota: "Marcar una revisión como aprobada, con su nombre. Sin esto, la aprueba solo el Director (o el cliente, desde su enlace)" },
       { id: "cde.anteriores", label: "Documentos: revisiones anteriores", nota: "Abrir y descargar las revisiones que ya fueron reemplazadas. Sin esto se ve solo la vigente" },
+      // Observaciones es del CDE (Hernán, 10/12/2026: «Es parte de CDE, no de
+      // Admin»): en el menú va en GESTIÓN TÉCNICA. Conserva su permiso de
+      // siempre, prendido para quien ya la usaba; lo nuevo de adentro (los
+      // planos, el mark-up) lo abre «Gestión técnica (CDE)».
+      { id: "observaciones.ver", label: "Observaciones de obra", nota: "Lo que se ve en la recorrida y hay que arreglar. Se anota con una foto y se cierra con otra" },
       { id: "ajustes.ver", label: "Ajustes", nota: "Usuarios, proyectos y datos de la empresa" },
     ],
   },

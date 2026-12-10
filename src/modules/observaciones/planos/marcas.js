@@ -20,6 +20,14 @@
 // un dibujo es de un CAMBIO que se le pide al plano (M1, M2…): pendiente,
 // incorporado en una versión nueva, o descartado con su motivo. Sobre una foto,
 // el dibujo sigue siendo de su observación. Y todo se ve en el plano y en lista.
+//
+// Y al probarlo (10/12/2026, migración 514): «las observaciones escritas no
+// necesariamente son referentes a un pin. Pueden ser referentes a algo general
+// como limpieza»: la observación GENERAL está en la lista del plano, con su
+// número, y no tiene un punto. Y del mark-up: «quiero poder hacer líneas
+// rectas, borrar con borrador y editar sus formas, cuadros de texto aparte del
+// texto normal»: la línea y el cuadro de texto están acá; elegir, mover,
+// cambiar el tamaño y el borrador, en edicion.js.
 
 /** Lo que sigue pendiente: lo verificado y lo anulado ya no molestan. Igual que ABIERTAS_OBS de ADMIN. */
 export const PENDIENTES = ["abierta", "en_proceso", "resuelta"];
@@ -41,15 +49,27 @@ export const esDeCambio = marca => marca?.cambio_id != null;
 /** «M3»: el número de un cambio en su documento. */
 export const etiquetaDeCambio = cambio => (cambio?.numero ? `M${cambio.numero}` : "M");
 
+/** ¿Es una observación general, sin un punto en el plano? */
+export const esGeneral = marca => marca?.tipo === "general";
+/** Lo que no se dibuja en la capa: el pin es un botón y la general no tiene lugar. */
+const sinDibujo = marca => marca?.tipo === "pin" || esGeneral(marca);
+
 /** Las herramientas para dibujar, en el orden en que se ofrecen. */
 export const HERRAMIENTAS = [
   { id: "nube", dice: "Nube" },
   { id: "flecha", dice: "Flecha" },
+  { id: "linea", dice: "Línea recta" },
   { id: "lapiz", dice: "Lápiz" },
   { id: "rect", dice: "Rectángulo" },
   { id: "texto", dice: "Texto" },
+  { id: "cuadro", dice: "Cuadro de texto" },
 ];
 export const DIBUJOS = HERRAMIENTAS.map(h => h.id);
+/** Además de dibujar: elegir una forma para moverla o cambiarla, y el borrador. */
+export const ELEGIR = "elegir";
+export const GOMA = "goma";
+/** Hasta dónde llega lo escrito: un texto suelto es un renglón; el cuadro, un párrafo (lo que deja la base: 514). */
+export const LARGO_DEL_TEXTO = { texto: 200, cuadro: 2000 };
 
 /** Los colores para dibujar. */
 export const COLORES = [
@@ -68,6 +88,11 @@ export const altoDeLaCapa = proporcion => ANCHO_DE_LA_CAPA * (Number(proporcion)
 /** El grueso del trazo y el tamaño de la letra, en unidades de la capa. */
 export const GRUESO = 3;
 export const LETRA = 18;
+/** El cuadro de texto: su letra, el alto de cada renglón, su margen y lo más angosto que puede ser. */
+export const LETRA_DEL_CUADRO = 14;
+export const RENGLON_DEL_CUADRO = 18;
+export const MARGEN_DEL_CUADRO = 7;
+export const ANCHO_MINIMO_DEL_CUADRO = 60;
 
 const redondear = n => Math.round(n * 100000) / 100000;
 const entre01 = n => Math.max(0, Math.min(1, Number(n) || 0));
@@ -151,18 +176,18 @@ export function trazoParaGuardar(tipo, puntos = []) {
     if (quedan.length === 1 && ps.length > 1) quedan.push(ps[ps.length - 1]);
     return quedan.length >= 2 ? quedan.slice(0, 2000) : null;
   }
-  if (["nube", "rect", "flecha"].includes(tipo)) {
+  if (["nube", "rect", "flecha", "linea", "cuadro"].includes(tipo)) {
     const a = ps[0], b = ps[ps.length - 1];
     return Math.hypot(b[0] - a[0], b[1] - a[1]) >= 0.006 ? [a, b] : null;
   }
   return null;
 }
 
-/** Dónde va el número de un dibujo: arriba a la izquierda de una nube o un rectángulo, en la cola de una flecha, al empezar el lápiz o el texto. */
+/** Dónde va el número de un dibujo: arriba a la izquierda de una nube, un rectángulo o un cuadro de texto; en la cola de una flecha; al empezar la línea, el lápiz o el texto. */
 export function anclaDe(tipo, trazo = []) {
   const t = Array.isArray(trazo) ? trazo : [];
   if (!t.length) return null;
-  if (tipo === "nube" || tipo === "rect") {
+  if (tipo === "nube" || tipo === "rect" || tipo === "cuadro") {
     const [a, b = a] = t;
     return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]) };
   }
@@ -202,6 +227,13 @@ export function caminoDeFlecha(a, b, alto) {
   return `M${par([x1, y1])} L${par([x2, y2])} M${par(h1)} L${par([x2, y2])} L${par(h2)}`;
 }
 
+/** La línea recta: de un punto al otro. */
+export function caminoDeLinea(a, b, alto) {
+  const [x1, y1] = enCapa(a, alto), [x2, y2] = enCapa(b, alto);
+  if (Math.hypot(x2 - x1, y2 - y1) < 1) return "";
+  return `M${par([x1, y1])} L${par([x2, y2])}`;
+}
+
 export function caminoDeRect(a, b, alto) {
   const [x1, y1] = enCapa(a, alto), [x2, y2] = enCapa(b, alto);
   if (Math.abs(x2 - x1) < 1 || Math.abs(y2 - y1) < 1) return "";
@@ -218,15 +250,72 @@ export function caminoDeLapiz(puntos = [], alto) {
   return `${d} L${par(p[p.length - 1])}`;
 }
 
-/** El camino de SVG de cualquier dibujo. El texto no tiene camino: se escribe. */
+/** El camino de SVG de cualquier dibujo. El texto y el cuadro de texto no tienen camino: se escriben (cajaDelCuadro). */
 export function caminoDe(marca, alto) {
   const t = Array.isArray(marca?.trazo) ? marca.trazo : [];
   if (!t.length) return "";
   if (marca.tipo === "nube") return caminoDeNube(t[0], t[t.length - 1], alto);
   if (marca.tipo === "flecha") return caminoDeFlecha(t[0], t[t.length - 1], alto);
+  if (marca.tipo === "linea") return caminoDeLinea(t[0], t[t.length - 1], alto);
   if (marca.tipo === "rect") return caminoDeRect(t[0], t[t.length - 1], alto);
   if (marca.tipo === "lapiz") return caminoDeLapiz(t, alto);
   return "";
+}
+
+// ── El cuadro de texto ───────────────────────────────────────────────────────
+
+/**
+ * Cuánto mide un texto, a ojo, en unidades de la capa. Sirve donde no hay
+ * pantalla; en la pantalla y en el PDF se mide de verdad (medidaDeTexto.js).
+ */
+export const medirAOjo = (texto, letra = LETRA_DEL_CUADRO) => String(texto ?? "").length * letra * 0.56;
+
+/**
+ * Lo escrito, partido en renglones que entran en ese ancho: por palabras, y
+ * una palabra más larga que el cuadro, por letras. Un Enter es un renglón.
+ * @param medir  (texto) → su ancho en unidades de la capa
+ */
+export function renglonesDe(texto, ancho, medir = medirAOjo) {
+  const cabe = t => medir(t) <= ancho;
+  const renglones = [];
+  for (const parrafo of String(texto ?? "").replace(/\r/g, "").split("\n")) {
+    let actual = "";
+    for (const palabra of parrafo.split(/\s+/).filter(Boolean)) {
+      const junto = actual ? `${actual} ${palabra}` : palabra;
+      if (cabe(junto)) { actual = junto; continue; }
+      if (actual) renglones.push(actual);
+      let resto = palabra;
+      while (resto.length > 1 && !cabe(resto)) {
+        // Lo más que entra de la palabra, buscando por mitades.
+        let desde = 1, hasta = resto.length - 1;
+        while (desde < hasta) {
+          const medio = Math.ceil((desde + hasta) / 2);
+          if (cabe(resto.slice(0, medio))) desde = medio; else hasta = medio - 1;
+        }
+        renglones.push(resto.slice(0, desde));
+        resto = resto.slice(desde);
+      }
+      actual = resto;
+    }
+    renglones.push(actual);
+  }
+  return renglones.length ? renglones : [""];
+}
+
+/**
+ * El cuadro de texto como se ve, en unidades de la capa: tiene el ancho que se
+ * le dio, y el alto que se le dio o el que pide lo escrito, lo que sea más.
+ * Así nunca queda texto escondido.
+ * @returns { izq, arr, ancho, alto, renglones } o null
+ */
+export function cajaDelCuadro(marca, alto, medir = medirAOjo) {
+  const t = Array.isArray(marca?.trazo) ? marca.trazo : [];
+  if (!t.length) return null;
+  const [x1, y1] = enCapa(t[0], alto), [x2, y2] = enCapa(t[t.length - 1], alto);
+  const ancho = Math.max(Math.abs(x2 - x1), ANCHO_MINIMO_DEL_CUADRO);
+  const renglones = renglonesDe(marca.texto, ancho - 2 * MARGEN_DEL_CUADRO, medir);
+  const pide = renglones.length * RENGLON_DEL_CUADRO + 2 * MARGEN_DEL_CUADRO;
+  return { izq: Math.min(x1, x2), arr: Math.min(y1, y2), ancho, alto: Math.max(Math.abs(y2 - y1), pide), renglones };
 }
 
 // ── Tocar un dibujo ──────────────────────────────────────────────────────────
@@ -238,17 +327,24 @@ function aSegmento(p, a, b) {
   return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
 }
 
-/** Cuánto le falta al punto para tocar el dibujo, en unidades de la capa. Adentro de una nube o un rectángulo es tocarlo. */
-export function distanciaA(marca, punto, alto) {
+/** El rectángulo que ocupa una nube, un rectángulo o un cuadro de texto, en la capa. */
+function rectanguloDe(marca, t, alto, medir) {
+  if (marca.tipo === "cuadro") {
+    const c = cajaDelCuadro(marca, alto, medir);
+    return c ? { izq: c.izq, der: c.izq + c.ancho, arr: c.arr, aba: c.arr + c.alto } : null;
+  }
+  if (marca.tipo !== "nube" && marca.tipo !== "rect") return null;
+  const a = t[0], b = t[t.length - 1];
+  return { izq: Math.min(a[0], b[0]), der: Math.max(a[0], b[0]), arr: Math.min(a[1], b[1]), aba: Math.max(a[1], b[1]) };
+}
+
+/** Cuánto le falta al punto para tocar el dibujo, en unidades de la capa. Adentro de una nube, un rectángulo o un cuadro de texto es tocarlo. */
+export function distanciaA(marca, punto, alto, medir = medirAOjo) {
   const t = Array.isArray(marca?.trazo) ? marca.trazo.map(q => enCapa(q, alto)) : [];
   if (!t.length || !punto) return Infinity;
   const p = enCapa([punto.x, punto.y], alto);
-  if (marca.tipo === "nube" || marca.tipo === "rect") {
-    const [a, b = a] = [t[0], t[t.length - 1]];
-    const izq = Math.min(a[0], b[0]), der = Math.max(a[0], b[0]), arr = Math.min(a[1], b[1]), aba = Math.max(a[1], b[1]);
-    const dx = Math.max(izq - p[0], 0, p[0] - der), dy = Math.max(arr - p[1], 0, p[1] - aba);
-    return Math.hypot(dx, dy);
-  }
+  const r = rectanguloDe(marca, t, alto, medir);
+  if (r) return Math.hypot(Math.max(r.izq - p[0], 0, p[0] - r.der), Math.max(r.arr - p[1], 0, p[1] - r.aba));
   if (marca.tipo === "texto") {
     const ancho = Math.max(1, String(marca.texto || "").length) * LETRA * 0.55;
     const [x, y] = t[0];
@@ -261,15 +357,43 @@ export function distanciaA(marca, punto, alto) {
   return d;
 }
 
-/** El dibujo que se tocó: el más cercano, si está a menos de `tolerancia` (en unidades de la capa). */
-export function marcaTocada(marcas = [], punto, alto, tolerancia = 14) {
+/**
+ * Cuánto le falta al punto para tocar la TINTA del dibujo: en una nube o un
+ * rectángulo, su borde (adentro están vacíos); el texto y el cuadro de texto
+ * son macizos. Es lo que borra el borrador, y lo primero que se mira al tocar.
+ */
+export function distanciaALaTinta(marca, punto, alto, medir = medirAOjo) {
+  if (marca?.tipo !== "nube" && marca?.tipo !== "rect") return distanciaA(marca, punto, alto, medir);
+  const t = Array.isArray(marca.trazo) ? marca.trazo.map(q => enCapa(q, alto)) : [];
+  if (!t.length || !punto) return Infinity;
+  const p = enCapa([punto.x, punto.y], alto);
+  const r = rectanguloDe(marca, t, alto, medir);
+  const afuera = Math.hypot(Math.max(r.izq - p[0], 0, p[0] - r.der), Math.max(r.arr - p[1], 0, p[1] - r.aba));
+  return afuera > 0 ? afuera : Math.min(p[0] - r.izq, r.der - p[0], p[1] - r.arr, r.aba - p[1]);
+}
+
+/**
+ * El dibujo que se tocó. Primero, la tinta: el más cercano a menos de
+ * `tolerancia` (en unidades de la capa) y, entre iguales, el de más arriba.
+ * Si no, se tocó adentro de una nube o un rectángulo: el más chico, que es el
+ * que está adentro de los otros.
+ */
+export function marcaTocada(marcas = [], punto, alto, tolerancia = 14, medir = medirAOjo) {
+  const dibujos = (Array.isArray(marcas) ? marcas : []).filter(m => m && !sinDibujo(m));
   let mejor = null, menor = Infinity;
-  for (const m of Array.isArray(marcas) ? marcas : []) {
-    if (!m || m.tipo === "pin") continue;
-    const d = distanciaA(m, punto, alto);
-    if (d < menor) { menor = d; mejor = m; }
+  for (const m of dibujos) {
+    const d = distanciaALaTinta(m, punto, alto, medir);
+    if (d <= menor) { menor = d; mejor = m; }
   }
-  return menor <= tolerancia ? mejor : null;
+  if (mejor && menor <= tolerancia) return mejor;
+  let adentro = null, area = Infinity;
+  for (const m of dibujos) {
+    if ((m.tipo !== "nube" && m.tipo !== "rect") || distanciaA(m, punto, alto, medir) > 0) continue;
+    const [a, b = a] = [m.trazo[0], m.trazo[m.trazo.length - 1]];
+    const suya = Math.abs(b[0] - a[0]) * Math.abs(b[1] - a[1]);
+    if (suya <= area) { area = suya; adentro = m; }
+  }
+  return adentro;
 }
 
 // ── Qué se ve ────────────────────────────────────────────────────────────────
@@ -294,13 +418,14 @@ export const colorDeLaMarca = (marca, ronda = null) =>
 /**
  * Las marcas que se ven: las de esa revisión de Observaciones —o las de esa
  * foto— y esa hoja; sin las borradas ni las de observaciones anuladas; con
- * `soloPendientes`, solo lo que falta.
+ * `soloPendientes`, solo lo que falta. Una observación general no es de
+ * ninguna hoja: está cuando no se pide una (la lista, las cuentas).
  */
 export function marcasQueSeVen(marcas = [], { ronda = null, fotoId = null, hoja = null, soloPendientes = false } = {}) {
   return (Array.isArray(marcas) ? marcas : []).filter(m => {
     if (!m || m.borrada_at || (esDeCambio(m) ? !m.cambio : !m.observacion)) return false;
     if (fotoId != null ? String(m.foto_id) !== String(fotoId) : (!ronda || m.ronda_id !== ronda.id)) return false;
-    if (hoja != null && Number(m.hoja || 1) !== Number(hoja)) return false;
+    if (hoja != null && (esGeneral(m) || Number(m.hoja || 1) !== Number(hoja))) return false;
     const e = estadoQueSeVe(m, ronda);
     if (e === "anulada") return false;
     return !soloPendientes || estaPendiente(m, e);
@@ -328,6 +453,7 @@ export function numerosDeObservaciones(marcas = []) {
 /**
  * Un número por observación y uno por cambio en la hoja: el de la observación
  * en su pin; el del cambio en su primer dibujo. Es lo que se toca para abrirlo.
+ * Una observación general no tiene lugar (x e y vacíos): va solo en la lista.
  * @returns [{ clave, observacion_id, cambio_id, marca, x, y }]
  */
 export function insigniasDe(marcas = []) {
@@ -341,7 +467,8 @@ export function insigniasDe(marcas = []) {
     if (mejor) porDueno.set(clave, m);
   }
   return [...porDueno.entries()].map(([clave, m]) => ({
-    clave, observacion_id: esDeCambio(m) ? null : m.observacion_id, cambio_id: esDeCambio(m) ? m.cambio_id : null, marca: m, x: Number(m.x), y: Number(m.y),
+    clave, observacion_id: esDeCambio(m) ? null : m.observacion_id, cambio_id: esDeCambio(m) ? m.cambio_id : null, marca: m,
+    x: esGeneral(m) || m.x == null ? null : Number(m.x), y: esGeneral(m) || m.y == null ? null : Number(m.y),
   }));
 }
 
@@ -363,17 +490,18 @@ export const cambiosEn = (marcas = [], ronda = null) => distintas(marcasQueSeVen
  * LA LISTA de una revisión, en todas sus hojas (Hernán: «que se vea como plano
  * con sus pines o markups… pero también como listado»): cada observación, por
  * su pin, y cada cambio, por su primer dibujo; con su número, su estado —el de
- * ese día, en una revisión cerrada— y la hoja donde está.
+ * ese día, en una revisión cerrada— y la hoja donde está. Una observación
+ * general (`general`) no tiene hoja ni lugar.
  * @param numeros  los de las observaciones (numerosDeObservaciones)
- * @returns { observaciones: [{ id, numero, observacion, estado, hoja, x, y }], cambios: [{ id, numero, cambio, estado, hoja, x, y }] }
+ * @returns { observaciones: [{ id, numero, observacion, estado, general, hoja, x, y }], cambios: [{ id, numero, cambio, estado, hoja, x, y }] }
  */
 export function listaDeLaRevision(marcas = [], { ronda = null, soloPendientes = false, numeros = {} } = {}) {
   const insignias = insigniasDe(marcasQueSeVen(marcas, { ronda, soloPendientes }));
-  const fila = i => ({ estado: estadoQueSeVe(i.marca, ronda), hoja: Number(i.marca.hoja) || 1, x: i.x, y: i.y });
+  const fila = i => ({ estado: estadoQueSeVe(i.marca, ronda), hoja: esGeneral(i.marca) ? null : Number(i.marca.hoja) || 1, x: i.x, y: i.y });
   const enOrden = (a, b) => (a.numero ?? 1e9) - (b.numero ?? 1e9);
   return {
     observaciones: insignias.filter(i => i.observacion_id != null)
-      .map(i => ({ id: i.observacion_id, numero: numeros[i.observacion_id] || null, observacion: i.marca.observacion, ...fila(i) })).sort(enOrden),
+      .map(i => ({ id: i.observacion_id, numero: numeros[i.observacion_id] || null, observacion: i.marca.observacion, general: esGeneral(i.marca), ...fila(i) })).sort(enOrden),
     cambios: insignias.filter(i => i.cambio_id != null)
       .map(i => ({ id: i.cambio_id, numero: i.marca.cambio?.numero || null, cambio: i.marca.cambio, ...fila(i) })).sort(enOrden),
   };
@@ -434,6 +562,9 @@ export function resumenPorDocumento(rondas = [], filas = []) {
 export function ubicacionDe(codigo, revision, hoja = 1, hojas = 1) {
   return `En el plano ${String(codigo || "").trim()} rev ${String(revision || "").trim()}${Number(hojas) > 1 ? ` · hoja ${hoja}` : ""}`;
 }
+
+/** Lo mismo para una observación general, que no está en un punto: «Del plano RBG-ARQ-101 rev B · general». */
+export const ubicacionGeneral = (codigo, revision) => `Del plano ${String(codigo || "").trim()} rev ${String(revision || "").trim()} · general`;
 
 /**
  * Qué puede hacer esta persona con una observación. Las mismas reglas que
