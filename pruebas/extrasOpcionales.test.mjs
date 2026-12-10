@@ -204,7 +204,7 @@ test("AL EXPORTAR SE ELIGE: sin marcar la casilla, el documento no los trae", ()
   assert.match(pdf, /\["TOTAL DE LOS EXTRAS OPCIONALES", `\$ \$\{money\(VO\.tot\.total\)\}`\]/);
   assert.ok(excel.indexOf('lineaTotal("TOTAL", ') < excel.indexOf("escribirCapitulos(O.caps, "));
   // Sus celdas no entran en las del subtotal del presupuesto.
-  assert.match(excel, /const celdasO = \[\];\n\s+escribirCapitulos\(O\.caps, porBloques\(O\.caps\), O\.iva, celdasO, \[\], new Map\(\)\);/);
+  assert.match(excel, /const celdasO = \[\], celdasDeCapO = new Map\(\);\n\s+escribirCapitulos\(O\.caps, porBloques\(O\.caps\), O\.iva, celdasO, \[\], celdasDeCapO\);/);
   assert.match(excel, /lineaTotal\("TOTAL DE OPCIONALES", /);
 });
 

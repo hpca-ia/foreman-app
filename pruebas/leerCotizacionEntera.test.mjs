@@ -181,7 +181,10 @@ test("una cotización corta se lee en un solo pedido, como siempre", async () =>
   assert.equal(nova.pedidos.length, 1);
   assert.equal(nova.pedidos[0].model, "el-modelo");
   assert.equal(nova.pedidos[0].max_tokens, 8000);
-  assert.deepEqual(nova.pedidos[0].messages[0].content, contenidoPara(""));
+  // El papel va marcado para que Anthropic lo guarde; lo demás, igual.
+  assert.deepEqual(nova.pedidos[0].messages[0].content, [{ ...papel, cache_control: { type: "ephemeral" } }, contenidoPara("")[1]]);
+  // Y se le pide al servidor que corte a tiempo (api/_novaATiempo.js).
+  assert.equal(nova.pedidos[0].porPartes, true);
   assert.equal(r.incompleta, false);
   assert.equal(r.partes, 1);
   assert.deepEqual(r.leido.rubros, nova.todos);
@@ -200,7 +203,7 @@ test("noventa rubros que no entran en una respuesta: se leen los noventa, en ord
   assert.deepEqual([r.leido.subtotal, r.leido.iva, r.leido.total], [1000, 150, 1150], "los totales llegan con la última parte");
   assert.match(pasos[0], /van \d+ rubros leídos, sigo con lo que falta \(parte 2\)/);
   // Cada pedido manda el papel entero otra vez, y dice desde dónde seguir.
-  nova.pedidos.forEach(p => assert.deepEqual(p.messages[0].content[0], papel));
+  nova.pedidos.forEach(p => assert.deepEqual(p.messages[0].content[0], { ...papel, cache_control: { type: "ephemeral" } }));
   assert.match(nova.pedidos[1].messages[0].content[1].text, /CONTINUACION/);
   assert.match(nova.pedidos[1].messages[0].content[1].text, /numeros de la BASE ya los usaste.*: 1, 6, 11/);
 });
@@ -325,4 +328,6 @@ test("los errores llegan en palabras", async () => {
   assert.match((await pedirLectura({}, respuesta(400, { type: "error", error: { message: "prompt is too long" } }))).error, /NOVA no pudo leerla: prompt is too long/);
   assert.match((await pedirLectura({}, respuesta(500, null))).error, /El servidor falló leyendo el archivo \(500\)/);
   assert.match((await pedirLectura({}, async () => { throw new Error("Failed to fetch"); })).error, /No se pudo hablar con NOVA: Failed to fetch/);
+  // Lo que dice el iPad (Hernán, 9/12/2026): se explica qué hacer.
+  assert.match((await pedirLectura({}, async () => { throw new TypeError("Load failed"); })).error, /Load failed\. Se cortó la conexión mientras leía\. .*sin bloquear el iPad/);
 });

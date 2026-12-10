@@ -10,7 +10,7 @@ import { FORMATOS, PLANTILLAS, NOTAS_COTIZAR, estructura, noCotizados, totalesDe
 import { renglonesDe } from "./estructura.js";
 import { leerCatalogo, guardarNota, retirarNota, leerPredeterminados, guardarPredeterminados, guardarEleccion } from "./datosExportacion";
 import { ivaPorRubro } from "./ivaPorRubro";
-import { parteEnEfectivo, renglonesDePago, MARCA_EN_EFECTIVO } from "./efectivoYFactura";
+import { parteEnEfectivo, renglonesDePago, marcaDelRubro } from "./efectivoYFactura";
 import { esOpcional, losQueSuman, losOpcionales, valorDeOpcionales, opcionalesDelDocumento } from "./opcionales";
 import { segundoLogo, alElegirElPrimero } from "./logosDelMembrete";
 import NotasExportacion from "./NotasExportacion";
@@ -558,21 +558,23 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: todosLosCa
               <div style={{ display: "inline-flex", gap: 3, background: colors.neutralSoft, borderRadius: colors.radiusSm, padding: 3 }}>
                 {/* Tres maneras de presentarlo. El total del presupuesto es
                     el mismo con el IVA al final o en cada rubro. */}
-                {/* CON UNA PARTE EN EFECTIVO EL IVA VA AL FINAL (Hernán, 9/12/2026): es un
-                    porcentaje del capítulo, y no se puede decir cuánto IVA lleva cada rubro. */}
+                {/* CON UNA PARTE EN EFECTIVO TAMBIÉN (Hernán, 9/12/2026: «¿se perdió la
+                    opción de poner IVA en cada rubro?»): cada rubro dice lo suyo en
+                    efectivo y su IVA es el de lo que le queda con factura. */}
                 {[["final", "IVA al final"], ["rubros", "IVA en cada rubro"], ["sin", "Sin IVA"]].map(([v, l]) => {
-                  const elegido = (!conIva ? "sin" : ivaRubros && !conEfectivo ? "rubros" : "final") === v;
-                  const noSePuede = v === "rubros" && conEfectivo;
+                  const elegido = (!conIva ? "sin" : ivaRubros ? "rubros" : "final") === v;
                   return (
-                    <button key={v} aria-pressed={elegido} disabled={noSePuede} onClick={() => { setConIva(v !== "sin"); if (v !== "sin") setIvaRubros(v === "rubros"); }}
-                      style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: noSePuede ? "not-allowed" : "pointer", fontFamily: colors.font, fontSize: 12, fontWeight: 600,
-                        opacity: noSePuede ? 0.45 : 1, background: elegido ? colors.surface : "transparent", color: elegido ? colors.ink : colors.inkSoft }}>{l}</button>
+                    <button key={v} aria-pressed={elegido} onClick={() => { setConIva(v !== "sin"); if (v !== "sin") setIvaRubros(v === "rubros"); }}
+                      style={{ padding: "5px 12px", borderRadius: 6, border: "none", cursor: "pointer", fontFamily: colors.font, fontSize: 12, fontWeight: 600,
+                        background: elegido ? colors.surface : "transparent", color: elegido ? colors.ink : colors.inkSoft }}>{l}</button>
                   );
                 })}
               </div>
-              {conEfectivo && formato !== "cotizar" && (
+              {conEfectivo && conIva && formato !== "cotizar" && (
                 <div className="iva-con-efectivo" style={{ fontSize: 11, color: colors.inkSoft, marginTop: 5 }}>
-                  Este presupuesto tiene una parte en efectivo, sin IVA: el IVA va al final, solo sobre lo que va con factura.
+                  {ivaRubros
+                    ? "Este presupuesto tiene una parte en efectivo: cada rubro dice cuánto va en efectivo, y su IVA es solo el de lo que va con factura."
+                    : "Este presupuesto tiene una parte en efectivo, sin IVA: el IVA va solo sobre lo que va con factura."}
                 </div>
               )}
               {conIva && ivaRubros && !conEfectivo && formato !== "cotizar" && (
@@ -843,15 +845,19 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
   const lineasMembrete = membrete.map(x => String(x || "").trim()).filter(Boolean);
   const t = PLANTILLAS[plantilla] || PLANTILLAS.clasica;
   const caps = estructura({ capitulos, items });
-  // La parte en efectivo no lleva IVA, y con ella el IVA va al pie (como en el documento).
+  // La parte en efectivo no lleva IVA (como en el documento).
   const pago = parteEnEfectivo(items, capitulos);
   const tot = totalesDe(items, presupuesto, conIva, capitulos);
   const { base, version } = versionDe(presupuesto.nombre);
   const conPrecio = formato !== "cotizar";
-  // El IVA en cada rubro: las mismas dos columnas que salen en el documento.
-  const iva = ivaEnRubros && conIva && conPrecio && !pago.hay ? ivaPorRubro(items, presupuesto) : null;
   // Los extras opcionales, como salen: debajo del total y con su valor aparte.
-  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros: ivaEnRubros && !pago.hay, conPrecio, desde: caps.length });
+  const O = opcionalesDelDocumento(opcionales, presupuesto, { conIva, ivaEnRubros, conPrecio, desde: caps.length });
+  // El IVA en cada rubro: las mismas dos columnas que salen en el documento.
+  // Con una parte en efectivo —del presupuesto o de sus extras— y el IVA en
+  // cada rubro, una columna más: lo que va en efectivo.
+  const lleveIva = ivaEnRubros && conIva && conPrecio;
+  const conEf = lleveIva && (pago.hay || !!O?.pago.hay);
+  const iva = lleveIva ? ivaPorRubro(items, presupuesto, conEf ? pago : null) : null;
   const serif = "Georgia, 'Times New Roman', serif";
   const fTitulo = t.fuenteTitulo === "times" ? serif : "Helvetica, Arial, sans-serif";
   const filas = [];
@@ -871,7 +877,8 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
       const r = x.r;
       vistos++;
       // El rubro que se paga entero en efectivo lo dice, como en el documento (no al que cotiza).
-      filas.push({ cap: false, n: r.numero, d: r.en_efectivo && conPrecio ? `${r.descripcion} ${MARCA_EN_EFECTIVO}` : r.descripcion, u: r.unidad, c: r.cantidad, pu: conPrecio ? money(r.precio_unitario) : "", t: conPrecio ? money(r.total) : "",
+      const marca = conPrecio && !conEf ? marcaDelRubro(r) : "";
+      filas.push({ cap: false, n: r.numero, d: marca ? `${r.descripcion} ${marca}` : r.descripcion, u: r.unidad, c: r.cantidad, pu: conPrecio ? money(r.precio_unitario) : "", t: conPrecio ? money(r.total) : "",
         iva: iva && !r.noCotiza ? iva.de(r) : null });
     });
   });
@@ -965,6 +972,7 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
               {formato !== "capitulos" && <th style={{ ...cab, width: 30, textAlign: "right" }}>Cant</th>}
               {formato !== "capitulos" && <th style={{ ...cab, width: 40, textAlign: "right" }}>P.U.</th>}
               <th style={{ ...cab, width: 48, textAlign: "right" }}>Total</th>
+              {conEf && <th style={{ ...cab, width: 44, textAlign: "right" }}>En efectivo</th>}
               {iva && <th style={{ ...cab, width: 38, textAlign: "right" }}>IVA</th>}
               {iva && <th style={{ ...cab, width: 50, textAlign: "right" }}>Total con IVA</th>}
             </tr>
@@ -981,12 +989,13 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
                   {formato !== "capitulos" && <td style={{ ...celda, textAlign: "right" }}>{f.c ?? ""}</td>}
                   {formato !== "capitulos" && <td style={{ ...celda, textAlign: "right" }}>{f.pu || ""}</td>}
                   <td style={{ ...celda, textAlign: "right" }}>{f.t}</td>
+                  {conEf && <td style={{ ...celda, textAlign: "right" }}>{f.iva ? money(f.iva.efectivo) : ""}</td>}
                   {iva && <td style={{ ...celda, textAlign: "right" }}>{f.iva ? money(f.iva.iva) : ""}</td>}
                   {iva && <td style={{ ...celda, textAlign: "right" }}>{f.iva ? money(f.iva.conIva) : ""}</td>}
                 </tr>
               );
             })}
-            <tr><td colSpan={iva ? 8 : 6} style={{ ...celda, color: rgb(t.gris), textAlign: "center" }}>…</td></tr>
+            <tr><td colSpan={(iva ? 8 : 6) + (conEf ? 1 : 0)} style={{ ...celda, color: rgb(t.gris), textAlign: "center" }}>…</td></tr>
           </tbody>
         </table>
 
@@ -995,7 +1004,7 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
         {conPrecio && pago.hay && (
           <div className="vista-forma-de-pago" style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
             <div style={{ fontSize: 7, color: rgb(t.gris), minWidth: 170 }}>
-              {renglonesDePago(tot).filter(r => r.k !== "total").map(r => (
+              {renglonesDePago(tot, { ivaAdentro: !!iva }).filter(r => r.k !== "total").map(r => (
                 <div key={r.k} style={{ display: "flex", gap: 10, padding: "1px 8px" }}>
                   <span style={{ flex: 1, textAlign: "right" }}>{r.etiqueta}</span><span style={{ color: rgb(t.texto) }}>{money(r.monto)}</span>
                 </div>
@@ -1024,8 +1033,20 @@ function Vista({ presupuesto, capitulos, items, formato, plantilla, logo, logo2 
               </div>
             ))}
             {O.caps.length > 3 && <div style={{ fontSize: 6.5, color: rgb(t.gris), padding: "2px 0" }}>… y {O.caps.length - 3} capítulos más</div>}
+            {/* Con una parte en efectivo, lo con factura y lo en efectivo, como el presupuesto. */}
+            {conPrecio && O.pago.hay && (
+              <div className="vista-pago-de-opcionales" style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+                <div style={{ fontSize: 7, color: rgb(t.gris), minWidth: 170 }}>
+                  {renglonesDePago(O.tot, { ivaAdentro: !!O.iva }).filter(r => r.k !== "total").map(r => (
+                    <div key={r.k} style={{ display: "flex", gap: 10, padding: "1px 8px" }}>
+                      <span style={{ flex: 1, textAlign: "right" }}>{r.etiqueta}</span><span style={{ color: rgb(t.texto) }}>{money(r.monto)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {conPrecio && (
-              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: O.pago.hay ? 2 : 4 }}>
                 <div className="vista-total-opcionales" style={{ fontSize: 7.5, fontWeight: 700, padding: "3px 8px", textAlign: "right", color: rgb(t.totalTexto), borderTop: `1px solid ${rgb(t.primario)}` }}>
                   TOTAL DE LOS EXTRAS OPCIONALES $ {money(O.tot.total)}{!conIva && <span style={{ fontWeight: 400, fontStyle: "italic" }}> · sin IVA</span>}
                 </div>

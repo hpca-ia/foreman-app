@@ -142,7 +142,7 @@ test("el selector del IVA está arriba, junto al total, y también al pie: es el
   // Escrito una sola vez…
   assert.equal(pantalla.split('className="donde-va-el-iva"').length - 1, 1);
   // …y puesto en los dos lugares: al lado del total de arriba y al lado del % del pie.
-  assert.match(pantalla, /Total: \$\{fmt\(presupuestoActivo\.total\)\}<\/span>[\s\S]{0,400}selectorDeIva\("arriba"\)/);
+  assert.match(pantalla, /Total: \$\{fmt\(presupuestoActivo\.total\)\}<\/>\}<\/span>[\s\S]{0,400}selectorDeIva\("arriba"\)/);
   assert.match(pantalla, /<span style=\{\{fontSize:11\}\}>%<\/span>[\s\S]{0,400}selectorDeIva\("pie"\)/);
 });
 
@@ -194,7 +194,7 @@ test("el PDF y el Excel, con el IVA en cada rubro: resumen y totales con IVA, si
   assert.equal(documento.split('V.adentro ? "Total con IVA" : "Total"').length - 1, 3);
   assert.equal(documento.split("V.adentro ? `Los valores incluyen IVA (${cantidad(tot.iva_pct)} %).` : \"\"").length - 1, 2);
   // En el Excel el cuadro va bajo la columna del total con IVA y suma esas celdas.
-  assert.match(documento, /const colT = V\.adentro \? 8 : 6, letraT = V\.adentro \? "H" : "F";/);
+  assert.match(documento, /const colT = V\.adentro \? colDe\(letraConIva\) : 6, letraT = V\.adentro \? letraConIva : "F";/);
   assert.match(documento, /lineaTotal\("Subtotal", celdasSubtotal\.length \? enT\(celdasSubtotal\) : "0", cotizar \? 0 : V\.tot\.subtotal\)/);
   // La vista previa de exportar muestra el resumen igual que el documento.
   const exportar = readFileSync(new URL("../src/modules/presupuestos/ExportarPresupuesto.jsx", import.meta.url), "utf8");

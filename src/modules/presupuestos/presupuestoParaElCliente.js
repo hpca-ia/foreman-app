@@ -156,8 +156,11 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
         // Solo si lo tiene: la foto de un presupuesto sin subcapítulos queda
         // igual, letra por letra, a la que ya se compartió.
         ...(r.subcapitulo ? { subcapitulo: r.subcapitulo } : {}),
-        // El rubro que se paga entero en efectivo (efectivoYFactura.js): solo si lo está.
+        // El rubro que se paga entero en efectivo, o con su propio porcentaje
+        // en efectivo (efectivoYFactura.js): solo si lo tiene.
         ...(item.en_efectivo === true && !noCotiza ? { enEfectivo: true } : {}),
+        ...(item.en_efectivo !== true && !noCotiza && item.efectivo_pct != null && item.efectivo_pct !== "" && Number.isFinite(Number(item.efectivo_pct))
+          ? { efectivoPct: Math.min(100, Math.max(0, r2(n(item.efectivo_pct)))) } : {}),
       };
     });
     // Los subcapítulos, con lo que suma cada uno de lo que el cliente ve.
@@ -198,7 +201,8 @@ export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = []
   const subtotal = r2(caps.reduce((t, c) => t + c.total, 0));
   // LA PARTE EN EFECTIVO (Hernán, 9/12/2026): los rubros marcados, enteros, y
   // el porcentaje de cada capítulo sobre los demás, con lo que valen acá. No lleva IVA.
-  const pago = parteEnEfectivo(caps.flatMap(c => c.rubros.map(r => ({ capitulo: c.nombre, total: r.total, en_efectivo: r.enEfectivo === true }))), capitulos);
+  const pago = parteEnEfectivo(caps.flatMap(c => c.rubros.map(r => ({ capitulo: c.nombre, total: r.total, en_efectivo: r.enEfectivo === true,
+    ...(r.efectivoPct != null ? { efectivo_pct: r.efectivoPct } : {}) }))), capitulos);
   const t = totalesPresupuesto(subtotal, presupuesto, true, pago.efectivo);
   const conCuadro = caps.filter(c => c.comparativa);
   const empresas = !conComparativa ? [] : matriz.empresas
