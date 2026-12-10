@@ -25,7 +25,7 @@
 import { lineasHonorarios, totalesPresupuesto } from "./honorarios.js";
 import { estructura } from "./estructura.js";
 import { ivaPorRubro } from "./ivaPorRubro.js";
-import { parteEnEfectivo } from "./efectivoYFactura.js";
+import { parteEnEfectivo, segunElEfectivo } from "./efectivoYFactura.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -119,7 +119,9 @@ export function pagoDeOpcionales(items = [], capitulos = []) {
 export function valorDeOpcionales(items = [], capitulos = [], presupuesto = {}, conIva = true) {
   const suyos = losOpcionales(items, capitulos);
   const subtotal = r2(suyos.reduce((s, i) => s + n(i.total), 0));
-  const pago = pagoDeOpcionales(items, capitulos);
+  // Con la parte en efectivo apagada en el presupuesto, todo con factura.
+  const c = segunElEfectivo(presupuesto, items, capitulos);
+  const pago = pagoDeOpcionales(c.items, c.capitulos);
   const t = totalesPresupuesto(subtotal, paraValorarOpcionales(presupuesto), conIva, pago.efectivo);
   return {
     rubros: suyos.length, subtotal: t.subtotal, honorarios: t.honorarios, honorarios_monto: t.honorarios_monto, iva_pct: t.iva_pct, iva: t.iva, total: t.total,
@@ -149,13 +151,15 @@ export function valorDeOpcionales(items = [], capitulos = [], presupuesto = {}, 
  *          `pago` como parteEnEfectivo()
  */
 export function opcionalesDelDocumento(opcionales, presupuesto = {}, { conIva = true, ivaEnRubros = false, conPrecio = true, desde = 0 } = {}) {
-  const items = (opcionales?.items || []).map(i => {
+  // Con la parte en efectivo apagada en el presupuesto, sin ella (efectivoYFactura.js).
+  const segun = segunElEfectivo(presupuesto, opcionales?.items || [], opcionales?.capitulos || []);
+  const items = segun.items.map(i => {
     if (conPrecio) return i;
     const { en_efectivo, efectivo_pct, ...sinMarca } = i;
     return sinMarca;
   });
   if (!items.length) return null;
-  const capitulos = (opcionales.capitulos || []).map(c => ({ ...c, opcional: true }));
+  const capitulos = segun.capitulos.map(c => ({ ...c, opcional: true }));
   const caps = estructura({ capitulos, items, desde });
   if (!caps.length) return null;
   const p = paraValorarOpcionales(presupuesto);

@@ -281,3 +281,58 @@ export const porcentajeDice = pct => `${tasa(pct)} %`;
 
 /** Lo que se le aclara a quien lee el documento. Son sus palabras del 9/12/2026. */
 export const NOTA_REFERENCIAL = "La parte en efectivo es referencial. Lo pagado en efectivo y lo pagado contra factura se liquidan en el control de obra.";
+
+// PRENDER Y APAGAR LA PARTE EN EFECTIVO (Hernán, 9/12/2026: «de algún lugar
+// del presupuesto quiero poder prender y apagar esta opción del efectivo y
+// factura con IVA, no es una práctica común como para verla siempre»).
+//
+// Se elige en cada presupuesto, arriba, al lado de dónde va el IVA, y queda
+// con él junto a lo demás que decide cómo se presenta
+// (`presupuestos.exportacion.conEfectivo`). Sin elegir, está prendida solo si
+// el presupuesto ya tiene algo en efectivo: los nuevos no la muestran, y los
+// que ya la usaban siguen igual.
+//
+// APAGADA, TODO VA CON FACTURA Y CON IVA: los porcentajes y las marcas no se
+// borran, pero no cuentan en ningún lado —la pantalla, el PDF, el Excel, lo
+// que ve el cliente, activar la obra—. Al prenderla vuelven como estaban.
+
+const laEleccion = presupuesto => presupuesto?.exportacion?.conEfectivo;
+
+/** ¿Tiene guardado algo en efectivo? Un capítulo con su porcentaje, o un rubro marcado o con el suyo. */
+export function tieneAlgoEnEfectivo(items = [], capitulos = []) {
+  return hayEfectivo(capitulos) || (items || []).some(i => esEnEfectivo(i) || (pctPropio(i) ?? 0) > 0);
+}
+
+/** ¿Este presupuesto usa la parte en efectivo? Lo que se eligió; sin elegir, si ya tiene algo en efectivo. */
+export function usaEfectivo(presupuesto, items = [], capitulos = presupuesto?.capitulos || []) {
+  const e = laEleccion(presupuesto);
+  if (typeof e === "boolean") return e;
+  return tieneAlgoEnEfectivo(items, capitulos);
+}
+
+/** ¿Se apagó? Solo entonces lo guardado deja de contar. */
+export const efectivoApagado = presupuesto => laEleccion(presupuesto) === false;
+
+/**
+ * LOS RUBROS Y LOS CAPÍTULOS COMO SE CUENTAN. Con la parte en efectivo
+ * apagada, sin sus porcentajes ni sus marcas: todo con factura. Si no, los
+ * mismos de siempre, sin copiarlos. Lo guardado no se toca.
+ *
+ * @returns { items, capitulos }
+ */
+export function segunElEfectivo(presupuesto, items = [], capitulos = []) {
+  if (!efectivoApagado(presupuesto)) return { items, capitulos };
+  return {
+    items: (items || []).map(i => (i && (i.en_efectivo === true || i.efectivo_pct != null) ? { ...i, en_efectivo: false, efectivo_pct: null } : i)),
+    capitulos: (capitulos || []).map(c => {
+      if (!c || c.efectivo_pct == null) return c;
+      const { efectivo_pct, ...sinEso } = c;
+      return sinEso;
+    }),
+  };
+}
+
+/** La elección, lista para guardar con el presupuesto: lo demás que ya tenía, igual. */
+export function conLaEleccion(exportacion, si) {
+  return { ...(exportacion || {}), conEfectivo: !!si };
+}
