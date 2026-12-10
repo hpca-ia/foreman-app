@@ -33,7 +33,7 @@ import { medible } from "../../lib/textoDelPdf.js";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios";
 import { ivaPorRubro } from "./ivaPorRubro.js";
 import { opcionalesDelDocumento } from "./opcionales.js";
-import { parteEnEfectivo, renglonesDePago, porcentajeDice, cuadroDePago, marcaDelRubro, montoPropio, pctPropio, NOTA_REFERENCIAL } from "./efectivoYFactura.js";
+import { parteEnEfectivo, renglonesDePago, porcentajeDice, cuadroDePago, marcaDelRubro, montoPropio, pctPropio, NOTA_REFERENCIAL, segunElEfectivo } from "./efectivoYFactura.js";
 import { subtotalesPorEtapa, tieneEtapas, SIN_ETAPA } from "./etapas";
 import { etiquetaUnidad } from "../../lib/unidades";
 import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
@@ -109,7 +109,18 @@ export function versionDe(nombre) {
  */
 export function totalesDe(items, presupuesto = {}, conIva = true, capitulos = []) {
   // La parte en efectivo de cada capítulo no lleva IVA (efectivoYFactura.js).
-  return totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto, conIva, parteEnEfectivo(items, capitulos).efectivo);
+  // Apagada en este presupuesto, todo va con factura.
+  const c = segunElEfectivo(presupuesto, items, capitulos);
+  return totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto, conIva, parteEnEfectivo(c.items, c.capitulos).efectivo);
+}
+
+// CON LA PARTE EN EFECTIVO APAGADA en el presupuesto, el documento sale todo
+// con factura: sin marcas, sin columna y sin cuadro de forma de pago, también
+// en los extras. Lo guardado no se toca (efectivoYFactura.js).
+function comoSeCuenta(presupuesto, items, capitulos, opcionales) {
+  const c = segunElEfectivo(presupuesto, items, capitulos);
+  const o = opcionales ? segunElEfectivo(presupuesto, opcionales.items || [], opcionales.capitulos || []) : null;
+  return { items: c.items, capitulos: c.capitulos, opcionales: o ? { ...opcionales, items: o.items, capitulos: o.capitulos } : opcionales };
 }
 
 /** El título del cuadro que dice, capítulo por capítulo, la parte en efectivo. Sus columnas: cuadroDePago(). */
@@ -277,8 +288,9 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
  * @param aceptacion  espacio para que firme el cliente
  * @param logo2  el logo de una colaboración: va al lado del primero
  */
-export async function pdfPresupuesto({ presupuesto, capitulos, items, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
-  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], carta = "", resumen = false, proyecto = "", opcionales = null }) {
+export async function pdfPresupuesto({ presupuesto, capitulos: losCapitulos, items: losItems, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
+  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], carta = "", resumen = false, proyecto = "", opcionales: losExtras = null }) {
+  const { items, capitulos, opcionales } = comoSeCuenta(presupuesto, losItems, losCapitulos, losExtras);
   await cargarPDF();
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
@@ -912,8 +924,9 @@ const argb = c => "FF" + c.map(v => v.toString(16).padStart(2, "0")).join("").to
  *
  * ExcelJS se carga recién al exportar: pesa, y el resto de la app no lo usa.
  */
-export async function excelPresupuesto({ presupuesto, capitulos, items, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
-  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], resumen = false, proyecto = "", opcionales = null }) {
+export async function excelPresupuesto({ presupuesto, capitulos: losCapitulos, items: losItems, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
+  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], resumen = false, proyecto = "", opcionales: losExtras = null }) {
+  const { items, capitulos, opcionales } = comoSeCuenta(presupuesto, losItems, losCapitulos, losExtras);
   const ExcelJS = (await import("exceljs")).default;
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
   const caps = formato === "cotizar" ? sinMarcaDePago(estructura({ capitulos, items })) : estructura({ capitulos, items });

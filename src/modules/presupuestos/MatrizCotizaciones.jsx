@@ -51,7 +51,7 @@ import { ArrowLeft, Upload, Check, ListChecks, X, FileText, Pencil } from "lucid
 import { colors } from "../../theme/colors";
 import { guardarOriginal, listarOriginales, abrirOriginal } from "../../lib/archivosPresupuesto";
 import {
-  matrizDeCotizaciones, elegir, planDeAplicar, elegidosPorCotizacion, elegidosDe, totalDelRenglon, filasParaUbicar, alCapitulo, paraSacarLaFila, SIN_CAPITULO,
+  matrizDeCotizaciones, elegir, planDeAplicar, elegidosPorCotizacion, elegidosDe, totalDelRenglon, filasParaUbicar, alCapitulo, capituloDicho, paraSacarLaFila, SIN_CAPITULO,
   anterioresDe, versionesDe, heredarFilas, elegidosAlActualizar, cambiosDeVersion, elegidasEnElCapitulo, repartoDeLoElegido,
   nombreParaOtra, laAnteriorDe, esAnteriorALaVista, paraVerLaAnterior,
 } from "./matrizDeCotizaciones.js";
@@ -243,7 +243,7 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
     let renglones = heredarFilas(p.leida.renglones, comoEstaba);
     // Lo que NOVA no supo ubicar va al capítulo donde ya estaba la empresa.
     const suCapitulo = comoEstaba.map(r => r.capitulo).find(Boolean) || "";
-    renglones = renglones.map(r => (r.capitulo ? r : { ...r, capitulo: suCapitulo }));
+    renglones = renglones.map(r => (r.capitulo || r.sin_capitulo === true ? r : { ...r, capitulo: suCapitulo }));
     const totales = { ...(p.leida.totales || {}), ...(anterior.totales?.sin_descuento ? { sin_descuento: true } : {}) };
     const siguen = elegidosAlActualizar({
       capitulos, items, otras: cots.filter(c => !c.reemplazada_at && c.id !== anterior.id),
@@ -572,7 +572,7 @@ export default function MatrizCotizaciones({ presupuesto, capitulos = [], items 
             </div>
             <div style={{ flex: 1, minWidth: 260, fontSize: 11.5, display: "grid", gap: 3 }}>
               {soloLectura ? <div style={{ color: colors.inkSoft }}>{r.capitulo || "sin capítulo"}</div> : (
-                <select className="capitulo-del-renglon" style={selector} value={r.capitulo} onChange={ev => enRenglon(enRevision, r.k, { capitulo: ev.target.value, filas: [], ...(r.esSuma ? { suma: true } : {}) })}>
+                <select className="capitulo-del-renglon" style={selector} value={r.capitulo} onChange={ev => enRenglon(enRevision, r.k, { ...capituloDicho(ev.target.value), filas: [], ...(r.esSuma ? { suma: true } : {}) })}>
                   <option value="">sin capítulo…</option>
                   {nombresDeCapitulos.map(c => <option key={c} value={c}>{c}</option>)}
                 </select>

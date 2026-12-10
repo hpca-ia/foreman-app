@@ -51,7 +51,7 @@ import { matrizDeCotizaciones, planDeAplicar, SIN_CAPITULO } from "./matrizDeCot
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios.js";
 import { estructura, esNoCotiza } from "./estructura.js";
 import { nombresOpcionales } from "./opcionales.js";
-import { parteEnEfectivo } from "./efectivoYFactura.js";
+import { parteEnEfectivo, segunElEfectivo } from "./efectivoYFactura.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -115,7 +115,10 @@ export function elegidosSinUtilidad({ capitulos = [], items = [], cotizaciones =
  *   elegidos, cotizados,
  * }
  */
-export function fotoParaElCliente({ presupuesto = {}, capitulos = [], items = [], cotizaciones = [], elegidos = {}, modo = "utilidad", conComparativa = true } = {}) {
+export function fotoParaElCliente({ presupuesto = {}, capitulos: losCapitulos = [], items: losItems = [], cotizaciones = [], elegidos = {}, modo = "utilidad", conComparativa = true } = {}) {
+  // Con la parte en efectivo apagada en el presupuesto, el cliente ve todo con
+  // factura: sin marcas ni las dos partes (efectivoYFactura.js).
+  const { items, capitulos } = segunElEfectivo(presupuesto, losItems, losCapitulos);
   const m = modoValido(modo);
   const conUtilidad = m === "utilidad";
   const matriz = matrizDeCotizaciones({ capitulos, items, cotizaciones });

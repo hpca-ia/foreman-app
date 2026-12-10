@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { conIvaCuadrado } from "./cuadrarConElPapel";
 import { losQueSuman } from "../presupuestos/opcionales";
-import { parteEnEfectivo } from "../presupuestos/efectivoYFactura";
+import { parteEnEfectivo, segunElEfectivo } from "../presupuestos/efectivoYFactura";
 import { ArrowLeft } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { asegurarProyecto } from "../../lib/proyectoDeObra";
@@ -45,7 +45,9 @@ export default function ActivarObra({ currentUser, onCancelar, onCreada }) {
   // La línea base de la obra lleva el IVA en todos los rubros, y acá una parte
   // no lo lleva: la obra nacería con un contrato distinto al del presupuesto.
   // Se frena hasta que el control de obra separe las dos partes.
-  const enEfectivo = parteEnEfectivo(items, sel?.capitulos || []);
+  // Con la parte en efectivo apagada en el presupuesto, todo va con factura y se puede activar.
+  const comoSeCuenta = segunElEfectivo(sel, items, sel?.capitulos || []);
+  const enEfectivo = parteEnEfectivo(comoSeCuenta.items, comoSeCuenta.capitulos);
   const NO_CON_EFECTIVO = "Este presupuesto tiene una parte en efectivo, sin IVA. El control de obra todavía no separa lo que va con factura de lo que va en efectivo: si se activa ahora, la obra queda con un contrato distinto al del presupuesto.";
 
   async function activar() {

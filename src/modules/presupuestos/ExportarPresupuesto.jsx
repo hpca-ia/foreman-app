@@ -10,7 +10,7 @@ import { FORMATOS, PLANTILLAS, NOTAS_COTIZAR, estructura, noCotizados, totalesDe
 import { renglonesDe } from "./estructura.js";
 import { leerCatalogo, guardarNota, retirarNota, leerPredeterminados, guardarPredeterminados, guardarEleccion } from "./datosExportacion";
 import { ivaPorRubro } from "./ivaPorRubro";
-import { parteEnEfectivo, renglonesDePago, marcaDelRubro } from "./efectivoYFactura";
+import { parteEnEfectivo, renglonesDePago, marcaDelRubro, segunElEfectivo, efectivoApagado } from "./efectivoYFactura";
 import { esOpcional, losQueSuman, losOpcionales, valorDeOpcionales, opcionalesDelDocumento } from "./opcionales";
 import { segundoLogo, alElegirElPrimero } from "./logosDelMembrete";
 import NotasExportacion from "./NotasExportacion";
@@ -35,7 +35,14 @@ const DE_FABRICA = {
   membrete: ["", "", ""], firma: { nombre: "", cargo: "" }, aceptacion: true,
 };
 
-export default function ExportarPresupuesto({ presupuesto, capitulos: todosLosCapitulos, items: todosLosItems, currentUser, onCerrar, onGuardado }) {
+export default function ExportarPresupuesto({ presupuesto, capitulos: capitulosDados, items: itemsDados, currentUser, onCerrar, onGuardado }) {
+  // CON LA PARTE EN EFECTIVO APAGADA en el presupuesto, el documento sale todo
+  // con factura, también en la vista previa (efectivoYFactura.js).
+  const apagado = efectivoApagado(presupuesto);
+  const segun = useMemo(() => (apagado
+    ? segunElEfectivo({ exportacion: { conEfectivo: false } }, itemsDados || [], capitulosDados || [])
+    : { items: itemsDados, capitulos: capitulosDados }), [apagado, itemsDados, capitulosDados]);
+  const todosLosCapitulos = segun.capitulos, todosLosItems = segun.items;
   // LOS EXTRAS OPCIONALES NO SON DEL PRESUPUESTO (Hernán, 8/12/2026): son
   // capítulos que se le ofrecen al cliente, debajo del total y sin sumar. De
   // acá para abajo `capitulos` e `items` son solo los que suman: el documento,
@@ -225,6 +232,9 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: todosLosCa
     carta, conCarta, desdeId,
     ...(logo2Sel ? { logo2: logo2Sel } : {}),
     ...(ivaRubros ? { ivaEnRubros: true } : {}),
+    // Si la parte en efectivo está prendida o apagada se elige en el
+    // presupuesto, no acá: se guarda como venía.
+    ...(typeof presupuesto.exportacion?.conEfectivo === "boolean" ? { conEfectivo: presupuesto.exportacion.conEfectivo } : {}),
     ...(conOpcionales ? { conOpcionales: true } : {}),
     ...(notasCliente != null ? { notasCliente, origenNotas } : {}),
     ...(conResumen != null ? { conResumen } : {}),

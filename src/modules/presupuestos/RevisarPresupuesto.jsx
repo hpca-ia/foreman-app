@@ -5,7 +5,7 @@ import RubrosRepetidos from "./RubrosRepetidos";
 import { gruposRepetidos } from "../../lib/agruparRepetidos";
 import { exportarPDF, exportarExcel, money } from "../../lib/exportar";
 import { totalesPresupuesto, etiquetaHonorario } from "./honorarios";
-import { parteEnEfectivo } from "./efectivoYFactura";
+import { parteEnEfectivo, segunElEfectivo } from "./efectivoYFactura";
 import { colors } from "../../theme/colors";
 import { preciosDeLaBase } from "../../lib/baseRubros";
 import { pedirNova, parseJSONTolerante } from "../../lib/leerExcelPresupuesto";
@@ -165,7 +165,9 @@ export default function RevisarPresupuesto({ items, capitulos, presupuesto = {},
     o.precio != null && `Precio: $${fmt(o.precio)}`].filter(Boolean).join(" · ");
   const [imprimiendo, setImprimiendo] = useState("");
   // Con la parte en efectivo de los capítulos, que no lleva IVA (efectivoYFactura.js).
-  const tot = totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto, true, parteEnEfectivo(items, capitulos).efectivo);
+  // Apagada en este presupuesto, todo con factura.
+  const cuenta = segunElEfectivo(presupuesto, items, capitulos);
+  const tot = totalesPresupuesto(items.reduce((s, i) => s + n(i.total), 0), presupuesto, true, parteEnEfectivo(cuenta.items, cuenta.capitulos).efectivo);
   const area = n(presupuesto.area_m2);
   const comoSeVe = `Ordenado por ${NOMBRES_ORDEN[orden.campo]}, de ${orden.dir === "desc" ? "mayor a menor" : "menor a mayor"} · ${NOMBRES_FILTRO[filtro]}`;
   const nombreArchivo = `${String(presupuesto.nombre || "Presupuesto").replace(/[^\w\sáéíóúñÁÉÍÓÚÑ()-]/g, "").trim()} - Revisión`;

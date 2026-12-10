@@ -52,7 +52,7 @@ import ResultadosBase from "./presupuestos/ResultadosBase";
 import { puntaje } from "../lib/buscarRubros";
 import { lineasHonorarios, totalesPresupuesto, etiquetaHonorario } from "./presupuestos/honorarios";
 import { ivaPorRubro, ivaEnRubros } from "./presupuestos/ivaPorRubro";
-import { pctEfectivo, parteEnEfectivo, conPorcentaje, renglonesDePago, porcentajeDice, esEnEfectivo, comoSePaga, pctPropio, leerPctDelRubro, NOTA_REFERENCIAL } from "./presupuestos/efectivoYFactura";
+import { pctEfectivo, parteEnEfectivo, conPorcentaje, renglonesDePago, porcentajeDice, esEnEfectivo, comoSePaga, pctPropio, leerPctDelRubro, NOTA_REFERENCIAL, usaEfectivo, segunElEfectivo, conLaEleccion, tieneAlgoEnEfectivo } from "./presupuestos/efectivoYFactura";
 import { guardarEleccion } from "./presupuestos/datosExportacion";
 import { CONTRATO, textoDeNova } from "../lib/modelos";
 import { subtotalesPorEtapa, etapasUsadas, tieneEtapas, SIN_ETAPA,
@@ -166,6 +166,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   const [form, setForm] = useState({ nombre:"", cliente_id:"", cliente_nombre:"", lead_id:"", honorarios_pct:0, iva_pct:12, notas:"" });
   // Si no se pudo guardar dónde va el IVA, se dice al lado del selector.
   const [avisoIva, setAvisoIva] = useState("");
+  const [avisoEfectivo, setAvisoEfectivo] = useState("");
   // Los proyectos, para que el presupuesto cuelgue de uno y se vea desde ahí.
   const [proyectos, setProyectos] = useState([]);
   // Ver y editar son dos cosas distintas y el módulo las trataba como una:
@@ -357,10 +358,12 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       // un envío: la v2 de un presupuesto del cliente se sigue pudiendo
       // exportar en su formato.
       // Y dónde va el IVA también: la v2 se presenta igual que la v1.
-      ...(pre.exportacion?.notasCliente != null || pre.exportacion?.ivaEnRubros
+      // Y si la parte en efectivo va prendida o apagada, también.
+      ...(pre.exportacion?.notasCliente != null || pre.exportacion?.ivaEnRubros || typeof pre.exportacion?.conEfectivo === "boolean"
         ? { exportacion: {
             ...(pre.exportacion.notasCliente != null ? { notasCliente: pre.exportacion.notasCliente, origenNotas: pre.exportacion.origenNotas || "cliente" } : {}),
-            ...(pre.exportacion.ivaEnRubros ? { ivaEnRubros: true } : {}) } } : {}),
+            ...(pre.exportacion.ivaEnRubros ? { ivaEnRubros: true } : {}),
+            ...(typeof pre.exportacion.conEfectivo === "boolean" ? { conEfectivo: pre.exportacion.conEfectivo } : {}) } } : {}),
       estado: "borrador", created_by: currentUser.id,
       subtotal: pre.subtotal, honorarios_monto: pre.honorarios_monto,
       iva_monto: pre.iva_monto, total: pre.total,
@@ -1923,9 +1926,11 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     // distinto.
     const conCambios={...presupuestoActivo,...overrides};
     // Los capítulos opcionales van debajo del total: no entran en él.
-    // Y la parte en efectivo de cada capítulo no lleva IVA (efectivoYFactura.js).
-    const suman=losQueSuman(itemsList,caps);
-    const t=totalesPresupuesto(suman.reduce((s,i)=>s+(Number(i.total)||0),0),{...conCambios,iva_pct:conCambios.iva_pct??12},true,parteEnEfectivo(suman,caps).efectivo);
+    // Y la parte en efectivo de cada capítulo no lleva IVA (efectivoYFactura.js),
+    // salvo que esté apagada en este presupuesto: ahí todo va con factura.
+    const cuenta=segunElEfectivo(conCambios,itemsList,caps);
+    const suman=losQueSuman(cuenta.items,cuenta.capitulos);
+    const t=totalesPresupuesto(suman.reduce((s,i)=>s+(Number(i.total)||0),0),{...conCambios,iva_pct:conCambios.iva_pct??12},true,parteEnEfectivo(suman,cuenta.capitulos).efectivo);
     const subtotal=t.subtotal, honorarios_monto=t.honorarios_monto, iva_monto=t.iva, total=t.total;
     // Lo que va en efectivo, para la lista de presupuestos (migración 215). Si
     // la columna todavía no está, no se manda: los totales se guardan igual.
@@ -2372,13 +2377,22 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // totalizarlo al final?»). Cada rubro dice cuánto de él va en efectivo —lo
   // que le toca del porcentaje de su capítulo, o lo que se le escribió— y su
   // IVA es el de lo que le queda con factura (ivaPorRubro.js).
-  const pago = parteEnEfectivo(itemsQueSuman, capitulosActivos);
+  //
+  // PRENDIDA O APAGADA (Hernán, 9/12/2026: «quiero poder prender y apagar esta
+  // opción del efectivo y factura con IVA, no es una práctica común como para
+  // verla siempre»). Se elige arriba, al lado del IVA. Apagada, no se ven sus
+  // casillas ni sus botones y todo va con factura; lo que ya se había puesto
+  // queda guardado y vuelve al prenderla (efectivoYFactura.js).
+  const conEfectivo = !!presupuestoActivo && usaEfectivo(presupuestoActivo, items, capitulosActivos);
+  const cuentaEf = presupuestoActivo ? segunElEfectivo(presupuestoActivo, items, capitulosActivos) : { items, capitulos: capitulosActivos };
+  const guardadoSinUsar = !conEfectivo && tieneAlgoEnEfectivo(items, capitulosActivos);
+  const pago = parteEnEfectivo(losQueSuman(cuentaEf.items, cuentaEf.capitulos), cuentaEf.capitulos);
   const totPago = presupuestoActivo && pago.hay
     ? totalesPresupuesto(pago.subtotal, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }, true, pago.efectivo) : null;
   // LOS EXTRAS OPCIONALES TAMBIÉN (Hernán, 9/12/2026: «también tienen la
   // condición de pago con IVA y en efectivo, son parte del análisis de
   // pagos»): su parte en efectivo se cuenta aparte, y no suma en el total.
-  const pagoO = pagoDeOpcionales(items, capitulosActivos);
+  const pagoO = pagoDeOpcionales(cuentaEf.items, cuentaEf.capitulos);
   const pagoDelCapitulo = nombre => pago.capitulos.find(c => c.nombre === nombre) || pagoO.capitulos.find(c => c.nombre === nombre) || null;
   const ivaRubros = presupuestoActivo && ivaEnRubros(presupuestoActivo)
     ? ivaPorRubro(itemsQueSuman, { ...presupuestoActivo, iva_pct: presupuestoActivo.iva_pct ?? 12 }, pago.hay ? pago : null) : null;
@@ -2409,6 +2423,33 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
         <button key={l} aria-pressed={!!ivaRubros===v} onClick={()=>elegirDondeVaElIva(v)}
           style={{padding:"3px 10px",borderRadius:5,border:"none",cursor:"pointer",fontFamily:"var(--font)",fontSize:11.5,fontWeight:600,
             background:!!ivaRubros===v?"#fff":"transparent",color:!!ivaRubros===v?"var(--ink)":"var(--ink-soft)"}}>{l}</button>
+      ))}
+    </div>
+  );
+  // PRENDER O APAGAR LA PARTE EN EFECTIVO: queda con el presupuesto, como dónde
+  // va el IVA, y el total se rehace con lo elegido.
+  async function elegirEfectivo(si) {
+    if (!presupuestoActivo || si === conEfectivo || bloqueado || !puedeEditar) return;
+    const id = presupuestoActivo.id, antes = presupuestoActivo.exportacion || null;
+    const e = conLaEleccion(antes, si);
+    const poner = x => {
+      setPresupuestoActivo(p => (p && p.id === id ? { ...p, exportacion: x } : p));
+      setPresupuestos(ps => ps.map(p => (p.id === id ? { ...p, exportacion: x } : p)));
+    };
+    setAvisoEfectivo(""); poner(e);
+    const err = await guardarEleccion(id, e);
+    if (err) { poner(antes); setAvisoEfectivo("No se pudo guardar: " + err); return; }
+    recalcTotales(itemsRef.current, { exportacion: e });
+  }
+  // Es una función, como la del IVA: `bloqueado` se calcula más abajo.
+  const selectorDeEfectivo = () => (
+    <div className="efectivo-prendido-o-apagado" role="group" aria-label="Forma de pago del presupuesto"
+      style={{display:"inline-flex",gap:3,background:"var(--neutral-soft)",borderRadius:7,padding:3}}>
+      {[[false,"solo con factura","Todo va con factura y con IVA."+(guardadoSinUsar?" Los porcentajes en efectivo que ya pusiste quedan guardados y vuelven si elegís «factura y efectivo».":"")],
+        [true,"factura y efectivo","Una parte se paga en efectivo, sin IVA: por capítulo, en porcentaje, o por rubro."]].map(([v,l,t])=>(
+        <button key={l} aria-pressed={conEfectivo===v} onClick={()=>elegirEfectivo(v)} title={t} disabled={bloqueado||!puedeEditar}
+          style={{padding:"3px 10px",borderRadius:5,border:"none",cursor:bloqueado||!puedeEditar?"default":"pointer",fontFamily:"var(--font)",fontSize:11.5,fontWeight:600,
+            background:conEfectivo===v?"#fff":"transparent",color:conEfectivo===v?(v?"var(--success)":"var(--ink)"):"var(--ink-soft)"}}>{l}</button>
       ))}
     </div>
   );
@@ -2474,6 +2515,15 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                 <span className="iva-a-la-vista" style={{display:"inline-flex",alignItems:"center",gap:6,color:"var(--muted)",flexWrap:"wrap"}}>
                   · IVA {selectorDeIva("arriba")}
                   {avisoIva&&<span role="alert" style={{fontSize:11.5,color:"var(--danger)"}}>{avisoIva}</span>}
+                </span>
+              )}
+              {/* LA PARTE EN EFECTIVO, PRENDIDA O APAGADA: al lado del IVA. Quien no
+                  puede cambiar el presupuesto la ve solo si está prendida. */}
+              {items.length>0&&!comparando&&(puedeEditar||conEfectivo)&&(
+                <span className="pago-a-la-vista" style={{display:"inline-flex",alignItems:"center",gap:6,color:"var(--muted)",flexWrap:"wrap"}}>
+                  · Pago {selectorDeEfectivo()}
+                  {guardadoSinUsar&&<span className="efectivo-guardado" style={{fontSize:11}}>los % en efectivo quedan guardados</span>}
+                  {avisoEfectivo&&<span role="alert" style={{fontSize:11.5,color:"var(--danger)"}}>{avisoEfectivo}</span>}
                 </span>
               )}
             </div>
@@ -3157,7 +3207,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     {/* LA PARTE EN EFECTIVO DEL CAPÍTULO, en porcentaje (Hernán, 9/12/2026).
                         Se guarda sola al salir de la casilla. Al lado, cuánta plata es.
                         Los opcionales también: cuenta en lo que costarían, no en el total. */}
-                    {(puedeEditar&&!bloqueado&&!buscaArmar?(
+                    {conEfectivo&&(puedeEditar&&!bloqueado&&!buscaArmar?(
                       <label className="efectivo-del-capitulo" title="Qué parte de este capítulo se paga en efectivo, sin IVA. Para todo el capítulo, 100. Si hay rubros marcados en efectivo, el porcentaje va sobre los demás. Es una referencia: lo real se ve en el control de obra."
                         style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,color:pctEfectivo(cap)>0?"var(--ink)":"var(--muted)",whiteSpace:"nowrap"}}>
                         <span>efectivo</span>
@@ -3583,14 +3633,14 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                 {item.extra?"← sacar de extras":"→ extras"}
                               </button>
                               {/* EL RUBRO ENTERO EN EFECTIVO, sin IVA (Hernán, 9/12/2026). También
-                                  en los opcionales. */}
-                              <button className="rubro-en-efectivo" aria-pressed={esEnEfectivo(item)} onClick={()=>ponerRubroEnEfectivo(item.id,!esEnEfectivo(item))}
+                                  en los opcionales. Solo con la parte en efectivo prendida. */}
+                              {conEfectivo&&<button className="rubro-en-efectivo" aria-pressed={esEnEfectivo(item)} onClick={()=>ponerRubroEnEfectivo(item.id,!esEnEfectivo(item))}
                                 title={esEnEfectivo(item)?"Este rubro se paga entero en efectivo, sin IVA. Tocá para volverlo a factura.":"Marcar este rubro para pagarlo entero en efectivo, sin IVA"}
                                 style={esEnEfectivo(item)
                                   ?{background:"var(--success)",border:"1px solid var(--success)",borderRadius:20,padding:"0 7px",fontSize:10,fontWeight:700,color:"#fff",cursor:"pointer",fontFamily:"var(--font)"}
                                   :{background:"none",border:"none",padding:"1px 4px",fontSize:10,color:"var(--muted)",cursor:"pointer",fontFamily:"var(--font)"}}>
                                 {esEnEfectivo(item)?"✓ en efectivo":"$ efectivo"}
-                              </button>
+                              </button>}
                             </div>
                               </div>
                             </div>

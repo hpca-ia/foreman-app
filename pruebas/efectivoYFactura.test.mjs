@@ -236,7 +236,8 @@ test("la pantalla guarda el porcentaje con la lista de capítulos y rehace los t
   const m = fuente("src/modules/ModuloPresupuestos.jsx");
   // Las dos veces que se rearma la lista (al leerla y al guardarla) conservan el porcentaje.
   assert.equal(m.split("...(pctEfectivo(c) > 0 ? { efectivo_pct: pctEfectivo(c) } : {})").length - 1, 2);
-  assert.match(m, /totalesPresupuesto\(suman\.reduce\([^\n]*,true,parteEnEfectivo\(suman,caps\)\.efectivo\)/);
+  assert.match(m, /const cuenta=segunElEfectivo\(conCambios,itemsList,caps\);/);
+  assert.match(m, /totalesPresupuesto\(suman\.reduce\([^\n]*,true,parteEnEfectivo\(suman,cuenta\.capitulos\)\.efectivo\)/);
   assert.match(m, /async function ponerEfectivo\(nombre, texto\)/);
   // Con una parte en efectivo el IVA también puede ir en cada rubro: sobre lo de cada uno con factura.
   assert.match(m, /ivaPorRubro\(itemsQueSuman, \{ \.\.\.presupuestoActivo, iva_pct: presupuestoActivo\.iva_pct \?\? 12 \}, pago\.hay \? pago : null\)/);
@@ -584,7 +585,7 @@ test("el PDF y el Excel: el pie de los extras partido y su forma de pago; la col
 
 test("la pantalla: los opcionales con su casilla, su botón, su columna y su cuadro partido", () => {
   const m = fuente("src/modules/ModuloPresupuestos.jsx");
-  assert.match(m, /const pagoO = pagoDeOpcionales\(items, capitulosActivos\);/);
+  assert.match(m, /const pagoO = pagoDeOpcionales\(cuentaEf\.items, cuentaEf\.capitulos\);/);
   assert.match(m, /const pagoG = esOpcional\(cap\) \? pagoO : pago;/);
   assert.match(m, /const ef=Math\.round\(\(Number\(pagoG\.de\(item\)\)\|\|0\)\*100\)\/100/);
   // La casilla del capítulo y el botón del rubro ya no se esconden en los opcionales.
