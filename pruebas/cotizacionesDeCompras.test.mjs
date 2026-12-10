@@ -75,3 +75,8 @@ test("la lista para la orden de cambio no ofrece las órdenes de compra anuladas
   assert.match(fuente, /filter\(c => c\.estado !== "anulada"\)/);
   assert.match(fuente, /codigo: codigoODC\(c\.pedidoId\)/);
 });
+
+test("si el archivo de la cotización no está, se dice en castellano y qué hacer", () => {
+  assert.match(fuente, /not found\|no such\|404/);
+  assert.match(fuente, /no está guardado en FOREMAN: subilo a mano/);
+});

@@ -75,7 +75,13 @@ export async function cotizacionesDeCompras(obra) {
 /** El archivo de una cotización de Compras, como si alguien lo acabara de elegir. */
 export async function bajarCotizacion(cotizacion) {
   const { data, error } = await supabase.storage.from(BUCKET).download(cotizacion.storage_path);
-  if (error || !data) return { error: `No se pudo traer el archivo del pedido: ${error?.message || "no está"}` };
+  if (error || !data) {
+    // El depósito contesta en inglés («Object not found») cuando el archivo no está.
+    const noEsta = !error || /not found|no such|404/i.test(error.message || "");
+    return { error: noEsta
+      ? "El archivo de esa cotización no está guardado en FOREMAN: subilo a mano."
+      : `No se pudo traer el archivo del pedido: ${error.message}` };
+  }
   const tipo = tipoDelArchivo(cotizacion.nombre, data.type);
   return { file: new File([data], cotizacion.nombre, { type: tipo }) };
 }
