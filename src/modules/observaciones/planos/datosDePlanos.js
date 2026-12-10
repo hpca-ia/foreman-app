@@ -1,21 +1,25 @@
-// LEER Y GUARDAR LAS MARCAS DE LAS OBSERVACIONES (migración 512).
+// LEER Y GUARDAR LAS MARCAS DE LAS OBSERVACIONES Y LOS CAMBIOS AL PLANO (migraciones 512 y 513).
 //
-// Cada marca es de una observación de obra del módulo de ADMIN: la observación
-// se crea, se resuelve y se verifica con sus mismas funciones
-// (observaciones.js). Acá se guarda dónde está y qué se dibujó, y las
-// revisiones de cada documento en Observaciones (la 1, la 2…, con su fecha).
+// En el plano, un pin es de una observación de obra del módulo de ADMIN: la
+// observación se crea, se resuelve y se verifica con sus mismas funciones
+// (observaciones.js). Un dibujo es de un cambio que se le pide al plano
+// (`documento_cambios`): pendiente, incorporado en una versión nueva, o
+// descartado con su motivo. Sobre una foto, el dibujo es de su observación.
+// Acá se guarda dónde está y qué se dibujó, y las revisiones de cada documento
+// en Observaciones (la 1, la 2…, con su fecha).
 import { supabase } from "../../../lib/supabase";
 import { enlaceArchivo } from "../../../lib/archivos";
 import { crearObservacion, asignarResponsables, subirFotoObs, borrarObservacion, guardarObservacion } from "../observaciones";
 import { cargarDocumentos, cargarConfiguracion, enlacesDeVistas } from "../../documentos/datos";
 import { enTandas } from "../../documentos/reglas";
-import { ubicacionDe, resumenPorDocumento, hoyLocal } from "./marcas";
+import { ubicacionDe, resumenPorDocumento, hoyLocal, numerosDeObservaciones } from "./marcas";
 
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
-export const SIN_512 = "Falta correr la migración 512 del CDE en esta base.";
-const dice = e => (falta(e) ? SIN_512 : e?.message || "No se pudo.");
+export const SIN_TABLAS = "Faltan las migraciones 512 y 513 del CDE en esta base.";
+const dice = e => (falta(e) ? SIN_TABLAS : e?.message || "No se pudo.");
+const OTRA_VERSION = "La revisión abierta de este plano está sobre otra versión. Cerrá y volvé a abrir el plano.";
 
-const COLUMNAS = "id,observacion_id,documento_id,revision_id,ronda_id,foto_id,hoja,x,y,tipo,trazo,color,texto,estado_al_cerrar,borrada_at,viene_de,creado_por,creado_nombre,created_at";
+const COLUMNAS = "id,observacion_id,cambio_id,documento_id,revision_id,ronda_id,foto_id,hoja,x,y,tipo,trazo,color,texto,estado_al_cerrar,borrada_at,viene_de,creado_por,creado_nombre,created_at";
 const conNumeros = m => ({ ...m, x: Number(m.x), y: Number(m.y), hoja: Number(m.hoja) || 1 });
 const quienEs = quien => ({ creado_por: quien?.id ?? null, creado_nombre: quien?.name || null });
 
@@ -53,7 +57,8 @@ async function resumenDe(ids = []) {
   }
   const filas = [];
   for (const tanda of enTandas(rondas.map(x => x.id), 100)) {
-    const r = await todasLasFilas(() => supabase.from("observacion_marcas").select("id,ronda_id,observacion_id,borrada_at,observacion:obra_observaciones(estado)").in("ronda_id", tanda).order("id"));
+    const r = await todasLasFilas(() => supabase.from("observacion_marcas")
+      .select("id,ronda_id,observacion_id,cambio_id,borrada_at,observacion:obra_observaciones(estado),cambio:documento_cambios(estado)").in("ronda_id", tanda).order("id"));
     if (r.error) return { resumen: {}, error: dice(r.error) };
     filas.push(...r.filas);
   }
@@ -68,16 +73,21 @@ export async function documentoParaVer(leadId, documentoId) {
 
 /**
  * Las marcas de un documento —de todas sus revisiones en Observaciones, también
- * las borradas, que cuentan para que los números no se corran— y sus revisiones.
+ * las borradas, que cuentan para que los números no se corran—, sus revisiones
+ * y sus cambios. Cada marca de un cambio lleva su cambio.
  */
 export async function cargarMarcasDelDocumento(documentoId) {
-  const [m, r] = await Promise.all([
+  const [m, r, c] = await Promise.all([
     todasLasFilas(() => supabase.from("observacion_marcas").select(`${COLUMNAS},observacion:obra_observaciones(*)`).eq("documento_id", documentoId).order("created_at").order("id")),
     supabase.from("documento_rondas").select("*").eq("documento_id", documentoId).order("numero"),
+    supabase.from("documento_cambios").select("*").eq("documento_id", documentoId).order("numero"),
   ]);
-  const error = m.error || r.error;
-  if (error) return { marcas: [], rondas: [], sinTablas: falta(error), error: dice(error) };
-  return { marcas: m.filas.map(conNumeros), rondas: r.data || [] };
+  const error = m.error || r.error || c.error;
+  if (error) return { marcas: [], rondas: [], cambios: [], sinTablas: falta(error), error: dice(error) };
+  const cambios = c.data || [];
+  const porId = new Map(cambios.map(x => [x.id, x]));
+  const conSuCambio = x => (x.cambio_id != null ? { ...x, cambio: porId.get(x.cambio_id) || null } : x);
+  return { marcas: m.filas.map(x => conNumeros(conSuCambio(x))), rondas: r.data || [], cambios };
 }
 
 /** Los dibujos sobre una foto de una observación. */
@@ -97,20 +107,26 @@ export async function rondaAbierta(documentoId, quien = null) {
 /**
  * Una revisión nueva en Observaciones (Hernán, 9/12/2026, «la A»): la abierta
  * queda como está y lo pendiente pasa a la nueva, con su fecha, sobre la
- * versión más actual del documento. Si la versión cambió, la ubicación en
- * palabras de cada observación que pasó dice la nueva.
+ * versión más actual del documento. Si es una versión nueva, `incorporados`
+ * son los cambios que ya trae: esos no pasan. Y la ubicación en palabras de
+ * cada observación que pasó dice la versión nueva.
+ * @param incorporados  ids de los cambios pendientes que incorporó la versión nueva
  * @returns { ronda } o { error }
  */
-export async function nuevaRonda(documento, { fecha = null, quien = null, anterior = null } = {}) {
-  const { data, error } = await supabase.rpc("documento_nueva_ronda", { p_documento: documento.id, p_fecha: fecha || hoyLocal(), p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null });
+export async function nuevaRonda(documento, { fecha = null, quien = null, anterior = null, incorporados = [] } = {}) {
+  const { data, error } = await supabase.rpc("documento_nueva_ronda", {
+    p_documento: documento.id, p_fecha: fecha || hoyLocal(), p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null,
+    ...(incorporados?.length ? { p_incorporados: incorporados } : {}),
+  });
   if (error) return { error: dice(error) };
   const ronda = Array.isArray(data) ? data[0] : data;
   if (ronda && anterior && anterior.revision_id !== ronda.revision_id) {
     const version = (documento.revisiones || []).find(r => r.id === ronda.revision_id);
-    const { data: pasaron } = await supabase.from("observacion_marcas").select("observacion_id,hoja,observacion:obra_observaciones(ubicacion)").eq("ronda_id", ronda.id);
+    const { data: pasaron } = await supabase.from("observacion_marcas").select("observacion_id,hoja,observacion:obra_observaciones(ubicacion)")
+      .eq("ronda_id", ronda.id).not("observacion_id", "is", null);
     const vistas = new Set();
     for (const p of pasaron || []) {
-      if (vistas.has(p.observacion_id) || !version) continue;
+      if (p.observacion_id == null || vistas.has(p.observacion_id) || !version) continue;
       vistas.add(p.observacion_id);
       const conHoja = Number(p.hoja) > 1 || /· hoja \d+/.test(p.observacion?.ubicacion || "");
       await guardarObservacion(p.observacion_id, { ubicacion: ubicacionDe(documento.codigo, version.revision, p.hoja, conHoja ? 2 : 1) });
@@ -119,8 +135,9 @@ export async function nuevaRonda(documento, { fecha = null, quien = null, anteri
   return { ronda };
 }
 
-const filaDe = (m, base, obsId, quien) => ({
-  observacion_id: obsId,
+/** La fila de una marca: de una observación (`dueno.observacion`) o de un cambio (`dueno.cambio`). */
+const filaDe = (m, base, dueno, quien) => ({
+  ...(dueno.cambio ? { cambio_id: dueno.cambio.id } : { observacion_id: dueno.observacion.id }),
   ...(base.foto
     ? { foto_id: base.foto.id, hoja: 1 }
     : { documento_id: base.documento.id, revision_id: base.ronda.revision_id, ronda_id: base.ronda.id, hoja: base.hoja || 1 }),
@@ -130,11 +147,11 @@ const filaDe = (m, base, obsId, quien) => ({
 });
 
 /**
- * Una observación nueva marcada en un documento: un pin, o uno o varios
- * dibujos. Se crea la observación de obra —con su ubicación escrita sola—, sus
- * marcas, sus responsables y su foto. Si las marcas no se pueden guardar, la
- * observación se deshace: sin su lugar en el plano quedaría suelta.
- * @param marcas  [{ tipo, x, y, trazo, color, texto }]
+ * Una observación nueva marcada en un documento, con su pin. Se crea la
+ * observación de obra —con su ubicación escrita sola—, su pin, sus
+ * responsables y su foto. Si el pin no se puede guardar, la observación se
+ * deshace: sin su lugar en el plano quedaría suelta.
+ * @param marcas  [{ tipo: "pin", x, y }]
  * @param gente   [{ id, name }] — los del equipo que la arreglan
  * @returns { observacion, ronda, aviso } o { error }
  */
@@ -142,14 +159,14 @@ export async function marcarObservacion({ lead, documento, revision, hoja = 1, h
   if (!marcas.length) return { error: "Falta marcar dónde está." };
   const r = await rondaAbierta(documento.id, quien);
   if (r.error) return { error: r.error };
-  if (r.ronda.revision_id !== revision.id) return { error: "La revisión abierta de este plano está sobre otra versión. Cerrá y volvé a abrir el plano." };
+  if (r.ronda.revision_id !== revision.id) return { error: OTRA_VERSION };
   const o = await crearObservacion(lead, {
     ...datos, obra_id: datos.obra_id ?? lead.obra_id ?? null,
     ubicacion: ubicacionDe(documento.codigo, revision.revision, hoja, hojas), origen: datos.origen || "recorrida",
   }, quien);
   if (o.error) return { error: o.error };
   const obs = o.observacion;
-  const { error } = await supabase.from("observacion_marcas").insert(marcas.map(m => filaDe(m, { documento, ronda: r.ronda, hoja }, obs.id, quien)));
+  const { error } = await supabase.from("observacion_marcas").insert(marcas.map(m => filaDe(m, { documento, ronda: r.ronda, hoja }, { observacion: obs }, quien)));
   if (error) {
     await borrarObservacion(obs.id);
     return { error: dice(error) };
@@ -167,21 +184,77 @@ export async function marcarObservacion({ lead, documento, revision, hoja = 1, h
 }
 
 /**
- * Más dibujos para una observación que ya existe: sobre el documento, en su
- * revisión abierta; o sobre una de sus fotos.
- * @param base  { documento, revision, hoja } o { foto }
+ * Más dibujos: para un cambio que ya existe, sobre el documento, en su revisión
+ * abierta; o para una observación, sobre una de sus fotos.
+ * @param base  { documento, revision, hoja } (con `cambio`) o { foto } (con `observacion`)
  * @returns null o el error
  */
-export async function agregarMarcas({ observacion, base, marcas = [], quien = null }) {
+export async function agregarMarcas({ observacion = null, cambio = null, base, marcas = [], quien = null }) {
   if (!marcas.length) return null;
   let donde = base;
   if (!base.foto) {
     const r = await rondaAbierta(base.documento.id, quien);
     if (r.error) return r.error;
-    if (base.revision && r.ronda.revision_id !== base.revision.id) return "La revisión abierta de este plano está sobre otra versión. Cerrá y volvé a abrir el plano.";
+    if (base.revision && r.ronda.revision_id !== base.revision.id) return OTRA_VERSION;
     donde = { ...base, ronda: r.ronda };
   }
-  const { error } = await supabase.from("observacion_marcas").insert(marcas.map(m => filaDe(m, donde, observacion.id, quien)));
+  const { error } = await supabase.from("observacion_marcas").insert(marcas.map(m => filaDe(m, donde, cambio ? { cambio } : { observacion }, quien)));
+  return error ? dice(error) : null;
+}
+
+// ── Los cambios al plano ─────────────────────────────────────────────────────
+
+const cierre = quien => ({ cerrado_por: quien?.id ?? null, cerrado_nombre: quien?.name || null, cerrado_at: new Date().toISOString() });
+
+/**
+ * Un cambio nuevo pedido al plano: qué hay que cambiar, quién lo cambia y sus
+ * dibujos, en la revisión abierta. La base le pone el número (M1, M2…). Si
+ * los dibujos no se pueden guardar, el cambio no se borra: queda descartado,
+ * con ese motivo.
+ * @param marcas       [{ tipo, x, y, trazo, color, texto }]
+ * @param responsable  { id, name } de quien lo cambia, o null
+ * @returns { cambio, ronda } o { error }
+ */
+export async function pedirCambio({ documento, revision, hoja = 1, marcas = [], texto = "", responsable = null, quien = null }) {
+  const dicho = String(texto || "").trim().slice(0, 2000);
+  if (!dicho) return { error: "Falta decir qué hay que cambiar." };
+  if (!marcas.length) return { error: "Falta dibujar dónde." };
+  const r = await rondaAbierta(documento.id, quien);
+  if (r.error) return { error: r.error };
+  if (r.ronda.revision_id !== revision.id) return { error: OTRA_VERSION };
+  const { data: cambio, error } = await supabase.from("documento_cambios").insert({
+    documento_id: documento.id, texto: dicho, responsable_id: responsable?.id ?? null, responsable_nombre: responsable?.name || null, ...quienEs(quien),
+  }).select("*").single();
+  if (error) return { error: dice(error) };
+  const { error: sinDibujo } = await supabase.from("observacion_marcas").insert(marcas.map(m => filaDe(m, { documento, ronda: r.ronda, hoja }, { cambio }, quien)));
+  if (sinDibujo) {
+    await supabase.from("documento_cambios").update({ estado: "descartado", motivo: "No se pudo guardar el dibujo.", ...cierre(quien) }).eq("id", cambio.id);
+    return { error: dice(sinDibujo) };
+  }
+  return { cambio, ronda: r.ronda };
+}
+
+/** Corregir qué dice un cambio y quién lo cambia. @returns null o el error */
+export async function corregirCambio(cambio, { texto, responsable = null }) {
+  const dicho = String(texto || "").trim().slice(0, 2000);
+  if (!dicho) return "Falta decir qué hay que cambiar.";
+  const { error } = await supabase.from("documento_cambios")
+    .update({ texto: dicho, responsable_id: responsable?.id ?? null, responsable_nombre: responsable?.name || null }).eq("id", cambio.id);
+  return error ? dice(error) : null;
+}
+
+/** Descartar un cambio: no se borra, queda con su motivo. @returns null o el error */
+export async function descartarCambio(cambio, motivo, quien = null) {
+  const porQue = String(motivo || "").trim().slice(0, 1000);
+  if (!porQue) return "Falta decir por qué se descarta.";
+  const { error } = await supabase.from("documento_cambios").update({ estado: "descartado", motivo: porQue, ...cierre(quien) }).eq("id", cambio.id);
+  return error ? dice(error) : null;
+}
+
+/** Un cambio descartado vuelve a estar pendiente. @returns null o el error */
+export async function volverAPendiente(cambio) {
+  const { error } = await supabase.from("documento_cambios")
+    .update({ estado: "pendiente", motivo: null, incorporado_en: null, cerrado_por: null, cerrado_nombre: null, cerrado_at: null }).eq("id", cambio.id);
   return error ? dice(error) : null;
 }
 
@@ -207,18 +280,26 @@ export const enlaceDeLaFoto = foto => enlaceArchivo(foto?.storage_path, 3600);
 
 /**
  * Dónde está marcada una observación, para la lista de Observaciones: el
- * documento de su marca más nueva —la de la revisión abierta, si tiene— y
- * cuántos dibujos hay en cada una de sus fotos.
- * @returns { documento: { id, codigo, titulo } | null, rondaId, hoja, dibujosEnFotos: { [foto_id]: n } }
+ * documento de su pin más nuevo —el de la revisión abierta, si tiene—, su
+ * número en ese documento (el mismo que en el plano) y cuántos dibujos hay en
+ * cada una de sus fotos.
+ * @returns { documento: { id, codigo, titulo } | null, numero, rondaId, hoja, dibujosEnFotos: { [foto_id]: n } }
  */
 export async function dondeEstaLaObservacion(observacionId) {
   const { data, error } = await supabase.from("observacion_marcas")
     .select("id,documento_id,ronda_id,foto_id,hoja,borrada_at,ronda:documento_rondas(cerrada_at),documento:documentos(id,codigo,titulo)")
     .eq("observacion_id", observacionId).is("borrada_at", null).order("id", { ascending: false });
-  if (error) return { documento: null, rondaId: null, hoja: 1, dibujosEnFotos: {} };
+  if (error) return { documento: null, numero: null, rondaId: null, hoja: 1, dibujosEnFotos: {} };
   const enDocs = (data || []).filter(m => m.documento_id && m.documento);
   const mejor = enDocs.find(m => !m.ronda?.cerrada_at) || enDocs[0] || null;
   const dibujosEnFotos = {};
   for (const m of data || []) if (m.foto_id) dibujosEnFotos[m.foto_id] = (dibujosEnFotos[m.foto_id] || 0) + 1;
-  return { documento: mejor?.documento || null, rondaId: mejor?.ronda_id || null, hoja: Number(mejor?.hoja) || 1, dibujosEnFotos };
+  let numero = null;
+  if (mejor?.documento) {
+    // El número sale del orden de los pines del documento, también los borrados: el mismo que en el plano.
+    const { data: pines } = await supabase.from("observacion_marcas").select("id,observacion_id,created_at")
+      .eq("documento_id", mejor.documento.id).not("observacion_id", "is", null);
+    numero = numerosDeObservaciones(pines || [])[observacionId] || null;
+  }
+  return { documento: mejor?.documento || null, numero, rondaId: mejor?.ronda_id || null, hoja: Number(mejor?.hoja) || 1, dibujosEnFotos };
 }

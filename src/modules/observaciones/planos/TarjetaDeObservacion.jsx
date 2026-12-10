@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Check, Eye, RotateCcw, Camera, Move, X, Wrench, PenLine, Trash2 } from "lucide-react";
+import { Check, Eye, RotateCcw, Camera, Move, X, Wrench } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import Badge from "../../../components/ui/Badge";
@@ -16,18 +16,18 @@ import { accionesDe, etiquetaDeRonda } from "./marcas";
 // quedó bien» o «No quedó bien». Y se conversa.
 //
 // En una revisión cerrada se ve cómo estaba ese día, y no se toca: se trabaja
-// en la abierta.
+// en la abierta. En el plano, la observación es su pin (migración 513): para
+// mostrar un área, se dibuja sobre su foto.
 
 const fecha = f => (f ? new Date(String(f).length <= 10 ? `${f}T12:00:00` : f).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
 
 /**
  * @param cerrada          se mira una revisión cerrada: solo se lee
  * @param estadoEnLaRonda  en una revisión cerrada, el estado que tenía ese día
- * @param dibujo           el dibujo tocado de esta observación, para borrarlo
  * @param onVerFoto        abre una foto para mirarla y dibujar encima
  */
 export default function TarjetaDeObservacion({ observacion: obs, numero, quien, entra = false, editable = false, cerrada = false, estadoEnLaRonda = null, ronda = null,
-  puedeMover = false, onMover, puedeDibujar = false, onDibujar, dibujo = null, puedeBorrarDibujo = false, onBorrarDibujo, onVerFoto, onCambio, onCerrar }) {
+  puedeMover = false, onMover, onVerFoto, onCambio, onCerrar }) {
   const [fotos, setFotos] = useState([]);
   const [enlaces, setEnlaces] = useState({});
   const [responsables, setResponsables] = useState([]);
@@ -98,13 +98,6 @@ export default function TarjetaDeObservacion({ observacion: obs, numero, quien, 
       {fotos.some(f => f.momento === "problema") && <div style={{ marginBottom: 7 }}><div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, marginBottom: 3 }}>EL PROBLEMA</div>{foto("problema")}</div>}
       {!!deLaSolucion.length && <div style={{ marginBottom: 7 }}><div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, marginBottom: 3 }}>CÓMO QUEDÓ</div>{foto("solucion")}</div>}
 
-      {dibujo && (
-        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 7, fontSize: 11.5, color: colors.inkSoft }}>
-          <span>Dibujo de <b>{dibujo.creado_nombre || "—"}</b>{dibujo.viene_de ? " (viene de la revisión anterior)" : ""}</span>
-          {puedeBorrarDibujo && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onBorrarDibujo}><Trash2 size={12} /> Borrar este dibujo</Button>}
-        </div>
-      )}
-
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 7 }}>
         {puede.enProceso && <Button variant="outline" size="sm" disabled={ocupado} onClick={() => hacer(() => guardarObservacion(obs.id, { estado: "en_proceso" }))}><Wrench size={12} /> La están arreglando</Button>}
         {puede.fotoDeComoQuedo && <Button variant="outline" size="sm" disabled={ocupado} onClick={() => fotoRef.current?.click()}><Camera size={12} /> Foto de cómo quedó</Button>}
@@ -120,7 +113,6 @@ export default function TarjetaDeObservacion({ observacion: obs, numero, quien, 
             <RotateCcw size={12} /> No quedó bien
           </Button>
         )}
-        {!cerrada && puedeDibujar && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onDibujar}><PenLine size={12} /> Dibujar en esta</Button>}
         {!cerrada && puedeMover && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onMover}><Move size={12} /> Correr el pin</Button>}
       </div>
       <input ref={fotoRef} aria-label="Foto de cómo quedó" type="file" accept="image/*" capture="environment" style={{ display: "none" }}

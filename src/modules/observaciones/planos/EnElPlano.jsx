@@ -49,7 +49,7 @@ export default function EnElPlano({ observacion, fotos = [], enlaces = {}, lead,
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
         {donde.documento && (
           <Button variant="outline" size="sm" disabled={abriendo} onClick={verEnElPlano}>
-            <MapPin size={12} /> {abriendo ? "Abriendo…" : `Ver en el plano ${donde.documento.codigo}`}
+            <MapPin size={12} /> {abriendo ? "Abriendo…" : `Ver en el plano ${donde.documento.codigo}${donde.numero ? ` · N° ${donde.numero}` : ""}`}
           </Button>
         )}
         {!!conEnlace.length && entra && (

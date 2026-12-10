@@ -1,16 +1,20 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { X, MapPin, Plus, Minus, Maximize2, ChevronLeft, ChevronRight, PenLine, CalendarPlus, Trash2 } from "lucide-react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { X, MapPin, Plus, Minus, Maximize2, ChevronLeft, ChevronRight, PenLine, CalendarPlus, Trash2, List } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import { abrirPlano, abrirImagen } from "./dibujoDePlano";
-import { cargarMarcasDelDocumento, cargarMarcasDeLaFoto, marcarObservacion, agregarMarcas, borrarMarca, moverPin, nuevaRonda, enlaceDeLaFoto } from "./datosDePlanos";
+import { cargarMarcasDelDocumento, cargarMarcasDeLaFoto, marcarObservacion, agregarMarcas, pedirCambio, borrarMarca, moverPin, nuevaRonda, enlaceDeLaFoto } from "./datosDePlanos";
 import {
   marcasQueSeVen, numerosDeObservaciones, insigniasDe, puntoEn, puntoDentro, esToque, zoomEntre, desplazamientoAl,
-  trazoParaGuardar, anclaDe, marcaTocada, estadoQueSeVe, rondaAbiertaDe, rondaQueSeMira, hayVersionNueva, etiquetaDeRonda,
-  pendientesEn, observacionesEn, pedazoVisible, puedeTocarMarca, altoDeLaCapa, fechaCorta, hoyLocal, COLOR_DEL_ESTADO, COLORES,
+  trazoParaGuardar, anclaDe, marcaTocada, estadoQueSeVe, colorDeLaMarca, esDeCambio, etiquetaDeCambio, rondaAbiertaDe, rondaQueSeMira, hayVersionNueva,
+  etiquetaDeRonda, pendientesEn, observacionesEn, cambiosPendientesEn, cambiosEn, listaDeLaRevision, pedazoVisible, puedeTocarMarca, altoDeLaCapa, hoyLocal, COLORES,
 } from "./marcas";
 import ObservacionNueva from "./ObservacionNueva";
 import TarjetaDeObservacion from "./TarjetaDeObservacion";
+import CambioNuevo from "./CambioNuevo";
+import TarjetaDeCambio from "./TarjetaDeCambio";
+import ListaDelPlano from "./ListaDelPlano";
+import RevisionNueva from "./RevisionNueva";
 import CapaDeMarcas from "./CapaDeMarcas";
 import BarraDeDibujo from "./BarraDeDibujo";
 
@@ -22,10 +26,15 @@ import BarraDeDibujo from "./BarraDeDibujo";
 // su número y el color de su estado: rojo abierta, naranja en proceso, azul
 // resuelta, verde verificada. Las anuladas no se ven.
 //
-// Se marca de dos formas: «Observación», tocando el punto (un pin); o
-// «Dibujar», con nube, flecha, lápiz, rectángulo o texto. Con el Apple Pencil,
-// el lápiz dibuja y el dedo mueve el plano. Lo dibujado se guarda como una
-// observación nueva, o se le suma a la que está abierta.
+// Y después: «los pines y observaciones escritas van de la mano. Markup puede
+// ser observaciones de un plano para generar cambios en plano o dibujo»
+// (migración 513). En el plano se marca de dos formas: «Observación», tocando
+// el punto (un pin), para lo que se vio en obra; o «Mark-up», con nube,
+// flecha, lápiz, rectángulo o texto, para pedirle un cambio al plano (M1,
+// M2…: violeta pendiente, verde incorporado, gris descartado). Con el Apple
+// Pencil, el lápiz dibuja y el dedo mueve el plano. Sobre una foto, «Dibujar»
+// marca para su observación. «Lista» muestra lo mismo en lista, y tocar una
+// fila lleva el plano a su lugar.
 //
 // Cada documento tiene en Observaciones su revisión 1, 2… con su fecha («la A»
 // de Hernán): se marca en la abierta; las cerradas se miran como estaban ese
@@ -71,16 +80,26 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const [dedoDibuja, setDedoDibuja] = useState(leerDedo);
   const [borrador, setBorrador] = useState([]);
   const [trazando, setTrazando] = useState(null);
-  // A qué observación se le suman los dibujos; null es una observación nueva.
+  // En el plano, a qué cambio se le suman los dibujos; null es un cambio nuevo.
   const [destino, setDestino] = useState(null);
-  // La observación que se está por crear: { marcas }.
+  // Lo que se está por crear: { marcas, deCambio } — una observación con su pin, o un cambio al plano con sus dibujos.
   const [nueva, setNueva] = useState(null);
+  // Lo abierto, de a uno: una observación (su id), un cambio (su id) y el dibujo tocado.
   const [elegida, setElegida] = useState(observacionInicial);
+  const [cambioElegido, setCambioElegido] = useState(null);
   const [marcaElegida, setMarcaElegida] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [nitida, setNitida] = useState(null);
   const [fotoAbierta, setFotoAbierta] = useState(null);
   const [noPreguntar, setNoPreguntar] = useState(false);
+  const [verLista, setVerLista] = useState(false);
+  const [preguntando, setPreguntando] = useState(false);
+  // En una pantalla angosta (el teléfono), la lista va encima del plano; si no, al costado.
+  const [angosto, setAngosto] = useState(() => window.innerWidth < 760);
+  // Adónde llevar el plano (una fila de la lista, «Ver en el plano»): { hoja, x, y }.
+  const [objetivo, setObjetivo] = useState(null);
+  // La hoja cuya imagen ya cargó: hasta entonces no se sabe cuánto mide.
+  const [hojaCargada, setHojaCargada] = useState(null);
   const marco = useRef(null);
   const lienzo = useRef(null);
   const lienzoNitido = useRef(null);
@@ -97,6 +116,8 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const yo = useRef(Symbol("visor"));
   hojaRef.current = hoja;
   modoRef.current = modo;
+  // Se abre una cosa por vez: una observación o un cambio (y, si se tocó, su dibujo).
+  const elegir = (obsId = null, cambioId = null, marcaId = null) => { setElegida(obsId); setCambioElegido(cambioId); setMarcaElegida(marcaId); };
 
   // ── Qué se mira ──
   const rondaAbierta = rondaAbiertaDe(rondas);
@@ -146,11 +167,12 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     if (!plano) return undefined;
     let sigue = true;
     setDibujo(null); setNitida(null);
-    plano.hoja(hoja).then(d => { if (sigue) setDibujo(d); }).catch(() => { if (sigue) setSinHoja("No se pudo dibujar esta hoja."); });
+    // El dibujo dice de qué hoja es: al cambiar de hoja, por un momento se sigue viendo la anterior.
+    plano.hoja(hoja).then(d => { if (sigue) setDibujo({ ...d, hoja }); }).catch(() => { if (sigue) setSinHoja("No se pudo dibujar esta hoja."); });
     return () => { sigue = false; };
   }, [plano, hoja]);
 
-  // «Ver en el plano»: se abre en la hoja de esa observación.
+  // «Ver en el plano»: se abre en la hoja de esa observación, con su pin en el medio.
   const yaFue = useRef(false);
   useEffect(() => {
     if (yaFue.current || !observacionInicial || !marcas.length || esFoto) return;
@@ -158,7 +180,26 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     if (!suya) return;
     yaFue.current = true;
     if (suya.hoja > 1) setHoja(suya.hoja);
+    setObjetivo({ hoja: Number(suya.hoja) || 1, x: Number(suya.x), y: Number(suya.y) });
   }, [marcas, ronda, observacionInicial, esFoto]);
+
+  // Llevar el plano a un pin o a un dibujo: se acerca —al doble, si estaba más lejos— y queda en el medio.
+  // Espera a que esa hoja esté dibujada y su imagen cargada: antes no se sabe cuánto mide, y
+  // centrar la hoja anterior se pierde al cambiar.
+  useLayoutEffect(() => {
+    const m = marco.current, l = lienzo.current;
+    if (!objetivo || !m || !l || !dibujo || hoja !== objetivo.hoja || dibujo.hoja !== objetivo.hoja || hojaCargada !== dibujo.src) return;
+    if (zoom < 2) { zoomRef.current = 2; setZoom(2); return; }
+    m.scrollLeft = Math.max(0, l.offsetLeft + objetivo.x * l.clientWidth - m.clientWidth / 2);
+    m.scrollTop = Math.max(0, l.offsetTop + objetivo.y * l.clientHeight - m.clientHeight / 2);
+    setObjetivo(null);
+  }, [objetivo, dibujo, hoja, hojaCargada, zoom]);
+
+  useEffect(() => {
+    const medir = () => setAngosto(window.innerWidth < 760);
+    window.addEventListener("resize", medir);
+    return () => window.removeEventListener("resize", medir);
+  }, []);
 
   // Mientras el visor está abierto, la página de atrás no se mueve.
   useEffect(() => {
@@ -190,15 +231,24 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const visibles = esFoto ? marcasQueSeVen(marcas, { fotoId, hoja: 1 }) : marcasQueSeVen(marcas, { ronda, hoja, soloPendientes });
   const numero = esFoto ? {} : numerosDeObservaciones(marcas);
   const insignias = esFoto ? [] : insigniasDe(visibles);
-  const enLaRonda = esFoto ? 0 : observacionesEn(marcas, ronda);
-  const pendientes = esFoto ? 0 : pendientesEn(marcas, ronda);
+  // Las fichas de arriba cuentan las dos cosas: observaciones de obra y cambios al plano.
+  const enLaRonda = esFoto ? 0 : observacionesEn(marcas, ronda) + cambiosEn(marcas, ronda);
+  const pendientes = esFoto ? 0 : pendientesEn(marcas, ronda) + cambiosPendientesEn(marcas, ronda);
+  const enEsta = (m, campo, id) => m[campo] === id && !m.borrada_at && m.ronda_id === ronda?.id;
   const marcaDeLaElegida = elegida == null ? null
-    : visibles.find(m => m.observacion_id === elegida) || marcas.find(m => m.observacion_id === elegida && !m.borrada_at && m.ronda_id === ronda?.id) || null;
+    : visibles.find(m => m.observacion_id === elegida) || marcas.find(m => enEsta(m, "observacion_id", elegida)) || null;
   const obsElegida = marcaDeLaElegida?.observacion || null;
   const pinDeLaElegida = visibles.find(m => m.observacion_id === elegida && m.tipo === "pin") || null;
+  const marcaDelCambio = cambioElegido == null ? null
+    : visibles.find(m => m.cambio_id === cambioElegido) || marcas.find(m => enEsta(m, "cambio_id", cambioElegido)) || null;
+  const cambioAbierto = marcaDelCambio?.cambio || null;
+  // Sus dibujos en la revisión abierta: el último no se borra (se descarta el cambio).
+  const dibujosDelCambio = cambioElegido == null || !rondaAbierta ? []
+    : marcas.filter(m => m.cambio_id === cambioElegido && !m.borrada_at && m.ronda_id === rondaAbierta.id);
   const dibujoTocado = marcas.find(m => m.id === marcaElegida) || null;
   const siguiente = (rondas.reduce((mx, r) => Math.max(mx, r.numero), 0) || 0) + 1;
   const versionNueva = !esFoto && hayVersionNueva(rondaAbierta, documento) && ronda?.id === rondaAbierta?.id && !noPreguntar;
+  const lista = verLista && !esFoto ? listaDeLaRevision(marcas, { ronda, soloPendientes, numeros: numero }) : null;
 
   // ── Nítido con zoom: se vuelve a dibujar el pedazo que se ve ──
   const afinarAhora = useCallback(async () => {
@@ -331,14 +381,14 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   async function tocarHoja(cx, cy) {
     const punto = puntoEn(lienzo.current?.getBoundingClientRect(), cx, cy);
     if (!punto) return;
-    if (modo === "marcar") { setNueva({ marcas: [{ tipo: "pin", x: punto.x, y: punto.y }] }); setModo(null); setElegida(null); setMarcaElegida(null); return; }
+    if (modo === "marcar") { setNueva({ marcas: [{ tipo: "pin", x: punto.x, y: punto.y }], deCambio: false }); setModo(null); elegir(); return; }
     if (modo?.mover) {
       const pin = modo.mover;
       const e = await moverPin(pin, { hoja, ...punto });
       setModo(null);
       if (e) { setAviso(e); return; }
       await cargar();
-      setElegida(pin.observacion_id);
+      elegir(pin.observacion_id);
       return;
     }
     // Con la observación nueva a medio llenar, tocar el plano no la descarta (se perdería lo
@@ -347,28 +397,33 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       if (nueva.marcas.length === 1 && nueva.marcas[0].tipo === "pin") setNueva(n => ({ ...n, marcas: [{ tipo: "pin", x: punto.x, y: punto.y }] }));
       return;
     }
+    // Un dibujo tocado: en el plano es de un cambio, y se abre el cambio; en una foto, se elige el dibujo.
     const tocado = marcaTocada(visibles, punto, altoDeLaCapa(proporcion || 1), 14 / zoomRef.current);
-    if (tocado) { setElegida(esFoto ? null : tocado.observacion_id); setMarcaElegida(tocado.id); setNueva(null); return; }
-    setElegida(null); setMarcaElegida(null);
+    if (tocado && esDeCambio(tocado)) elegir(null, tocado.cambio_id, tocado.id);
+    else if (tocado) elegir(esFoto ? null : tocado.observacion_id, null, tocado.id);
+    else elegir();
   }
 
   // ── Guardar ──
   async function terminarDibujo() {
     if (!borrador.length) { salirDeDibujar(); return; }
     const conAncla = borrador.map(b => ({ ...b, ...anclaDe(b.tipo, b.trazo) }));
-    const para = esFoto ? observacionDeLaFoto : destino;
-    if (para) {
+    if (esFoto || destino) {
+      const para = destino;
       setOcupado(true);
-      const e = await agregarMarcas({ observacion: para, base: esFoto ? { foto } : { documento, revision, hoja }, marcas: conAncla, quien });
+      const e = esFoto
+        ? await agregarMarcas({ observacion: observacionDeLaFoto, base: { foto }, marcas: conAncla, quien })
+        : await agregarMarcas({ cambio: para, base: { documento, revision, hoja }, marcas: conAncla, quien });
       setOcupado(false);
       if (e) { setAviso(e); return; }
       salirDeDibujar();
       await cargar();
-      if (!esFoto) setElegida(para.id);
+      if (!esFoto) elegir(null, para.id);
       onCambio?.();
       return;
     }
-    setNueva({ marcas: conAncla });
+    // Un cambio nuevo al plano: falta decir qué hay que cambiar y quién lo cambia.
+    setNueva({ marcas: conAncla, deCambio: true });
     setModo(null); setBorrador([]); cancelarTrazo();
   }
 
@@ -378,30 +433,32 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     setNueva(null);
     if (r.ronda?.id) setRondaId(r.ronda.id);
     await cargar();
-    setElegida(r.observacion.id);
+    elegir(r.observacion.id);
     if (r.aviso) setAviso(r.aviso);
     onCambio?.();
     return null;
   }
 
-  async function empezarRevisionNueva() {
-    const anterior = rondaAbierta;
-    const cuantas = anterior ? pendientesEn(marcas, anterior) : 0;
-    const otraVersion = anterior && anterior.revision_id !== documento.revision_vigente_id;
-    const pregunta = anterior
-      ? `¿Empezar la revisión ${siguiente}, con fecha ${fechaCorta(hoyLocal())}?\n\n`
-        + `${cuantas === 0 ? "No queda ninguna observación pendiente para copiar." : cuantas === 1 ? "Se copia la observación pendiente" : `Se copian las ${cuantas} observaciones pendientes`}`
-        + `${cuantas && otraVersion ? ` a la rev. ${documento.vigente?.revision} del plano` : cuantas ? ", en el mismo lugar" : ""}${cuantas ? "." : ""} `
-        + `La revisión ${anterior.numero} queda guardada tal como está hoy.`
-      : `¿Empezar la revisión ${siguiente}?`;
-    if (!window.confirm(pregunta)) return;
-    setOcupado(true);
-    const r = await nuevaRonda(documento, { quien, anterior });
-    setOcupado(false);
-    if (r.error) { setAviso(r.error); return; }
-    setRondaId(r.ronda.id); setElegida(null); setMarcaElegida(null); setNoPreguntar(false);
+  async function guardarCambioNuevo({ texto, responsable }) {
+    const r = await pedirCambio({ documento, revision, hoja, marcas: nueva.marcas, texto, responsable, quien });
+    if (r.error) return r.error;
+    setNueva(null);
+    if (r.ronda?.id) setRondaId(r.ronda.id);
+    await cargar();
+    elegir(null, r.cambio.id);
+    onCambio?.();
+    return null;
+  }
+
+  // La revisión siguiente: se pregunta en RevisionNueva —con qué cambios trae la versión nueva, si la hay—.
+  async function empezarRevision({ incorporados = [] } = {}) {
+    const r = await nuevaRonda(documento, { quien, anterior: rondaAbierta, incorporados });
+    if (r.error) return r.error;
+    setPreguntando(false);
+    setRondaId(r.ronda.id); elegir(); setNoPreguntar(false);
     await cargar();
     onCambio?.();
+    return null;
   }
 
   async function borrarElDibujo(m) {
@@ -413,21 +470,31 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     onCambio?.();
   }
 
+  // Desde la lista: abre la observación o el cambio y lleva el plano a su lugar (en su hoja).
+  function irA({ tipo, id, hoja: suHoja, x, y }) {
+    if (tipo === "cambio") elegir(null, id); else elegir(id);
+    if (suHoja !== hoja) setHoja(suHoja);
+    setObjetivo({ hoja: suHoja, x, y });
+    if (angosto) setVerLista(false);
+  }
+
   // Escape: primero cierra lo que está abierto adentro; después, el visor. Solo el de arriba.
   const cerrarRef = useRef(onCerrar);
   cerrarRef.current = onCerrar;
   useEffect(() => {
     const alTeclear = ev => {
       if (ev.key !== "Escape" || abiertos[abiertos.length - 1] !== yo.current) return;
-      if (nueva) setNueva(null);
+      if (preguntando) setPreguntando(false);
+      else if (nueva) setNueva(null);
       else if (modo === "dibujar") { setModo(null); setBorrador([]); setDestino(null); trazo.current = null; setTrazando(null); }
       else if (modo) setModo(null);
-      else if (elegida != null || marcaElegida != null) { setElegida(null); setMarcaElegida(null); }
+      else if (elegida != null || cambioElegido != null || marcaElegida != null) { setElegida(null); setCambioElegido(null); setMarcaElegida(null); }
+      else if (verLista) setVerLista(false);
       else cerrarRef.current?.();
     };
     window.addEventListener("keydown", alTeclear);
     return () => window.removeEventListener("keydown", alTeclear);
-  }, [nueva, modo, elegida, marcaElegida]);
+  }, [preguntando, nueva, modo, elegida, cambioElegido, marcaElegida, verLista]);
 
   const chip = (activo, dice, alTocar) => (
     <button onClick={alTocar} aria-pressed={activo}
@@ -453,7 +520,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
         </div>
         {!esFoto && rondas.length > 0 && (
           <select aria-label="Revisión de Observaciones" value={ronda?.id || ""} disabled={dibujando || !!nueva}
-            onChange={e => { setRondaId(Number(e.target.value)); setElegida(null); setMarcaElegida(null); setModo(null); }}
+            onChange={e => { setRondaId(Number(e.target.value)); elegir(); setModo(null); }}
             style={{ border: `1px solid ${cerrada ? colors.border : colors.brand}`, borderRadius: 8, padding: "5px 7px", fontSize: 12, fontWeight: 600, color: cerrada ? colors.inkSoft : colors.brand, background: "#fff", fontFamily: colors.font }}>
             {rondas.slice().sort((a, b) => b.numero - a.numero).map(r => (
               <option key={r.id} value={r.id}>{etiquetaDeRonda(r)}{r.cerrada_at ? " · cerrada" : ""}</option>
@@ -461,7 +528,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
           </select>
         )}
         {!esFoto && editable && entra && rondaAbierta && !cerrada && !dibujando && (
-          <Button variant="outline" size="sm" disabled={ocupado || !!nueva} onClick={empezarRevisionNueva}><CalendarPlus size={13} /> Nueva revisión</Button>
+          <Button variant="outline" size="sm" disabled={ocupado || !!nueva || !!modo} onClick={() => setPreguntando(true)}><CalendarPlus size={13} /> Nueva revisión</Button>
         )}
         {!esFoto && chip(!soloPendientes, `Todas · ${enLaRonda}`, () => setSoloPendientes(false))}
         {!esFoto && chip(soloPendientes, `Pendientes · ${pendientes}`, () => setSoloPendientes(true))}
@@ -480,21 +547,26 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
         </span>
         {puedeMarcar && !dibujando && (
           <Button variant={modo === "marcar" ? "primary" : "outline"} size="sm" aria-pressed={modo === "marcar"} disabled={!dibujo || !!nueva}
-            onClick={() => { setModo(m => (m === "marcar" ? null : "marcar")); setElegida(null); setMarcaElegida(null); }}>
+            onClick={() => { setModo(m => (m === "marcar" ? null : "marcar")); elegir(); }}>
             <MapPin size={13} /> {modo === "marcar" ? "Tocá el plano…" : "Observación"}
           </Button>
         )}
         {puedeDibujar && !dibujando && (
-          <Button variant="primary" size="sm" disabled={!dibujo || !!nueva}
-            onClick={() => { setModo("dibujar"); setDestino(null); setElegida(null); setMarcaElegida(null); }}>
-            <PenLine size={13} /> Dibujar
+          <Button variant="primary" size="sm" disabled={!dibujo || !!nueva} title={esFoto ? undefined : "Dibujar sobre el plano para pedirle un cambio"}
+            onClick={() => { setModo("dibujar"); setDestino(null); elegir(); }}>
+            <PenLine size={13} /> {esFoto ? "Dibujar" : "Mark-up"}
+          </Button>
+        )}
+        {!esFoto && (
+          <Button variant={verLista ? "primary" : "outline"} size="sm" aria-pressed={verLista} onClick={() => setVerLista(v => !v)}>
+            <List size={13} /> Lista
           </Button>
         )}
       </div>
 
       {dibujando && (
         <BarraDeDibujo herramienta={herramienta} color={color} dedoDibuja={dedoDibuja} cuantos={borrador.length} ocupado={ocupado}
-          paraQue={esFoto ? "" : destino ? `Para la observación ${numero[destino.id] || ""}` : "Para una observación nueva"}
+          paraQue={esFoto ? "" : destino ? `Para el cambio ${etiquetaDeCambio(destino)}` : "Cambio nuevo al plano"}
           onHerramienta={setHerramienta} onColor={setColor}
           onDedo={() => { const si = !dedoDibuja; setDedoDibuja(si); guardarDedo(si); }}
           onDeshacer={() => setBorrador(b => b.slice(0, -1))} onListo={terminarDibujo} onCancelar={salirDeDibujar} />
@@ -504,9 +576,9 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
         <div className="version-nueva" role="status" style={{ background: colors.brandSoft, color: colors.ink, fontSize: 12.5, padding: "8px 12px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", borderBottom: `1px solid ${colors.border}` }}>
           <span style={{ flex: 1, minWidth: 220 }}>
             <b>Este plano tiene una versión más nueva: la rev. {documento.vigente?.revision}.</b> La revisión {rondaAbierta.numero} se hizo sobre la rev. {revision?.revision}.
-            {editable ? ` ¿Empezar la revisión ${siguiente} sobre la versión nueva? Se copian las pendientes.` : " Quien edita el proyecto puede empezar una revisión nueva sobre ella."}
+            {editable ? ` ¿Empezar la revisión ${siguiente} sobre la versión nueva? Se marca qué cambios pedidos trae, y lo pendiente pasa.` : " Quien edita el proyecto puede empezar una revisión nueva sobre ella."}
           </span>
-          {editable && entra && <Button variant="primary" size="sm" disabled={ocupado || !!nueva} onClick={empezarRevisionNueva}>Empezar la revisión {siguiente}</Button>}
+          {editable && entra && <Button variant="primary" size="sm" disabled={ocupado || !!nueva || !!modo} onClick={() => setPreguntando(true)}>Empezar la revisión {siguiente}</Button>}
           <button onClick={() => setNoPreguntar(true)} style={{ background: "none", border: "none", color: colors.inkSoft, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, fontSize: 12 }}>Ahora no</button>
         </div>
       )}
@@ -519,67 +591,110 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
         </div>
       )}
 
-      <div ref={marco} className="marco-del-plano" onPointerDown={alApoyar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alCancelar} onScroll={pedirAfinar}
-        style={{ flex: 1, overflow: "auto", touchAction: dedoQueDibuja ? "none" : "pan-x pan-y", position: "relative", cursor: modo ? "crosshair" : "default" }}>
-        {!dibujo && <div style={{ color: "#e5e7e3", padding: "60px 20px", textAlign: "center", fontSize: 13, maxWidth: 520, margin: "0 auto", lineHeight: 1.5 }}>{sinHoja || "Dibujando…"}</div>}
-        {dibujo && (
-          <div ref={lienzo} className="lienzo-del-plano" style={{ position: "relative", width: `${zoom * 100}%`, margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
-            <img src={dibujo.src} alt={esFoto ? titulo : `${documento.codigo}, hoja ${hoja}`} draggable={false}
-              onLoad={e => { const im = e.currentTarget; if (im.naturalWidth > 0) setProporcion(im.naturalHeight / im.naturalWidth); }}
-              style={{ width: "100%", display: "block", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }} />
-            <canvas ref={lienzoNitido} aria-hidden="true"
-              style={{ position: "absolute", pointerEvents: "none", display: nitida ? "block" : "none",
-                left: `${(nitida?.x || 0) * 100}%`, top: `${(nitida?.y || 0) * 100}%`, width: `${(nitida?.w || 0) * 100}%`, height: `${(nitida?.h || 0) * 100}%` }} />
-            {proporcion > 0 && (
-              <CapaDeMarcas marcas={visibles} borrador={borradorQueSeVe} trazando={trazando} proporcion={proporcion} elegida={esFoto ? null : elegida} marcaElegida={marcaElegida} />
+      {/* El cuerpo: el plano —con su tarjeta abajo— y, si se pidió, la lista al costado (encima, en el teléfono). */}
+      <div className="cuerpo-del-visor" style={{ flex: 1, minHeight: 0, display: "flex", position: "relative" }}>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+          <div ref={marco} className="marco-del-plano" onPointerDown={alApoyar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alCancelar} onScroll={pedirAfinar}
+            style={{ flex: 1, overflow: "auto", touchAction: dedoQueDibuja ? "none" : "pan-x pan-y", position: "relative", cursor: modo ? "crosshair" : "default" }}>
+            {!dibujo && <div style={{ color: "#e5e7e3", padding: "60px 20px", textAlign: "center", fontSize: 13, maxWidth: 520, margin: "0 auto", lineHeight: 1.5 }}>{sinHoja || "Dibujando…"}</div>}
+            {dibujo && (
+              <div ref={lienzo} className="lienzo-del-plano" style={{ position: "relative", width: `${zoom * 100}%`, margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>
+                <img src={dibujo.src} alt={esFoto ? titulo : `${documento.codigo}, hoja ${hoja}`} draggable={false}
+                  onLoad={e => {
+                    const im = e.currentTarget;
+                    if (im.naturalWidth > 0) setProporcion(im.naturalHeight / im.naturalWidth);
+                    setHojaCargada(im.getAttribute("src"));
+                  }}
+                  style={{ width: "100%", display: "block", userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none" }} />
+                <canvas ref={lienzoNitido} aria-hidden="true"
+                  style={{ position: "absolute", pointerEvents: "none", display: nitida ? "block" : "none",
+                    left: `${(nitida?.x || 0) * 100}%`, top: `${(nitida?.y || 0) * 100}%`, width: `${(nitida?.w || 0) * 100}%`, height: `${(nitida?.h || 0) * 100}%` }} />
+                {proporcion > 0 && (
+                  <CapaDeMarcas marcas={visibles} borrador={borradorQueSeVe} trazando={trazando} proporcion={proporcion}
+                    cambioElegido={esFoto ? null : cambioElegido} marcaElegida={marcaElegida}
+                    apagadas={esFoto ? null : m => esDeCambio(m) && estadoQueSeVe(m, ronda) !== "pendiente"} />
+                )}
+                {/* Cada observación, en su pin: redondo, con su número. Cada cambio, en su primer dibujo: cuadrado, M1, M2… */}
+                {insignias.map(({ clave, observacion_id: obsId, cambio_id: cambioId, marca, x, y }) => {
+                  const deCambio = cambioId != null;
+                  const grande = deCambio ? cambioElegido === cambioId : elegida === obsId;
+                  const lado = grande ? 32 : 26;
+                  const dice = deCambio ? etiquetaDeCambio(marca.cambio) : numero[obsId];
+                  return (
+                    <button key={clave} className="pin"
+                      aria-label={deCambio ? `Cambio ${dice}: ${marca.cambio?.texto || ""}` : `Observación ${dice}: ${marca.observacion?.titulo || ""}`}
+                      onClick={ev => {
+                        ev.stopPropagation();
+                        if (modo || nueva) return;
+                        if (deCambio) elegir(null, cambioId); else elegir(obsId);
+                      }}
+                      style={{ position: "absolute", left: `${x * 100}%`, top: `${y * 100}%`, transform: deCambio ? "translate(-70%, -70%)" : "translate(-50%, -50%)",
+                        ...(deCambio ? { minWidth: lado, padding: "0 5px", borderRadius: 7 } : { width: lado, padding: 0, borderRadius: "50%" }),
+                        height: lado, boxSizing: "border-box", background: colorDeLaMarca(marca, ronda), color: "#fff", border: `${grande ? 3 : 2}px solid #fff`,
+                        boxShadow: "0 1px 5px rgba(0,0,0,.5)", fontSize: 11, fontWeight: 700, cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap" }}>
+                      {dice}
+                    </button>
+                  );
+                })}
+                {pinNuevo && <div className="pin-nuevo" style={{ position: "absolute", left: `${pinNuevo.x * 100}%`, top: `${pinNuevo.y * 100}%`, transform: "translate(-50%, -50%)", width: 28, height: 28, borderRadius: "50%", border: "3px dashed #fff", background: "rgba(192,57,43,.65)", pointerEvents: "none" }} />}
+              </div>
             )}
-            {insignias.map(({ observacion_id: id, marca, x, y }) => {
-              const esPin = marca.tipo === "pin";
-              const grande = elegida === id;
-              return (
-                <button key={id} className="pin" aria-label={`Observación ${numero[id]}: ${marca.observacion?.titulo || ""}`}
-                  onClick={ev => { ev.stopPropagation(); if (!modo && !nueva) { setElegida(id); setMarcaElegida(null); } }}
-                  style={{ position: "absolute", left: `${x * 100}%`, top: `${y * 100}%`, transform: esPin ? "translate(-50%, -50%)" : "translate(-70%, -70%)",
-                    width: grande ? 32 : esPin ? 26 : 22, height: grande ? 32 : esPin ? 26 : 22, borderRadius: esPin ? "50%" : 7,
-                    background: COLOR_DEL_ESTADO[estadoQueSeVe(marca, ronda)] || "#666", color: "#fff", border: `${grande ? 3 : 2}px solid #fff`,
-                    boxShadow: "0 1px 5px rgba(0,0,0,.5)", fontSize: 11, fontWeight: 700, cursor: "pointer", padding: 0, fontFamily: colors.font }}>
-                  {numero[id]}
-                </button>
-              );
-            })}
-            {pinNuevo && <div className="pin-nuevo" style={{ position: "absolute", left: `${pinNuevo.x * 100}%`, top: `${pinNuevo.y * 100}%`, transform: "translate(-50%, -50%)", width: 28, height: 28, borderRadius: "50%", border: "3px dashed #fff", background: "rgba(192,57,43,.65)", pointerEvents: "none" }} />}
           </div>
-        )}
-      </div>
 
-      {!dibujando && (nueva || obsElegida || (esFoto && dibujoTocado)) && (
-        <div className="panel-del-plano" style={panel}>
-          {nueva && (
-            <ObservacionNueva lead={lead} users={users} dice={pinNuevo ? "Observación nueva en este punto" : "Observación nueva con este dibujo"}
-              onGuardar={guardarNueva} onCancelar={() => setNueva(null)} />
-          )}
-          {!nueva && obsElegida && (
-            <TarjetaDeObservacion key={obsElegida.id} observacion={obsElegida} numero={numero[obsElegida.id] || "·"} quien={quien} entra={entra} editable={editable}
-              cerrada={cerrada} estadoEnLaRonda={cerrada ? estadoQueSeVe(marcaDeLaElegida, ronda) : null} ronda={ronda}
-              puedeMover={!!pinDeLaElegida && puedeTocarMarca(pinDeLaElegida, { editable, quienId: quien?.id, abierta: puedeMarcar })}
-              onMover={() => { setModo({ mover: pinDeLaElegida }); setElegida(null); }}
-              puedeDibujar={puedeMarcar} onDibujar={() => { setDestino(obsElegida); setModo("dibujar"); setMarcaElegida(null); }}
-              dibujo={dibujoTocado && dibujoTocado.observacion_id === obsElegida.id ? dibujoTocado : null}
-              puedeBorrarDibujo={!!dibujoTocado && puedeTocarMarca(dibujoTocado, { editable, quienId: quien?.id, abierta: puedeMarcar })}
-              onBorrarDibujo={() => borrarElDibujo(dibujoTocado)}
-              onVerFoto={f => setFotoAbierta({ foto: f, observacion: obsElegida })}
-              onCambio={async () => { await cargar(); onCambio?.(); }} onCerrar={() => { setElegida(null); setMarcaElegida(null); }} />
-          )}
-          {!nueva && esFoto && dibujoTocado && (
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ flex: 1, fontSize: 12.5, color: colors.ink }}>Dibujo de <b>{dibujoTocado.creado_nombre || "—"}</b></span>
-              {puedeTocarMarca(dibujoTocado, { editable, quienId: quien?.id, abierta: entra }) && (
-                <Button variant="secondary" size="sm" onClick={() => borrarElDibujo(dibujoTocado)}><Trash2 size={12} /> Borrar este dibujo</Button>
+          {!dibujando && (nueva || obsElegida || cambioAbierto || (esFoto && dibujoTocado)) && (
+            <div className="panel-del-plano" style={panel}>
+              {nueva && !nueva.deCambio && (
+                <ObservacionNueva lead={lead} users={users} dice="Observación nueva en este punto" onGuardar={guardarNueva} onCancelar={() => setNueva(null)} />
               )}
-              <button aria-label="Cerrar" onClick={() => setMarcaElegida(null)} style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, display: "flex" }}><X size={16} /></button>
+              {nueva?.deCambio && (
+                <CambioNuevo users={users} onGuardar={guardarCambioNuevo} onCancelar={() => setNueva(null)} />
+              )}
+              {!nueva && obsElegida && (
+                <TarjetaDeObservacion key={obsElegida.id} observacion={obsElegida} numero={numero[obsElegida.id] || "·"} quien={quien} entra={entra} editable={editable}
+                  cerrada={cerrada} estadoEnLaRonda={cerrada ? estadoQueSeVe(marcaDeLaElegida, ronda) : null} ronda={ronda}
+                  puedeMover={!!pinDeLaElegida && puedeTocarMarca(pinDeLaElegida, { editable, quienId: quien?.id, abierta: puedeMarcar })}
+                  onMover={() => { setModo({ mover: pinDeLaElegida }); setElegida(null); }}
+                  onVerFoto={f => setFotoAbierta({ foto: f, observacion: obsElegida })}
+                  onCambio={async () => { await cargar(); onCambio?.(); }} onCerrar={() => elegir()} />
+              )}
+              {!nueva && cambioAbierto && (
+                <TarjetaDeCambio key={cambioAbierto.id} cambio={cambioAbierto} quien={quien} users={users} editable={editable}
+                  abierta={puedeMarcar} cerrada={cerrada} estadoEnLaRonda={cerrada ? estadoQueSeVe(marcaDelCambio, ronda) : null} ronda={ronda}
+                  revisiones={documento.revisiones || []} conDibujoAca={dibujosDelCambio.length > 0}
+                  dibujo={dibujoTocado && dibujoTocado.cambio_id === cambioAbierto.id ? dibujoTocado : null}
+                  puedeBorrarDibujo={!!dibujoTocado && dibujoTocado.cambio_id === cambioAbierto.id && dibujosDelCambio.length > 1
+                    && puedeTocarMarca(dibujoTocado, { editable, quienId: quien?.id, abierta: puedeMarcar })}
+                  soloUnDibujo={dibujosDelCambio.length <= 1}
+                  onBorrarDibujo={() => borrarElDibujo(dibujoTocado)}
+                  onDibujar={() => { setDestino(cambioAbierto); setModo("dibujar"); setMarcaElegida(null); }}
+                  onCambio={async () => { await cargar(); onCambio?.(); }} onCerrar={() => elegir()} />
+              )}
+              {!nueva && esFoto && dibujoTocado && (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <span style={{ flex: 1, fontSize: 12.5, color: colors.ink }}>Dibujo de <b>{dibujoTocado.creado_nombre || "—"}</b></span>
+                  {puedeTocarMarca(dibujoTocado, { editable, quienId: quien?.id, abierta: entra }) && (
+                    <Button variant="secondary" size="sm" onClick={() => borrarElDibujo(dibujoTocado)}><Trash2 size={12} /> Borrar este dibujo</Button>
+                  )}
+                  <button aria-label="Cerrar" onClick={() => setMarcaElegida(null)} style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, display: "flex" }}><X size={16} /></button>
+                </div>
+              )}
             </div>
           )}
         </div>
+
+        {lista && (
+          <ListaDelPlano lista={lista} ronda={ronda} cerrada={cerrada} hojas={hojas} soloPendientes={soloPendientes} revisiones={documento.revisiones || []}
+            elegida={elegida} cambioElegido={cambioElegido} encima={angosto} deshabilitada={!!modo || !!nueva}
+            onElegir={irA} onCerrar={() => setVerLista(false)} />
+        )}
+      </div>
+
+      {preguntando && rondaAbierta && (
+        <RevisionNueva siguiente={siguiente} fecha={hoyLocal()} anterior={rondaAbierta}
+          versionNueva={rondaAbierta.revision_id !== documento.revision_vigente_id ? documento.vigente?.revision || null : null}
+          observaciones={pendientesEn(marcas, rondaAbierta)}
+          cambios={listaDeLaRevision(marcas, { ronda: rondaAbierta, soloPendientes: true }).cambios.map(c => c.cambio).filter(Boolean)}
+          onEmpezar={empezarRevision} onCancelar={() => setPreguntando(false)} />
       )}
 
       {fotoAbierta && (

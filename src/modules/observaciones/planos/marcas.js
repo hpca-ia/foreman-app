@@ -13,12 +13,33 @@
 // nueva rev y nueva fecha, para futuras revisiones» (eligió la A). Cada
 // documento tiene en Observaciones su revisión 1, 2…; al abrir la siguiente,
 // la anterior queda como estaba ese día y lo pendiente pasa a la nueva.
+//
+// Después (9/12/2026): «los pines y observaciones escritas van de la mano.
+// Markup puede ser observaciones de un plano para generar cambios en plano o
+// dibujo» (migración 513). En el plano, un pin es de una observación de obra y
+// un dibujo es de un CAMBIO que se le pide al plano (M1, M2…): pendiente,
+// incorporado en una versión nueva, o descartado con su motivo. Sobre una foto,
+// el dibujo sigue siendo de su observación. Y todo se ve en el plano y en lista.
 
 /** Lo que sigue pendiente: lo verificado y lo anulado ya no molestan. Igual que ABIERTAS_OBS de ADMIN. */
 export const PENDIENTES = ["abierta", "en_proceso", "resuelta"];
 
 /** El color de cada estado en el plano. Lo anulado no se ve. */
 export const COLOR_DEL_ESTADO = { abierta: "#C0392B", en_proceso: "#D97706", resuelta: "#2563EB", verificada: "#15803D" };
+
+/** Los estados de un cambio al plano, y su color: violeta lo pendiente, verde lo incorporado, gris lo descartado. */
+export const ESTADOS_DEL_CAMBIO = {
+  pendiente: { label: "Pendiente", color: "#7C3AED" },
+  incorporado: { label: "Incorporado", color: "#15803D" },
+  descartado: { label: "Descartado", color: "#6B7280" },
+};
+export const COLOR_DEL_CAMBIO = Object.fromEntries(Object.entries(ESTADOS_DEL_CAMBIO).map(([k, v]) => [k, v.color]));
+
+/** ¿Es una marca de un cambio al plano (y no de una observación)? */
+export const esDeCambio = marca => marca?.cambio_id != null;
+
+/** «M3»: el número de un cambio en su documento. */
+export const etiquetaDeCambio = cambio => (cambio?.numero ? `M${cambio.numero}` : "M");
 
 /** Las herramientas para dibujar, en el orden en que se ofrecen. */
 export const HERRAMIENTAS = [
@@ -253,11 +274,22 @@ export function marcaTocada(marcas = [], punto, alto, tolerancia = 14) {
 
 // ── Qué se ve ────────────────────────────────────────────────────────────────
 
-/** El estado con que se pinta una marca: el de hoy, o en una revisión cerrada, el que tenía ese día. */
+/**
+ * El estado con que se pinta una marca —el de su observación o el de su
+ * cambio—: el de hoy, o en una revisión cerrada, el que tenía ese día.
+ */
 export function estadoQueSeVe(marca, ronda = null) {
-  if (ronda?.cerrada_at) return marca?.estado_al_cerrar || marca?.observacion?.estado || null;
-  return marca?.observacion?.estado || null;
+  const hoy = esDeCambio(marca) ? marca?.cambio?.estado : marca?.observacion?.estado;
+  if (ronda?.cerrada_at) return marca?.estado_al_cerrar || hoy || null;
+  return hoy || null;
 }
+
+/** ¿Sigue pendiente? Una observación abierta, en proceso o resuelta; un cambio que no se incorporó ni se descartó. */
+export const estaPendiente = (marca, estado) => (esDeCambio(marca) ? estado === "pendiente" : PENDIENTES.includes(estado));
+
+/** El color de la marca en el plano, por su estado. */
+export const colorDeLaMarca = (marca, ronda = null) =>
+  (esDeCambio(marca) ? COLOR_DEL_CAMBIO : COLOR_DEL_ESTADO)[estadoQueSeVe(marca, ronda)] || "#666666";
 
 /**
  * Las marcas que se ven: las de esa revisión de Observaciones —o las de esa
@@ -266,12 +298,12 @@ export function estadoQueSeVe(marca, ronda = null) {
  */
 export function marcasQueSeVen(marcas = [], { ronda = null, fotoId = null, hoja = null, soloPendientes = false } = {}) {
   return (Array.isArray(marcas) ? marcas : []).filter(m => {
-    if (!m || m.borrada_at || !m.observacion) return false;
+    if (!m || m.borrada_at || (esDeCambio(m) ? !m.cambio : !m.observacion)) return false;
     if (fotoId != null ? String(m.foto_id) !== String(fotoId) : (!ronda || m.ronda_id !== ronda.id)) return false;
     if (hoja != null && Number(m.hoja || 1) !== Number(hoja)) return false;
     const e = estadoQueSeVe(m, ronda);
     if (e === "anulada") return false;
-    return !soloPendientes || PENDIENTES.includes(e);
+    return !soloPendientes || estaPendiente(m, e);
   });
 }
 
@@ -294,30 +326,57 @@ export function numerosDeObservaciones(marcas = []) {
 }
 
 /**
- * Un número por observación en la hoja: en su pin, si tiene; si no, en su
- * primer dibujo. Es lo que se toca para abrirla.
- * @returns [{ observacion_id, marca, x, y }]
+ * Un número por observación y uno por cambio en la hoja: el de la observación
+ * en su pin; el del cambio en su primer dibujo. Es lo que se toca para abrirlo.
+ * @returns [{ clave, observacion_id, cambio_id, marca, x, y }]
  */
 export function insigniasDe(marcas = []) {
-  const porObs = new Map();
+  const porDueno = new Map();
   for (const m of Array.isArray(marcas) ? marcas : []) {
     if (!m) continue;
-    const antes = porObs.get(m.observacion_id);
+    const clave = esDeCambio(m) ? `c${m.cambio_id}` : `o${m.observacion_id}`;
+    const antes = porDueno.get(clave);
     const esPin = x => x.tipo === "pin";
     const mejor = !antes || (esPin(m) && !esPin(antes)) || (esPin(m) === esPin(antes) && Number(m.id) < Number(antes.id));
-    if (mejor) porObs.set(m.observacion_id, m);
+    if (mejor) porDueno.set(clave, m);
   }
-  return [...porObs.values()].map(m => ({ observacion_id: m.observacion_id, marca: m, x: Number(m.x), y: Number(m.y) }));
+  return [...porDueno.entries()].map(([clave, m]) => ({
+    clave, observacion_id: esDeCambio(m) ? null : m.observacion_id, cambio_id: esDeCambio(m) ? m.cambio_id : null, marca: m, x: Number(m.x), y: Number(m.y),
+  }));
 }
+
+const distintas = (marcas, deCambios) => new Set(marcas.filter(m => esDeCambio(m) === deCambios).map(m => (deCambios ? m.cambio_id : m.observacion_id))).size;
 
 /** Cuántas observaciones distintas siguen pendientes en esa revisión de Observaciones. */
-export function pendientesEn(marcas = [], ronda = null) {
-  return new Set(marcasQueSeVen(marcas, { ronda, soloPendientes: true }).map(m => m.observacion_id)).size;
-}
+export const pendientesEn = (marcas = [], ronda = null) => distintas(marcasQueSeVen(marcas, { ronda, soloPendientes: true }), false);
 
 /** Cuántas observaciones distintas se ven en esa revisión (sin las anuladas). */
-export function observacionesEn(marcas = [], ronda = null) {
-  return new Set(marcasQueSeVen(marcas, { ronda }).map(m => m.observacion_id)).size;
+export const observacionesEn = (marcas = [], ronda = null) => distintas(marcasQueSeVen(marcas, { ronda }), false);
+
+/** Cuántos cambios al plano siguen pendientes en esa revisión. */
+export const cambiosPendientesEn = (marcas = [], ronda = null) => distintas(marcasQueSeVen(marcas, { ronda, soloPendientes: true }), true);
+
+/** Cuántos cambios al plano se ven en esa revisión. */
+export const cambiosEn = (marcas = [], ronda = null) => distintas(marcasQueSeVen(marcas, { ronda }), true);
+
+/**
+ * LA LISTA de una revisión, en todas sus hojas (Hernán: «que se vea como plano
+ * con sus pines o markups… pero también como listado»): cada observación, por
+ * su pin, y cada cambio, por su primer dibujo; con su número, su estado —el de
+ * ese día, en una revisión cerrada— y la hoja donde está.
+ * @param numeros  los de las observaciones (numerosDeObservaciones)
+ * @returns { observaciones: [{ id, numero, observacion, estado, hoja, x, y }], cambios: [{ id, numero, cambio, estado, hoja, x, y }] }
+ */
+export function listaDeLaRevision(marcas = [], { ronda = null, soloPendientes = false, numeros = {} } = {}) {
+  const insignias = insigniasDe(marcasQueSeVen(marcas, { ronda, soloPendientes }));
+  const fila = i => ({ estado: estadoQueSeVe(i.marca, ronda), hoja: Number(i.marca.hoja) || 1, x: i.x, y: i.y });
+  const enOrden = (a, b) => (a.numero ?? 1e9) - (b.numero ?? 1e9);
+  return {
+    observaciones: insignias.filter(i => i.observacion_id != null)
+      .map(i => ({ id: i.observacion_id, numero: numeros[i.observacion_id] || null, observacion: i.marca.observacion, ...fila(i) })).sort(enOrden),
+    cambios: insignias.filter(i => i.cambio_id != null)
+      .map(i => ({ id: i.cambio_id, numero: i.marca.cambio?.numero || null, cambio: i.marca.cambio, ...fila(i) })).sort(enOrden),
+  };
 }
 
 // ── Las revisiones de Observaciones ─────────────────────────────────────────
@@ -350,22 +409,23 @@ export const etiquetaDeRonda = r => (r ? `Revisión ${r.numero} · ${fechaCorta(
 
 /**
  * Para la lista de planos de un proyecto: la revisión abierta de cada
- * documento y cuántas observaciones tiene pendientes.
+ * documento, cuántas observaciones tiene pendientes y cuántos cambios.
  * @param rondas  las abiertas [{ id, documento_id, numero, fecha }]
- * @param filas   las marcas de esas revisiones [{ ronda_id, observacion_id, borrada_at, observacion: { estado } }]
- * @returns { [documento_id]: { ronda, pendientes } }
+ * @param filas   las marcas de esas revisiones [{ ronda_id, observacion_id, cambio_id, borrada_at, observacion: { estado }, cambio: { estado } }]
+ * @returns { [documento_id]: { ronda, pendientes, cambios } }
  */
 export function resumenPorDocumento(rondas = [], filas = []) {
   const porRonda = new Map();
+  const de = id => { if (!porRonda.has(id)) porRonda.set(id, { obs: new Set(), cambios: new Set() }); return porRonda.get(id); };
   for (const f of Array.isArray(filas) ? filas : []) {
-    if (!f || f.borrada_at || !PENDIENTES.includes(f.observacion?.estado)) continue;
-    if (!porRonda.has(f.ronda_id)) porRonda.set(f.ronda_id, new Set());
-    porRonda.get(f.ronda_id).add(f.observacion_id);
+    if (!f || f.borrada_at) continue;
+    if (esDeCambio(f)) { if (f.cambio?.estado === "pendiente") de(f.ronda_id).cambios.add(f.cambio_id); }
+    else if (PENDIENTES.includes(f.observacion?.estado)) de(f.ronda_id).obs.add(f.observacion_id);
   }
   const resumen = {};
   for (const r of Array.isArray(rondas) ? rondas : []) {
     if (!r || r.cerrada_at) continue;
-    resumen[r.documento_id] = { ronda: r, pendientes: porRonda.get(r.id)?.size || 0 };
+    resumen[r.documento_id] = { ronda: r, pendientes: porRonda.get(r.id)?.obs.size || 0, cambios: porRonda.get(r.id)?.cambios.size || 0 };
   }
   return resumen;
 }
@@ -398,3 +458,23 @@ export function accionesDe(obs, { editable = false, esMia = false, entra = false
 /** ¿Puede correr un pin o borrar un dibujo? Quien edita el proyecto o quien lo hizo, y solo en lo que está abierto. */
 export const puedeTocarMarca = (marca, { editable = false, quienId = null, abierta = true } = {}) =>
   !!marca && !!abierta && (!!editable || (quienId != null && String(marca.creado_por) === String(quienId)));
+
+/**
+ * Qué puede hacer esta persona con un cambio al plano: quien lo pidió o quien
+ * edita el proyecto, en la revisión abierta. Mientras está pendiente: corregir
+ * qué dice y quién lo cambia, dibujarle más, o descartarlo con su motivo. Uno
+ * descartado vuelve a pendiente si sus dibujos siguen en esta revisión. Lo
+ * incorporado no se toca: lo dice la versión nueva del plano.
+ * @param conDibujoAca  si tiene dibujos en la revisión abierta
+ */
+export function accionesDelCambio(cambio, { editable = false, quienId = null, abierta = false, conDibujoAca = false } = {}) {
+  const e = cambio?.estado;
+  const suyo = quienId != null && cambio?.creado_por != null && String(cambio.creado_por) === String(quienId);
+  const trabaja = !!cambio && !!abierta && (!!editable || suyo);
+  return {
+    corregir: trabaja && e === "pendiente",
+    dibujar: trabaja && e === "pendiente",
+    descartar: trabaja && e === "pendiente",
+    volver: trabaja && e === "descartado" && !!conDibujoAca,
+  };
+}

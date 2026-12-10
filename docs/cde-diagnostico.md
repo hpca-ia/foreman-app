@@ -278,7 +278,7 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 ### Entrega 1 (el equipo), en PRUEBAS CDE
 
 - **Dónde está.** Observaciones → un proyecto → pestaña **«Planos»**: los documentos que tienen un PDF o una imagen, por disciplina, con su revisión de Observaciones («Revisión 2 · 9/12/2026») y cuántas observaciones siguen pendientes. Un CAD sin su PDF no aparece. En cada observación de la lista, **«Ver en el plano RBG-ARQ-101»** y **«Dibujar sobre una foto»**. Documentos quedó como antes de la 2a.
-- **Marcar.** «Observación» pone un pin; antes de guardarla, tocar otro punto lo corre, sin perder lo escrito. «Dibujar» abre la barra: nube de revisión, flecha, lápiz, rectángulo y texto; rojo, azul, verde o negro; deshacer. Lo dibujado se guarda como una observación nueva, o se le suma a una que ya está («Dibujar en esta»). Una observación puede tener varias marcas; lleva un solo número en la hoja: en su pin, o en su primer dibujo.
+- **Marcar.** «Observación» pone un pin; antes de guardarla, tocar otro punto lo corre, sin perder lo escrito. «Dibujar» abre la barra: nube de revisión, flecha, lápiz, rectángulo y texto; rojo, azul, verde o negro; deshacer. Lo dibujado se guarda como una observación nueva, o se le suma a una que ya está («Dibujar en esta»). Una observación puede tener varias marcas; lleva un solo número en la hoja: en su pin, o en su primer dibujo. *(Cambió con el ajuste de abajo: en el plano, el dibujo pide un cambio al plano.)*
 - **Apple Pencil.** El lápiz dibuja y el dedo mueve el plano. Sin lápiz, el dedo dibuja y se mueve con dos dedos. Al usar el lápiz por primera vez, FOREMAN pasa solo a «el dedo mueve», y lo recuerda en ese aparato.
 - **Fotos.** Sobre una foto de la observación se dibuja con las mismas herramientas. Sobre una foto no hay revisiones.
 - **Revisiones con fecha (la A).** Cada documento tiene en Observaciones su revisión 1, 2…, con su fecha y la versión del documento sobre la que se hizo. La primera marca abre la 1 sola. «Nueva revisión» (quien edita el proyecto) cierra la abierta tal como está —cada marca guarda el estado que tenía su observación ese día— y copia las marcas de lo pendiente (abierta, en proceso, resuelta) a la nueva, sobre la versión más actual del documento. Lo verificado, lo anulado y lo borrado se quedan en la anterior. Si el documento tiene una versión más nueva que la de la revisión abierta, el plano lo avisa y ofrece empezar la siguiente. Las cerradas se miran como estaban, y no se tocan.
@@ -286,16 +286,31 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 - **Nítido con zoom.** La hoja entera se dibuja a 2.800 píxeles; con zoom, se vuelve a dibujar solo el pedazo que se ve, a la resolución de la pantalla.
 - **Base (migración 512).** `documento_rondas` (las revisiones de Observaciones; a lo sumo una abierta por documento) y `observacion_marcas`, que es la tabla de pines de la 511 con lo que le faltaba: tipo, trazo de 0 a 1, color, texto, sobre un documento o sobre una foto, el estado al cerrar y el borrado (un dibujo no se borra: se marca borrado). Los pines de la 2a pasan solos a la revisión 1. Las reglas son las de los documentos (por cargo); una marca sobre una foto la ve quien ve la observación. No toca ninguna tabla de ADMIN.
 
+### Ajuste antes de publicar: el pin es la observación, el mark-up es un cambio al plano (9/12/2026, migración 513)
+
+**Lo que dijo Hernán al ver la entrega 1.** «Importante que esto se vea como plano con sus pines o markups… pero también como listado los pines u observaciones.» «Los pines y observaciones escritas van de la mano. Markup puede ser observaciones de un plano para generar cambios en plano o dibujo.» A la propuesta (pin = observación de obra; mark-up = cambio al plano, con su lista y su estado; las dos vistas; hacerlo antes de publicar, con la 513) contestó **«Si»**.
+
+- **En el plano hay dos cosas.** «Observación» pone un pin: es una observación de obra, la de siempre, con su número y el color de su estado. **«Mark-up»** dibuja (nube, flecha, lápiz, rectángulo, texto) y pide un **cambio al plano**: qué hay que cambiar y quién lo cambia (alguien del equipo; el proyectista externo llega con la entrega 2). Cada cambio tiene su número en el documento, **M1, M2…**, en un cuadrado violeta sobre su primer dibujo. Una observación en el plano es solo su pin: para mostrar un área, se dibuja sobre su foto.
+- **El estado de un cambio.** Pendiente (violeta), **incorporado en la rev. X** (verde) o **descartado** con su motivo (gris; su dibujo se ve más claro). Quien lo pidió o quien edita el proyecto lo corrige, le dibuja más o lo descarta; uno descartado vuelve a pendiente. Lo incorporado no se toca. El último dibujo de un cambio no se borra: se descarta el cambio.
+- **La versión nueva del plano.** Al empezar la revisión siguiente sobre una versión nueva, FOREMAN pregunta **«¿Qué cambios pedidos trae la rev. D?»**, con una casilla por cambio y «Todos». Los marcados quedan incorporados en esa versión y no pasan; los otros pasan como pendientes. La pregunta reemplaza al cartel de confirmar; si no se puede, lo dice ahí mismo.
+- **La lista.** El botón **«Lista»** muestra lo mismo que el plano, de la revisión que se mira y en todas sus hojas: las observaciones de obra (número, qué, quién la arregla, estado, hoja) y el mark-up (M, qué cambiar, quién lo cambia, estado, hoja). Tocar una fila abre esa observación o ese cambio, pasa a su hoja, acerca el plano al doble y lo deja en el medio. En el iPad va al costado del plano; en el teléfono, encima, y se cierra al elegir. «Ver en el plano» también deja el pin en el medio.
+- **Dónde no aparecen los cambios.** No son observaciones de obra: no van a la lista de Observaciones ni al enlace del cliente. En la lista de Observaciones, la observación dice **«Ver en el plano RBG-ARQ-101 · N° 3»**, con el mismo número que en el plano. En la pestaña Planos, cada documento muestra sus observaciones pendientes (pin rojo) y sus cambios pendientes (lápiz violeta).
+- **Base (migración 513).** Tabla `documento_cambios` (número por documento, que pone la base; texto; estado; responsable; en qué versión se incorporó; motivo; quién lo cerró). Una marca es de una observación **o** de un cambio: en el plano, el pin es de una observación y el dibujo de un cambio; sobre una foto, el dibujo es de su observación. `documento_nueva_ronda` recibe los cambios incorporados: los marca, guarda cómo quedó cada marca y recién ahí cierra la revisión; copia solo lo pendiente. Un cambio no se borra (no hay regla para borrar). No toca ninguna tabla de ADMIN. Los dibujos que hubiera sobre planos de la entrega 1 pasan solos a ser cambios (en foreman-cde no había ninguno).
+
 ### Lo que sigue
 
-- **Entrega 2:** externos como responsables, y que vean sus observaciones por su enlace.
+- **Entrega 2:** externos como responsables —de una observación o de un cambio al plano—, y que vean lo suyo por su enlace.
 - **Entrega 3:** la lista de entrega (el §14, 2b): la recorrida «Entrega», su PDF, el avance, la conformidad del cliente, y el contratista que marca lo suyo por su enlace y el equipo lo verifica.
-- **Después:** el PDF del plano con sus marcas, y que los externos vean las marcas.
+- **Después:** el PDF del plano con sus marcas y la lista de cambios, y que los externos vean las marcas.
 
 ### Decidido por Claude, sin confirmar
 
-- «Nueva revisión» la puede empezar quien edita el proyecto; marcar y dibujar, cualquiera que entra al proyecto, igual que anotar en Observaciones.
+- «Nueva revisión» la puede empezar quien edita el proyecto; marcar y pedir cambios, cualquiera que entra al proyecto, igual que anotar en Observaciones.
 - Un pin lo corre, y un dibujo lo borra, quien lo hizo o quien edita el proyecto, y solo en la revisión abierta.
 - En una revisión cerrada, la observación se ve con su estado de ese día y no se trabaja desde ahí; se trabaja en la abierta o en la lista.
 - A quien no ve versiones anteriores (`cde.anteriores`), una revisión hecha sobre una versión vieja no le muestra el plano: le dice por qué.
 - La fecha de una revisión es la del aparato (Quito), no la del servidor.
+- Un cambio al plano tiene una sola persona que lo cambia (opcional). Lo corrige, le dibuja o lo descarta quien lo pidió o quien edita el proyecto; quien lo cambia todavía no tiene acciones propias.
+- Lo incorporado se marca solo al empezar la revisión sobre una versión nueva; no hay un botón suelto de «incorporado».
+- Las fichas «Todas» y «Pendientes» cuentan observaciones y cambios juntos.
+- Los colores de los cambios (violeta, verde, gris) y la letra M.

@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Search, FileText, MapPin } from "lucide-react";
+import { Search, FileText, MapPin, PenLine } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import { inputStyle } from "../../../components/ui/Input";
 import { cargarPlanosDelProyecto } from "./datosDePlanos";
 import { archivoParaDibujar } from "./dibujoDePlano";
-import { etiquetaDeRonda } from "./marcas";
+import { etiquetaDeRonda, COLOR_DEL_CAMBIO } from "./marcas";
 import VisorDePlano from "./VisorDePlano";
 
 // LA PESTAÑA «PLANOS» DE OBSERVACIONES (CDE).
@@ -12,8 +12,9 @@ import VisorDePlano from "./VisorDePlano";
 // Hernán, 9/12/2026: Documentos es donde están los planos en su versión más
 // actual; Observaciones, donde «se ponen pins o se hace mark up». Acá están
 // los documentos del proyecto que se pueden marcar —los que tienen un PDF o
-// una imagen—, con su revisión de Observaciones y cuántas observaciones siguen
-// pendientes. Se toca uno y se abre para marcar.
+// una imagen—, con su revisión de Observaciones, cuántas observaciones siguen
+// pendientes (el pin rojo) y cuántos cambios pedidos al plano (el lápiz
+// violeta, migración 513). Se toca uno y se abre para marcar.
 
 const sinTildes = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const porCodigo = (a, b) => String(a.codigo || "").localeCompare(String(b.codigo || ""), "es", { numeric: true });
@@ -55,7 +56,7 @@ export default function PlanosDelProyecto({ lead, users = [], quien, entra = fal
   return (
     <div className="planos-del-proyecto">
       <div style={{ ...nota, marginBottom: 9 }}>
-        Los planos del proyecto, en su versión más actual. Tocá uno para marcar una observación con un pin o dibujando encima.
+        Los planos del proyecto, en su versión más actual. Tocá uno para marcar una observación de obra con un pin, o para pedir un cambio al plano dibujando encima (mark-up).
       </div>
 
       {datos?.error && !datos.sinTablas && (
@@ -107,6 +108,12 @@ export default function PlanosDelProyecto({ lead, users = [], quien, entra = fal
                   <span title={`${r.pendientes} ${r.pendientes === 1 ? "observación pendiente" : "observaciones pendientes"}`}
                     style={{ display: "inline-flex", alignItems: "center", gap: 3, background: colors.danger, color: "#fff", borderRadius: 12, padding: "3px 8px", fontSize: 11, fontWeight: 700, flexShrink: 0 }}>
                     <MapPin size={11} /> {r.pendientes}
+                  </span>
+                )}
+                {r?.cambios > 0 && (
+                  <span title={`${r.cambios} ${r.cambios === 1 ? "cambio pendiente" : "cambios pendientes"} al plano`}
+                    style={{ display: "inline-flex", alignItems: "center", gap: 3, background: COLOR_DEL_CAMBIO.pendiente, color: "#fff", borderRadius: 12, padding: "3px 8px", fontSize: 11, fontWeight: 700, flexShrink: 0 }}>
+                    <PenLine size={11} /> {r.cambios}
                   </span>
                 )}
               </button>

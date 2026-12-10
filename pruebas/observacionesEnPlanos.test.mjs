@@ -1,4 +1,4 @@
-// Las observaciones sobre planos, PDFs y fotos (CDE, migración 512).
+// Las observaciones sobre planos, PDFs y fotos (CDE, migraciones 512 y 513).
 //
 // Hernán, 9/12/2026: «Planos y documentos son un módulo, en donde solo se ven
 // planos en su versión más actualizada. El otro módulo es Observaciones, en
@@ -7,17 +7,25 @@
 // futuras revisiones»: eligió la A, una revisión nueva dentro de
 // Observaciones.
 //
+// Después, el mismo día: «los pines y observaciones escritas van de la mano.
+// Markup puede ser observaciones de un plano para generar cambios en plano o
+// dibujo», y que se vea «como plano con sus pines o markups… pero también
+// como listado». En el plano, el pin es de una observación de obra y el
+// dibujo es de un cambio al plano (M1, M2…); sobre una foto, el dibujo es de
+// su observación (513).
+//
 // Un número que se corre o un dibujo que aparece donde no estaba manda a
 // arreglar otra cosa: estas reglas no se dejan a ojo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import {
   puntoEn, puntoDentro, esToque, zoomEntre, desplazamientoAl, pedazoVisible,
   trazoParaGuardar, anclaDe, caminoDeNube, caminoDeFlecha, caminoDeRect, caminoDeLapiz, caminoDe,
   distanciaA, marcaTocada, estadoQueSeVe, marcasQueSeVen, numerosDeObservaciones, insigniasDe, pendientesEn, observacionesEn,
+  cambiosPendientesEn, cambiosEn, listaDeLaRevision, colorDeLaMarca, etiquetaDeCambio, esDeCambio, accionesDelCambio,
   rondaAbiertaDe, rondaQueSeMira, hayVersionNueva, hoyLocal, fechaCorta, etiquetaDeRonda, resumenPorDocumento,
-  ubicacionDe, accionesDe, puedeTocarMarca, altoDeLaCapa, HERRAMIENTAS, COLORES, COLOR_DEL_ESTADO, PENDIENTES,
+  ubicacionDe, accionesDe, puedeTocarMarca, altoDeLaCapa, HERRAMIENTAS, COLORES, COLOR_DEL_ESTADO, COLOR_DEL_CAMBIO, ESTADOS_DEL_CAMBIO, PENDIENTES,
 } from "../src/modules/observaciones/planos/marcas.js";
 
 const leer = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
@@ -125,62 +133,105 @@ test("las herramientas, los colores y los estados son los que se acordaron", () 
   for (const c of COLORES) assert.match(c.id, /^#[0-9A-F]{6}$/, "lo mismo que acepta la base");
   assert.deepEqual(PENDIENTES, ["abierta", "en_proceso", "resuelta"]);
   assert.equal(COLOR_DEL_ESTADO.anulada, undefined, "lo anulado no se ve");
+  assert.deepEqual(Object.keys(ESTADOS_DEL_CAMBIO), ["pendiente", "incorporado", "descartado"], "los mismos que acepta la base (513)");
+  assert.deepEqual(COLOR_DEL_CAMBIO, { pendiente: "#7C3AED", incorporado: "#15803D", descartado: "#6B7280" }, "violeta, verde y gris: no se confunden con los de una observación");
+  assert.equal(etiquetaDeCambio({ numero: 3 }), "M3");
 });
 
 // ── Qué se ve, y con qué número ──
 
-const ABIERTA = { id: 100, estado: "abierta" }, VERIFICADA = { id: 101, estado: "verificada" }, ANULADA = { id: 102, estado: "anulada" }, RESUELTA = { id: 103, estado: "resuelta" };
+const ABIERTA = { id: 100, estado: "abierta" }, VERIFICADA = { id: 101, estado: "verificada" }, ANULADA = { id: 102, estado: "anulada" },
+  RESUELTA = { id: 103, estado: "resuelta" }, EN_PROCESO = { id: 105, estado: "en_proceso" };
+// Los cambios al plano (513): M1 pendiente, M2 incorporado en la versión 21, M3 descartado.
+const M1 = { id: 301, numero: 1, estado: "pendiente", texto: "Mover la puerta 30 cm", creado_por: 5 };
+const M2 = { id: 302, numero: 2, estado: "incorporado", incorporado_en: 21, texto: "Falta la cota del vano" };
+const M3 = { id: 303, numero: 3, estado: "descartado", motivo: "El plano ya lo tenía", texto: "Cambiar el sello" };
 const R1 = { id: 1, documento_id: 7, revision_id: 20, numero: 1, fecha: "2026-12-01", cerrada_at: "2026-12-20T15:00:00Z" };
 const R2 = { id: 2, documento_id: 7, revision_id: 21, numero: 2, fecha: "2026-12-20", cerrada_at: null };
-const marca = (id, ronda_id, hoja, observacion, extra = {}) => ({ id, ronda_id, hoja, tipo: "pin", observacion_id: observacion.id, observacion, created_at: `2026-12-0${id}T10:00:00Z`, ...extra });
+const marca = (id, ronda_id, hoja, observacion, extra = {}) => ({ id, ronda_id, hoja, tipo: "pin", x: 0.4, y: 0.5, observacion_id: observacion.id, observacion, created_at: `2026-12-0${id}T10:00:00Z`, ...extra });
+const dibujo = (id, ronda_id, hoja, cambio, extra = {}) => ({ id, ronda_id, hoja, tipo: "nube", x: 0.2, y: 0.3, observacion_id: null, cambio_id: cambio.id, cambio, created_at: `2026-12-1${id % 10}T10:00:00Z`, ...extra });
 const MARCAS = [
   // La revisión 1, cerrada: cada marca guardó el estado que tenía ese día.
   marca(1, 1, 1, ABIERTA, { estado_al_cerrar: "en_proceso" }),
-  marca(2, 1, 1, VERIFICADA, { tipo: "nube", estado_al_cerrar: "resuelta" }),
+  marca(2, 1, 1, VERIFICADA, { estado_al_cerrar: "resuelta" }),
   marca(3, 1, 2, ANULADA, { estado_al_cerrar: "abierta" }),
+  dibujo(21, 1, 1, M2, { estado_al_cerrar: "incorporado" }),
   // La revisión 2, abierta: lo que pasó de la 1, y lo nuevo.
   marca(4, 2, 1, ABIERTA, { viene_de: 1 }),
-  marca(5, 2, 1, RESUELTA, { tipo: "lapiz" }),
-  marca(6, 2, 1, RESUELTA, { tipo: "texto", borrada_at: "2026-12-06" }),
-  marca(7, 2, 2, ABIERTA, { tipo: "nube" }),
+  marca(5, 2, 1, RESUELTA),
+  marca(7, 2, 2, EN_PROCESO),
+  dibujo(22, 2, 1, M1, { tipo: "lapiz" }),
+  dibujo(23, 2, 1, M1, { tipo: "texto", texto: "30 cm" }),
+  dibujo(24, 2, 1, M1, { tipo: "flecha", borrada_at: "2026-12-06" }),
+  dibujo(25, 2, 2, M3, { tipo: "rect", x: 0.7, y: 0.1 }),
   // Un dibujo sobre una foto de la observación.
   marca(8, null, 1, ABIERTA, { tipo: "lapiz", foto_id: 55 }),
-  // Una observación que esta persona no ve (la regla de la base no la trae).
+  // Una observación y un cambio que esta persona no ve (la regla de la base no los trae).
   { ...marca(9, 2, 1, ABIERTA), observacion_id: 104, observacion: null },
+  { ...dibujo(26, 2, 1, M1), cambio_id: 399, cambio: null },
 ];
+const porId = id => MARCAS.find(m => m.id === id);
 
 test("en el plano se ven las marcas de esa revisión y esa hoja, sin las borradas ni las anuladas", () => {
   const ids = o => marcasQueSeVen(MARCAS, o).map(m => m.id);
-  assert.deepEqual(ids({ ronda: R2, hoja: 1 }), [4, 5]);
-  assert.deepEqual(ids({ ronda: R2 }), [4, 5, 7]);
-  assert.deepEqual(ids({ ronda: R2, soloPendientes: true }), [4, 5, 7]);
+  assert.deepEqual(ids({ ronda: R2, hoja: 1 }), [4, 5, 22, 23]);
+  assert.deepEqual(ids({ ronda: R2 }), [4, 5, 7, 22, 23, 25]);
+  assert.deepEqual(ids({ ronda: R2, soloPendientes: true }), [4, 5, 7, 22, 23], "el cambio descartado no está pendiente");
   assert.deepEqual(ids({ fotoId: 55, hoja: 1 }), [8], "sobre la foto, solo lo de la foto");
   assert.deepEqual(ids({ ronda: null }), [], "sin revisión no hay nada que ver");
+  assert.equal(esDeCambio(porId(22)), true);
+  assert.equal(esDeCambio(porId(4)), false);
 });
 
 test("una revisión cerrada se ve como estaba ese día, aunque después hayan cambiado", () => {
-  assert.equal(estadoQueSeVe(MARCAS[0], R1), "en_proceso", "ese día la estaban arreglando; hoy sigue abierta");
-  assert.equal(estadoQueSeVe(MARCAS[3], R2), "abierta");
+  assert.equal(estadoQueSeVe(porId(1), R1), "en_proceso", "ese día la estaban arreglando; hoy sigue abierta");
+  assert.equal(estadoQueSeVe(porId(4), R2), "abierta");
   // La anulada después de cerrar se ve como estaba: abierta.
-  assert.deepEqual(marcasQueSeVen(MARCAS, { ronda: R1 }).map(m => m.id), [1, 2, 3]);
+  assert.deepEqual(marcasQueSeVen(MARCAS, { ronda: R1 }).map(m => m.id), [1, 2, 3, 21]);
   assert.equal(pendientesEn(MARCAS, R1), 3);
+  assert.equal(estadoQueSeVe(porId(21), R1), "incorporado", "el cambio que trajo la versión nueva");
+  assert.equal(cambiosPendientesEn(MARCAS, R1), 0);
   assert.equal(estadoQueSeVe({ observacion: { estado: "resuelta" } }, R1), "resuelta", "sin lo guardado, el de hoy");
+  assert.equal(estadoQueSeVe({ cambio_id: 9, cambio: { estado: "descartado" } }, R1), "descartado");
 });
 
-test("el número de cada observación no cambia de una revisión a otra, ni cuando se anula otra", () => {
+test("el color en el plano: el de la observación por su estado; el del cambio, violeta, verde o gris", () => {
+  assert.equal(colorDeLaMarca(porId(4), R2), COLOR_DEL_ESTADO.abierta);
+  assert.equal(colorDeLaMarca(porId(1), R1), COLOR_DEL_ESTADO.en_proceso, "en la cerrada, el de ese día");
+  assert.equal(colorDeLaMarca(porId(22), R2), "#7C3AED");
+  assert.equal(colorDeLaMarca(porId(25), R2), "#6B7280");
+  assert.equal(colorDeLaMarca(porId(21), R1), "#15803D");
+});
+
+test("el número de cada observación no cambia de una revisión a otra, ni cuando se anula otra; los cambios no toman número de observación", () => {
   const n = numerosDeObservaciones(MARCAS);
-  assert.deepEqual([n[100], n[101], n[102], n[103]], [1, 2, 3, 4]);
+  assert.deepEqual([n[100], n[101], n[102], n[103], n[105], n[104]], [1, 2, 3, 4, 5, 6]);
+  assert.equal(Object.keys(n).length, 6, "los dibujos de los cambios no cuentan");
   // La 7 de la revisión 1 es la 7 de la revisión 3: copiar una marca no la renumera.
   assert.deepEqual(numerosDeObservaciones([...MARCAS, marca(10, 2, 1, ABIERTA, { created_at: "2026-12-30T10:00:00Z" })])[100], 1);
 });
 
-test("cada observación lleva un solo número en la hoja: en su pin; si no tiene, en su primer dibujo", () => {
+test("cada observación lleva un solo número en la hoja, en su pin; cada cambio, su M en su primer dibujo", () => {
   const enLa2 = insigniasDe(marcasQueSeVen(MARCAS, { ronda: R2 }));
-  assert.deepEqual(enLa2.map(i => [i.observacion_id, i.marca.id]), [[100, 4], [103, 5]]);
+  assert.deepEqual(enLa2.map(i => [i.clave, i.marca.id]), [["o100", 4], ["o103", 5], ["o105", 7], ["c301", 22], ["c303", 25]]);
+  assert.deepEqual(enLa2.filter(i => i.cambio_id != null).map(i => i.observacion_id), [null, null]);
   const nubeYDespuesPin = [marca(10, 2, 1, ABIERTA, { tipo: "nube", x: 0.1, y: 0.1 }), marca(11, 2, 1, ABIERTA, { x: 0.5, y: 0.5 })];
   assert.deepEqual(insigniasDe(nubeYDespuesPin).map(i => [i.marca.id, i.x]), [[11, 0.5]]);
-  assert.equal(pendientesEn(MARCAS, R2), 2, "dos observaciones, aunque una tenga dos marcas");
-  assert.equal(observacionesEn(MARCAS, R2), 2);
+  assert.equal(pendientesEn(MARCAS, R2), 3);
+  assert.equal(observacionesEn(MARCAS, R2), 3);
+  assert.equal(cambiosPendientesEn(MARCAS, R2), 1, "un cambio, aunque tenga dos dibujos");
+  assert.equal(cambiosEn(MARCAS, R2), 2);
+});
+
+test("la lista del plano: lo mismo que se ve en él, en todas sus hojas, con el mismo número y el lugar adonde lleva", () => {
+  const numeros = numerosDeObservaciones(MARCAS);
+  const l = listaDeLaRevision(MARCAS, { ronda: R2, numeros });
+  assert.deepEqual(l.observaciones.map(o => [o.numero, o.id, o.estado, o.hoja, o.x, o.y]), [[1, 100, "abierta", 1, 0.4, 0.5], [4, 103, "resuelta", 1, 0.4, 0.5], [5, 105, "en_proceso", 2, 0.4, 0.5]]);
+  assert.deepEqual(l.cambios.map(c => [c.numero, c.id, c.estado, c.hoja, c.x, c.y]), [[1, 301, "pendiente", 1, 0.2, 0.3], [3, 303, "descartado", 2, 0.7, 0.1]]);
+  assert.equal(l.cambios[0].cambio.texto, "Mover la puerta 30 cm");
+  assert.deepEqual(listaDeLaRevision(MARCAS, { ronda: R2, soloPendientes: true, numeros }).cambios.map(c => c.numero), [1], "con «Pendientes», lo mismo que el plano");
+  assert.deepEqual(listaDeLaRevision(MARCAS, { ronda: R1, numeros }).cambios.map(c => [c.numero, c.estado]), [[2, "incorporado"]], "una cerrada, como estaba ese día");
+  assert.deepEqual(listaDeLaRevision([], { ronda: R2 }), { observaciones: [], cambios: [] });
 });
 
 // ── Las revisiones de Observaciones ──
@@ -209,7 +260,7 @@ test("la fecha de una revisión es la de Quito, y se escribe como la escribe Her
   assert.equal(etiquetaDeRonda(null), "");
 });
 
-test("en la lista de planos, cada documento dice su revisión abierta y cuántas observaciones siguen pendientes", () => {
+test("en la lista de planos, cada documento dice su revisión abierta, cuántas observaciones siguen pendientes y cuántos cambios", () => {
   const rondas = [{ id: 1, documento_id: 7, numero: 1, cerrada_at: null }, { id: 2, documento_id: 8, numero: 3, cerrada_at: null }, { id: 3, documento_id: 9, numero: 2, cerrada_at: "x" }];
   const filas = [
     { ronda_id: 1, observacion_id: 100, observacion: { estado: "abierta" } },
@@ -217,8 +268,12 @@ test("en la lista de planos, cada documento dice su revisión abierta y cuántas
     { ronda_id: 1, observacion_id: 101, observacion: { estado: "verificada" } },
     { ronda_id: 1, observacion_id: 102, borrada_at: "x", observacion: { estado: "abierta" } },
     { ronda_id: 2, observacion_id: 103, observacion: { estado: "resuelta" } },
+    { ronda_id: 1, observacion_id: null, cambio_id: 301, cambio: { estado: "pendiente" } },
+    { ronda_id: 1, observacion_id: null, cambio_id: 301, cambio: { estado: "pendiente" } },
+    { ronda_id: 1, observacion_id: null, cambio_id: 302, cambio: { estado: "descartado" } },
+    { ronda_id: 2, observacion_id: null, cambio_id: 303, borrada_at: "x", cambio: { estado: "pendiente" } },
   ];
-  assert.deepEqual(resumenPorDocumento(rondas, filas), { 7: { ronda: rondas[0], pendientes: 1 }, 8: { ronda: rondas[1], pendientes: 1 } });
+  assert.deepEqual(resumenPorDocumento(rondas, filas), { 7: { ronda: rondas[0], pendientes: 1, cambios: 1 }, 8: { ronda: rondas[1], pendientes: 1, cambios: 0 } });
   assert.deepEqual(resumenPorDocumento([], []), {});
 });
 
@@ -242,6 +297,17 @@ test("un pin lo corre, y un dibujo lo borra, quien lo hizo o quien edita el proy
   assert.equal(puedeTocarMarca(suya, { editable: true, quienId: 6, abierta: true }), true);
   assert.equal(puedeTocarMarca(suya, { editable: true, abierta: false }), false, "lo cerrado queda como estaba");
   assert.equal(puedeTocarMarca(null, { editable: true }), false);
+});
+
+test("un cambio al plano lo corrige, le dibuja o lo descarta quien lo pidió o quien edita; lo incorporado no se toca", () => {
+  const puede = (cambio, o) => Object.entries(accionesDelCambio(cambio, o)).filter(([, v]) => v).map(([k]) => k);
+  assert.deepEqual(puede(M1, { quienId: 5, abierta: true }), ["corregir", "dibujar", "descartar"], "quien lo pidió");
+  assert.deepEqual(puede(M1, { quienId: 6, abierta: true }), [], "otro que solo entra, lo mira");
+  assert.deepEqual(puede(M1, { editable: true, quienId: 6, abierta: true }), ["corregir", "dibujar", "descartar"]);
+  assert.deepEqual(puede(M3, { editable: true, abierta: true, conDibujoAca: true }), ["volver"], "el descartado vuelve a pendiente");
+  assert.deepEqual(puede(M3, { editable: true, abierta: true, conDibujoAca: false }), [], "si su dibujo ya no pasó a esta revisión, no vuelve");
+  assert.deepEqual(puede(M2, { editable: true, abierta: true, conDibujoAca: true }), [], "lo incorporado lo dice la versión nueva");
+  assert.deepEqual(puede(M1, { editable: true, abierta: false }), [], "en una revisión cerrada no se toca");
 });
 
 // ── La base (512) ──
@@ -274,6 +340,51 @@ test("la 512: al abrir la revisión nueva se guarda cómo estaba cada una y se c
   assert.match(cuerpo, /m\.id, m\.creado_por, m\.creado_nombre/, "cada copia dice de cuál viene y quién la dibujó");
   assert.match(cuerpo, /coalesce\(p_fecha, \(now\(\) at time zone 'America\/Guayaquil'\)::date\)/, "sin fecha, la de hoy en Ecuador");
   assert.match(sql, /pg_advisory_xact_lock\(hashtext\('documento_rondas'\), p_documento::integer\)/, "dos personas a la vez no abren dos revisiones");
+});
+
+// ── La base (513) ──
+
+const LA_513 = "../supabase/migrations/513_cambios_al_plano.sql";
+
+test("la 513 no toca las tablas de ADMIN, no borra nada y no abre nada a quien no entra", () => {
+  const sql = leer(LA_513).replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /alter table public\.(obra_observaciones|observacion_fotos)\b/, "las tablas de ADMIN no se tocan");
+  assert.doesNotMatch(sql, /\bfor (delete|all)\b/, "ninguna regla deja borrar");
+  assert.doesNotMatch(sql, /security definer/i, "las funciones corren con las reglas de quien las usa");
+  assert.doesNotMatch(sql, /\bto (anon|public)\b(?!\.)/);
+  assert.doesNotMatch(sql, /grant [^;]*\bdelete\b[^;]* to authenticated/, "un cambio no se borra: se descarta, con su motivo");
+  assert.match(sql, /revoke all on function public\.documento_nueva_ronda\(bigint, date, bigint, text, bigint\[\]\) from public, anon/);
+  assert.match(sql, /drop function if exists public\.documento_nueva_ronda\(bigint, date, bigint, text\);/, "no quedan dos funciones con el mismo nombre");
+  assert.match(sql, /organizacion_id\s+bigint not null default public\.organizacion_actual\(\)/, "la tabla nueva del CDE nace con organizacion_id");
+});
+
+test("la 513: en el plano, el pin es de una observación y el dibujo de un cambio; en una foto, el dibujo es de su observación", () => {
+  const sql = leer(LA_513).replace(/--.*$/gm, "").replace(/\s+/g, " ");
+  assert.match(sql, /when foto_id is not null then observacion_id is not null and cambio_id is null and tipo <> 'pin' when tipo = 'pin' then observacion_id is not null and cambio_id is null else cambio_id is not null and observacion_id is null end/);
+  assert.match(sql, /when 'incorporado' then incorporado_en is not null when 'descartado' then incorporado_en is null and length\(btrim\(coalesce\(motivo, ''\)\)\) > 0/,
+    "incorporado dice en qué versión; descartado, por qué");
+  assert.match(sql, /raise exception 'Ese cambio no es de ese documento, o ya no está pendiente\.'/, "no se le dibuja a un cambio cerrado ni a uno de otro plano");
+  assert.match(sql, /raise exception 'Un cambio no se pasa a otro documento ni cambia de número\.'/);
+  assert.match(sql, /pg_advisory_xact_lock\(hashtext\('documento_cambios'\), new\.documento_id::integer\)/, "dos personas a la vez no sacan el mismo número");
+});
+
+test("la 513: al empezar la revisión sobre una versión nueva, lo que trae queda incorporado y no pasa; lo pendiente sí", () => {
+  const sql = leer(LA_513).replace(/--.*$/gm, "").replace(/\s+/g, " ");
+  const cuerpo = sql.slice(sql.indexOf("create or replace function public.documento_nueva_ronda"));
+  const incorpora = cuerpo.indexOf("set estado = 'incorporado', incorporado_en = vigente");
+  const guarda = cuerpo.indexOf("set estado_al_cerrar = c.estado"), cierra = cuerpo.indexOf("set cerrada_at = now() where id = vieja.id");
+  assert.ok(incorpora > 0 && guarda > incorpora && cierra > guarda, "primero se incorpora, después se guarda cómo quedó y recién ahí se cierra");
+  assert.match(cuerpo, /if vieja\.id is null or vieja\.revision_id = vigente then raise exception 'Solo una versión nueva del plano incorpora cambios\.'/);
+  assert.match(cuerpo, /m\.borrada_at is null and \(o\.estado in \('abierta', 'en_proceso', 'resuelta'\) or c\.estado = 'pendiente'\)/, "pasa solo lo pendiente");
+});
+
+test("los cambios al plano no salen a ningún lado: ni a la lista de Observaciones de obra ni al enlace del cliente", () => {
+  const archivos = dir => readdirSync(new URL(dir, import.meta.url), { recursive: true }).filter(f => /\.(js|jsx|mjs)$/.test(f)).map(f => `${dir}${f}`);
+  const fuera = [...archivos("../api/"), ...archivos("../src/")].filter(f => !f.includes("/observaciones/planos/"))
+    .filter(f => /documento_cambios/.test(leer(f)));
+  assert.deepEqual(fuera, [], "solo los lee el plano");
+  const datos = leer("../src/modules/observaciones/planos/datosDePlanos.js");
+  assert.match(datos, /estado: "descartado", motivo: "No se pudo guardar el dibujo\."/, "si el dibujo no se guarda, el cambio no se borra: queda descartado");
 });
 
 // ── Dónde vive cada cosa ──
