@@ -27,7 +27,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  puntoEn, puntoDentro, esToque, zoomEntre, desplazamientoAl, pedazoVisible,
+  puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl, pedazoVisible,
   trazoParaGuardar, anclaDe, caminoDeNube, caminoDeFlecha, caminoDeRect, caminoDeLapiz, caminoDe,
   distanciaA, marcaTocada, estadoQueSeVe, marcasQueSeVen, numerosDeObservaciones, insigniasDe, pendientesEn, observacionesEn,
   cambiosPendientesEn, cambiosEn, listaDeLaRevision, colorDeLaMarca, etiquetaDeCambio, esDeCambio, accionesDelCambio,
@@ -781,10 +781,33 @@ test("el mark-up se edita: lo que estaba se corrige en su lugar, y un cambio no 
   const sesion = leer("../src/modules/observaciones/planos/useDibujo.js");
   assert.match(sesion, /if \(paraCorregir && iniciales\.length\) setHerramienta\(ELEGIR\);/);
   // Los botones de la forma elegida van en un renglón que está siempre: la barra no cambia de alto
-  // (y el plano no salta) justo cuando se está tocando una forma. Y un arrastre mide contra la hoja
-  // donde estaba al apoyar, por si igual algo se corre.
+  // (y el plano no salta) justo cuando se está tocando una forma.
   assert.match(barra, /className="renglon-de-la-forma"[^>]*minHeight: 30/);
-  assert.match(visor, /puntoDentro\(trazo\.current\.donde, e\.clientX, e\.clientY\)/);
+  assert.match(visor, /puntoDentro\(hojaDelTrazo\(trazo\.current\.alApoyar, lienzo\.current\?\.getBoundingClientRect\(\), marco\.current\), e\.clientX, e\.clientY\)/);
+});
+
+test("mientras se arrastra: si el plano se desplaza, el trazo lo sigue; si la pantalla se acomoda, no pega un salto", () => {
+  const alApoyar = { left: 20, top: 100, width: 1000, height: 500, scrollLeft: 40, scrollTop: 10 };
+  // Nada cambió: la hoja está donde estaba.
+  assert.deepEqual(hojaDelTrazo(alApoyar, { left: 20, top: 100, width: 1000, height: 500 }, { scrollLeft: 40, scrollTop: 10 }),
+    { left: 20, top: 100, width: 1000, height: 500 });
+  // La barra creció 38 píxeles y empujó la hoja: para este trazo sigue donde estaba, y el punto no cambia.
+  const empujada = hojaDelTrazo(alApoyar, { left: 20, top: 138, width: 1000, height: 500 }, { scrollLeft: 40, scrollTop: 10 });
+  assert.deepEqual(empujada, { left: 20, top: 100, width: 1000, height: 500 });
+  assert.deepEqual(puntoDentro(empujada, 520, 350), puntoDentro(alApoyar, 520, 350));
+  // La mano apoyada desplazó el plano 30 abajo y 12 a la derecha mientras el lápiz dibuja: la hoja se sigue.
+  const corrida = hojaDelTrazo(alApoyar, { left: 8, top: 70, width: 1000, height: 500 }, { scrollLeft: 52, scrollTop: 40 });
+  assert.deepEqual(corrida, { left: 8, top: 70, width: 1000, height: 500 });
+  assert.deepEqual(puntoDentro(corrida, 508, 320), { x: 0.5, y: 0.5 }, "la punta sigue sobre el mismo punto de la hoja");
+  // Las dos cosas a la vez: se sigue el desplazamiento y se ignora el empujón.
+  assert.deepEqual(hojaDelTrazo(alApoyar, { left: 8, top: 108, width: 1000, height: 500 }, { scrollLeft: 52, scrollTop: 40 }),
+    { left: 8, top: 70, width: 1000, height: 500 });
+  // Cambió el zoom: vale lo que se ve ahora.
+  const conZoom = { left: -300, top: -80, width: 2000, height: 1000 };
+  assert.equal(hojaDelTrazo(alApoyar, conZoom, { scrollLeft: 400, scrollTop: 200 }), conZoom);
+  // Sin lo de al apoyar, lo de ahora; y sin la hoja a la vista, lo de al apoyar.
+  assert.equal(hojaDelTrazo(null, conZoom, null), conZoom);
+  assert.deepEqual(hojaDelTrazo(alApoyar, null, null), { left: 60, top: 110, width: 1000, height: 500 });
 });
 
 test("mandar el plano: lo manda la persona desde su WhatsApp o su correo; FOREMAN no manda nada ni elige a quién", () => {

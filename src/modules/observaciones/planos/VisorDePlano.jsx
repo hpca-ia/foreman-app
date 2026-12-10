@@ -6,7 +6,7 @@ import { responsablesDe } from "../observaciones";
 import { abrirPlano, abrirImagen } from "./dibujoDePlano";
 import { cargarMarcasDelDocumento, cargarMarcasDeLaFoto, marcarObservacion, guardarDibujo, pedirCambio, borrarMarca, moverPin, nuevaRonda, enlaceDeLaFoto } from "./datosDePlanos";
 import {
-  marcasQueSeVen, numerosDeObservaciones, insigniasDe, puntoEn, puntoDentro, esToque, zoomEntre, desplazamientoAl,
+  marcasQueSeVen, numerosDeObservaciones, insigniasDe, puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl,
   marcaTocada, estadoQueSeVe, colorDeLaMarca, esDeCambio, esGeneral, etiquetaDeCambio, rondaAbiertaDe, rondaQueSeMira, hayVersionNueva,
   etiquetaDeRonda, pendientesEn, observacionesEn, cambiosPendientesEn, cambiosEn, listaDeLaRevision, pedazoVisible, puedeTocarMarca, altoDeLaCapa, hoyLocal,
   ANCHO_DE_LA_CAPA, ELEGIR, GOMA,
@@ -341,14 +341,17 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     const p = puntoDentro(donde, e.clientX, e.clientY);
     if (!p) return false;
     try { e.currentTarget?.setPointerCapture?.(e.pointerId); } catch { /* el navegador no lo deja: sigue igual */ }
-    // Dónde estaba la hoja al apoyar: si mientras se arrastra algo de la pantalla se corre
-    // (un cartel que aparece, la barra que cambia de alto), el trazo no pega un salto.
-    trazo.current = { pointerId: e.pointerId, deDedo: e.pointerType === "touch", donde: { left: donde.left, top: donde.top, width: donde.width, height: donde.height } };
+    // Dónde estaban la hoja y el plano al apoyar: si mientras se arrastra algo de la pantalla se
+    // corre (un cartel que aparece, la barra que cambia de alto), el trazo no pega un salto.
+    const m = marco.current;
+    trazo.current = { pointerId: e.pointerId, deDedo: e.pointerType === "touch",
+      alApoyar: { left: donde.left, top: donde.top, width: donde.width, height: donde.height, scrollLeft: m?.scrollLeft || 0, scrollTop: m?.scrollTop || 0 } };
     d.apoyar(p, medidas());
     return true;
   }
   function seguirTrazo(e) {
-    const p = trazo.current ? puntoDentro(trazo.current.donde, e.clientX, e.clientY) : null;
+    if (!trazo.current) return;
+    const p = puntoDentro(hojaDelTrazo(trazo.current.alApoyar, lienzo.current?.getBoundingClientRect(), marco.current), e.clientX, e.clientY);
     if (p) d.mover(p, medidas());
   }
   function terminarTrazo() {

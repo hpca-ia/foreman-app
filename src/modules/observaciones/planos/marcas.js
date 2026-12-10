@@ -117,6 +117,26 @@ export function puntoDentro(rect, clientX, clientY) {
   return { x: redondear(entre01((clientX - rect.left) / rect.width)), y: redondear(entre01((clientY - rect.top) / rect.height)) };
 }
 
+/**
+ * Dónde está la hoja para un trazo que ya empezó. Si desde que se apoyó el plano
+ * se desplazó (la mano apoyada mientras dibuja el lápiz, la rueda del ratón), la
+ * hoja se sigue: lo dibujado queda bajo la punta. Si lo que pasó es que algo de
+ * la pantalla cambió de alto (un cartel, la barra en un teléfono), no: el trazo
+ * no pega un salto. Si cambió el zoom, vale lo que se ve ahora.
+ * @param alApoyar  { left, top, width, height, scrollLeft, scrollTop }: la hoja y el marco al apoyar
+ * @param ahora     el rectángulo de la hoja ahora
+ * @param marco     { scrollLeft, scrollTop }: cuánto está desplazado el plano ahora
+ */
+export function hojaDelTrazo(alApoyar, ahora, marco) {
+  if (!alApoyar) return ahora || null;
+  if (ahora && Math.abs(ahora.width - alApoyar.width) > 0.5) return ahora;
+  return {
+    left: alApoyar.left - ((marco?.scrollLeft || 0) - (alApoyar.scrollLeft || 0)),
+    top: alApoyar.top - ((marco?.scrollTop || 0) - (alApoyar.scrollTop || 0)),
+    width: alApoyar.width, height: alApoyar.height,
+  };
+}
+
 /** ¿Fue un toque, y no un arrastre? Se movió menos de 8 píxeles y duró menos de lo que dura un toque. */
 export const esToque = (inicio, fin, ms = 600) =>
   !!inicio && !!fin && Math.hypot(fin.x - inicio.x, fin.y - inicio.y) < 8 && (fin.t - inicio.t) < ms;
