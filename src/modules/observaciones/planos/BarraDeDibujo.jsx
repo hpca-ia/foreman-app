@@ -14,6 +14,10 @@ import { HERRAMIENTAS, COLORES, ELEGIR, GOMA } from "./marcas";
 // hacer con la herramienta, y ahí aparecen los botones de la forma elegida. Así
 // la barra mide lo mismo con o sin una forma elegida, y el plano no salta
 // justo cuando se la está tocando.
+//
+// «Guardar» guarda lo dibujado, sin pedir nada más (Hernán, 10/12/2026: «no se
+// queda grabado el mark up»). «Cancelar» es la única salida que no guarda, y
+// pregunta antes.
 
 const ICONOS = { nube: Cloud, flecha: ArrowUpRight, linea: Slash, lapiz: PenLine, rect: Square, texto: Type, cuadro: MessageSquareText };
 const boton = activo => ({
@@ -64,8 +68,10 @@ export default function BarraDeDibujo({ herramienta, color, dedoDibuja, formaEle
       </button>
       <span style={{ flex: 1 }} />
       <button onClick={onDeshacer} disabled={!pasos} style={{ ...boton(false), opacity: pasos ? 1 : 0.5 }}><Undo2 size={14} /> Deshacer</button>
-      <Button variant="primary" size="sm" disabled={ocupado} onClick={onListo}><Check size={13} /> {cambio ? "Listo" : "Terminar"}</Button>
-      <Button variant="secondary" size="sm" disabled={ocupado} onClick={onCancelar}><X size={13} /> Cancelar</Button>
+      <Button variant="primary" size="sm" disabled={ocupado} onClick={onListo} title={cambio ? "Guardar lo dibujado. También se guarda al cerrar el plano." : undefined}>
+        <Check size={13} /> {ocupado ? "Guardando…" : cambio ? "Guardar" : "Terminar"}
+      </Button>
+      <Button variant="secondary" size="sm" disabled={ocupado} onClick={onCancelar} title={cambio ? "Salir sin guardar lo que dibujaste o cambiaste" : undefined}><X size={13} /> Cancelar</Button>
       <div className="renglon-de-la-forma" style={{ flexBasis: "100%", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", minHeight: 30 }}>
         <span style={{ flex: 1, minWidth: 160, fontSize: 11.5, color: colors.brand, fontWeight: 600 }}>{paraQue}</span>
         {conTexto && <button onClick={onTexto} style={boton(false)}><Pencil size={14} /> Cambiar el texto</button>}

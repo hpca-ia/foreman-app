@@ -4,8 +4,8 @@ import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import Badge from "../../../components/ui/Badge";
 import { descartarCambio, volverAPendiente, corregirCambio } from "./datosDePlanos";
-import { ESTADOS_DEL_CAMBIO, etiquetaDeCambio, etiquetaDeRonda, accionesDelCambio } from "./marcas";
-import CambioNuevo from "./CambioNuevo";
+import { ESTADOS_DEL_CAMBIO, etiquetaDeCambio, etiquetaDeRonda, accionesDelCambio, sinDecir } from "./marcas";
+import TextoDelCambio from "./TextoDelCambio";
 
 // EL CAMBIO AL PLANO, AL TOCAR SU NÚMERO (M3) O SU DIBUJO.
 //
@@ -15,6 +15,10 @@ import CambioNuevo from "./CambioNuevo";
 // acá se corrige, se edita su dibujo —se le suma, se mueven o se cambian sus
 // formas, se borran— o se descarta. En una revisión cerrada se ve como estaba
 // ese día, y no se toca.
+//
+// El mark-up se guarda solo, sin pedir nada antes (10/12/2026: «no se queda
+// grabado el mark up»): el que se dibujó sin escribir nada dice que está
+// marcado en el plano, y acá se le dice qué hay que cambiar y quién lo cambia.
 
 const fecha = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
 
@@ -56,9 +60,12 @@ export default function TarjetaDeCambio({ cambio, quien, users = [], editable = 
     hacer(() => descartarCambio(cambio, motivo, quien));
   }
 
+  // Todavía no dice qué hay que cambiar: se dibujó sin escribir nada.
+  const falta = sinDecir(cambio);
+
   if (corrigiendo) {
     return (
-      <CambioNuevo users={users} inicial={cambio} dice={`Corregir el cambio ${etiquetaDeCambio(cambio)}`} boton="Guardar"
+      <TextoDelCambio users={users} cambio={cambio} dice={falta ? `Cambio ${etiquetaDeCambio(cambio)}: qué hay que cambiar` : `Corregir el cambio ${etiquetaDeCambio(cambio)}`}
         onGuardar={async datos => { const error = await corregirCambio(cambio, datos); if (!error) { setCorrigiendo(false); await onCambio?.(); } return error; }}
         onCancelar={() => setCorrigiendo(false)} />
     );
@@ -70,7 +77,7 @@ export default function TarjetaDeCambio({ cambio, quien, users = [], editable = 
         <span style={{ minWidth: 30, height: 24, padding: "0 5px", boxSizing: "border-box", borderRadius: 6, background: e.color, color: "#fff", fontSize: 11, fontWeight: 700,
           display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{etiquetaDeCambio(cambio)}</span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, lineHeight: 1.3, whiteSpace: "pre-wrap" }}>{cambio.texto}</div>
+          <div style={{ fontSize: 14, fontWeight: 700, color: falta ? colors.inkSoft : colors.ink, lineHeight: 1.3, whiteSpace: "pre-wrap" }}>{cambio.texto}</div>
           <div style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>
             Cambio al plano · pedido por {cambio.creado_nombre || "—"} el {fecha(cambio.created_at)}
           </div>
@@ -96,7 +103,12 @@ export default function TarjetaDeCambio({ cambio, quien, users = [], editable = 
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 5 }}>
         {puede.dibujar && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onDibujar} title="Sumarle dibujos, o mover, cambiar y borrar los que tiene"><PenLine size={12} /> Editar el dibujo</Button>}
-        {puede.corregir && <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => setCorrigiendo(true)}><Pencil size={12} /> Corregir</Button>}
+        {puede.corregir && (
+          <Button variant={falta ? "primary" : "secondary"} size="sm" disabled={ocupado} onClick={() => setCorrigiendo(true)}
+            title={falta ? "El dibujo ya está guardado: esto es para escribir qué hay que cambiar y quién lo cambia" : undefined}>
+            <Pencil size={12} /> {falta ? "Decir qué hay que cambiar" : "Corregir"}
+          </Button>
+        )}
         {puede.descartar && <Button variant="secondary" size="sm" disabled={ocupado} onClick={descartar}><Ban size={12} /> Descartar</Button>}
         {puede.volver && <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => hacer(() => volverAPendiente(cambio))}><RotateCcw size={12} /> Volver a pendiente</Button>}
       </div>

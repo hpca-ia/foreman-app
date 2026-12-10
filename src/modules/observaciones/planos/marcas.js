@@ -586,6 +586,18 @@ export function observacionesDePlanos(marcas = []) {
 export const textoDelDibujo = (formas = []) =>
   (Array.isArray(formas) ? formas : []).filter(f => LARGO_DEL_TEXTO[f?.tipo]).map(f => String(f.texto || "").trim()).filter(Boolean).join("\n").slice(0, 2000);
 
+/**
+ * Lo que dice un cambio que se dibujó sin escribir qué hay que cambiar. El
+ * mark-up se guarda sin pedir nada antes (Hernán, 10/12/2026: «no se queda
+ * grabado el mark up: se lo hace, se cierra, al abrir ya no está»): el dibujo
+ * marca dónde, y qué hay que cambiar se dice después, si hace falta.
+ */
+export const CAMBIO_SIN_DECIR = "Cambio marcado en el plano";
+/** ¿A este cambio todavía no se le dijo qué hay que cambiar? */
+export const sinDecir = cambio => { const t = String(cambio?.texto || "").trim(); return !t || t === CAMBIO_SIN_DECIR; };
+/** Lo que dice un cambio nuevo: lo escrito en su dibujo; si no se escribió nada, que está marcado en el plano. */
+export const textoDelCambioNuevo = (formas = [], escrito = "") => String(escrito || "").trim().slice(0, 2000) || textoDelDibujo(formas) || CAMBIO_SIN_DECIR;
+
 // ── Las revisiones de Observaciones ─────────────────────────────────────────
 
 export const rondaAbiertaDe = (rondas = []) => (Array.isArray(rondas) ? rondas : []).find(r => r && !r.cerrada_at) || null;

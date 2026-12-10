@@ -5,19 +5,19 @@ import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import { responsablesDe } from "../observaciones";
 import { abrirPlano, abrirImagen } from "./dibujoDePlano";
-import { cargarMarcasDelDocumento, cargarMarcasDeLaFoto, marcarObservacion, guardarDibujo, pedirCambio, borrarMarca, moverPin, nuevaRonda, enlaceDeLaFoto } from "./datosDePlanos";
+import { cargarMarcasDelDocumento, cargarMarcasDeLaFoto, marcarObservacion, guardarDibujo, pedirCambio, corregirCambio, borrarMarca, moverPin, nuevaRonda, enlaceDeLaFoto } from "./datosDePlanos";
 import {
   marcasQueSeVen, numerosDeObservaciones, insigniasDe, puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl, factorDeLaRueda,
   marcaTocada, estadoQueSeVe, colorDeLaMarca, esDeCambio, esGeneral, etiquetaDeCambio, rondaAbiertaDe, rondaQueSeMira, hayVersionNueva,
   etiquetaDeRonda, pendientesEn, observacionesEn, cambiosPendientesEn, cambiosEn, listaDeLaRevision, pedazoVisible, puedeTocarMarca, altoDeLaCapa, hoyLocal,
-  textoDelDibujo, ANCHO_DE_LA_CAPA, ELEGIR, GOMA,
+  textoDelDibujo, sinDecir, ANCHO_DE_LA_CAPA, ELEGIR, GOMA,
 } from "./marcas";
-import { conAncla, manijasDe, cambiosDelDibujo } from "./edicion";
+import { conAncla, manijasDe, cambiosDelDibujo, claveNueva } from "./edicion";
+import { guardarBorrador, leerBorrador, borrarBorrador, memoriaDelAparato } from "./borradorLocal";
 import { medirEnPantalla } from "./medidaDeTexto";
 import useDibujo from "./useDibujo";
 import ObservacionNueva from "./ObservacionNueva";
 import TarjetaDeObservacion from "./TarjetaDeObservacion";
-import CambioNuevo from "./CambioNuevo";
 import TarjetaDeCambio from "./TarjetaDeCambio";
 import ListaDelPlano from "./ListaDelPlano";
 import RevisionNueva from "./RevisionNueva";
@@ -50,7 +50,7 @@ import { armarPdfDelPlano } from "./exportarPlano";
 // se edita: «líneas rectas, borrar con borrador y editar sus formas, cuadros de
 // texto aparte del texto normal». Lo que se dibuja —y, sobre un cambio o una
 // foto que ya tenía dibujos, lo que estaba— se elige, se mueve, se estira, se
-// le cambia el color o el texto, y se borra; al «Listo» se guarda solo lo que
+// le cambia el color o el texto, y se borra; al guardar se guarda solo lo que
 // cambió (useDibujo.js, edicion.js).
 //
 // «Mandar» arma un PDF con las hojas marcadas y la lista, para compartirlo por
@@ -76,6 +76,18 @@ import { armarPdfDelPlano } from "./exportarPlano";
 // con mouse». La rueda acerca y aleja hacia donde está el puntero, y
 // arrastrando se mueve el plano, con la mano de puntero. Mientras se dibuja,
 // el botón de siempre dibuja: el plano se mueve con el botón del medio.
+//
+// EL MARK-UP SE GUARDA SOLO (10/12/2026): «no se queda grabado el mark up: se
+// lo hace, se cierra, al abrir ya no está». Antes, «Listo» abría un formulario
+// que pedía escribir qué había que cambiar, y recién su botón guardaba; y
+// «Cerrar» cerraba sin guardar ni avisar. En la base no había ni un intento.
+// Ahora «Guardar» guarda de una —el cambio queda con su número, y dice lo que
+// se escribió en el dibujo o, si no se escribió nada, que está marcado en el
+// plano—; «Cerrar» guarda lo dibujado antes de cerrar; y la única salida que
+// no guarda es «Cancelar», que pregunta. Si no se pudo guardar, el dibujo
+// sigue en la pantalla y se dice por qué. Y por si la página se va sola (se
+// recarga, el iPad la saca de la memoria), lo que se dibuja de un cambio nuevo
+// queda anotado en el aparato y vuelve al abrir el plano (borradorLocal.js).
 
 // Puede haber un visor encima de otro (la foto de una observación, abierta desde
 // el plano): Escape cierra solo el de arriba.
@@ -125,6 +137,8 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const [proporcion, setProporcion] = useState(0);
   const [hoja, setHoja] = useState(1);
   const [aviso, setAviso] = useState("");
+  // La buena noticia de lo último que se hizo («Guardado: es el cambio M4»). Se va sola.
+  const [hecho, setHecho] = useState("");
   // Por qué no se ve la hoja: no se pudo abrir, o es una versión que su cargo no ve.
   const [sinHoja, setSinHoja] = useState("");
   const [zoom, setZoom] = useState(1);
@@ -139,7 +153,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const d = useDibujo();
   // En el plano, a qué cambio se le suman o se le corrigen los dibujos; null es un cambio nuevo.
   const [destino, setDestino] = useState(null);
-  // Lo que se está por crear: { marcas, deCambio } — una observación con su pin o general (sin pin), o un cambio al plano con sus dibujos.
+  // La observación que se está por anotar: { marcas } — con su pin, o general (sin pin). Un cambio al plano no pasa por acá: se guarda solo.
   const [nueva, setNueva] = useState(null);
   // Lo abierto, de a uno: una observación (su id), un cambio (su id) y el dibujo tocado.
   const [elegida, setElegida] = useState(observacionInicial);
@@ -438,7 +452,8 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   // ── Dibujar ──
   const dibujando = modo === "dibujar";
   const dedoQueDibuja = dibujando && dedoDibuja;
-  const esTrazo = e => dibujando && !d.escribiendo && (e.pointerType === "pen" || e.pointerType === "mouse" || (e.pointerType === "touch" && dedoDibuja));
+  // Mientras se guarda no empieza un trazo nuevo: lo que se dibujara en ese momento no entraría en lo guardado.
+  const esTrazo = e => dibujando && !ocupado && !d.escribiendo && (e.pointerType === "pen" || e.pointerType === "mouse" || (e.pointerType === "touch" && dedoDibuja));
   const altoDeLaHoja = altoDeLaCapa(proporcion || 1);
   // Cuánto se perdona al tocar y cuánto borra el borrador, en unidades de la capa: lo mismo en
   // la pantalla con cualquier zoom, en el iPad y en el teléfono.
@@ -472,10 +487,17 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     d.soltar(medidas());
   }
   const cancelarTrazo = () => { trazo.current = null; d.cancelarGesto(); };
-  function salirDeDibujar() { setModo(null); setDestino(null); trazo.current = null; d.empezar([]); }
-  // «Cancelar»: si hay algo dibujado o cambiado sin guardar, se pregunta antes de perderlo.
+  const quienId = quien?.id ?? null;
+  function salirDeDibujar() {
+    // Lo dibujado de un cambio nuevo ya se guardó o se descartó: en el aparato no queda nada anotado.
+    if (!esFoto && !destino) borrarBorrador(memoriaDelAparato(), { quienId, documentoId });
+    setModo(null); setDestino(null); trazo.current = null; d.empezar([]);
+  }
+  // «Cancelar» es la única salida que no guarda: si hay algo dibujado o cambiado, se pregunta antes de perderlo.
   function cancelarDibujo() {
+    if (ocupado) return;
     if (d.cambio && !window.confirm("¿Salir sin guardar lo que dibujaste o cambiaste?")) return;
+    setAviso("");
     salirDeDibujar();
   }
   // Empezar a dibujar: un cambio nuevo o, sobre lo que ya estaba —los dibujos de ese cambio en
@@ -484,13 +506,55 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   function empezarADibujar(cambio = null) {
     const puede = m => m.tipo !== "pin" && puedeTocarMarca(m, { editable, quienId: quien?.id, abierta: esFoto ? entra : puedeMarcar });
     d.empezar(esFoto ? visibles.filter(puede) : cambio ? visibles.filter(m => m.cambio_id === cambio.id && puede(m)) : [], { paraCorregir: !!cambio });
-    setDestino(cambio); setModo("dibujar");
+    setDestino(cambio); setModo("dibujar"); setHecho("");
     elegir();
   }
+
+  // ── Lo dibujado no se pierde aunque la página se vaya sola ──
+  // Mientras se dibuja un cambio nuevo, lo dibujado se anota también en el aparato (borradorLocal.js).
+  // Hasta que se dibuja algo no se toca lo anotado; desde ahí se lo lleva al día con cada trazo,
+  // también cuando se deshace o se borra todo: lo que se sacó no vuelve.
+  const seAnoto = useRef(false);
+  useEffect(() => {
+    if (!dibujando || esFoto || destino || !revisionId) { seAnoto.current = false; return; }
+    if (!seAnoto.current && !d.formas.length && !d.pasos) return;
+    seAnoto.current = true;
+    guardarBorrador(memoriaDelAparato(), { quienId, documentoId, revisionId, hoja }, d.formas);
+    // eslint-disable-next-line
+  }, [dibujando, destino, d.formas, d.pasos, hoja, revisionId]);
+  // Al abrir el plano: si en este aparato quedó un dibujo sin guardar de este documento, vuelve a estar en su hoja,
+  // para guardarlo. Una vez por apertura, y solo donde se puede dibujar: la revisión abierta, sobre esa misma versión.
+  const yaSeMiro = useRef(false);
+  useEffect(() => {
+    if (yaSeMiro.current || esFoto || !listo || !puedeDibujar || !plano || !dibujo || !(proporcion > 0) || modo || nueva || !revisionId) return;
+    const b = leerBorrador(memoriaDelAparato(), { quienId, documentoId });
+    if (!b || b.revisionId !== revisionId || b.hoja > hojas) { yaSeMiro.current = true; return; }
+    if (b.hoja !== hoja) { setHoja(b.hoja); return; }
+    if (dibujo.hoja !== hoja) return;
+    yaSeMiro.current = true;
+    d.retomar(b.formas.map(f => conAncla({ clave: claveNueva(), ...f })));
+    setDestino(null); setModo("dibujar"); elegir();
+    setAviso("Quedó un dibujo sin guardar en este plano, y está de nuevo acá. Tocá «Guardar» para que quede, o «Cancelar» para descartarlo.");
+    // eslint-disable-next-line
+  }, [listo, puedeDibujar, plano, dibujo, proporcion, hoja, hojas, revisionId, modo, nueva]);
+  // Recargar o cerrar la pestaña con algo dibujado sin guardar: el navegador pregunta antes.
+  const sinGuardar = dibujando && d.cambio;
+  useEffect(() => {
+    if (!sinGuardar) return undefined;
+    const avisar = ev => { ev.preventDefault(); ev.returnValue = ""; };
+    window.addEventListener("beforeunload", avisar);
+    return () => window.removeEventListener("beforeunload", avisar);
+  }, [sinGuardar]);
+  // La buena noticia se va sola.
+  useEffect(() => {
+    if (!hecho) return undefined;
+    const t = setTimeout(() => setHecho(""), 9000);
+    return () => clearTimeout(t);
+  }, [hecho]);
   // Una observación general, sin pin: se anota como las demás, sin marcar un punto. Con lugar al costado,
   // en la lista, que es donde va a quedar; en el teléfono la lista taparía el plano, y se llena abajo.
   function anotarGeneral() {
-    setNueva({ marcas: [{ tipo: "general" }], deCambio: false });
+    setNueva({ marcas: [{ tipo: "general" }] });
     setModo(null); elegir();
     setVerLista(!angosto);
   }
@@ -592,7 +656,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   async function tocarHoja(cx, cy) {
     const punto = puntoEn(lienzo.current?.getBoundingClientRect(), cx, cy);
     if (!punto) return;
-    if (modo === "marcar") { setNueva({ marcas: [{ tipo: "pin", x: punto.x, y: punto.y }], deCambio: false }); setModo(null); elegir(); return; }
+    if (modo === "marcar") { setNueva({ marcas: [{ tipo: "pin", x: punto.x, y: punto.y }] }); setModo(null); elegir(); return; }
     if (modo?.mover) {
       const pin = modo.mover;
       const e = await moverPin(pin, { hoja, ...punto }, { codigo: documento.codigo, revision: revision?.revision, hojas });
@@ -605,7 +669,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     // Con la observación nueva a medio llenar, tocar el plano no la descarta (se perdería lo
     // escrito): le pone el pin en el punto tocado, o se lo corre.
     if (nueva) {
-      if (!nueva.deCambio) setNueva(n => ({ ...n, marcas: [{ tipo: "pin", x: punto.x, y: punto.y }] }));
+      setNueva(n => ({ ...n, marcas: [{ tipo: "pin", x: punto.x, y: punto.y }] }));
       return;
     }
     // Un dibujo tocado: en el plano es de un cambio, y se abre el cambio; en una foto, se elige el dibujo.
@@ -616,40 +680,77 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   }
 
   // ── Guardar ──
-  async function terminarDibujo() {
-    if (d.enGesto() || d.escribiendo) return;
+  // «Guardar» y «Cerrar» guardan lo dibujado sin pedir nada antes (Hernán, 10/12/2026: «no se queda grabado el
+  // mark up: se lo hace, se cierra, al abrir ya no está»). Un cambio nuevo queda con su número, y dice lo que se
+  // escribió en el dibujo; si no se escribió nada, qué hay que cambiar se dice después, en su tarjeta.
+  const noSeGuardo = error => { const e = String(error || "No se pudo.").trim(); return `No se pudo guardar el dibujo: ${/[.!?…]$/.test(e) ? e : `${e}.`} Sigue acá: probá de nuevo.`; };
+  /**
+   * @param paraCerrar  se guarda para cerrar el plano: no hace falta volver a leerlo
+   * @returns si quedó guardado, o no había nada que guardar: entonces se puede salir. Si no, el dibujo sigue en la pantalla.
+   */
+  async function terminarDibujo({ paraCerrar = false } = {}) {
+    if (ocupado || d.enGesto()) return false;
+    if (d.escribiendo) { setAviso("Estás escribiendo un texto: tocá «Listo» en esa ventana, y después guardá."); return false; }
     const c = cambiosDelDibujo(d.iniciales, d.formas);
-    if (!c.nuevas.length && !c.cambiadas.length && !c.borradas.length) { salirDeDibujar(); return; }
+    if (!c.nuevas.length && !c.cambiadas.length && !c.borradas.length) { salirDeDibujar(); return true; }
+    setAviso("");
     if (esFoto || destino) {
       const para = destino;
       // Un cambio al plano no queda sin dibujo: si ya no va, se descarta.
       const leQueda = m => m.cambio_id === para.id && !m.borrada_at && m.ronda_id === rondaAbierta?.id && !c.borradas.some(b => b.id === m.id);
       if (para && !d.formas.length && !marcas.some(leQueda)) {
         setAviso(`El cambio ${etiquetaDeCambio(para)} no puede quedar sin dibujo. Si ya no va, descartalo.`);
-        return;
+        return false;
       }
       setOcupado(true);
-      const e = await guardarDibujo({ ...(esFoto ? { observacion: observacionDeLaFoto, base: { foto } } : { cambio: para, base: { documento, revision, hoja } }), ...c, quien });
+      let fallo = null;
+      try {
+        fallo = await guardarDibujo({ ...(esFoto ? { observacion: observacionDeLaFoto, base: { foto } } : { cambio: para, base: { documento, revision, hoja } }), ...c, quien });
+        // A un cambio que todavía no decía nada se le pone lo que ahora se escribió en su dibujo.
+        const escrito = !fallo && para && sinDecir(para) ? textoDelDibujo(d.formas) : "";
+        if (escrito) await corregirCambio(para, { texto: escrito, responsable: para.responsable_id != null ? { id: para.responsable_id, name: para.responsable_nombre } : null });
+      } catch (e) {
+        fallo = fallo || { error: e?.message, quedoAlgo: false };
+      }
+      // Si no se guardó nada, el dibujo sigue acá tal cual, para volver a intentar.
+      if (fallo && !fallo.quedoAlgo) { setOcupado(false); setAviso(noSeGuardo(fallo.error)); return false; }
       setOcupado(false);
       // Si algo no se guardó, se vuelve a leer: lo que se ve es lo que quedó.
       salirDeDibujar();
-      await cargar();
-      if (e) setAviso(`No se pudo guardar todo el dibujo: ${e}`);
+      if (fallo || !paraCerrar) await cargar();
+      if (fallo) setAviso(`No se pudo guardar todo el dibujo: ${fallo.error}`);
+      else setHecho(esFoto ? "Dibujo guardado." : `Guardado: cambio ${etiquetaDeCambio(para)}.`);
       if (!esFoto) elegir(null, para.id);
       onCambio?.();
-      return;
+      return !fallo;
     }
-    // Un cambio nuevo al plano: falta decir qué hay que cambiar y quién lo cambia.
-    setNueva({ marcas: d.formas.map(conAncla), deCambio: true });
-    setModo(null); trazo.current = null; d.empezar([]);
+    // Un cambio nuevo al plano: queda guardado ya, con su número.
+    setOcupado(true);
+    let r = null;
+    try {
+      r = await pedirCambio({ documento, revision, hoja, marcas: d.formas.map(conAncla), quien });
+    } catch (e) {
+      r = { error: e?.message };
+    }
+    if (!r?.cambio) { setOcupado(false); setAviso(noSeGuardo(r?.error)); return false; }
+    if (r.ronda?.id) setRondaId(r.ronda.id);
+    // Primero se lee lo guardado y después se sale del dibujo: así lo dibujado no desaparece ni un instante.
+    if (!paraCerrar) await cargar();
+    setOcupado(false);
+    salirDeDibujar();
+    elegir(null, r.cambio.id);
+    setHecho(`Guardado: es el cambio ${etiquetaDeCambio(r.cambio)}.${sinDecir(r.cambio) ? " Si hace falta, en su tarjeta se dice qué hay que cambiar y quién lo cambia." : ""}`);
+    onCambio?.();
+    return true;
   }
 
-  // El formulario del cambio nuevo se canceló: se vuelve al dibujo, que no se pierde.
-  function volverAlDibujo() {
-    const borrador = nueva?.marcas || [];
-    setNueva(null);
-    d.retomar(borrador);
-    setDestino(null); setModo("dibujar");
+  // «Cerrar» no pierde nada: lo dibujado se guarda antes de salir. Si no se puede guardar, el plano queda abierto
+  // y dice por qué. Y con una observación a medio anotar, pregunta.
+  async function cerrar() {
+    if (ocupado) return;
+    if (dibujando && !(await terminarDibujo({ paraCerrar: true }))) return;
+    if (nueva && !window.confirm("La observación que estabas anotando no está guardada. ¿Cerrar igual?")) return;
+    onCerrar?.();
   }
 
   async function guardarNueva({ datos, gente, foto: fotoDelProblema }) {
@@ -661,17 +762,6 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     // Queda abierta: con su pin, en el plano; sin pin, en la lista, que es donde está.
     elegir(r.observacion.id);
     if (r.aviso) setAviso(r.aviso);
-    onCambio?.();
-    return null;
-  }
-
-  async function guardarCambioNuevo({ texto, responsable }) {
-    const r = await pedirCambio({ documento, revision, hoja, marcas: nueva.marcas, texto, responsable, quien });
-    if (r.error) return r.error;
-    setNueva(null);
-    if (r.ronda?.id) setRondaId(r.ronda.id);
-    await cargar();
-    elegir(null, r.cambio.id);
     onCambio?.();
     return null;
   }
@@ -741,7 +831,6 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     if (d.escribiendo) d.noEscribir();
     else if (mandando) setMandando(null);
     else if (preguntando) setPreguntando(false);
-    else if (nueva?.deCambio) volverAlDibujo();
     else if (nueva) setNueva(null);
     else if (dibujando && d.formaElegida) d.soltarForma();
     else if (dibujando) cancelarDibujo();
@@ -765,12 +854,16 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const arriba = esFoto ? "Dibujar sobre la foto" : `${documento.codigo} · rev. ${revision?.revision || "—"}${esLaVigente ? "" : " · no es la vigente"}`;
   const queDice = modo === "marcar" ? "Tocá el punto donde está lo que observaste."
     : modo?.mover ? (esGeneral(modo.mover) ? `Tocá el punto donde va el pin de la observación ${numero[modo.mover.observacion_id] || ""}.` : `Tocá el lugar nuevo del pin ${numero[modo.mover.observacion_id] || ""}.`)
-    : aviso || (cerrada ? `${etiquetaDeRonda(ronda)}, cerrada: así estaba ese día.${rondaAbierta ? ` Para marcar, elegí la revisión ${rondaAbierta.numero}.` : ""}` : "");
-  const borradorQueSeVe = nueva ? nueva.marcas.filter(m => m.tipo !== "pin") : dibujando ? d.formas : [];
+    : aviso || hecho || (cerrada ? `${etiquetaDeRonda(ronda)}, cerrada: así estaba ese día.${rondaAbierta ? ` Para marcar, elegí la revisión ${rondaAbierta.numero}.` : ""}` : "");
+  // El renglón de arriba indica qué tocar (marcar, correr un pin), avisa de algo que salió mal, o dice lo que quedó guardado.
+  const indica = modo === "marcar" || !!modo?.mover;
+  const tono = indica ? { background: colors.brandSoft, color: colors.brand } : aviso ? { background: colors.warningSoft, color: colors.warning }
+    : hecho ? { background: colors.successSoft, color: colors.success } : { background: colors.neutralSoft, color: colors.inkSoft };
+  const borradorQueSeVe = dibujando ? d.formas : [];
   // Mientras se escribe un cuadro de texto nuevo, se ve dónde va a quedar.
   const cuadroPorEscribir = dibujando && d.escribiendo && !d.escribiendo.clave && d.escribiendo.tipo === "cuadro" ? { tipo: "rect", color: d.color, trazo: d.escribiendo.trazo } : null;
   const pinNuevo = nueva?.marcas.length === 1 && nueva.marcas[0].tipo === "pin" ? nueva.marcas[0] : null;
-  const generalNueva = !!nueva && !nueva.deCambio && nueva.marcas.every(esGeneral);
+  const generalNueva = !!nueva && nueva.marcas.every(esGeneral);
   // Mientras se dibuja sobre lo que ya estaba, esas marcas se ven desde el borrador (se mueven, se borran): no dos veces.
   const enElBorrador = dibujando && d.iniciales.length ? new Set(d.iniciales.map(f => f.id)) : null;
   const enLaCapa = enElBorrador ? visibles.filter(m => !enElBorrador.has(m.id)) : visibles;
@@ -781,13 +874,13 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const pista = !d.formas.length && (d.herramienta === ELEGIR || d.herramienta === GOMA) ? "No queda nada dibujado: elegí con qué dibujar."
     : d.herramienta === ELEGIR ? (!d.formaElegida ? "Tocá una forma para elegirla." : manijas.length ? "Arrastrala para moverla; de sus puntos se estira." : "Arrastrala para moverla.")
     : d.herramienta === GOMA ? "Pasá el borrador por lo que querés borrar." : "";
-  const paraQue = [esFoto ? "" : destino ? `Para el cambio ${etiquetaDeCambio(destino)}` : "Cambio nuevo al plano", pista].filter(Boolean).join(" · ");
+  // Y, con algo dibujado, cómo se guarda: que nadie se quede buscando.
+  const comoSeGuarda = d.cambio ? "Se guarda con «Guardar», o al cerrar el plano." : "";
+  const paraQue = [esFoto ? "" : destino ? `Para el cambio ${etiquetaDeCambio(destino)}` : "Cambio nuevo al plano", pista || comoSeGuarda].filter(Boolean).join(" · ");
 
   // Lo que se anota y lo que se abre, de a uno. Va a la lista —lo nuevo, en su lugar; lo abierto, en su fila—
   // o, si la lista no está al costado, a un cartel abajo del plano.
-  const formularioNuevo = !nueva ? null : nueva.deCambio ? (
-    <CambioNuevo users={users} sugerido={textoDelDibujo(nueva.marcas)} cancelar="Volver al dibujo" onGuardar={guardarCambioNuevo} onCancelar={volverAlDibujo} />
-  ) : (
+  const formularioNuevo = !nueva ? null : (
     <ObservacionNueva lead={lead} users={users} general={generalNueva} dice={generalNueva ? "Observación general, sin pin" : "Observación nueva en este punto"}
       onSinPin={() => setNueva(n => ({ ...n, marcas: [{ tipo: "general" }] }))} onGuardar={guardarNueva} onCancelar={() => setNueva(null)} />
   );
@@ -820,7 +913,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     <div className="visor-de-plano" role="dialog" aria-label={esFoto ? titulo : `${documento.codigo} rev. ${revision?.revision || ""}`}
       style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#2b302d", display: "flex", flexDirection: "column", fontFamily: colors.font }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", background: colors.surface, borderBottom: `1px solid ${colors.border}`, flexWrap: "wrap" }}>
-        <Button variant="secondary" size="sm" onClick={onCerrar}><X size={13} /> Cerrar</Button>
+        <Button variant="secondary" size="sm" disabled={ocupado} onClick={cerrar} title={sinGuardar ? "Guarda lo dibujado y cierra el plano" : undefined}><X size={13} /> Cerrar</Button>
         <div style={{ flex: 1, minWidth: 150 }}>
           <div style={{ fontSize: 11, fontWeight: 700, color: colors.brand }}>{arriba}</div>
           <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{titulo}</div>
@@ -883,7 +976,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
           pasos={d.pasos} cambio={d.cambio} ocupado={ocupado} paraQue={paraQue}
           onHerramienta={d.elegirHerramienta} onColor={d.ponerColor}
           onDedo={() => { const si = !dedoDibuja; setDedoDibuja(si); guardarDedo(si); }}
-          onDeshacer={d.deshacer} onBorrar={d.borrarElegida} onTexto={d.corregirTexto} onListo={terminarDibujo} onCancelar={cancelarDibujo} />
+          onDeshacer={d.deshacer} onBorrar={d.borrarElegida} onTexto={d.corregirTexto} onListo={() => terminarDibujo()} onCancelar={cancelarDibujo} />
       )}
 
       {versionNueva && !dibujando && (
@@ -898,7 +991,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       )}
 
       {queDice && (
-        <div role="status" style={{ background: modo ? colors.brandSoft : aviso ? colors.warningSoft : colors.neutralSoft, color: modo ? colors.brand : aviso ? colors.warning : colors.inkSoft, fontSize: 12.5, padding: "7px 12px", display: "flex", gap: 10, alignItems: "center" }}>
+        <div role="status" style={{ ...tono, fontSize: 12.5, padding: "7px 12px", display: "flex", gap: 10, alignItems: "center" }}>
           <span style={{ flex: 1 }}>{queDice}</span>
           {modo === "marcar" && (
             <button onClick={anotarGeneral} style={{ background: "#fff", border: `1px solid ${colors.brand}`, borderRadius: 14, padding: "3px 10px", color: colors.brand, fontWeight: 700, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap" }}>
@@ -906,7 +999,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
             </button>
           )}
           {modo && !dibujando && <button onClick={() => setModo(null)} style={{ background: "none", border: "none", color: "inherit", fontWeight: 700, cursor: "pointer", fontFamily: colors.font }}>Cancelar</button>}
-          {!modo && aviso && <button aria-label="Cerrar el aviso" onClick={() => setAviso("")} style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex" }}><X size={13} /></button>}
+          {!indica && (aviso || hecho) && <button aria-label="Cerrar el aviso" onClick={() => { setAviso(""); setHecho(""); }} style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex" }}><X size={13} /></button>}
         </div>
       )}
 
@@ -991,7 +1084,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
         {lista && (
           <ListaDelPlano lista={lista} ronda={ronda} cerrada={cerrada} hojas={hojas} soloPendientes={soloPendientes} revisiones={documento.revisiones || []}
             elegida={elegida} cambioElegido={cambioElegido} encima={angosto} abajo={listaAbajo} deshabilitada={!!modo || !!nueva}
-            formulario={enLaLista && nueva ? { tipo: nueva.deCambio ? "cambio" : "observacion", nodo: hueco } : null}
+            formulario={enLaLista && nueva ? { nodo: hueco } : null}
             tarjeta={enLaLista && !nueva ? { tipo: obsElegida ? "observacion" : "cambio", id: (obsElegida || cambioAbierto).id, nodo: hueco } : null}
             onGeneral={puedeMarcar && !modo && !nueva ? anotarGeneral : null}
             onElegir={irA} onCerrar={cerrarLista} />

@@ -9,8 +9,9 @@ import { medirEnPantalla } from "./medidaDeTexto";
 //
 // Trabaja sobre «formas» (edicion.js): las nuevas y, si se dibuja sobre algo que
 // ya estaba —un cambio al plano, una foto—, las guardadas que esta persona
-// puede tocar. Nada llega a la base hasta «Listo»: ahí el visor guarda solo lo
-// que cambió. Cada paso se puede deshacer.
+// puede tocar. A la base llega con «Guardar» o al cerrar el plano: ahí el
+// visor guarda solo lo que cambió, sin pedir nada antes. Cada paso se puede
+// deshacer.
 //
 // Las herramientas: las de dibujar (nube, flecha, línea, lápiz, rectángulo,
 // texto, cuadro de texto), «elegir» —tocar una forma para moverla; de sus
@@ -55,7 +56,7 @@ export default function useDibujo() {
     else if (!iniciales.length && (herramienta === ELEGIR || herramienta === GOMA)) setHerramienta("nube");
   }
 
-  /** Vuelve a un borrador que se había dado por terminado (se canceló el formulario del cambio): sigue donde estaba. */
+  /** Vuelve a un dibujo que había quedado sin guardar (el que estaba anotado en el aparato): se sigue como dibujo nuevo. */
   function retomar(borrador = []) {
     s.current = { formas: borrador, historia: [], iniciales: [], elegida: null, gesto: null, toque: null };
     setFormas(borrador); setPasos(0); setElegida(null); setTrazando(null); setEscribiendo(null); setGoma(null);

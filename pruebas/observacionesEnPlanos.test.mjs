@@ -31,6 +31,11 @@
 // bueno, aparte de tener botones, hacer zoom in y out con el mouse… también
 // panear con mouse».
 //
+// Y esa tarde: «no se queda grabado el mark up, se lo hace, se cierra, al abrir
+// ya no está». En la base no había ni un intento de guardar: «Listo» abría un
+// formulario que pedía escribir qué había que cambiar, y «Cerrar» cerraba sin
+// guardar ni avisar. El mark-up se guarda solo.
+//
 // Un número que se corre o un dibujo que aparece donde no estaba manda a
 // arreglar otra cosa: estas reglas no se dejan a ojo.
 import { test } from "node:test";
@@ -44,8 +49,9 @@ import {
   rondaAbiertaDe, rondaQueSeMira, hayVersionNueva, hoyLocal, fechaCorta, etiquetaDeRonda, resumenPorDocumento,
   ubicacionDe, accionesDe, puedeTocarMarca, altoDeLaCapa, HERRAMIENTAS, COLORES, COLOR_DEL_ESTADO, COLOR_DEL_CAMBIO, ESTADOS_DEL_CAMBIO, PENDIENTES,
   caminoDeLinea, renglonesDe, cajaDelCuadro, distanciaALaTinta, esGeneral, ubicacionGeneral, DIBUJOS, ELEGIR, GOMA, LARGO_DEL_TEXTO,
-  observacionesDePlanos, textoDelDibujo,
+  observacionesDePlanos, textoDelDibujo, textoDelCambioNuevo, sinDecir, CAMBIO_SIN_DECIR,
 } from "../src/modules/observaciones/planos/marcas.js";
+import { guardarBorrador, leerBorrador, borrarBorrador, DURA_EL_BORRADOR } from "../src/modules/observaciones/planos/borradorLocal.js";
 import {
   manijasDe, manijaTocada, moverForma, estirarForma, cuadroPorDefecto, cortarLapiz, pasarLaGoma, cambiosDelDibujo, hayCambios, formaDe,
 } from "../src/modules/observaciones/planos/edicion.js";
@@ -885,13 +891,13 @@ test("la misma pantalla: la lista está al costado desde que se abre el plano, y
   assert.match(visor, /const listaALaVista = !esFoto && \(verLista \|\| generalElegida\);/, "una observación sin pin trae la lista, aunque estuviera cerrada");
   assert.match(visor, /const enLaLista = !!loAbierto && !!lista && \(!angosto \|\| generalElegida\);/, "en el teléfono la lista tapa el plano: ahí, solo lo que no tiene pin");
   assert.match(visor, /\{!enLaLista && hueco\}/, "el cartel de abajo queda para cuando la lista no está al costado");
-  assert.match(visor, /formulario=\{enLaLista && nueva \? \{ tipo: nueva\.deCambio \? "cambio" : "observacion", nodo: hueco \} : null\}/);
+  assert.match(visor, /formulario=\{enLaLista && nueva \? \{ nodo: hueco \} : null\}/, "lo nuevo que se llena es una observación: un cambio al plano se guarda solo");
   assert.match(visor, /tarjeta=\{enLaLista && !nueva \? \{ tipo: obsElegida \? "observacion" : "cambio", id: \(obsElegida \|\| cambioAbierto\)\.id, nodo: hueco \} : null\}/);
   // Lo abierto se dibuja una sola vez, en su caja, y la caja cambia de lugar: abrir o cerrar la lista no borra lo que se escribía.
   assert.match(visor, /\{loAbierto && createPortal\(loAbierto, cajaDeLoAbierto\)\}/);
   assert.match(visor, /el\.appendChild\(caja\);\s*return \(\) => \{ if \(caja\.parentNode === el\) el\.removeChild\(caja\); \};/);
   assert.equal(visor.split("createPortal(").length, 2, "una sola caja, un solo lugar donde se dibuja");
-  assert.match(visor, /setNueva\(\{ marcas: \[\{ tipo: "general" \}\], deCambio: false \}\);\s*setModo\(null\); elegir\(\);\s*setVerLista\(!angosto\);/, "la sin pin se anota con la lista a la vista, donde va a quedar");
+  assert.match(visor, /setNueva\(\{ marcas: \[\{ tipo: "general" \}\] \}\);\s*setModo\(null\); elegir\(\);\s*setVerLista\(!angosto\);/, "la sin pin se anota con la lista a la vista, donde va a quedar");
   assert.match(visor, /else if \(verLista && angosto\) setVerLista\(false\);/, "Escape no cierra la lista del costado");
   assert.match(visor, /function alternarLista\(\) \{\s*if \(listaALaVista\) \{ cerrarLista\(\); return; \}/, "el botón cierra la lista que se ve, también la que trajo una observación sin pin");
   assert.match(visor, /if \(generalElegida\) elegir\(\);/, "y con la lista se cierra la sin pin, que no está en otro lado");
@@ -905,10 +911,11 @@ test("la misma pantalla: la lista está al costado desde que se abre el plano, y
   assert.match(lista, /if \(abierta\("observacion"\)\?\.id === o\.id\) return enSuLugar\("abierta-en-la-lista", tarjeta\.nodo, `o\$\{o\.id\}`\);/, "la tarjeta se abre en su fila");
   assert.match(lista, /if \(abierta\("cambio"\)\?\.id === c\.id\) return enSuLugar\("abierta-en-la-lista", tarjeta\.nodo, `c\$\{c\.id\}`\);/);
   assert.match(lista, /sinFila\("observacion", lista\.observaciones\) && enSuLugar\(/, "lo abierto que ya no está entre las filas no desaparece mientras se lo mira");
-  assert.match(lista, /nuevo\("observacion"\) && enSuLugar\("nueva-en-la-lista", formulario\.nodo, "o-nueva"\)/, "lo nuevo se llena en su lugar");
+  assert.match(lista, /\{formulario && enSuLugar\("nueva-en-la-lista", formulario\.nodo, "o-nueva"\)\}/, "lo nuevo se llena en su lugar");
+  assert.doesNotMatch(lista, /c-nueva/, "un cambio al plano no se llena en ningún lado antes de guardarse: se guarda solo");
 });
 
-test("lo escrito en el dibujo se propone como lo que hay que cambiar, y se puede corregir", () => {
+test("lo escrito en el dibujo es lo que hay que cambiar: quien ya lo escribió en el plano no lo escribe de nuevo", () => {
   assert.equal(textoDelDibujo([
     { tipo: "nube", trazo: [[0.1, 0.1], [0.2, 0.2]] },
     { tipo: "cuadro", texto: "  Mover la puerta 30 cm  " },
@@ -919,10 +926,146 @@ test("lo escrito en el dibujo se propone como lo que hay que cambiar, y se puede
   assert.equal(textoDelDibujo([{ tipo: "nube" }]), "", "sin nada escrito, no se propone nada");
   assert.equal(textoDelDibujo(null), "");
   assert.equal(textoDelDibujo([{ tipo: "cuadro", texto: "a".repeat(2500) }]).length, 2000, "lo que entra en un cambio");
+  // Con eso se guarda el cambio nuevo, sin preguntar nada: lo escrito en el dibujo es lo que hay que cambiar.
+  assert.equal(textoDelCambioNuevo([{ tipo: "nube" }, { tipo: "cuadro", texto: "Mover la puerta" }]), "Mover la puerta");
+  assert.equal(textoDelCambioNuevo([{ tipo: "cuadro", texto: "Mover la puerta" }], "  Correr el vano  "), "Correr el vano", "lo que se dice aparte manda");
+});
+
+// ══ El mark-up se guarda solo (10/12/2026): «no se queda grabado el mark up» ══
+
+test("un cambio dibujado sin escribir nada se guarda igual: dice que está marcado en el plano, y después se le dice qué hay que cambiar", () => {
+  assert.equal(textoDelCambioNuevo([{ tipo: "nube", trazo: [[0.1, 0.1], [0.2, 0.2]] }]), CAMBIO_SIN_DECIR);
+  assert.equal(textoDelCambioNuevo([], "   "), CAMBIO_SIN_DECIR);
+  assert.equal(textoDelCambioNuevo(null), CAMBIO_SIN_DECIR);
+  assert.ok(CAMBIO_SIN_DECIR.trim().length >= 1 && CAMBIO_SIN_DECIR.length <= 2000, "entra en lo que la base acepta de un cambio (513)");
+  assert.equal(textoDelCambioNuevo([], "a".repeat(2500)).length, 2000);
+  assert.equal(sinDecir({ texto: CAMBIO_SIN_DECIR }), true);
+  assert.equal(sinDecir({ texto: `  ${CAMBIO_SIN_DECIR} ` }), true);
+  assert.equal(sinDecir({ texto: "" }), true);
+  assert.equal(sinDecir(null), true);
+  assert.equal(sinDecir({ texto: "Mover la puerta 30 cm" }), false);
+
+  const datos = leer("../src/modules/observaciones/planos/datosDePlanos.js");
+  const pedir = datos.slice(datos.indexOf("export async function pedirCambio"), datos.indexOf("export async function corregirCambio"));
+  assert.doesNotMatch(pedir, /Falta decir qué hay que cambiar/, "guardar un mark-up no exige escribir nada");
+  assert.match(pedir, /if \(!marcas\.length\) return \{ error: "Falta dibujar dónde\." \};/, "sin dibujo no hay cambio");
+  assert.match(pedir, /const dicho = textoDelCambioNuevo\(marcas, texto\);/);
+  // A uno que todavía no dice nada se le puede anotar solo quién lo cambia; uno que ya decía algo no queda vacío.
+  const corregir = datos.slice(datos.indexOf("export async function corregirCambio"), datos.indexOf("export async function descartarCambio"));
+  assert.match(corregir, /const dicho = escrito \|\| \(String\(cambio\?\.texto \|\| ""\)\.trim\(\) === CAMBIO_SIN_DECIR \? CAMBIO_SIN_DECIR : ""\);/);
+  assert.match(corregir, /if \(!dicho\) return "Falta decir qué hay que cambiar\.";/);
+  // Sin señal se dice en castellano, no «Load failed».
+  assert.match(datos, /sinSenal\(e\) \? "No hay conexión\."/);
+
+  const tarjeta = leer("../src/modules/observaciones/planos/TarjetaDeCambio.jsx");
+  assert.match(tarjeta, /\{falta \? "Decir qué hay que cambiar" : "Corregir"\}/, "el que no dice nada lo pide a la vista");
+  const texto = leer("../src/modules/observaciones/planos/TextoDelCambio.jsx");
+  assert.match(texto, /useState\(falta \? "" : cambio\?\.texto \|\| ""\)/, "lo que dice solo no se corrige letra por letra: se escribe de cero");
+  assert.match(texto, /const sePuede = !!texto\.trim\(\) \|\| falta;/);
+  assert.match(texto, /El dibujo ya está guardado\./);
+});
+
+test("«Guardar» guarda el mark-up de una, y «Cerrar» lo guarda antes de cerrar: la única salida que no guarda es «Cancelar»", () => {
   const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
-  assert.match(visor, /<CambioNuevo users=\{users\} sugerido=\{textoDelDibujo\(nueva\.marcas\)\}/);
-  const cambio = leer("../src/modules/observaciones/planos/CambioNuevo.jsx");
-  assert.match(cambio, /useState\(inicial\?\.texto \|\| sugerido \|\| ""\)/, "al corregir un cambio que ya está, vale lo suyo");
+  const terminar = visor.slice(visor.indexOf("async function terminarDibujo"), visor.indexOf("async function cerrar()"));
+  // Un cambio nuevo: se guarda ya, sin formulario; después se lee lo guardado y recién ahí se sale del dibujo.
+  assert.match(terminar, /r = await pedirCambio\(\{ documento, revision, hoja, marcas: d\.formas\.map\(conAncla\), quien \}\);/);
+  assert.doesNotMatch(visor, /CambioNuevo|deCambio: true|volverAlDibujo/, "ya no hay un formulario entre el dibujo y el guardado");
+  const guardo = terminar.indexOf("r = await pedirCambio"), leyo = terminar.indexOf("if (!paraCerrar) await cargar();", guardo), salio = terminar.indexOf("salirDeDibujar();", guardo);
+  assert.ok(guardo > 0 && leyo > guardo && salio > leyo, "lo dibujado no desaparece ni un instante");
+  assert.match(terminar, /elegir\(null, r\.cambio\.id\);\s*setHecho\(`Guardado: es el cambio \$\{etiquetaDeCambio\(r\.cambio\)\}\./, "queda abierto, con su número, y se dice que se guardó");
+  // Si no se pudo guardar, el dibujo sigue en la pantalla: no se sale, y se dice por qué.
+  assert.match(terminar, /if \(!r\?\.cambio\) \{ setOcupado\(false\); setAviso\(noSeGuardo\(r\?\.error\)\); return false; \}/);
+  assert.match(terminar, /if \(fallo && !fallo\.quedoAlgo\) \{ setOcupado\(false\); setAviso\(noSeGuardo\(fallo\.error\)\); return false; \}/);
+  assert.match(visor, /Sigue acá: probá de nuevo\./);
+  assert.equal((terminar.match(/catch \(e\)/g) || []).length, 2, "un error que nadie esperaba no deja la pantalla trabada");
+  // Mientras se guarda no se dibuja: un trazo hecho en ese momento no entraría en lo guardado, y se perdería sin aviso.
+  assert.match(visor, /const esTrazo = e => dibujando && !ocupado && !d\.escribiendo &&/);
+  // Con un texto a medio escribir no se guarda a medias: se dice qué falta.
+  assert.match(terminar, /if \(d\.escribiendo\) \{ setAviso\("Estás escribiendo un texto: tocá «Listo» en esa ventana, y después guardá\."\); return false; \}/);
+  // A un cambio que no decía nada, lo que después se escribe en su dibujo le queda como lo que hay que cambiar.
+  assert.match(terminar, /const escrito = !fallo && para && sinDecir\(para\) \? textoDelDibujo\(d\.formas\) : "";/);
+
+  // «Cerrar»: primero guarda. Si no se pudo, no cierra.
+  const cerrar = visor.slice(visor.indexOf("async function cerrar()"), visor.indexOf("async function guardarNueva"));
+  assert.match(cerrar, /if \(dibujando && !\(await terminarDibujo\(\{ paraCerrar: true \}\)\)\) return;/);
+  assert.match(cerrar, /if \(nueva && !window\.confirm\("La observación que estabas anotando no está guardada\. ¿Cerrar igual\?"\)\) return;/);
+  assert.ok(cerrar.indexOf("onCerrar?.();") > cerrar.indexOf("terminarDibujo"), "se cierra después de guardar");
+  assert.match(visor, /disabled=\{ocupado\} onClick=\{cerrar\}/, "el botón de cerrar pasa por ahí");
+  assert.equal((visor.match(/onCerrar\?\.\(\);/g) || []).length, 2, "se cierra en dos lugares: con su botón (que guarda) y con Escape cuando no hay nada abierto ni dibujándose");
+  assert.match(visor, /else if \(dibujando\) cancelarDibujo\(\);/, "Escape, dibujando, es «Cancelar»: pregunta");
+  assert.match(visor, /window\.confirm\("¿Salir sin guardar lo que dibujaste o cambiaste\?"\)/);
+  // Recargar o cerrar la pestaña con algo sin guardar: el navegador pregunta.
+  assert.match(visor, /const sinGuardar = dibujando && d\.cambio;/);
+  assert.match(visor, /window\.addEventListener\("beforeunload", avisar\);/);
+
+  // La barra dice lo que hace: «Guardar», y cómo se guarda.
+  const barra = leer("../src/modules/observaciones/planos/BarraDeDibujo.jsx");
+  assert.match(barra, /\{ocupado \? "Guardando…" : cambio \? "Guardar" : "Terminar"\}/);
+  assert.match(visor, /const comoSeGuarda = d\.cambio \? "Se guarda con «Guardar», o al cerrar el plano\." : "";/);
+  // Lo que salió bien se dice en verde y se va solo; lo que salió mal, en naranja, hasta que se lo cierra.
+  assert.match(visor, /hecho \? \{ background: colors\.successSoft, color: colors\.success \}/);
+  assert.match(visor, /setTimeout\(\(\) => setHecho\(""\), 9000\)/);
+
+  // Guardar sobre lo que ya estaba dice si algo quedó guardado cuando falló: si no quedó nada, se puede volver a intentar.
+  const datos = leer("../src/modules/observaciones/planos/datosDePlanos.js");
+  const guardar = datos.slice(datos.indexOf("export async function guardarDibujo"), datos.indexOf("// ── Los cambios al plano"));
+  assert.match(guardar, /const fallo = error => \(\{ error, quedoAlgo: hechos > 0 \}\);/);
+  assert.match(guardar, /if \(e\) return fallo\(e\);\s*hechos \+= nuevas\.length;/);
+});
+
+test("el dibujo sin guardar queda anotado en el aparato: si la página se va sola, al abrir el plano está de nuevo ahí", () => {
+  const almacen = () => { const m = new Map(); return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), cuantos: () => m.size }; };
+  const a = almacen();
+  const donde = { quienId: 1, documentoId: 13, revisionId: 14, hoja: 2 };
+  const nube = { clave: "n1", tipo: "nube", trazo: [[0.1, 0.2], [0.3, 0.4]], color: "#DC2626", x: 0.1, y: 0.2 };
+  const cuadro = { clave: "n2", tipo: "cuadro", trazo: [[0.5, 0.2], [0.7, 0.26]], color: "#2563EB", texto: "Mover la puerta", x: 0.5, y: 0.2 };
+  const AHORA = Date.UTC(2026, 11, 10, 20);
+  assert.equal(guardarBorrador(a, donde, [nube, cuadro], AHORA), true);
+  // Se lee lo dibujado y nada más: sin las claves de la pantalla ni identificadores de la base.
+  assert.deepEqual(leerBorrador(a, { quienId: 1, documentoId: 13 }, AHORA + 60000), {
+    revisionId: 14, hoja: 2, at: AHORA,
+    formas: [{ tipo: "nube", trazo: [[0.1, 0.2], [0.3, 0.4]], color: "#DC2626" }, { tipo: "cuadro", trazo: [[0.5, 0.2], [0.7, 0.26]], color: "#2563EB", texto: "Mover la puerta" }],
+  });
+  // Es de esa persona y de ese documento.
+  assert.equal(leerBorrador(a, { quienId: 5, documentoId: 13 }, AHORA), null);
+  assert.equal(leerBorrador(a, { quienId: 1, documentoId: 14 }, AHORA), null);
+  assert.equal(leerBorrador(a, { quienId: null, documentoId: 13 }, AHORA), null, "sin saber quién es, no se anota ni se lee");
+  assert.equal(guardarBorrador(a, { documentoId: 13 }, [nube], AHORA), false);
+  // Dura una semana: lo vencido se tira.
+  assert.ok(leerBorrador(a, donde, AHORA + DURA_EL_BORRADOR - 1000));
+  assert.equal(leerBorrador(a, donde, AHORA + DURA_EL_BORRADOR + 1000), null);
+  assert.equal(a.cuantos(), 0, "y no queda ocupando lugar");
+  // Guardado en la base, o descartado: se borra. Y sin formas (se deshizo todo), también.
+  guardarBorrador(a, donde, [nube], AHORA);
+  borrarBorrador(a, donde);
+  assert.equal(leerBorrador(a, donde, AHORA), null);
+  guardarBorrador(a, donde, [nube], AHORA);
+  assert.equal(guardarBorrador(a, donde, [], AHORA), false);
+  assert.equal(a.cuantos(), 0);
+  // Lo que no es un dibujo no vuelve: un pin, un punto fuera de la hoja, un texto vacío, algo roto.
+  guardarBorrador(a, donde, [{ tipo: "pin", trazo: [[0.1, 0.1]] }, { tipo: "linea", trazo: [[0.1, 0.1], [1.4, 0.2]] }, { tipo: "texto", trazo: [[0.1, 0.1]], texto: "  " }, null, nube, { ...nube, id: 99, color: "rojo" }], AHORA);
+  assert.deepEqual(leerBorrador(a, donde, AHORA).formas, [{ tipo: "nube", trazo: [[0.1, 0.2], [0.3, 0.4]], color: "#DC2626" }, { tipo: "nube", trazo: [[0.1, 0.2], [0.3, 0.4]], color: null }]);
+  a.setItem("foreman-dibujo-sin-guardar:1:13", "{esto no es");
+  assert.equal(leerBorrador(a, donde, AHORA), null);
+  assert.equal(a.cuantos(), 0, "lo que no se entiende se tira");
+  // Sin memoria en el aparato, o si no deja escribir, se sigue dibujando igual.
+  assert.equal(guardarBorrador(null, donde, [nube], AHORA), false);
+  assert.equal(leerBorrador(null, donde, AHORA), null);
+  assert.doesNotThrow(() => borrarBorrador(null, donde));
+  const lleno = { getItem: () => null, setItem: () => { throw new Error("QuotaExceededError"); }, removeItem: () => { throw new Error("no"); } };
+  assert.equal(guardarBorrador(lleno, donde, [nube], AHORA), false);
+  assert.doesNotThrow(() => borrarBorrador(lleno, donde));
+
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  // Se anota mientras se dibuja un cambio nuevo; se borra al guardar o al descartar; y vuelve al abrir, una vez, donde se puede dibujar.
+  assert.match(visor, /if \(!dibujando \|\| esFoto \|\| destino \|\| !revisionId\) \{ seAnoto\.current = false; return; \}\s*if \(!seAnoto\.current && !d\.formas\.length && !d\.pasos\) return;\s*seAnoto\.current = true;\s*guardarBorrador\(memoriaDelAparato\(\), \{ quienId, documentoId, revisionId, hoja \}, d\.formas\);/, "se lleva al día con cada trazo; si se deshace todo, lo que se sacó no vuelve");
+  assert.match(visor, /function salirDeDibujar\(\) \{[^}]*if \(!esFoto && !destino\) borrarBorrador\(memoriaDelAparato\(\), \{ quienId, documentoId \}\);/);
+  assert.match(visor, /if \(yaSeMiro\.current \|\| esFoto \|\| !listo \|\| !puedeDibujar \|\|/);
+  assert.match(visor, /if \(!b \|\| b\.revisionId !== revisionId \|\| b\.hoja > hojas\) \{ yaSeMiro\.current = true; return; \}/, "sobre otra versión del plano no se pone");
+  assert.match(visor, /if \(b\.hoja !== hoja\) \{ setHoja\(b\.hoja\); return; \}/, "vuelve en su hoja");
+  assert.match(visor, /d\.retomar\(b\.formas\.map\(f => conAncla\(\{ clave: claveNueva\(\), \.\.\.f \}\)\)\);/);
+  assert.match(visor, /Quedó un dibujo sin guardar en este plano, y está de nuevo acá\./);
 });
 
 // ══ Con el mouse (10/12/2026): la rueda acerca y aleja, y arrastrando se mueve el plano ══

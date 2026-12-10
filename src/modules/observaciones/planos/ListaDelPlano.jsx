@@ -51,7 +51,7 @@ function Fila({ elegida, insignia, redonda, color, arriba, abajo, deshabilitada,
  * @param encima          en una pantalla angosta va encima del plano; si no, al costado
  * @param abajo           en una pantalla parada (el iPad vertical) va abajo del plano, a todo el ancho
  * @param deshabilitada   mientras se dibuja o se llena algo nuevo, no se elige
- * @param formulario      { tipo: "observacion" | "cambio", nodo }: lo nuevo que se está anotando, que se llena acá
+ * @param formulario      { nodo }: la observación nueva que se está anotando, que se llena acá (un cambio al plano no pide nada antes: se guarda solo)
  * @param tarjeta         { tipo: "observacion" | "cambio", id, nodo }: lo abierto, que se lee y se trabaja en su fila
  * @param onGeneral       anotar una observación general, sin pin; null si acá no se puede marcar
  * @param onElegir        ({ tipo: "observacion" | "cambio", id, hoja, x, y, general })
@@ -69,13 +69,12 @@ export default function ListaDelPlano({ lista, ronda = null, cerrada = false, ho
 
   // Lo que se abre queda a la vista: la lista puede ser larga, y se abre tocando el plano.
   const abierto = useRef(null);
-  const queEsta = formulario ? `nuevo-${formulario.tipo}` : tarjeta ? `${tarjeta.tipo}-${tarjeta.id}` : "";
+  const queEsta = formulario ? "nueva" : tarjeta ? `${tarjeta.tipo}-${tarjeta.id}` : "";
   useEffect(() => { if (queEsta) abierto.current?.scrollIntoView?.({ block: "nearest" }); }, [queEsta]);
 
   const enLaHoja = h => (hojas > 1 ? ` · hoja ${h}` : "");
   const nada = soloPendientes ? "Nada pendiente." : null;
   const abierta = tipo => (tarjeta?.tipo === tipo ? tarjeta : null);
-  const nuevo = tipo => (formulario?.tipo === tipo ? formulario : null);
   // Lo abierto que no está entre las filas (con «Pendientes», lo que se acaba de cerrar): no desaparece mientras se lo mira.
   const sinFila = (tipo, filas) => !!abierta(tipo) && !filas.some(f => f.id === abierta(tipo).id);
   const enSuLugar = (clase, nodo, key) => <div key={key} ref={abierto} className={clase} style={caja}>{nodo}</div>;
@@ -95,7 +94,7 @@ export default function ListaDelPlano({ lista, ronda = null, cerrada = false, ho
       </div>
 
       <div style={titulo}>OBSERVACIONES DE OBRA · {lista.observaciones.length}</div>
-      {!lista.observaciones.length && !nuevo("observacion") && !abierta("observacion") && <div style={vacio}>{nada || "Ninguna en esta revisión."}</div>}
+      {!lista.observaciones.length && !formulario && !abierta("observacion") && <div style={vacio}>{nada || "Ninguna en esta revisión."}</div>}
       {lista.observaciones.map(o => {
         if (abierta("observacion")?.id === o.id) return enSuLugar("abierta-en-la-lista", tarjeta.nodo, `o${o.id}`);
         const quienes = [...(responsables[o.id] || []).map(r => r.nombre), o.observacion?.responsable_externo].filter(Boolean).join(", ");
@@ -107,8 +106,8 @@ export default function ListaDelPlano({ lista, ronda = null, cerrada = false, ho
         );
       })}
       {sinFila("observacion", lista.observaciones) && enSuLugar("abierta-en-la-lista", tarjeta.nodo, "o-abierta")}
-      {nuevo("observacion") && enSuLugar("nueva-en-la-lista", formulario.nodo, "o-nueva")}
-      {!nuevo("observacion") && onGeneral && (
+      {formulario && enSuLugar("nueva-en-la-lista", formulario.nodo, "o-nueva")}
+      {!formulario && onGeneral && (
         <button className="anotar-general" onClick={onGeneral}
           style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, width: "100%", background: "#fff", border: `1px dashed ${colors.brand}`, borderRadius: 8,
             padding: "7px 8px", marginBottom: 5, color: colors.brand, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
@@ -117,7 +116,7 @@ export default function ListaDelPlano({ lista, ronda = null, cerrada = false, ho
       )}
 
       <div style={titulo}>MARK-UP · CAMBIOS AL PLANO · {lista.cambios.length}</div>
-      {!lista.cambios.length && !nuevo("cambio") && !abierta("cambio") && <div style={vacio}>{nada || "Ningún cambio pedido en esta revisión."}</div>}
+      {!lista.cambios.length && !abierta("cambio") && <div style={vacio}>{nada || "Ningún cambio pedido en esta revisión."}</div>}
       {lista.cambios.map(c => {
         if (abierta("cambio")?.id === c.id) return enSuLugar("abierta-en-la-lista", tarjeta.nodo, `c${c.id}`);
         const e = ESTADOS_DEL_CAMBIO[c.estado] || ESTADOS_DEL_CAMBIO.pendiente;
@@ -131,7 +130,6 @@ export default function ListaDelPlano({ lista, ronda = null, cerrada = false, ho
         );
       })}
       {sinFila("cambio", lista.cambios) && enSuLugar("abierta-en-la-lista", tarjeta.nodo, "c-abierta")}
-      {nuevo("cambio") && enSuLugar("nueva-en-la-lista", formulario.nodo, "c-nueva")}
     </div>
   );
 }

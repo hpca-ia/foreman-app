@@ -13,11 +13,13 @@ import { enlaceArchivo } from "../../../lib/archivos";
 import { crearObservacion, asignarResponsables, subirFotoObs, borrarObservacion, guardarObservacion } from "../observaciones";
 import { cargarDocumentos, cargarConfiguracion, enlacesDeVistas } from "../../documentos/datos";
 import { enTandas } from "../../documentos/reglas";
-import { ubicacionDe, ubicacionGeneral, esGeneral, resumenPorDocumento, hoyLocal, numerosDeObservaciones, observacionesDePlanos, LARGO_DEL_TEXTO } from "./marcas";
+import { ubicacionDe, ubicacionGeneral, esGeneral, resumenPorDocumento, hoyLocal, numerosDeObservaciones, observacionesDePlanos, textoDelCambioNuevo, CAMBIO_SIN_DECIR, LARGO_DEL_TEXTO } from "./marcas";
 
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
 export const SIN_TABLAS = "Faltan las migraciones 512 a 514 del CDE en esta base.";
-const dice = e => (falta(e) ? SIN_TABLAS : e?.message || "No se pudo.");
+// Sin señal, el navegador dice «Load failed» o «Failed to fetch»: acá se dice en castellano.
+const sinSenal = e => /failed to fetch|load failed|networkerror|network request failed/i.test(e?.message || "");
+const dice = e => (falta(e) ? SIN_TABLAS : sinSenal(e) ? "No hay conexión." : e?.message || "No se pudo.");
 const OTRA_VERSION = "La revisión abierta de este plano está sobre otra versión. Cerrá y volvé a abrir el plano.";
 
 const COLUMNAS = "id,observacion_id,cambio_id,documento_id,revision_id,ronda_id,foto_id,hoja,x,y,tipo,trazo,color,texto,estado_al_cerrar,borrada_at,viene_de,creado_por,creado_nombre,created_at";
@@ -237,20 +239,27 @@ export async function agregarMarcas({ observacion = null, cambio = null, base, m
  * cambiosDelDibujo): las formas nuevas se agregan; las guardadas que se
  * movieron o cambiaron, se corrigen; las que se borraron quedan marcadas como
  * borradas. Primero lo nuevo: así un cambio al plano nunca queda sin dibujo.
+ * Si falla, dice si algo ya había quedado guardado: si no quedó nada, el
+ * dibujo sigue en la pantalla tal cual y se puede volver a intentar.
  * @param base  { documento, revision, hoja } (con `cambio`) o { foto } (con `observacion`)
- * @returns null o el error
+ * @returns null, o { error, quedoAlgo }
  */
 export async function guardarDibujo({ observacion = null, cambio = null, base, nuevas = [], cambiadas = [], borradas = [], quien = null }) {
+  let hechos = 0;
+  const fallo = error => ({ error, quedoAlgo: hechos > 0 });
   const e = await agregarMarcas({ observacion, cambio, base, marcas: nuevas, quien });
-  if (e) return e;
+  if (e) return fallo(e);
+  hechos += nuevas.length;
   for (const f of cambiadas) {
     const { error } = await supabase.from("observacion_marcas")
       .update({ trazo: f.trazo, x: f.x, y: f.y, color: f.color || null, texto: textoDe(f) }).eq("id", f.id);
-    if (error) return dice(error);
+    if (error) return fallo(dice(error));
+    hechos += 1;
   }
   for (const f of borradas) {
     const error = await borrarMarca(f, quien);
-    if (error) return error;
+    if (error) return fallo(error);
+    hechos += 1;
   }
   return null;
 }
@@ -260,18 +269,21 @@ export async function guardarDibujo({ observacion = null, cambio = null, base, n
 const cierre = quien => ({ cerrado_por: quien?.id ?? null, cerrado_nombre: quien?.name || null, cerrado_at: new Date().toISOString() });
 
 /**
- * Un cambio nuevo pedido al plano: qué hay que cambiar, quién lo cambia y sus
- * dibujos, en la revisión abierta. La base le pone el número (M1, M2…). Si
- * los dibujos no se pueden guardar, el cambio no se borra: queda descartado,
- * con ese motivo.
+ * Un cambio nuevo pedido al plano: sus dibujos, en la revisión abierta, y qué
+ * hay que cambiar. La base le pone el número (M1, M2…). No hace falta
+ * escribir nada para que quede guardado (Hernán, 10/12/2026: «no se queda
+ * grabado el mark up»): si no se dice qué hay que cambiar, dice lo escrito en
+ * el dibujo; y si ahí tampoco hay nada, que está marcado en el plano
+ * (marcas.js → textoDelCambioNuevo). Se corrige después, en su tarjeta.
+ * Si los dibujos no se pueden guardar, el cambio no se borra: queda
+ * descartado, con ese motivo.
  * @param marcas       [{ tipo, x, y, trazo, color, texto }]
  * @param responsable  { id, name } de quien lo cambia, o null
  * @returns { cambio, ronda } o { error }
  */
 export async function pedirCambio({ documento, revision, hoja = 1, marcas = [], texto = "", responsable = null, quien = null }) {
-  const dicho = String(texto || "").trim().slice(0, 2000);
-  if (!dicho) return { error: "Falta decir qué hay que cambiar." };
   if (!marcas.length) return { error: "Falta dibujar dónde." };
+  const dicho = textoDelCambioNuevo(marcas, texto);
   const r = await rondaAbierta(documento.id, quien);
   if (r.error) return { error: r.error };
   if (r.ronda.revision_id !== revision.id) return { error: OTRA_VERSION };
@@ -287,9 +299,14 @@ export async function pedirCambio({ documento, revision, hoja = 1, marcas = [], 
   return { cambio, ronda: r.ronda };
 }
 
-/** Corregir qué dice un cambio y quién lo cambia. @returns null o el error */
+/**
+ * Corregir qué dice un cambio y quién lo cambia. A uno que todavía no dice qué hay que cambiar se le
+ * puede anotar solo quién lo cambia: sigue diciendo que está marcado en el plano.
+ * @returns null o el error
+ */
 export async function corregirCambio(cambio, { texto, responsable = null }) {
-  const dicho = String(texto || "").trim().slice(0, 2000);
+  const escrito = String(texto || "").trim().slice(0, 2000);
+  const dicho = escrito || (String(cambio?.texto || "").trim() === CAMBIO_SIN_DECIR ? CAMBIO_SIN_DECIR : "");
   if (!dicho) return "Falta decir qué hay que cambiar.";
   const { error } = await supabase.from("documento_cambios")
     .update({ texto: dicho, responsable_id: responsable?.id ?? null, responsable_nombre: responsable?.name || null }).eq("id", cambio.id);
