@@ -188,7 +188,13 @@ const OTRA_VEZ = "\n\nIMPORTANTE: tu respuesta anterior no fue un JSON valido y 
 export async function pedirLectura(cuerpo, llamar = pedirANova) {
   let res, data;
   try { ({ res, data } = await llamar(cuerpo)); }
-  catch (e) { return { error: "No se pudo hablar con NOVA: " + (e?.message || e) + ". Revisá la conexión y probá de nuevo." }; }
+  catch (e) {
+    // «Load failed» es como el iPad dice que se cortó la conexión sin
+    // respuesta (Hernán, 9/12/2026). Pasa sin señal, o si el iPad se bloquea
+    // o se cambia de app mientras NOVA lee.
+    return { error: "No se pudo hablar con NOVA: " + (e?.message || e) + ". Se cortó la conexión mientras leía. "
+      + "Revisá la señal, quedate en FOREMAN hasta que termine (sin bloquear el iPad ni cambiar de app) y probá de nuevo." };
+  }
   const e = res?.status;
   if (e === 504 || e === 408 || e === 524 || e === 502) return { porTiempo: true };
   const dentro = data?.error?.message || (typeof data?.error === "string" ? data.error : "");
@@ -199,6 +205,17 @@ export async function pedirLectura(cuerpo, llamar = pedirANova) {
     return { error: dentro ? "NOVA no pudo leerla: " + dentro : `El servidor falló leyendo el archivo (${e || "sin respuesta"}). Probá de nuevo en un minuto.` };
   }
   return { texto: textoDeNova(data) || "", cortado: data.stop_reason === "max_tokens" };
+}
+
+/**
+ * El papel va igual en cada parte: Anthropic lo guarda la primera vez y en las
+ * siguientes no lo vuelve a leer desde cero, así cada parte escribe más en el
+ * tiempo que tiene y cuesta menos. Si el papel es corto, no se guarda y no
+ * pasa nada.
+ */
+export function conElPapelGuardado(contenido) {
+  if (!Array.isArray(contenido) || contenido.length < 2 || !contenido[0] || typeof contenido[0] !== "object") return contenido;
+  return [{ ...contenido[0], cache_control: { type: "ephemeral" } }, ...contenido.slice(1)];
 }
 
 /** Menos que esto no alcanza ni para pensar la respuesta. */
@@ -226,7 +243,10 @@ export async function leerEnPartes({ contenidoPara, modelo, maxTokens = 8000, pe
     let lectura = null, rescatado = null;
     for (let intento = 0; intento < 2 && !lectura; intento++) {
       if (intento) onPaso?.("NOVA contestó algo que no se pudo leer: se lo pido otra vez…");
-      const cuerpoCon = () => ({ model: modelo, max_tokens: techo, messages: [{ role: "user", content: contenidoPara(sigue + (intento ? OTRA_VEZ : "")) }] });
+      // `porPartes`: el servidor corta a tiempo y devuelve lo que NOVA alcanzó a
+      // escribir, como una respuesta cortada (api/_novaATiempo.js). Así el
+      // iPad no se cansa de esperar y lo leído no se pierde.
+      const cuerpoCon = () => ({ model: modelo, max_tokens: techo, porPartes: true, messages: [{ role: "user", content: conElPapelGuardado(contenidoPara(sigue + (intento ? OTRA_VEZ : ""))) }] });
       let r = await pedir(cuerpoCon());
       // El servidor corta al minuto. Con un techo más bajo la respuesta termina
       // antes —cortada— y se sigue por partes.

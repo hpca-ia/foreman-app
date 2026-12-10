@@ -5,6 +5,7 @@ import { consultarRuc, autorizacionDe, hallazgosDe, veredicto, reglaNegocioPopul
 const json = async r => { try { return await r.json(); } catch { return null; } };
 import { CONOCIDO } from "./_modelos.js";
 import { conAviso, avisarFalla } from "./_errores.js";
+import { pedirATiempo, URL_DE_ANTHROPIC, CORTE_MS } from "./_novaATiempo.js";
 
 // El texto de una respuesta de NOVA. No es content[0]: un modelo con
 // razonamiento extendido devuelve primero un bloque "thinking" y leer el
@@ -100,7 +101,9 @@ async function revisarEnSri(req, res) {
   });
 }
 
-async function claude(body) {
+// `hasta`: la hora en que se corta. Solo la pide la lectura por partes; ver
+// api/_novaATiempo.js.
+async function claude(body, hasta = null) {
   // Check if any message contains a PDF document
   const hasPDF = body.messages?.some(m =>
     Array.isArray(m.content) && m.content.some(c => c.type === "document")
@@ -112,7 +115,8 @@ async function claude(body) {
   };
   if (hasPDF) headers["anthropic-beta"] = "pdfs-2024-09-25";
   const llamar = async model => {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
+    if (hasta) return pedirATiempo({ headers, cuerpo: { ...body, model }, hasta });
+    const r = await fetch(URL_DE_ANTHROPIC, {
       method: "POST", headers, body: JSON.stringify({ ...body, model }),
     });
     let cuerpo = null;
@@ -141,6 +145,8 @@ async function claude(body) {
 
 
 async function handler(req, res) {
+  // El reloj del servidor corre desde acá: de esto se descuenta el corte.
+  const llego = Date.now();
   // Solo quien entró a FOREMAN: si no, cualquiera podría gastar el crédito de NOVA.
   if (!(await sesionValida(req))) return res.status(401).json({ error: "Tu sesión venció. Vuelve a entrar a FOREMAN." });
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
@@ -154,10 +160,14 @@ async function handler(req, res) {
   if (req.body?.sri) return await revisarEnSri(req, res);
 
   try {
-    const body = req.body;
-    const { estado, cuerpo } = await claude(body);
+    // `porPartes` es para el servidor, no para Anthropic.
+    const { porPartes, ...body } = req.body;
+    const { estado, cuerpo } = await claude(body, porPartes ? llego + CORTE_MS : null);
     if (estado >= 400) {
-      avisarFalla({ tipo: "NOVA", titulo: `NOVA no respondió: Anthropic contestó ${estado}`, donde: "/api/nova", datos: { estado, codigo: cuerpo?.error?.type } });
+      const titulo = cuerpo?.porTiempo
+        ? `NOVA no alcanzó a escribir nada en ${CORTE_MS / 1000} segundos`
+        : `NOVA no respondió: Anthropic contestó ${estado}`;
+      avisarFalla({ tipo: "NOVA", titulo, donde: "/api/nova", datos: { estado, codigo: cuerpo?.error?.type } });
       res.noAvisar = true;   // ya está avisado
     }
     return res.status(estado).json(cuerpo);
