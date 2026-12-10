@@ -1,24 +1,33 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Check, Eye, RotateCcw, Camera, Move, X, Wrench } from "lucide-react";
-import { colors } from "../../theme/colors";
-import Button from "../../components/ui/Button";
-import Badge from "../../components/ui/Badge";
-import { inputStyle } from "../../components/ui/Input";
-import { ESTADOS_OBS, PRIORIDADES_OBS, guardarObservacion, marcarResuelta, verificar, reabrir, subirFotoObs, enlacesDeFotosObs, responsablesDe, notasDe, anotar } from "../observaciones/observaciones";
-import { fotosDeLaObservacion } from "./datos";
-import { accionesDe } from "./pines";
+import { Check, Eye, RotateCcw, Camera, Move, X, Wrench, PenLine, Trash2 } from "lucide-react";
+import { colors } from "../../../theme/colors";
+import Button from "../../../components/ui/Button";
+import Badge from "../../../components/ui/Badge";
+import { inputStyle } from "../../../components/ui/Input";
+import { ESTADOS_OBS, PRIORIDADES_OBS, guardarObservacion, marcarResuelta, verificar, reabrir, subirFotoObs, enlacesDeFotosObs, responsablesDe, notasDe, anotar } from "../observaciones";
+import { fotosDeLaObservacion } from "./datosDePlanos";
+import { accionesDe, etiquetaDeRonda } from "./marcas";
 
-// LA OBSERVACIÓN DE UN PIN, al tocarlo en el plano.
+// LA OBSERVACIÓN, AL TOCAR SU NÚMERO EN EL PLANO.
 //
-// Se trabaja igual que en Observaciones de obra (ADMIN), con sus mismas
-// funciones y sus mismas reglas (pines.js → accionesDe): «La están arreglando»,
-// la foto de cómo quedó, «Resuelta»; y, para quien edita el proyecto, «La fui a
-// ver: quedó bien» o «No quedó bien». Y se conversa.
+// Se trabaja igual que en la lista de Observaciones, con sus mismas funciones
+// y sus mismas reglas (marcas.js → accionesDe): «La están arreglando», la foto
+// de cómo quedó, «Resuelta»; y, para quien edita el proyecto, «La fui a ver:
+// quedó bien» o «No quedó bien». Y se conversa.
+//
+// En una revisión cerrada se ve cómo estaba ese día, y no se toca: se trabaja
+// en la abierta.
 
 const fecha = f => (f ? new Date(String(f).length <= 10 ? `${f}T12:00:00` : f).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
 
-export default function TarjetaDeObservacion({ pin, numero, quien, entra = false, editable = false, puedeMover = false, onMover, onCambio, onCerrar }) {
-  const obs = pin.observacion;
+/**
+ * @param cerrada          se mira una revisión cerrada: solo se lee
+ * @param estadoEnLaRonda  en una revisión cerrada, el estado que tenía ese día
+ * @param dibujo           el dibujo tocado de esta observación, para borrarlo
+ * @param onVerFoto        abre una foto para mirarla y dibujar encima
+ */
+export default function TarjetaDeObservacion({ observacion: obs, numero, quien, entra = false, editable = false, cerrada = false, estadoEnLaRonda = null, ronda = null,
+  puedeMover = false, onMover, puedeDibujar = false, onDibujar, dibujo = null, puedeBorrarDibujo = false, onBorrarDibujo, onVerFoto, onCambio, onCerrar }) {
   const [fotos, setFotos] = useState([]);
   const [enlaces, setEnlaces] = useState({});
   const [responsables, setResponsables] = useState([]);
@@ -37,8 +46,9 @@ export default function TarjetaDeObservacion({ pin, numero, quien, entra = false
   useEffect(() => { cargar(); }, [cargar]);
 
   const esMia = String(obs.responsable_id) === String(quien?.id) || responsables.some(r => String(r.usuario_id) === String(quien?.id));
-  const puede = accionesDe(obs, { editable, esMia, entra });
-  const estado = ESTADOS_OBS[obs.estado] || ESTADOS_OBS.abierta;
+  const puede = cerrada ? {} : accionesDe(obs, { editable, esMia, entra });
+  const estado = ESTADOS_OBS[estadoEnLaRonda || obs.estado] || ESTADOS_OBS.abierta;
+  const hoy = ESTADOS_OBS[obs.estado];
   const deLaSolucion = fotos.filter(f => f.momento === "solucion");
 
   async function hacer(tarea) {
@@ -54,7 +64,12 @@ export default function TarjetaDeObservacion({ pin, numero, quien, entra = false
   const foto = momento => (
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
       {fotos.filter(f => f.momento === momento).map(f => (
-        enlaces[f.id] ? <a key={f.id} href={enlaces[f.id]} target="_blank" rel="noreferrer"><img src={enlaces[f.id]} alt="" style={{ width: 74, height: 74, objectFit: "cover", borderRadius: 6, border: `1px solid ${colors.border}` }} /></a> : null
+        enlaces[f.id] ? (
+          <button key={f.id} type="button" aria-label="Abrir la foto" onClick={() => onVerFoto?.(f)} title={entra ? "Abrir la foto para mirarla o dibujar encima" : "Abrir la foto"}
+            style={{ padding: 0, border: "none", background: "none", cursor: "pointer" }}>
+            <img src={enlaces[f.id]} alt="" style={{ width: 74, height: 74, objectFit: "cover", borderRadius: 6, border: `1px solid ${colors.border}`, display: "block" }} />
+          </button>
+        ) : null
       ))}
     </div>
   );
@@ -73,7 +88,8 @@ export default function TarjetaDeObservacion({ pin, numero, quien, entra = false
       </div>
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 7 }}>
         <Badge color={colors[estado.color] || colors.muted}>{estado.label}</Badge>
-        <span style={{ fontSize: 11.5, color: colors[PRIORIDADES_OBS[obs.prioridad]?.color] || colors.inkSoft, fontWeight: 600 }}>{PRIORIDADES_OBS[obs.prioridad]?.label || ""}</span>
+        {cerrada && ronda && <span style={{ fontSize: 11.5, color: colors.inkSoft }}>así estaba en la {etiquetaDeRonda(ronda).toLowerCase()}{hoy && hoy !== estado ? ` · hoy: ${hoy.label.toLowerCase()}` : ""}</span>}
+        {!cerrada && <span style={{ fontSize: 11.5, color: colors[PRIORIDADES_OBS[obs.prioridad]?.color] || colors.inkSoft, fontWeight: 600 }}>{PRIORIDADES_OBS[obs.prioridad]?.label || ""}</span>}
         {(responsables.length || obs.responsable_externo) && (
           <span style={{ fontSize: 11.5, color: colors.inkSoft }}>· {[...responsables.map(r => r.nombre), obs.responsable_externo].filter(Boolean).join(", ")}</span>
         )}
@@ -81,6 +97,13 @@ export default function TarjetaDeObservacion({ pin, numero, quien, entra = false
       {obs.detalle && <div style={{ fontSize: 12.5, color: colors.ink, lineHeight: 1.5, marginBottom: 7, whiteSpace: "pre-wrap" }}>{obs.detalle}</div>}
       {fotos.some(f => f.momento === "problema") && <div style={{ marginBottom: 7 }}><div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, marginBottom: 3 }}>EL PROBLEMA</div>{foto("problema")}</div>}
       {!!deLaSolucion.length && <div style={{ marginBottom: 7 }}><div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, marginBottom: 3 }}>CÓMO QUEDÓ</div>{foto("solucion")}</div>}
+
+      {dibujo && (
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 7, fontSize: 11.5, color: colors.inkSoft }}>
+          <span>Dibujo de <b>{dibujo.creado_nombre || "—"}</b>{dibujo.viene_de ? " (viene de la revisión anterior)" : ""}</span>
+          {puedeBorrarDibujo && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onBorrarDibujo}><Trash2 size={12} /> Borrar este dibujo</Button>}
+        </div>
+      )}
 
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 7 }}>
         {puede.enProceso && <Button variant="outline" size="sm" disabled={ocupado} onClick={() => hacer(() => guardarObservacion(obs.id, { estado: "en_proceso" }))}><Wrench size={12} /> La están arreglando</Button>}
@@ -97,7 +120,8 @@ export default function TarjetaDeObservacion({ pin, numero, quien, entra = false
             <RotateCcw size={12} /> No quedó bien
           </Button>
         )}
-        {puedeMover && <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => onMover?.(pin)}><Move size={12} /> Correr el pin</Button>}
+        {!cerrada && puedeDibujar && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onDibujar}><PenLine size={12} /> Dibujar en esta</Button>}
+        {!cerrada && puedeMover && <Button variant="secondary" size="sm" disabled={ocupado} onClick={onMover}><Move size={12} /> Correr el pin</Button>}
       </div>
       <input ref={fotoRef} aria-label="Foto de cómo quedó" type="file" accept="image/*" capture="environment" style={{ display: "none" }}
         onChange={e => { const f = e.target.files?.[0] || null; e.target.value = ""; if (f) hacer(async () => (await subirFotoObs(obs, f, { momento: "solucion", quien })).error || null); }} />

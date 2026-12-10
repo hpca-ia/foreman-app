@@ -1,4 +1,4 @@
-import { FileText, Box, Image as Foto, Lock, UserCheck, MessageSquare, Download, MapPin } from "lucide-react";
+import { FileText, Box, Image as Foto, Lock, UserCheck, MessageSquare, Download } from "lucide-react";
 import { colors } from "../../theme/colors";
 import { descargarArchivo } from "../../lib/archivos";
 import { EMISIONES, nombreDeDescarga, sinNada, aprobacionesDe } from "./reglas";
@@ -17,9 +17,8 @@ const fecha = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric"
  * @param miniatura    el enlace de la miniatura de la vigente, o null
  * @param delCliente   lo que contestó el cliente (reglas.js → aprobacionDe), o null
  * @param comentarios  cuántos comentarios tiene
- * @param observaciones  cuántas observaciones pendientes tiene marcadas en su revisión vigente
  */
-export default function FilaDocumento({ documento: d, miniatura = null, delCliente = null, comentarios = 0, observaciones = 0, onAbrir }) {
+export default function FilaDocumento({ documento: d, miniatura = null, delCliente = null, comentarios = 0, onAbrir }) {
   const v = d.vigente;
   const Icono = ICONO[v?.archivo?.tipo] || FileText;
   return (
@@ -46,12 +45,6 @@ export default function FilaDocumento({ documento: d, miniatura = null, delClien
           <span title={delCliente.estado === "aprobado" ? "El cliente la aprobó" : delCliente.estado === "observado" ? "El cliente la observó" : "Esperando al cliente"}
             style={{ color: delCliente.estado === "aprobado" ? colors.success : delCliente.estado === "observado" ? colors.danger : colors.warning, display: "flex" }}>
             <UserCheck size={15} />
-          </span>
-        )}
-        {!!observaciones && (
-          <span className="pendientes-en-el-plano" title={observaciones === 1 ? "1 observación pendiente en el plano" : `${observaciones} observaciones pendientes en el plano`}
-            style={{ color: colors.danger, display: "flex", alignItems: "center", gap: 3, fontSize: 11, fontWeight: 600 }}>
-            <MapPin size={13} /> {observaciones}
           </span>
         )}
         {!!comentarios && (

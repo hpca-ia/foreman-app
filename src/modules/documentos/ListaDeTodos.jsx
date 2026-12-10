@@ -3,7 +3,7 @@ import { FileText, ChevronRight } from "lucide-react";
 import { colors } from "../../theme/colors";
 import { inputStyle } from "../../components/ui/Input";
 import { ESTADOS, ORDEN_DE_ESTADOS, filtrar, cuentaPorEstado, porProyecto } from "./reglas";
-import { cargarTodosLosDocumentos, enlacesDeVistas, contarPendientes } from "./datos";
+import { cargarTodosLosDocumentos, enlacesDeVistas } from "./datos";
 import FilaDocumento from "./FilaDocumento";
 
 // TODOS LOS PROYECTOS: los documentos de todos los proyectos, en una lista.
@@ -20,7 +20,6 @@ const enlace = { background: "none", border: "none", padding: 0, color: colors.b
 export default function ListaDeTodos({ proyectos = [], onAbrir, onElegirProyecto }) {
   const [documentos, setDocumentos] = useState(null);
   const [miniaturas, setMiniaturas] = useState({});
-  const [enElPlano, setEnElPlano] = useState({});
   const [aviso, setAviso] = useState("");
   const [busca, setBusca] = useState("");
   const [estado, setEstado] = useState("");
@@ -33,8 +32,8 @@ export default function ListaDeTodos({ proyectos = [], onAbrir, onElegirProyecto
       if (!sigue) return;
       if (r.error) setAviso(r.error);
       setDocumentos(r.documentos);
-      const [minis, pendientes] = await Promise.all([enlacesDeVistas(r.documentos.map(d => d.vigente).filter(Boolean)), contarPendientes(r.documentos)]);
-      if (sigue) { setMiniaturas(minis || {}); setEnElPlano(pendientes || {}); }
+      const minis = await enlacesDeVistas(r.documentos.map(d => d.vigente).filter(Boolean));
+      if (sigue) setMiniaturas(minis);
     })();
     return () => { sigue = false; };
   }, [ids]);
@@ -87,7 +86,7 @@ export default function ListaDeTodos({ proyectos = [], onAbrir, onElegirProyecto
           </div>
           <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
             {g.documentos.map(d => (
-              <FilaDocumento key={d.id} documento={d} miniatura={d.vigente ? miniaturas[d.vigente.id] : null} observaciones={enElPlano[d.id] || 0} onAbrir={() => onAbrir?.(d)} />
+              <FilaDocumento key={d.id} documento={d} miniatura={d.vigente ? miniaturas[d.vigente.id] : null} onAbrir={() => onAbrir?.(d)} />
             ))}
           </div>
         </div>

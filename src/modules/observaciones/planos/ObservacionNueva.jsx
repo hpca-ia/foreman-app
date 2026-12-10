@@ -1,20 +1,20 @@
 import { useState, useEffect, useRef } from "react";
 import { Camera } from "lucide-react";
-import { colors } from "../../theme/colors";
-import Button from "../../components/ui/Button";
-import { inputStyle } from "../../components/ui/Input";
-import { PRIORIDADES_OBS, TIPOS_RECORRIDA, cargarRecorridas } from "../observaciones/observaciones";
+import { colors } from "../../../theme/colors";
+import Button from "../../../components/ui/Button";
+import { inputStyle } from "../../../components/ui/Input";
+import { PRIORIDADES_OBS, TIPOS_RECORRIDA, cargarRecorridas } from "../observaciones";
 
 // LA OBSERVACIÓN NUEVA, MARCADA EN EL PLANO.
 //
-// Lo mismo que se anota en Observaciones de obra (ADMIN): qué se vio, una foto,
-// qué tan urgente es, quiénes lo arreglan —del equipo, o un contratista por su
-// nombre—, para cuándo y de qué recorrida. Dónde está no se escribe: lo dice el
-// punto del plano.
+// Lo mismo que se anota en la lista de Observaciones: qué se vio, una foto, qué
+// tan urgente es, quiénes lo arreglan —del equipo, o un contratista por su
+// nombre—, para cuándo y de qué recorrida. Dónde está no se escribe: lo dicen
+// el pin o el dibujo.
 
 const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginBottom: 4, display: "block" };
 
-export default function ObservacionNueva({ lead, users = [], onGuardar, onCancelar }) {
+export default function ObservacionNueva({ lead, users = [], dice = "Observación nueva en este punto", onGuardar, onCancelar }) {
   const [titulo, setTitulo] = useState("");
   const [detalle, setDetalle] = useState("");
   const [prioridad, setPrioridad] = useState("media");
@@ -52,7 +52,7 @@ export default function ObservacionNueva({ lead, users = [], onGuardar, onCancel
 
   return (
     <div className="observacion-nueva">
-      <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, marginBottom: 9 }}>Observación nueva en este punto</div>
+      <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, marginBottom: 9 }}>{dice}</div>
       <input aria-label="Qué se observó" value={titulo} autoFocus onChange={e => setTitulo(e.target.value)} placeholder="¿Qué se observó? «Fisura en la losa», «Falta el sello»…"
         style={{ ...inputStyle, marginBottom: 8 }} />
       <textarea aria-label="Detalle" rows={2} value={detalle} onChange={e => setDetalle(e.target.value)} placeholder="Más detalle (opcional)" style={{ ...inputStyle, resize: "vertical", marginBottom: 8 }} />
@@ -104,7 +104,7 @@ export default function ObservacionNueva({ lead, users = [], onGuardar, onCancel
         <Button variant="primary" size="md" disabled={!titulo.trim() || ocupado} onClick={guardar}>{ocupado ? "Guardando…" : "Guardar la observación"}</Button>
         <Button variant="secondary" size="md" disabled={ocupado} onClick={onCancelar}>Cancelar</Button>
       </div>
-      <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 7 }}>Queda también en Observaciones de obra, con el plano y el punto escritos.</div>
+      <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 7 }}>Queda también en la lista de Observaciones, con el plano escrito.</div>
     </div>
   );
 }

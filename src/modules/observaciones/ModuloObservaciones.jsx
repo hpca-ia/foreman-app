@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ClipboardList, AlertTriangle } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
@@ -17,6 +17,11 @@ import VisorFotos from "../../components/VisorFotos";
 import PanelAvance from "./PanelAvance";
 import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
+
+// El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
+// Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
+const PlanosDelProyecto = lazy(() => import("./planos/PlanosDelProyecto"));
+const EnElPlano = lazy(() => import("./planos/EnElPlano"));
 
 // Observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
 //
@@ -102,6 +107,9 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const entra = !lead || !!nivelProyecto(lead.id);
   const editable = !lead || nivelProyecto(lead.id) === "editar";
   const puedeAnotar = entra;
+  // El CDE: la pestaña «Planos» y, en cada observación, dónde está en el plano.
+  const conPlanos = !!puede?.("cde.ver");
+  const verAnteriores = currentUser?.role === "owner" || !!puede?.("cde.anteriores");
   const esMiObservacion = o => o?.responsable_id === currentUser.id
     || (responsables[o?.id] || []).some(r => String(r.usuario_id) === String(currentUser.id));
 
@@ -344,7 +352,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       )}
 
       <div style={{ display: "flex", gap: 4, marginBottom: 12, borderBottom: `1px solid ${colors.border}` }}>
-        {[["observaciones", "Observaciones"], ["avance", "Fotos de avance"], ["entregas", "Para aprobar"]].map(([id, label]) => (
+        {[["observaciones", "Observaciones"], ...(conPlanos ? [["planos", "Planos"]] : []), ["avance", "Fotos de avance"], ["entregas", "Para aprobar"]].map(([id, label]) => (
           <button key={id} onClick={() => setSolapa(id)}
             style={{ padding: "7px 14px", border: "none", background: "transparent",
               borderBottom: solapa === id ? `2px solid ${colors.brand}` : "2px solid transparent",
@@ -365,6 +373,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           {editable && <EnlaceDelCliente lead={lead} onCambio={() => {}} />}
           <PanelEntregas lead={lead} currentUser={currentUser} puedeEnviar={editable} />
         </>
+      )}
+
+      {solapa === "planos" && conPlanos && (
+        <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: 12 }}>Cargando…</div>}>
+          <PlanosDelProyecto lead={lead} users={users} quien={currentUser} entra={entra} editable={editable} verAnteriores={verAnteriores} onCambio={cargar} />
+        </Suspense>
       )}
 
       {solapa === "observaciones" && (<>
@@ -539,6 +553,13 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                     )}
                   </div>
                 ))}
+
+                {conPlanos && (
+                  <Suspense fallback={null}>
+                    <EnElPlano observacion={o} fotos={suyas} enlaces={enlaces} lead={lead} users={users} quien={currentUser}
+                      entra={entra} editable={editable} verAnteriores={verAnteriores} onCambio={cargar} />
+                  </Suspense>
+                )}
 
                 {/* Lo que se conversó. */}
                 {notas.length > 0 && (

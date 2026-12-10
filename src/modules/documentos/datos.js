@@ -10,8 +10,6 @@
 import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { subirPesado } from "./subida";
-import { crearObservacion, asignarResponsables, subirFotoObs, borrarObservacion, guardarObservacion } from "../observaciones/observaciones";
-import { ubicacionDe, pendientesPorDocumento } from "./pines";
 import { seLeeEntero } from "./subidaReglas";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
 import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos, losQueSiguenALaDisciplina, enTandas } from "./reglas";
@@ -726,101 +724,4 @@ export async function avisarElEnvio(envioId) {
 export async function cargarEspacio() {
   const { data, error } = await supabase.rpc("cde_espacio");
   return error ? null : data || [];
-}
-
-// ── Las observaciones sobre el plano (migración 511) ──
-//
-// Cada pin es una observación de obra del módulo de ADMIN: se crea, se
-// resuelve y se verifica con sus mismas funciones (observaciones.js). Acá solo
-// se guarda dónde está.
-
-const conNumeros = p => ({ ...p, x: Number(p.x), y: Number(p.y), hoja: Number(p.hoja) || 1 });
-
-/** Los pines de un documento —de todas sus revisiones—, cada uno con su observación de obra. */
-export async function cargarPines(documentoId) {
-  const { data, error } = await supabase.from("documento_pines")
-    .select("id,documento_id,revision_id,observacion_id,hoja,x,y,viene_de,creado_por,creado_nombre,created_at,observacion:obra_observaciones(*)")
-    .eq("documento_id", documentoId).order("created_at");
-  if (error) return { pines: [], sinTablas: falta(error), error: error.message };
-  return { pines: (data || []).map(conNumeros) };
-}
-
-/**
- * Marcar una observación en un punto del plano: se crea la observación de obra
- * —con su ubicación escrita sola, «En el plano RBG-ARQ-101 rev B · hoja 2»—,
- * su pin, sus responsables y su foto. Si el pin no se puede guardar, la
- * observación se deshace: sin su lugar en el plano quedaría suelta.
- * @param gente  [{ id, name }] — los del equipo que la arreglan
- * @returns { pin, aviso } o { error }
- */
-export async function marcarEnElPlano({ lead, documento, revision, hoja = 1, hojas = 1, x, y, datos = {}, gente = [], foto = null, quien = null }) {
-  const r = await crearObservacion(lead, { ...datos, ubicacion: ubicacionDe(documento.codigo, revision.revision, hoja, hojas), origen: datos.origen || "recorrida" }, quien);
-  if (r.error) return { error: r.error };
-  const obs = r.observacion;
-  const { data: pin, error } = await supabase.from("documento_pines").insert({
-    observacion_id: obs.id, documento_id: documento.id, revision_id: revision.id, hoja, x, y,
-    creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
-  }).select().single();
-  if (error) {
-    await borrarObservacion(obs.id);
-    return { error: falta(error) ? "Falta correr la migración 511 del CDE." : error.message };
-  }
-  const avisos = [];
-  if (gente.length) {
-    const e = await asignarResponsables(obs.id, gente);
-    if (e) avisos.push(`La observación quedó, pero no se pudieron anotar los responsables: ${e}`);
-  }
-  if (foto) {
-    const f = await subirFotoObs(obs, foto, { momento: "problema", quien });
-    if (f.error) avisos.push(`La observación quedó, pero la foto no subió: ${f.error}`);
-  }
-  return { pin: conNumeros({ ...pin, observacion: obs }), aviso: avisos.join(" ") };
-}
-
-/** Correr un pin: otro punto, u otra hoja. @returns null o el error */
-export async function moverPin(pin, { hoja, x, y }) {
-  const { error } = await supabase.from("documento_pines").update({ hoja, x, y }).eq("id", pin.id);
-  return error ? error.message : null;
-}
-
-/**
- * Pasar a la revisión nueva los pines pendientes de la anterior (Hernán,
- * 9/12/2026: que FOREMAN pregunte, y se pasen con un toque). Cada uno va al
- * mismo punto y dice de cuál viene; los de la anterior quedan como historia.
- * La ubicación en palabras de cada observación pasa a decir la revisión nueva.
- * @returns null o el error
- */
-export async function pasarPines(pines = [], documento, nueva, quien = null) {
-  if (!pines.length) return null;
-  const { error } = await supabase.from("documento_pines").insert(pines.map(p => ({
-    observacion_id: p.observacion_id, documento_id: documento.id, revision_id: nueva.id, hoja: p.hoja, x: p.x, y: p.y,
-    viene_de: p.id, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
-  })));
-  if (error) return error.message;
-  for (const p of pines) {
-    const conHoja = p.hoja > 1 || /· hoja \d+/.test(p.observacion?.ubicacion || "");
-    await guardarObservacion(p.observacion_id, { ubicacion: ubicacionDe(documento.codigo, nueva.revision, p.hoja, conHoja ? 2 : 1) });
-  }
-  return null;
-}
-
-/** Las fotos de una observación: la del problema y la de cómo quedó. */
-export async function fotosDeLaObservacion(observacionId) {
-  const { data } = await supabase.from("observacion_fotos").select("*").eq("observacion_id", observacionId).order("created_at");
-  return data || [];
-}
-
-/**
- * Cuántas observaciones pendientes tiene cada documento en su revisión
- * vigente: { [documento_id]: n }. Si la base todavía no tiene la tabla de
- * pines, ninguna: la lista se ve igual.
- */
-export async function contarPendientes(documentos = []) {
-  const filas = [];
-  for (const tanda of enTandas(documentos.map(d => d.id), 100)) {
-    const r = await todasLasFilas(() => supabase.from("documento_pines").select("id,documento_id,revision_id,observacion:obra_observaciones(estado)").in("documento_id", tanda).order("id"));
-    if (r.error) return {};
-    filas.push(...r.filas);
-  }
-  return pendientesPorDocumento(filas, documentos);
 }

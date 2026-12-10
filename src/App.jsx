@@ -758,7 +758,7 @@ export default function App() {
               <ModuloManoDeObra currentUser={usuario} puede={puede} nivelProyecto={nivelObra} />
             )}
             {puede("cde.ver") && vista === "documentos" && (
-              <ModuloDocumentos currentUser={usuario} users={users} nivelProyecto={nivelProyecto} puede={puede} />
+              <ModuloDocumentos currentUser={usuario} nivelProyecto={nivelProyecto} puede={puede} />
             )}
           </Suspense>
 

@@ -268,3 +268,34 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 **Las decisiones de Hernán (9/12/2026, «Sí, con tus propuestas»):** dos entregas, 2a y después 2b; en la lista de entrega el contratista ve sus pendientes por su enlace, sube la foto de cómo quedó y los marca resueltos, y el equipo los verifica; con una revisión nueva FOREMAN pregunta y se pasan con un toque; dibujar sobre el plano queda para después.
 
 **2a, hecha y en PRUEBAS CDE (9/12/2026).** Migración 511 (`documento_pines`). En la ficha de cada documento, «Observaciones en el plano»: el visor a pantalla completa, con zoom con dos dedos o con botones, hojas, filtros «Todas / Pendientes», marcar tocando el punto, la tarjeta de cada pin con las acciones de Observaciones de obra, y correr un pin. Al subir una revisión, el aviso para pasar las pendientes de la anterior («Dejarlas» no vuelve a preguntar por esa revisión, en ese aparato). La lista de Documentos cuenta las pendientes de la vigente. En ADMIN no se tocó ninguna pantalla: la observación dice dónde está en su ubicación («En el plano RBG-ARQ-101 rev C · hoja 2»), sin enlace al plano; App.jsx solo le pasa el equipo a Documentos. Los pines se dibujan sobre una hoja de 2.800 píxeles de ancho: con mucho zoom se ve borroso.
+
+## 15. Observaciones con mark-up, y revisiones con fecha (9/12/2026, entrega 1)
+
+**Lo que definió Hernán después de ver la 2a (9/12/2026).** «Planos y documentos son un módulo, en donde solo se ven planos en su versión más actualizada y se comparte con el equipo y externos. El otro módulo es Observaciones, en donde se ponen pins o se hace mark up de planos y PDFs o fotos. Aquí estos planos se pueden compartir en el equipo o externos, también asignando responsables.» «Planos = documentos»: el módulo sigue llamándose Documentos. Y: «los planos que tienen las observaciones o pins se pueden copiar, con una nueva rev y nueva fecha, para futuras revisiones». Eligió **la A**: la revisión nueva es de Observaciones, no una versión nueva del documento.
+
+**Qué cambia respecto del §14.** Lo de la 2a sale de Documentos y pasa al módulo Observaciones de ADMIN, detrás de `cde.ver`. El dibujo sobre el plano, que el §14 dejaba «para después», entra ahora. La pregunta «¿pasar las pendientes a la rev. C?» se reemplaza por la revisión con fecha.
+
+### Entrega 1 (el equipo), en PRUEBAS CDE
+
+- **Dónde está.** Observaciones → un proyecto → pestaña **«Planos»**: los documentos que tienen un PDF o una imagen, por disciplina, con su revisión de Observaciones («Revisión 2 · 9/12/2026») y cuántas observaciones siguen pendientes. Un CAD sin su PDF no aparece. En cada observación de la lista, **«Ver en el plano RBG-ARQ-101»** y **«Dibujar sobre una foto»**. Documentos quedó como antes de la 2a.
+- **Marcar.** «Observación» pone un pin. «Dibujar» abre la barra: nube de revisión, flecha, lápiz, rectángulo y texto; rojo, azul, verde o negro; deshacer. Lo dibujado se guarda como una observación nueva, o se le suma a una que ya está («Dibujar en esta»). Una observación puede tener varias marcas; lleva un solo número en la hoja: en su pin, o en su primer dibujo.
+- **Apple Pencil.** El lápiz dibuja y el dedo mueve el plano. Sin lápiz, el dedo dibuja y se mueve con dos dedos. Al usar el lápiz por primera vez, FOREMAN pasa solo a «el dedo mueve», y lo recuerda en ese aparato.
+- **Fotos.** Sobre una foto de la observación se dibuja con las mismas herramientas. Sobre una foto no hay revisiones.
+- **Revisiones con fecha (la A).** Cada documento tiene en Observaciones su revisión 1, 2…, con su fecha y la versión del documento sobre la que se hizo. La primera marca abre la 1 sola. «Nueva revisión» (quien edita el proyecto) cierra la abierta tal como está —cada marca guarda el estado que tenía su observación ese día— y copia las marcas de lo pendiente (abierta, en proceso, resuelta) a la nueva, sobre la versión más actual del documento. Lo verificado, lo anulado y lo borrado se quedan en la anterior. Si el documento tiene una versión más nueva que la de la revisión abierta, el plano lo avisa y ofrece empezar la siguiente. Las cerradas se miran como estaban, y no se tocan.
+- **Los números no se corren.** Cada observación tiene su número en el documento, en el orden en que se marcó por primera vez: el 7 de la revisión 1 es el 7 de la revisión 3.
+- **Nítido con zoom.** La hoja entera se dibuja a 2.800 píxeles; con zoom, se vuelve a dibujar solo el pedazo que se ve, a la resolución de la pantalla.
+- **Base (migración 512).** `documento_rondas` (las revisiones de Observaciones; a lo sumo una abierta por documento) y `observacion_marcas`, que es la tabla de pines de la 511 con lo que le faltaba: tipo, trazo de 0 a 1, color, texto, sobre un documento o sobre una foto, el estado al cerrar y el borrado (un dibujo no se borra: se marca borrado). Los pines de la 2a pasan solos a la revisión 1. Las reglas son las de los documentos (por cargo); una marca sobre una foto la ve quien ve la observación. No toca ninguna tabla de ADMIN.
+
+### Lo que sigue
+
+- **Entrega 2:** externos como responsables, y que vean sus observaciones por su enlace.
+- **Entrega 3:** la lista de entrega (el §14, 2b): la recorrida «Entrega», su PDF, el avance, la conformidad del cliente, y el contratista que marca lo suyo por su enlace y el equipo lo verifica.
+- **Después:** el PDF del plano con sus marcas, y que los externos vean las marcas.
+
+### Decidido por Claude, sin confirmar
+
+- «Nueva revisión» la puede empezar quien edita el proyecto; marcar y dibujar, cualquiera que entra al proyecto, igual que anotar en Observaciones.
+- Un pin lo corre, y un dibujo lo borra, quien lo hizo o quien edita el proyecto, y solo en la revisión abierta.
+- En una revisión cerrada, la observación se ve con su estado de ese día y no se trabaja desde ahí; se trabaja en la abierta o en la lista.
+- A quien no ve versiones anteriores (`cde.anteriores`), una revisión hecha sobre una versión vieja no le muestra el plano: le dice por qué.
+- La fecha de una revisión es la del aparato (Quito), no la del servidor.

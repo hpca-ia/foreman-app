@@ -1,0 +1,400 @@
+// LAS MARCAS DE UNA OBSERVACIÓN: reglas y dibujo, sin pantalla ni base.
+//
+// Hernán, 9/12/2026: «Planos y documentos son un módulo, en donde solo se ven
+// planos en su versión más actualizada. El otro módulo es Observaciones, en
+// donde se ponen pins o se hace mark up de planos y PDFs o fotos». Cada marca
+// es de una observación de obra (la de ADMIN): un pin o un dibujo —nube,
+// flecha, lápiz, rectángulo, texto— sobre la hoja de un documento o sobre una
+// foto. Dónde está lo guarda la migración 512 (`observacion_marcas`), con el
+// punto y el trazo de 0 a 1 sobre la hoja: así no depende del zoom ni de la
+// pantalla.
+//
+// Y: «los planos que tienen las observaciones o pins se pueden copiar, con una
+// nueva rev y nueva fecha, para futuras revisiones» (eligió la A). Cada
+// documento tiene en Observaciones su revisión 1, 2…; al abrir la siguiente,
+// la anterior queda como estaba ese día y lo pendiente pasa a la nueva.
+
+/** Lo que sigue pendiente: lo verificado y lo anulado ya no molestan. Igual que ABIERTAS_OBS de ADMIN. */
+export const PENDIENTES = ["abierta", "en_proceso", "resuelta"];
+
+/** El color de cada estado en el plano. Lo anulado no se ve. */
+export const COLOR_DEL_ESTADO = { abierta: "#C0392B", en_proceso: "#D97706", resuelta: "#2563EB", verificada: "#15803D" };
+
+/** Las herramientas para dibujar, en el orden en que se ofrecen. */
+export const HERRAMIENTAS = [
+  { id: "nube", dice: "Nube" },
+  { id: "flecha", dice: "Flecha" },
+  { id: "lapiz", dice: "Lápiz" },
+  { id: "rect", dice: "Rectángulo" },
+  { id: "texto", dice: "Texto" },
+];
+export const DIBUJOS = HERRAMIENTAS.map(h => h.id);
+
+/** Los colores para dibujar. */
+export const COLORES = [
+  { id: "#DC2626", dice: "Rojo" },
+  { id: "#2563EB", dice: "Azul" },
+  { id: "#16A34A", dice: "Verde" },
+  { id: "#111827", dice: "Negro" },
+];
+
+/**
+ * La capa del dibujo mide 1000 de ancho y lo que toque de alto: así una línea
+ * tiene el mismo grueso en una hoja apaisada y en una foto parada.
+ */
+export const ANCHO_DE_LA_CAPA = 1000;
+export const altoDeLaCapa = proporcion => ANCHO_DE_LA_CAPA * (Number(proporcion) > 0 ? Number(proporcion) : 1);
+/** El grueso del trazo y el tamaño de la letra, en unidades de la capa. */
+export const GRUESO = 3;
+export const LETRA = 18;
+
+const redondear = n => Math.round(n * 100000) / 100000;
+const entre01 = n => Math.max(0, Math.min(1, Number(n) || 0));
+const r1 = n => Math.round(n * 10) / 10;
+
+/**
+ * El punto tocado, de 0 a 1 sobre la hoja: así no depende del zoom ni de la
+ * pantalla. null si se tocó afuera de la hoja.
+ * @param rect  lo que da getBoundingClientRect() de la hoja dibujada
+ */
+export function puntoEn(rect, clientX, clientY) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+  const x = (clientX - rect.left) / rect.width;
+  const y = (clientY - rect.top) / rect.height;
+  if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
+  return { x: redondear(x), y: redondear(y) };
+}
+
+/** Lo mismo, pero el trazo que se sale de la hoja queda en su borde: dibujando, el dedo se pasa. */
+export function puntoDentro(rect, clientX, clientY) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return null;
+  return { x: redondear(entre01((clientX - rect.left) / rect.width)), y: redondear(entre01((clientY - rect.top) / rect.height)) };
+}
+
+/** ¿Fue un toque, y no un arrastre? Se movió menos de 8 píxeles y duró menos de lo que dura un toque. */
+export const esToque = (inicio, fin, ms = 600) =>
+  !!inicio && !!fin && Math.hypot(fin.x - inicio.x, fin.y - inicio.y) < 8 && (fin.t - inicio.t) < ms;
+
+/** El zoom, entre 1 (la hoja entera a lo ancho) y 8. */
+export const zoomEntre = z => Math.max(1, Math.min(8, Math.round((Number(z) || 1) * 100) / 100));
+
+/**
+ * Dónde dejar el desplazamiento para que, al cambiar el zoom, el punto que
+ * está bajo los dedos —o en el medio de la pantalla— se quede quieto. Si los
+ * dedos además se corrieron (de `cx, cy` a `ax, ay`), el plano los sigue.
+ * @param cx, cy  ese punto, medido desde la esquina del marco
+ */
+export function desplazamientoAl({ viejo, nuevo, scrollLeft = 0, scrollTop = 0, cx = 0, cy = 0, ax = cx, ay = cy }) {
+  const f = (Number(nuevo) || 1) / (Number(viejo) || 1);
+  return { left: Math.max(0, (scrollLeft + cx) * f - ax), top: Math.max(0, (scrollTop + cy) * f - ay) };
+}
+
+/**
+ * NÍTIDO CON ZOOM: el pedazo de la hoja que se ve en pantalla, de 0 a 1, con
+ * un margen para que al correrse un poco no se note el borde. null si no hace
+ * falta volver a dibujarlo: la hoja entera ya tiene los píxeles que muestra la
+ * pantalla.
+ * @param lienzo         { ancho, alto } de la hoja en pantalla (px de CSS)
+ * @param vista          { izq, arr, ancho, alto } lo que se ve de esa hoja (px de CSS)
+ * @param anchoDibujado  a cuántos píxeles se dibujó la hoja entera
+ */
+export function pedazoVisible({ lienzo, vista, densidad = 1, anchoDibujado = 0, margen = 0.1 }) {
+  if (!(lienzo?.ancho > 0) || !(lienzo?.alto > 0) || !vista || !(anchoDibujado > 0)) return null;
+  if (lienzo.ancho * densidad <= anchoDibujado * 1.15) return null;
+  const mx = vista.ancho * margen, my = vista.alto * margen;
+  const x0 = Math.max(0, vista.izq - mx), y0 = Math.max(0, vista.arr - my);
+  const x1 = Math.min(lienzo.ancho, vista.izq + vista.ancho + mx), y1 = Math.min(lienzo.alto, vista.arr + vista.alto + my);
+  if (x1 <= x0 || y1 <= y0) return null;
+  return { x: x0 / lienzo.ancho, y: y0 / lienzo.alto, w: (x1 - x0) / lienzo.ancho, h: (y1 - y0) / lienzo.alto, anchoDeseado: lienzo.ancho * densidad };
+}
+
+// ── El trazo ─────────────────────────────────────────────────────────────────
+
+/**
+ * Lo que se guarda de un dibujo: los puntos de 0 a 1, redondeados, y sin los
+ * que no agregan nada (el lápiz manda decenas por segundo).
+ * @returns [[x, y], …] o null si el dibujo no alcanza a ser uno
+ */
+export function trazoParaGuardar(tipo, puntos = []) {
+  const ps = (Array.isArray(puntos) ? puntos : [])
+    .filter(p => p && Number.isFinite(Number(p.x ?? p[0])) && Number.isFinite(Number(p.y ?? p[1])))
+    .map(p => [redondear(entre01(p.x ?? p[0])), redondear(entre01(p.y ?? p[1]))]);
+  if (!ps.length) return null;
+  if (tipo === "texto") return [ps[0]];
+  if (tipo === "lapiz") {
+    const quedan = [ps[0]];
+    for (const p of ps.slice(1)) {
+      const u = quedan[quedan.length - 1];
+      if (Math.hypot(p[0] - u[0], p[1] - u[1]) >= 0.0015) quedan.push(p);
+    }
+    if (quedan.length === 1 && ps.length > 1) quedan.push(ps[ps.length - 1]);
+    return quedan.length >= 2 ? quedan.slice(0, 2000) : null;
+  }
+  if (["nube", "rect", "flecha"].includes(tipo)) {
+    const a = ps[0], b = ps[ps.length - 1];
+    return Math.hypot(b[0] - a[0], b[1] - a[1]) >= 0.006 ? [a, b] : null;
+  }
+  return null;
+}
+
+/** Dónde va el número de un dibujo: arriba a la izquierda de una nube o un rectángulo, en la cola de una flecha, al empezar el lápiz o el texto. */
+export function anclaDe(tipo, trazo = []) {
+  const t = Array.isArray(trazo) ? trazo : [];
+  if (!t.length) return null;
+  if (tipo === "nube" || tipo === "rect") {
+    const [a, b = a] = t;
+    return { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]) };
+  }
+  return { x: t[0][0], y: t[0][1] };
+}
+
+const enCapa = (p, alto) => [Number(p[0]) * ANCHO_DE_LA_CAPA, Number(p[1]) * alto];
+const par = ([x, y]) => `${r1(x)},${r1(y)}`;
+
+/** La nube de revisión: un rectángulo hecho de arcos hacia afuera, como en el CAD. */
+export function caminoDeNube(a, b, alto) {
+  const [x1, y1] = enCapa(a, alto), [x2, y2] = enCapa(b, alto);
+  const izq = Math.min(x1, x2), der = Math.max(x1, x2), arr = Math.min(y1, y2), aba = Math.max(y1, y2);
+  if (der - izq < 1 || aba - arr < 1) return "";
+  const paso = Math.max(6, Math.min(26, Math.min(der - izq, aba - arr) / 2));
+  // Se recorre en el sentido del reloj; con el arco también en ese sentido, cada bulto sale hacia afuera.
+  const esquinas = [[izq, arr], [der, arr], [der, aba], [izq, aba], [izq, arr]];
+  let d = `M${par(esquinas[0])}`;
+  for (let i = 0; i < 4; i += 1) {
+    const [ax, ay] = esquinas[i], [bx, by] = esquinas[i + 1];
+    const n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / paso));
+    const radio = r1((Math.hypot(bx - ax, by - ay) / n) * 0.6);
+    for (let k = 1; k <= n; k += 1) d += ` A${radio},${radio} 0 0 1 ${par([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n])}`;
+  }
+  return `${d} Z`;
+}
+
+/** La flecha: la línea y su punta, que apunta a lo que se marca. */
+export function caminoDeFlecha(a, b, alto) {
+  const [x1, y1] = enCapa(a, alto), [x2, y2] = enCapa(b, alto);
+  const largo = Math.hypot(x2 - x1, y2 - y1);
+  if (largo < 1) return "";
+  const ang = Math.atan2(y2 - y1, x2 - x1);
+  const punta = Math.min(24, Math.max(8, largo * 0.3));
+  const h1 = [x2 - punta * Math.cos(ang - 0.45), y2 - punta * Math.sin(ang - 0.45)];
+  const h2 = [x2 - punta * Math.cos(ang + 0.45), y2 - punta * Math.sin(ang + 0.45)];
+  return `M${par([x1, y1])} L${par([x2, y2])} M${par(h1)} L${par([x2, y2])} L${par(h2)}`;
+}
+
+export function caminoDeRect(a, b, alto) {
+  const [x1, y1] = enCapa(a, alto), [x2, y2] = enCapa(b, alto);
+  if (Math.abs(x2 - x1) < 1 || Math.abs(y2 - y1) < 1) return "";
+  return `M${par([Math.min(x1, x2), Math.min(y1, y2)])} H${r1(Math.max(x1, x2))} V${r1(Math.max(y1, y2))} H${r1(Math.min(x1, x2))} Z`;
+}
+
+/** El lápiz, suavizado: curvas que pasan por el medio de cada tramo. */
+export function caminoDeLapiz(puntos = [], alto) {
+  const p = (Array.isArray(puntos) ? puntos : []).map(q => enCapa(q, alto));
+  if (!p.length) return "";
+  if (p.length === 1) return `M${par(p[0])} l0.1,0`;
+  let d = `M${par(p[0])}`;
+  for (let i = 1; i < p.length - 1; i += 1) d += ` Q${par(p[i])} ${par([(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2])}`;
+  return `${d} L${par(p[p.length - 1])}`;
+}
+
+/** El camino de SVG de cualquier dibujo. El texto no tiene camino: se escribe. */
+export function caminoDe(marca, alto) {
+  const t = Array.isArray(marca?.trazo) ? marca.trazo : [];
+  if (!t.length) return "";
+  if (marca.tipo === "nube") return caminoDeNube(t[0], t[t.length - 1], alto);
+  if (marca.tipo === "flecha") return caminoDeFlecha(t[0], t[t.length - 1], alto);
+  if (marca.tipo === "rect") return caminoDeRect(t[0], t[t.length - 1], alto);
+  if (marca.tipo === "lapiz") return caminoDeLapiz(t, alto);
+  return "";
+}
+
+// ── Tocar un dibujo ──────────────────────────────────────────────────────────
+
+function aSegmento(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+}
+
+/** Cuánto le falta al punto para tocar el dibujo, en unidades de la capa. Adentro de una nube o un rectángulo es tocarlo. */
+export function distanciaA(marca, punto, alto) {
+  const t = Array.isArray(marca?.trazo) ? marca.trazo.map(q => enCapa(q, alto)) : [];
+  if (!t.length || !punto) return Infinity;
+  const p = enCapa([punto.x, punto.y], alto);
+  if (marca.tipo === "nube" || marca.tipo === "rect") {
+    const [a, b = a] = [t[0], t[t.length - 1]];
+    const izq = Math.min(a[0], b[0]), der = Math.max(a[0], b[0]), arr = Math.min(a[1], b[1]), aba = Math.max(a[1], b[1]);
+    const dx = Math.max(izq - p[0], 0, p[0] - der), dy = Math.max(arr - p[1], 0, p[1] - aba);
+    return Math.hypot(dx, dy);
+  }
+  if (marca.tipo === "texto") {
+    const ancho = Math.max(1, String(marca.texto || "").length) * LETRA * 0.55;
+    const [x, y] = t[0];
+    const dx = Math.max(x - p[0], 0, p[0] - (x + ancho)), dy = Math.max(y - LETRA - p[1], 0, p[1] - (y + 4));
+    return Math.hypot(dx, dy);
+  }
+  if (t.length === 1) return Math.hypot(p[0] - t[0][0], p[1] - t[0][1]);
+  let d = Infinity;
+  for (let i = 1; i < t.length; i += 1) d = Math.min(d, aSegmento(p, t[i - 1], t[i]));
+  return d;
+}
+
+/** El dibujo que se tocó: el más cercano, si está a menos de `tolerancia` (en unidades de la capa). */
+export function marcaTocada(marcas = [], punto, alto, tolerancia = 14) {
+  let mejor = null, menor = Infinity;
+  for (const m of Array.isArray(marcas) ? marcas : []) {
+    if (!m || m.tipo === "pin") continue;
+    const d = distanciaA(m, punto, alto);
+    if (d < menor) { menor = d; mejor = m; }
+  }
+  return menor <= tolerancia ? mejor : null;
+}
+
+// ── Qué se ve ────────────────────────────────────────────────────────────────
+
+/** El estado con que se pinta una marca: el de hoy, o en una revisión cerrada, el que tenía ese día. */
+export function estadoQueSeVe(marca, ronda = null) {
+  if (ronda?.cerrada_at) return marca?.estado_al_cerrar || marca?.observacion?.estado || null;
+  return marca?.observacion?.estado || null;
+}
+
+/**
+ * Las marcas que se ven: las de esa revisión de Observaciones —o las de esa
+ * foto— y esa hoja; sin las borradas ni las de observaciones anuladas; con
+ * `soloPendientes`, solo lo que falta.
+ */
+export function marcasQueSeVen(marcas = [], { ronda = null, fotoId = null, hoja = null, soloPendientes = false } = {}) {
+  return (Array.isArray(marcas) ? marcas : []).filter(m => {
+    if (!m || m.borrada_at || !m.observacion) return false;
+    if (fotoId != null ? String(m.foto_id) !== String(fotoId) : (!ronda || m.ronda_id !== ronda.id)) return false;
+    if (hoja != null && Number(m.hoja || 1) !== Number(hoja)) return false;
+    const e = estadoQueSeVe(m, ronda);
+    if (e === "anulada") return false;
+    return !soloPendientes || PENDIENTES.includes(e);
+  });
+}
+
+/**
+ * El número de cada observación en su documento, en el orden en que se marcó
+ * por primera vez. No cambia de una revisión a otra ni cuando se anula otra:
+ * el 7 de la revisión 1 es el 7 de la revisión 3.
+ * @returns { [observacion_id]: número }
+ */
+export function numerosDeObservaciones(marcas = []) {
+  const primera = new Map();
+  for (const m of Array.isArray(marcas) ? marcas : []) {
+    if (!m || m.observacion_id == null) continue;
+    const clave = [String(m.created_at || ""), Number(m.id) || 0];
+    const antes = primera.get(m.observacion_id);
+    if (!antes || clave[0] < antes[0] || (clave[0] === antes[0] && clave[1] < antes[1])) primera.set(m.observacion_id, clave);
+  }
+  const orden = [...primera.entries()].sort((a, b) => a[1][0].localeCompare(b[1][0]) || a[1][1] - b[1][1]);
+  return Object.fromEntries(orden.map(([id], i) => [id, i + 1]));
+}
+
+/**
+ * Un número por observación en la hoja: en su pin, si tiene; si no, en su
+ * primer dibujo. Es lo que se toca para abrirla.
+ * @returns [{ observacion_id, marca, x, y }]
+ */
+export function insigniasDe(marcas = []) {
+  const porObs = new Map();
+  for (const m of Array.isArray(marcas) ? marcas : []) {
+    if (!m) continue;
+    const antes = porObs.get(m.observacion_id);
+    const esPin = x => x.tipo === "pin";
+    const mejor = !antes || (esPin(m) && !esPin(antes)) || (esPin(m) === esPin(antes) && Number(m.id) < Number(antes.id));
+    if (mejor) porObs.set(m.observacion_id, m);
+  }
+  return [...porObs.values()].map(m => ({ observacion_id: m.observacion_id, marca: m, x: Number(m.x), y: Number(m.y) }));
+}
+
+/** Cuántas observaciones distintas siguen pendientes en esa revisión de Observaciones. */
+export function pendientesEn(marcas = [], ronda = null) {
+  return new Set(marcasQueSeVen(marcas, { ronda, soloPendientes: true }).map(m => m.observacion_id)).size;
+}
+
+/** Cuántas observaciones distintas se ven en esa revisión (sin las anuladas). */
+export function observacionesEn(marcas = [], ronda = null) {
+  return new Set(marcasQueSeVen(marcas, { ronda }).map(m => m.observacion_id)).size;
+}
+
+// ── Las revisiones de Observaciones ─────────────────────────────────────────
+
+export const rondaAbiertaDe = (rondas = []) => (Array.isArray(rondas) ? rondas : []).find(r => r && !r.cerrada_at) || null;
+
+/** La que se mira: la elegida; si no, la abierta; si no, la última. */
+export function rondaQueSeMira(rondas = [], elegidaId = null) {
+  const todas = Array.isArray(rondas) ? rondas : [];
+  return todas.find(r => r.id === elegidaId) || rondaAbiertaDe(todas) || todas.slice().sort((a, b) => b.numero - a.numero)[0] || null;
+}
+
+/** ¿El documento tiene una versión más nueva que la de la revisión abierta? Entonces conviene abrir otra. */
+export const hayVersionNueva = (ronda, documento) =>
+  !!ronda && !ronda.cerrada_at && documento?.revision_vigente_id != null && ronda.revision_id !== documento.revision_vigente_id;
+
+/** La fecha de hoy donde está la persona («2026-12-20»), no la de Londres que da toISOString. */
+export function hoyLocal(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** «20/12/2026», como escribe Hernán las fechas. */
+export function fechaCorta(f) {
+  const m = String(f || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${Number(m[3])}/${Number(m[2])}/${m[1]}` : "";
+}
+
+/** «Revisión 2 · 20/12/2026». */
+export const etiquetaDeRonda = r => (r ? `Revisión ${r.numero} · ${fechaCorta(r.fecha)}` : "");
+
+/**
+ * Para la lista de planos de un proyecto: la revisión abierta de cada
+ * documento y cuántas observaciones tiene pendientes.
+ * @param rondas  las abiertas [{ id, documento_id, numero, fecha }]
+ * @param filas   las marcas de esas revisiones [{ ronda_id, observacion_id, borrada_at, observacion: { estado } }]
+ * @returns { [documento_id]: { ronda, pendientes } }
+ */
+export function resumenPorDocumento(rondas = [], filas = []) {
+  const porRonda = new Map();
+  for (const f of Array.isArray(filas) ? filas : []) {
+    if (!f || f.borrada_at || !PENDIENTES.includes(f.observacion?.estado)) continue;
+    if (!porRonda.has(f.ronda_id)) porRonda.set(f.ronda_id, new Set());
+    porRonda.get(f.ronda_id).add(f.observacion_id);
+  }
+  const resumen = {};
+  for (const r of Array.isArray(rondas) ? rondas : []) {
+    if (!r || r.cerrada_at) continue;
+    resumen[r.documento_id] = { ronda: r, pendientes: porRonda.get(r.id)?.size || 0 };
+  }
+  return resumen;
+}
+
+/** Dónde está, en palabras, para la observación: «En el plano RBG-ARQ-101 rev B · hoja 2». */
+export function ubicacionDe(codigo, revision, hoja = 1, hojas = 1) {
+  return `En el plano ${String(codigo || "").trim()} rev ${String(revision || "").trim()}${Number(hojas) > 1 ? ` · hoja ${hoja}` : ""}`;
+}
+
+/**
+ * Qué puede hacer esta persona con una observación. Las mismas reglas que
+ * Observaciones de obra (ADMIN): anotar, cualquiera que entre al proyecto;
+ * trabajarla —en proceso, foto de cómo quedó, resuelta—, quien edita el
+ * proyecto o su responsable; verificarla o devolverla, solo quien edita,
+ * porque es lo que apaga la alarma.
+ */
+export function accionesDe(obs, { editable = false, esMia = false, entra = false } = {}) {
+  const e = obs?.estado;
+  const trabaja = !!(editable || esMia);
+  return {
+    enProceso: trabaja && e === "abierta",
+    fotoDeComoQuedo: trabaja && ["abierta", "en_proceso", "resuelta"].includes(e),
+    resuelta: trabaja && ["abierta", "en_proceso"].includes(e),
+    verificar: !!editable && e === "resuelta",
+    reabrir: !!editable && e === "resuelta",
+    anotar: !!entra,
+  };
+}
+
+/** ¿Puede correr un pin o borrar un dibujo? Quien edita el proyecto o quien lo hizo, y solo en lo que está abierto. */
+export const puedeTocarMarca = (marca, { editable = false, quienId = null, abierta = true } = {}) =>
+  !!marca && !!abierta && (!!editable || (quienId != null && String(marca.creado_por) === String(quienId)));
