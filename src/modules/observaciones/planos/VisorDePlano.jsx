@@ -341,6 +341,12 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       setElegida(pin.observacion_id);
       return;
     }
+    // Con la observación nueva a medio llenar, tocar el plano no la descarta (se perdería lo
+    // escrito): si es un pin, lo corre al punto tocado.
+    if (nueva) {
+      if (nueva.marcas.length === 1 && nueva.marcas[0].tipo === "pin") setNueva(n => ({ ...n, marcas: [{ tipo: "pin", x: punto.x, y: punto.y }] }));
+      return;
+    }
     const tocado = marcaTocada(visibles, punto, altoDeLaCapa(proporcion || 1), 14 / zoomRef.current);
     if (tocado) { setElegida(esFoto ? null : tocado.observacion_id); setMarcaElegida(tocado.id); setNueva(null); return; }
     setElegida(null); setMarcaElegida(null);
@@ -500,7 +506,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
             <b>Este plano tiene una versión más nueva: la rev. {documento.vigente?.revision}.</b> La revisión {rondaAbierta.numero} se hizo sobre la rev. {revision?.revision}.
             {editable ? ` ¿Empezar la revisión ${siguiente} sobre la versión nueva? Se copian las pendientes.` : " Quien edita el proyecto puede empezar una revisión nueva sobre ella."}
           </span>
-          {editable && entra && <Button variant="primary" size="sm" disabled={ocupado} onClick={empezarRevisionNueva}>Empezar la revisión {siguiente}</Button>}
+          {editable && entra && <Button variant="primary" size="sm" disabled={ocupado || !!nueva} onClick={empezarRevisionNueva}>Empezar la revisión {siguiente}</Button>}
           <button onClick={() => setNoPreguntar(true)} style={{ background: "none", border: "none", color: colors.inkSoft, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, fontSize: 12 }}>Ahora no</button>
         </div>
       )}
@@ -532,7 +538,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
               const grande = elegida === id;
               return (
                 <button key={id} className="pin" aria-label={`Observación ${numero[id]}: ${marca.observacion?.titulo || ""}`}
-                  onClick={ev => { ev.stopPropagation(); if (!modo) { setElegida(id); setMarcaElegida(null); setNueva(null); } }}
+                  onClick={ev => { ev.stopPropagation(); if (!modo && !nueva) { setElegida(id); setMarcaElegida(null); } }}
                   style={{ position: "absolute", left: `${x * 100}%`, top: `${y * 100}%`, transform: esPin ? "translate(-50%, -50%)" : "translate(-70%, -70%)",
                     width: grande ? 32 : esPin ? 26 : 22, height: grande ? 32 : esPin ? 26 : 22, borderRadius: esPin ? "50%" : 7,
                     background: COLOR_DEL_ESTADO[estadoQueSeVe(marca, ronda)] || "#666", color: "#fff", border: `${grande ? 3 : 2}px solid #fff`,
