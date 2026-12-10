@@ -27,13 +27,17 @@
 // Ahora. En recorridos de obra hay observaciones no relacionadas a un plano,
 // solo fotos con comentarios y responsables de resolver».
 //
+// Y con el mouse, el mismo día: «en plano no puedo panear con la mano, y sería
+// bueno, aparte de tener botones, hacer zoom in y out con el mouse… también
+// panear con mouse».
+//
 // Un número que se corre o un dibujo que aparece donde no estaba manda a
 // arreglar otra cosa: estas reglas no se dejan a ojo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
-  puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl, pedazoVisible,
+  puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl, factorDeLaRueda, pedazoVisible,
   trazoParaGuardar, anclaDe, caminoDeNube, caminoDeFlecha, caminoDeRect, caminoDeLapiz, caminoDe,
   distanciaA, marcaTocada, estadoQueSeVe, marcasQueSeVen, numerosDeObservaciones, insigniasDe, pendientesEn, observacionesEn,
   cambiosPendientesEn, cambiosEn, listaDeLaRevision, colorDeLaMarca, etiquetaDeCambio, esDeCambio, accionesDelCambio,
@@ -919,4 +923,57 @@ test("lo escrito en el dibujo se propone como lo que hay que cambiar, y se puede
   assert.match(visor, /<CambioNuevo users=\{users\} sugerido=\{textoDelDibujo\(nueva\.marcas\)\}/);
   const cambio = leer("../src/modules/observaciones/planos/CambioNuevo.jsx");
   assert.match(cambio, /useState\(inicial\?\.texto \|\| sugerido \|\| ""\)/, "al corregir un cambio que ya está, vale lo suyo");
+});
+
+// ══ Con el mouse (10/12/2026): la rueda acerca y aleja, y arrastrando se mueve el plano ══
+
+test("la rueda del mouse acerca y aleja: una muesca se nota, los movimientos chicos se suman y ninguno pasa del doble", () => {
+  const cerca = (a, b) => Math.abs(a - b) < 1e-9;
+  // Hacia adelante acerca; hacia atrás aleja lo mismo.
+  const adelante = factorDeLaRueda({ deltaY: -100 }), atras = factorDeLaRueda({ deltaY: 100 });
+  assert.ok(adelante > 1 && atras < 1);
+  assert.ok(cerca(adelante * atras, 1), "ida y vuelta deja el zoom donde estaba");
+  // Una muesca de una rueda común: en Windows llega como 100 píxeles; en la Mac, como 4 y un pico; en Firefox, como 3 renglones.
+  assert.ok(cerca(factorDeLaRueda({ deltaY: -100 }), 2 ** 0.3));
+  assert.ok(cerca(factorDeLaRueda({ deltaY: -4.000244140625 }), 2 ** 0.14), "en la Mac la muesca lenta no se pierde: un 10 %");
+  assert.ok(cerca(factorDeLaRueda({ deltaY: 4.000244140625 * 3 }), 2 ** -0.14));
+  assert.ok(cerca(factorDeLaRueda({ deltaY: -3, deltaMode: 1 }), 2 ** 0.36));
+  assert.ok(cerca(factorDeLaRueda({ deltaY: -1, deltaMode: 1 }), 2 ** 0.14), "un renglón solo también se nota");
+  // Dos dedos en el panel táctil: en proporción y sin piso. Un movimiento de 4 justos no es una muesca.
+  assert.ok(cerca(factorDeLaRueda({ deltaY: -4 }), 2 ** 0.012));
+  assert.ok(cerca(factorDeLaRueda({ deltaY: -10 }) ** 3, factorDeLaRueda({ deltaY: -30 })), "tres movimientos chicos valen lo que uno grande");
+  // El pellizco del panel táctil llega con Ctrl: más rápido. Una muesca con Ctrl sigue siendo una muesca.
+  assert.ok(cerca(factorDeLaRueda({ deltaY: -5, ctrlKey: true }), 2 ** 0.05));
+  assert.ok(cerca(factorDeLaRueda({ deltaY: -100, ctrlKey: true }), 2 ** 0.3));
+  // Nunca a más del doble ni a menos de la mitad de una vez; y sin movimiento, nada.
+  assert.equal(factorDeLaRueda({ deltaY: -5000 }), 2);
+  assert.equal(factorDeLaRueda({ deltaY: 5000 }), 0.5);
+  assert.equal(factorDeLaRueda({ deltaY: 1, deltaMode: 2 }), 0.5);
+  assert.deepEqual([factorDeLaRueda({ deltaY: 0 }), factorDeLaRueda({}), factorDeLaRueda(), factorDeLaRueda({ deltaY: "x" })], [1, 1, 1, 1]);
+});
+
+test("con el mouse: la rueda acerca hacia donde está el puntero, y arrastrando se mueve el plano", () => {
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  // La rueda: React no deja frenarla, y sin frenarla además desplazaría la hoja.
+  assert.match(visor, /m\.addEventListener\("wheel", rueda, \{ passive: false \}\)/);
+  assert.match(visor, /if \(Math\.abs\(e\.deltaX\) > Math\.abs\(e\.deltaY\)\) return;\s*e\.preventDefault\(\);/, "de costado, el plano se corre como siempre");
+  assert.match(visor, /acercar\(zoomFino\.current, \{ x: e\.clientX, y: e\.clientY \}\)/, "hacia donde está el puntero");
+  assert.match(visor, /const desde = zoomEntre\(zoomFino\.current\) === zoomRef\.current \? zoomFino\.current : zoomRef\.current;/,
+    "los movimientos chicos se suman; si el zoom cambió por otro lado, se parte de ahí");
+  // El desplazamiento se pone cuando la hoja ya cambió de tamaño: antes, el navegador lo recorta y el punto se corre.
+  assert.match(visor, /useLayoutEffect\(\(\) => \{ zoomPintado\.current = zoom; ponerElScroll\(\); \}, \[zoom, ponerElScroll\]\)/);
+  assert.match(visor, /requestAnimationFrame\(\(\) => \{ if \(zoomPintado\.current === zoomRef\.current\) ponerElScroll\(\); \}\)/);
+  // Arrastrar: solo el mouse (el dedo ya mueve el plano), no desde un pin, y dibujando solo con el botón del medio.
+  assert.match(visor, /if \(punteros\.current\.size === 1 && !delMedio && esTrazo\(e\) && !enUnPin\) \{ empezarTrazo\(e\); return; \}/);
+  assert.match(visor, /if \(e\.pointerType === "mouse" && \(delMedio \|\| e\.button === 0 \|\| e\.button == null\) && !enUnPin\) \{/);
+  assert.match(visor, /if \(!a\.corrio && Math\.hypot\(dx, dy\) < 8\) return;/, "menos que eso es un clic");
+  assert.match(visor, /m\.scrollLeft = a\.left - dx; m\.scrollTop = a\.top - dy;/);
+  assert.match(visor, /if \(!e\.buttons\) \{ punteros\.current\.delete\(e\.pointerId\); soltarArrastre\(e\.pointerId\); return; \}/, "si se soltó afuera, no se sigue arrastrando");
+  assert.match(visor, /if \(soltarArrastre\(e\.pointerId\) \|\| \(e\.pointerType === "mouse" && e\.button === 1\)\) return;/, "arrastrar no marca ni elige");
+  assert.match(visor, /scrollbarGutter: "stable"/, "si la barra apareciera al acercar, la hoja se achicaría y el punto que se mira se correría");
+  // La mano de puntero, cuando hay adónde mover la hoja.
+  assert.match(visor, /cursor: arrastrando \? "grabbing" : modo && !\(dibujando && d\.herramienta === ELEGIR\) \? "crosshair" : !modo && seMueve \? "grab" : "default"/);
+  // En el iPad no cambia nada: los dedos siguen como estaban.
+  assert.match(visor, /touchAction: dedoQueDibuja \? "none" : "pan-x pan-y"/);
+  assert.match(visor, /if \(!conDedos\) \{ m\.addEventListener\("gesturestart", empieza\); m\.addEventListener\("gesturechange", sigue\); \}/);
 });

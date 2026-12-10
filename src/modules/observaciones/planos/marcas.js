@@ -155,6 +155,30 @@ export function desplazamientoAl({ viejo, nuevo, scrollLeft = 0, scrollTop = 0, 
   return { left: Math.max(0, (scrollLeft + cx) * f - ax), top: Math.max(0, (scrollTop + cy) * f - ay) };
 }
 
+/** Así informa la Mac una muesca lenta de una rueda común: 4 píxeles y un pico. Las rápidas llegan como múltiplos. */
+const MUESCA_DE_MAC = 4.000244140625;
+/**
+ * LA RUEDA DEL MOUSE ACERCA Y ALEJA (Hernán, 10/12/2026: «hacer zoom in y out
+ * con el mouse»). Por cuánto se multiplica el zoom con un movimiento de la
+ * rueda, o de dos dedos en el panel táctil. Hacia adelante (deltaY negativo)
+ * acerca; hacia atrás, aleja lo mismo.
+ * - Una muesca de una rueda común cambia siempre algo que se nota, un 10 % o
+ *   más, aunque la computadora la informe con un número chico.
+ * - Dos dedos en el panel táctil, o un mouse sin muescas, mandan muchos
+ *   movimientos chicos: cada uno cambia en proporción a lo que se movió.
+ * - El pellizco del panel táctil llega como rueda con Ctrl, y cambia más rápido.
+ * Ningún movimiento solo lleva el zoom a más del doble ni a menos de la mitad.
+ * @param deltaMode  0 píxeles, 1 renglones, 2 páginas (como lo dice el navegador)
+ */
+export function factorDeLaRueda({ deltaY = 0, deltaMode = 0, ctrlKey = false } = {}) {
+  const dy = Number(deltaY) || 0;
+  if (!dy) return 1;
+  const tam = Math.abs(dy) * (deltaMode === 1 ? 40 : deltaMode === 2 ? 800 : 1);
+  const muesca = deltaMode !== 0 || tam % MUESCA_DE_MAC === 0 || tam >= 50;
+  const paso = Math.min(1, muesca ? Math.max(0.14, tam * 0.003) : tam * (ctrlKey ? 0.01 : 0.003));
+  return 2 ** (dy < 0 ? paso : -paso);
+}
+
 /**
  * NÍTIDO CON ZOOM: el pedazo de la hoja que se ve en pantalla, de 0 a 1, con
  * un margen para que al correrse un poco no se note el borde. null si no hace

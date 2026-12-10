@@ -7,7 +7,7 @@ import { responsablesDe } from "../observaciones";
 import { abrirPlano, abrirImagen } from "./dibujoDePlano";
 import { cargarMarcasDelDocumento, cargarMarcasDeLaFoto, marcarObservacion, guardarDibujo, pedirCambio, borrarMarca, moverPin, nuevaRonda, enlaceDeLaFoto } from "./datosDePlanos";
 import {
-  marcasQueSeVen, numerosDeObservaciones, insigniasDe, puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl,
+  marcasQueSeVen, numerosDeObservaciones, insigniasDe, puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl, factorDeLaRueda,
   marcaTocada, estadoQueSeVe, colorDeLaMarca, esDeCambio, esGeneral, etiquetaDeCambio, rondaAbiertaDe, rondaQueSeMira, hayVersionNueva,
   etiquetaDeRonda, pendientesEn, observacionesEn, cambiosPendientesEn, cambiosEn, listaDeLaRevision, pedazoVisible, puedeTocarMarca, altoDeLaCapa, hoyLocal,
   textoDelDibujo, ANCHO_DE_LA_CAPA, ELEGIR, GOMA,
@@ -70,6 +70,12 @@ import { armarPdfDelPlano } from "./exportarPlano";
 // plano; si la lista se cierra, pasa abajo del plano sin perder lo escrito.
 // Una observación sin pin está solo en la lista: abrirla la trae, aunque
 // estuviera cerrada.
+//
+// Y con el mouse (10/12/2026): «no puedo panear con la mano, y sería bueno,
+// aparte de tener botones, hacer zoom in y out con el mouse; también panear
+// con mouse». La rueda acerca y aleja hacia donde está el puntero, y
+// arrastrando se mueve el plano, con la mano de puntero. Mientras se dibuja,
+// el botón de siempre dibuja: el plano se mueve con el botón del medio.
 
 // Puede haber un visor encima de otro (la foto de una observación, abierta desde
 // el plano): Escape cierra solo el de arriba.
@@ -172,6 +178,13 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   // Adónde va el desplazamiento en el próximo cuadro: con los dedos llegan
   // varios movimientos antes de que se pinte, y ninguno se pierde.
   const scrollPendiente = useRef(null);
+  // El zoom con que está dibujada la hoja en la pantalla: el desplazamiento se pone cuando ya tiene ese tamaño.
+  const zoomPintado = useRef(1);
+  // El mouse que arrastra el plano: { pointerId, x0, y0, left, top, corrio }.
+  const arrastre = useRef(null);
+  const [arrastrando, setArrastrando] = useState(false);
+  // Si la hoja no entra entera en su lugar, hay adónde moverla: el puntero es una mano.
+  const [seMueve, setSeMueve] = useState(false);
   const yo = useRef(Symbol("visor"));
   hojaRef.current = hoja;
   modoRef.current = modo;
@@ -251,6 +264,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     const m = marco.current, l = lienzo.current;
     if (!objetivo || !m || !l || !dibujo || hoja !== objetivo.hoja || dibujo.hoja !== objetivo.hoja || hojaCargada !== dibujo.src) return;
     if (zoom < 2) { zoomRef.current = 2; setZoom(2); return; }
+    scrollPendiente.current = null;
     m.scrollLeft = Math.max(0, l.offsetLeft + objetivo.x * l.clientWidth - m.clientWidth / 2);
     m.scrollTop = Math.max(0, l.offsetTop + objetivo.y * l.clientHeight - m.clientHeight / 2);
     setObjetivo(null);
@@ -349,6 +363,15 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   useEffect(() => () => clearTimeout(programado.current), []);
 
   // ── El zoom ──
+  // El desplazamiento se pone cuando la hoja ya tiene su tamaño nuevo, y antes de que se pinte: puesto antes,
+  // el navegador lo recorta al tamaño viejo y el punto que se miraba se corre.
+  const ponerElScroll = useCallback(() => {
+    const m = marco.current, p = scrollPendiente.current;
+    if (!m || !p) return;
+    scrollPendiente.current = null;
+    m.scrollLeft = p.left; m.scrollTop = p.top;
+  }, []);
+  useLayoutEffect(() => { zoomPintado.current = zoom; ponerElScroll(); }, [zoom, ponerElScroll]);
   function acercar(valor, centro, corrido = null) {
     const m = marco.current;
     const viejo = zoomRef.current;
@@ -363,13 +386,54 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     const desde = scrollPendiente.current || { left: m.scrollLeft, top: m.scrollTop };
     scrollPendiente.current = desplazamientoAl({ viejo, nuevo: z, scrollLeft: desde.left, scrollTop: desde.top, cx, cy,
       ax: corrido ? corrido.x - r.left : cx, ay: corrido ? corrido.y - r.top : cy });
-    requestAnimationFrame(() => {
-      const d = scrollPendiente.current;
-      scrollPendiente.current = null;
-      if (d) { m.scrollLeft = d.left; m.scrollTop = d.top; }
-    });
+    // Si el zoom no cambió (los dedos solo corrieron el plano), no hay nada que esperar.
+    requestAnimationFrame(() => { if (zoomPintado.current === zoomRef.current) ponerElScroll(); });
   }
-  const ajustar = () => { zoomRef.current = 1; setZoom(1); if (marco.current) { marco.current.scrollLeft = 0; marco.current.scrollTop = 0; } };
+  const ajustar = () => { scrollPendiente.current = null; zoomRef.current = 1; setZoom(1); if (marco.current) { marco.current.scrollLeft = 0; marco.current.scrollTop = 0; } };
+
+  // ── El mouse: la rueda acerca y aleja hacia donde está el puntero ──
+  // (Dos dedos en el panel táctil mandan lo mismo que la rueda. De costado, el plano se corre como siempre.)
+  // El zoom se guarda redondeado; la rueda lleva la cuenta sin redondear, para que los movimientos chicos se sumen.
+  const zoomFino = useRef(1);
+  const alGirar = useRef(null);
+  alGirar.current = e => {
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    const desde = zoomEntre(zoomFino.current) === zoomRef.current ? zoomFino.current : zoomRef.current;
+    zoomFino.current = Math.max(1, Math.min(8, desde * factorDeLaRueda(e)));
+    acercar(zoomFino.current, { x: e.clientX, y: e.clientY });
+  };
+  // En la Mac, Safari avisa del pellizco del panel táctil con eventos propios; los demás lo mandan como rueda con Ctrl.
+  const alPellizcar = useRef(null);
+  alPellizcar.current = (valor, e) => acercar(valor, Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? { x: e.clientX, y: e.clientY } : undefined);
+  useEffect(() => {
+    const m = marco.current;
+    if (!m) return undefined;
+    // El navegador no deja frenar la rueda desde React: se escucha acá, para que no desplace además la hoja.
+    const rueda = e => alGirar.current?.(e);
+    m.addEventListener("wheel", rueda, { passive: false });
+    // En el iPad los dedos ya acercan (más abajo): esto es solo para el panel táctil de una computadora.
+    const conDedos = (navigator.maxTouchPoints || 0) > 0;
+    let desde = 1;
+    const empieza = e => { e.preventDefault(); desde = zoomRef.current; };
+    const sigue = e => { e.preventDefault(); alPellizcar.current?.(desde * (Number(e.scale) || 1), e); };
+    if (!conDedos) { m.addEventListener("gesturestart", empieza); m.addEventListener("gesturechange", sigue); }
+    return () => {
+      m.removeEventListener("wheel", rueda);
+      m.removeEventListener("gesturestart", empieza); m.removeEventListener("gesturechange", sigue);
+    };
+  }, []);
+
+  // La mano aparece cuando hay adónde mover la hoja: se mide cada vez que cambia el tamaño de la hoja o de su lugar.
+  useEffect(() => {
+    const m = marco.current, l = lienzo.current;
+    if (!m || !l || typeof ResizeObserver === "undefined") { setSeMueve(false); return undefined; }
+    const medir = () => setSeMueve(m.scrollWidth > m.clientWidth + 1 || m.scrollHeight > m.clientHeight + 1);
+    const ojo = new ResizeObserver(medir);
+    ojo.observe(m); ojo.observe(l);
+    medir();
+    return () => ojo.disconnect();
+  }, [dibujo]);
 
   // ── Dibujar ──
   const dibujando = modo === "dibujar";
@@ -445,13 +509,22 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   }
 
   // ── Los dedos: un toque marca o elige; dos dedos acercan. Dibujando, el lápiz (o el dedo) traza. ──
+  // ── El mouse: un clic marca o elige; arrastrando se mueve el plano. Dibujando traza, y el plano se mueve con el botón del medio. ──
   function alApoyar(e) {
     // Mientras dibuja el lápiz, la mano apoyada no mueve ni acerca el plano.
     if (trazo.current && !trazo.current.deDedo && e.pointerType === "touch") return;
     if (e.pointerType === "pen" && dedoDibuja) { setDedoDibuja(false); guardarDedo(false); }
+    const delMedio = e.pointerType === "mouse" && e.button === 1;
+    // El botón del medio no prende la brújula de desplazamiento del navegador: mueve el plano.
+    if (delMedio) e.preventDefault();
     if (!punteros.current.size) gesto.current = { pellizco: null, huboPellizco: false };
     punteros.current.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: Date.now(), tipo: e.pointerType });
-    if (punteros.current.size === 1 && esTrazo(e) && !e.target?.closest?.(".pin")) { empezarTrazo(e); return; }
+    const enUnPin = !!e.target?.closest?.(".pin");
+    if (punteros.current.size === 1 && !delMedio && esTrazo(e) && !enUnPin) { empezarTrazo(e); return; }
+    if (e.pointerType === "mouse" && (delMedio || e.button === 0 || e.button == null) && !enUnPin) {
+      const m = marco.current;
+      arrastre.current = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, left: m?.scrollLeft || 0, top: m?.scrollTop || 0, corrio: false };
+    }
     if (punteros.current.size === 2) {
       // Un segundo dedo mientras se dibujaba con el dedo: era para mover el plano.
       if (trazo.current?.deDedo) cancelarTrazo();
@@ -464,6 +537,22 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     if (!p) return;
     p.x = e.clientX; p.y = e.clientY;
     if (trazo.current && trazo.current.pointerId === e.pointerId) { seguirTrazo(e); return; }
+    const a = arrastre.current;
+    if (a && a.pointerId === e.pointerId) {
+      // Se soltó el botón fuera del plano, y nadie avisó: no se sigue arrastrando.
+      if (!e.buttons) { punteros.current.delete(e.pointerId); soltarArrastre(e.pointerId); return; }
+      const dx = e.clientX - a.x0, dy = e.clientY - a.y0;
+      // Hasta que se mueve lo que no es un toque, puede ser un clic.
+      if (!a.corrio && Math.hypot(dx, dy) < 8) return;
+      if (!a.corrio) {
+        a.corrio = true;
+        try { e.currentTarget?.setPointerCapture?.(e.pointerId); } catch { /* el navegador no lo deja: sigue igual */ }
+        setArrastrando(true);
+      }
+      const m = marco.current;
+      if (m) { m.scrollLeft = a.left - dx; m.scrollTop = a.top - dy; }
+      return;
+    }
     const g = gesto.current.pellizco;
     if (g && punteros.current.size === 2) {
       const [a, b] = [...punteros.current.values()];
@@ -478,6 +567,8 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     punteros.current.delete(e.pointerId);
     if (punteros.current.size < 2) gesto.current.pellizco = null;
     if (trazo.current && trazo.current.pointerId === e.pointerId) { terminarTrazo(); return; }
+    // Si el mouse arrastró el plano, no fue un clic; y el botón del medio no marca ni elige.
+    if (soltarArrastre(e.pointerId) || (e.pointerType === "mouse" && e.button === 1)) return;
     if (!p || gesto.current.huboPellizco || punteros.current.size || dibujando) return;
     if (e.target?.closest?.(".pin")) return;
     if (!esToque({ x: p.x0, y: p.y0, t: p.t0 }, { x: e.clientX, y: e.clientY, t: Date.now() })) return;
@@ -487,7 +578,16 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     punteros.current.delete(e.pointerId);
     if (punteros.current.size < 2) gesto.current.pellizco = null;
     if (trazo.current?.pointerId === e.pointerId) cancelarTrazo();
+    soltarArrastre(e.pointerId);
   };
+  /** Deja de arrastrar. @returns si el plano se llegó a mover */
+  function soltarArrastre(pointerId) {
+    const a = arrastre.current;
+    if (!a || a.pointerId !== pointerId) return false;
+    arrastre.current = null;
+    if (a.corrio) setArrastrando(false);
+    return a.corrio;
+  }
 
   async function tocarHoja(cx, cy) {
     const punto = puntoEn(lienzo.current?.getBoundingClientRect(), cx, cy);
@@ -748,9 +848,9 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
           </span>
         )}
         <span style={{ display: "inline-flex", gap: 4 }}>
-          <button aria-label="Alejar" style={chico} onClick={() => acercar(zoomRef.current / 1.4)}><Minus size={14} /></button>
-          <button aria-label="Acercar" style={chico} onClick={() => acercar(zoomRef.current * 1.4)}><Plus size={14} /></button>
-          <button aria-label="Ver la hoja entera" style={chico} onClick={ajustar}><Maximize2 size={14} /></button>
+          <button aria-label="Alejar" title="Alejar. También con la rueda del mouse." style={chico} onClick={() => acercar(zoomRef.current / 1.4)}><Minus size={14} /></button>
+          <button aria-label="Acercar" title="Acercar. También con la rueda del mouse." style={chico} onClick={() => acercar(zoomRef.current * 1.4)}><Plus size={14} /></button>
+          <button aria-label="Ver la hoja entera" title="Ver la hoja entera" style={chico} onClick={ajustar}><Maximize2 size={14} /></button>
         </span>
         {puedeMarcar && !dibujando && (
           <Button variant={modo === "marcar" ? "primary" : "outline"} size="sm" aria-pressed={modo === "marcar"} disabled={!dibujo || !!nueva}
@@ -814,7 +914,10 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       <div className="cuerpo-del-visor" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: listaAbajo ? "column" : "row", position: "relative" }}>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
           <div ref={marco} className="marco-del-plano" onPointerDown={alApoyar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alCancelar} onScroll={pedirAfinar}
-            style={{ flex: 1, overflow: "auto", touchAction: dedoQueDibuja ? "none" : "pan-x pan-y", position: "relative", cursor: modo && !(dibujando && d.herramienta === ELEGIR) ? "crosshair" : "default" }}>
+            style={{ flex: 1, overflow: "auto", touchAction: dedoQueDibuja ? "none" : "pan-x pan-y", position: "relative", userSelect: "none", WebkitUserSelect: "none",
+              // El lugar de la barra de desplazamiento está siempre: si apareciera al acercar, la hoja se achicaría un poco y el punto que se mira se correría.
+              scrollbarGutter: "stable",
+              cursor: arrastrando ? "grabbing" : modo && !(dibujando && d.herramienta === ELEGIR) ? "crosshair" : !modo && seMueve ? "grab" : "default" }}>
             {!dibujo && <div style={{ color: "#e5e7e3", padding: "60px 20px", textAlign: "center", fontSize: 13, maxWidth: 520, margin: "0 auto", lineHeight: 1.5 }}>{sinHoja || "Dibujando…"}</div>}
             {dibujo && (
               <div ref={lienzo} className="lienzo-del-plano" style={{ position: "relative", width: `${zoom * 100}%`, margin: "0 auto", userSelect: "none", WebkitUserSelect: "none" }}>

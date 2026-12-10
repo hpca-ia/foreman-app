@@ -319,6 +319,22 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 - **Recorridos de obra.** Las observaciones que no son de un plano son las de siempre: en el proyecto, **«Empezar una recorrida»** y después **«+ Observación»**: la foto, qué se vio y quién la resuelve. No piden plano. En una obra sin observaciones, la pantalla ahora dice cómo se anota la primera.
 - **Base.** No hay migración: se lee `observacion_marcas`, que ya estaba.
 
+### Con el mouse: la rueda acerca y arrastrando se mueve el plano (10/12/2026, sin migración)
+
+**Lo que dijo Hernán.** «En plano no puedo panear con la mano, y sería bueno, aparte de tener botones, hacer zoom in y out con el mouse… también panear con mouse.»
+
+- **La rueda acerca y aleja**, hacia donde está el puntero: el punto que se mira se queda quieto. Dos dedos en el panel táctil hacen lo mismo que la rueda, y el pellizco también acerca. De costado (la rueda inclinada, o dos dedos hacia el lado), el plano se corre.
+- **Arrastrando se mueve el plano**, con la mano de puntero cuando la hoja no entra entera. Un clic sigue marcando o abriendo; desde un pin no se arrastra: se abre. Mientras se dibuja, el botón de siempre dibuja; el plano se mueve con el botón del medio, y la rueda sigue acercando.
+- **En el iPad no cambia nada:** un dedo mueve, dos dedos acercan, el lápiz dibuja.
+- **Cómo está hecho.** `factorDeLaRueda` (`marcas.js`) dice cuánto cambia cada movimiento: una muesca se nota siempre (en la Mac una muesca lenta llega como 4 píxeles), los movimientos chicos se suman y ninguno pasa del doble. La rueda se escucha fuera de React (`passive: false`), que no deja frenarla. El desplazamiento se pone cuando la hoja ya cambió de tamaño (`useLayoutEffect`) y el marco reserva el lugar de su barra (`scrollbar-gutter`): así el punto bajo el puntero no se corre.
+- **Sin probar en un aparato de verdad:** con un mouse en la Mac de Hernán y en Safari. El pellizco del panel táctil en Safari usa eventos propios de Safari (`gesturechange`), probados solo con eventos simulados.
+
+### La pantalla del proyecto: «Todo el proyecto» (10/12/2026, propuesta; espera el visto de Hernán)
+
+**Lo que dijo Hernán.** «Este menú está extraño porque sale un pendiente… debería salir todo lo cargado referente al proyecto… planos cargados, imágenes, pines… ¿o cómo lo harías?»
+
+Se le mostró dibujada, con datos de ejemplo; **no está programada**. Una pestaña nueva, la primera, **«Todo el proyecto»**, con tres bloques: los **planos cargados** (miniatura, revisión, y cuántos pines, sin pin y cambios tiene cada uno); **todas las observaciones** en filas cortas (las de un plano con su número de pin, las de recorrida con su foto; abiertas y cerradas, con quién las resuelve y su estado); y las **fotos** (las de las observaciones y las de avance). Las pestañas de hoy quedan para entrar al detalle.
+
 ### Lo que sigue
 
 - **Entrega 2:** externos como responsables —de una observación o de un cambio al plano—, y que vean lo suyo por su enlace.
@@ -337,4 +353,5 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 - Las fichas «Todas» y «Pendientes» cuentan observaciones y cambios juntos.
 - Los colores de los cambios (violeta, verde, gris) y la letra M.
 - **Del 10/12, la misma pantalla.** La lista abierta de entrada y recordada por aparato; abajo del plano con la pantalla parada. Las tarjetas y los formularios, dentro de la lista. Las observaciones sin pin salen de la lista del proyecto solo para quien tiene `cde.ver`. El texto del dibujo propuesto como texto del cambio. Escape no cierra la lista del costado: cierra el plano.
+- **Del 10/12, el mouse.** La rueda siempre acerca, también con dos dedos en el panel táctil (como en los mapas), y no desplaza la hoja. Desde un pin no se arrastra. Dibujando, el plano se mueve con el botón del medio. La mano de puntero aparece solo cuando la hoja no entra entera.
 - **Del 10/12 (514).** «Observaciones» conserva su permiso propio: solo cambió de grupo en el menú y en la lista de permisos. La observación general cuelga de la revisión abierta de ese plano (se anota desde un plano, no suelta). El borrador saca enteras las formas que toca, salvo el lápiz; adentro de una nube no hay nada que borrar. El tamaño de la letra del mark-up es fijo. Cancelar el formulario de un cambio nuevo vuelve al dibujo; cancelar un dibujo con cambios pregunta antes. El PDF trae lo que se está mirando, sin elegir hojas. Mandar es compartir desde el aparato: sin envío desde el servidor y sin registro de destinatarios. Los enlaces de WhatsApp y de correo llevan solo la lista en texto, sin destinatario.
