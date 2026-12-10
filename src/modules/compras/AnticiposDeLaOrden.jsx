@@ -122,6 +122,9 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
             <input value={nota} onChange={ev => setNota(ev.target.value)} placeholder="Para qué es (opcional)" style={mini} />
           </div>
           <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>
+            {/* Una orden aprobada para pagar todo, que ahora pide un anticipo
+                (Hernán, 10/12/2026): no hace falta ningún papel. */}
+            {!lista.length && "No hace falta subir ningún papel: cuánto y para qué. "}
             {apruebo
               ? "Lo aprobás vos al pedirlo: le llega a compras como una tarea para pagar."
               : "Vuelve a quien da el visto. Cuando lo apruebe, le llega a compras para pagar."}
@@ -137,7 +140,7 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
         <button className="mas-anticipo" onClick={() => setPidiendo(true)} disabled={ocupado}
           style={{ justifySelf: "start", background: "none", border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "5px 10px",
             color: colors.inkSoft, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
-          <Plus size={12} /> Otro anticipo
+          <Plus size={12} /> {lista.length ? "Otro anticipo" : "Pedir un anticipo"}
         </button>
       ))}
       {aviso && <div role="alert" style={{ fontSize: 11, color: colors.danger, lineHeight: 1.45 }}>{aviso}</div>}

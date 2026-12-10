@@ -13,6 +13,9 @@ import {
   esNotaDeCredito, valesDisponibles,
 } from "./pagos";
 import { ordenesPorPagarSinDocumento, conOrdenesPorPagar } from "./ordenesPorPagar.js";
+import PagosAutorizados from "./PagosAutorizadosDeLaFactura";
+import { autorizadosDeLaFactura, porFactura } from "./pagosAutorizados.js";
+import { autorizadosDeObra, pedirPagoAutorizado, resolverPagoAutorizado, cerrarAutorizadosPagados, equipoParaPagos } from "./pagosAutorizadosEnLaBase.js";
 
 // A quién le debemos, cuánto, y qué proformas falta facturar.
 //
@@ -43,13 +46,41 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
   const [subiendo, setSubiendo] = useState(null);
 
   const puedeRegistrar = puede?.("facturas.registrar") !== false;
+  // AUTORIZAR UN PAGO DE UNA FACTURA CON SALDO (migración 216; Hernán,
+  // 10/12/2026). Quien da el visto lo autoriza; quien registra facturas puede
+  // pedirlo. A compras le llega la tarea de pagarlo.
+  const apruebo = !!puede?.("compras.aprobar");
+  const puedePedirPago = apruebo || puedeRegistrar;
+  const [autorizados, setAutorizados] = useState({ filas: [], sinTabla: true });
 
   const cargar = useCallback(async () => {
-    const r = await pagosDeObra(obra.id);
+    const [r, a] = await Promise.all([pagosDeObra(obra.id), autorizadosDeObra(obra.id)]);
     setSinTablas(r.sinTablas);
     setPagos(r.pagos);
+    setAutorizados(a);
   }, [obra.id]);
   useEffect(() => { cargar(); }, [cargar]);
+
+  const autorizadosPorFactura = porFactura(autorizados.filas);
+  const equipoDelPago = async () => ({ aprueba: apruebo, leadId: obra.lead_id ?? null, ...(await equipoParaPagos()) });
+  const autorizarPago = async (d, pedido) => {
+    setOcupado(true); setAviso("");
+    const r = await pedirPagoAutorizado(d, pedido, currentUser, await equipoDelPago());
+    setOcupado(false);
+    if (r.error) { setAviso(r.error); await cargar(); return false; }
+    await cargar();
+    return true;
+  };
+  const resolverPago = async (d, a, decision) => {
+    const fila = autorizados.filas.find(f => f.id === a.id);
+    if (!fila) return false;
+    setOcupado(true); setAviso("");
+    const r = await resolverPagoAutorizado(d, fila, decision, currentUser, await equipoDelPago());
+    setOcupado(false);
+    if (r.error) { setAviso(r.error); await cargar(); return false; }
+    await cargar();
+    return true;
+  };
 
   const pagado = pagadoPorFactura(pagos);
   // LO «POR PAGAR» DE UNA ORDEN DE COMPRA SUMA AUNQUE LE FALTE EL DOCUMENTO
@@ -295,6 +326,10 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
               <div style={{ marginTop: 10, paddingTop: 9, borderTop: `1px solid ${colors.neutralSoft}` }}>
                 {c.documentos.map(d => {
                   const suyos = pagos.filter(p => p.factura_id === d.id);
+                  // Lo autorizado para pagar de esta factura: solo de una deuda de verdad.
+                  const esDeuda = d.clase !== "proforma" && !esNotaDeCredito(d.clase) && d.total > 0;
+                  const res = esDeuda && !autorizados.sinTabla
+                    ? autorizadosDeLaFactura({ filas: autorizadosPorFactura[d.id] || [], pagos: suyos }) : null;
                   return (
                     <div key={d.id} style={{ padding: "7px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -404,6 +439,11 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
                         </div>
                       ))}
 
+                      {res && (
+                        <PagosAutorizados res={res} saldo={d.saldo} apruebo={apruebo} puedePedir={puedePedirPago && d.saldo > 0.005}
+                          ocupado={ocupado} onPedir={p => autorizarPago(d, p)} onResolver={(a, decision) => resolverPago(d, a, decision)} />
+                      )}
+
                       {puedeRegistrar && d.clase !== "proforma" && !esNotaDeCredito(d.clase) && d.saldo > 0.005 && (
                         pagando === d.id ? (
                           <div style={{ background: colors.bg, borderRadius: 8, padding: 8, marginTop: 5, display: "grid", gap: 5 }}>
@@ -479,6 +519,8 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
                                   if (r.error) { setAviso(r.error); return; }
                                   // El pago entró; si el comprobante no, se dice.
                                   if (r.aviso) setAviso(r.aviso);
+                                  // La tarea de «Pagar…» del pago autorizado que se acaba de cumplir se cierra sola.
+                                  if (!autorizados.sinTabla) await cerrarAutorizadosPagados(d.id);
                                   setPagando(null); setForm(PAGO_VACIO); await cargar();
                                 }}>Guardar pago</Button>
                               <Button variant="secondary" size="sm" onClick={() => { setPagando(null); setForm(PAGO_VACIO); }}>Cancelar</Button>
@@ -490,7 +532,8 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
                             )}
                           </div>
                         ) : (
-                          <button onClick={() => { setPagando(d.id); setForm({ ...PAGO_VACIO, monto: "" }); }}
+                          // Con un pago autorizado por pagar, el monto viene puesto: es lo que compras tiene que pagar.
+                          <button className="registrar-pago" onClick={() => { setPagando(d.id); setForm({ ...PAGO_VACIO, monto: res?.porPagar > 0.005 ? String(res.porPagar) : "" }); }}
                             style={{ border: `1px solid ${colors.border}`, background: "#fff", color: colors.inkSoft, borderRadius: 12,
                               padding: "3px 10px", fontSize: 10.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font,
                               marginTop: 5, display: "inline-flex", alignItems: "center", gap: 4 }}>

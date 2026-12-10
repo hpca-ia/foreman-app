@@ -13,6 +13,9 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   anticiposDe, pedirAnticipo, resolverAnticipo, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura } from "./compras";
 import { anticiposDeLaOrden, claseAlCargar, diferenciaPorAprobar, DIFERENCIA, APROBADO } from "./anticipos.js";
 import AnticiposDeLaOrden from "./AnticiposDeLaOrden";
+import PagosAutorizados from "../controlObra/PagosAutorizadosDeLaFactura";
+import { autorizadosDeLaFactura } from "../controlObra/pagosAutorizados.js";
+import { facturaParaAutorizar, pedirPagoAutorizado, resolverPagoAutorizado, cerrarAutorizadosPagados } from "../controlObra/pagosAutorizadosEnLaBase.js";
 import LlegoLaFactura from "./LlegoLaFactura";
 import { puedeAnular, trabaParaAnular, avisoAlAnular, puedeReactivarAnulada, puedePedirElVistoDeNuevo, ultimaAnulacion,
   AL_REACTIVAR_UNA_ANULADA, FALTA_QUE_CAMBIO, NOTA_AL_REACTIVAR_ANULADA } from "./anulacion.js";
@@ -146,7 +149,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // paga ahora. El documento es lo que descuenta el control; el pago es otra
   // cosa y va a Proveedores.
   const [compra, setCompra] = useState({
-    proveedor: solicitud?.proveedor || "", monto: solicitud?.monto || "",
+    // En una orden que es solo un anticipo, sin monto de la compra, lo que se
+    // carga al pagar es ese anticipo: viene puesto.
+    proveedor: solicitud?.proveedor || "",
+    monto: solicitud?.monto || (anticipoEscrito(solicitud).tipo === MONTO ? anticipoEscrito(solicitud).valor : "") || "",
     clase: "factura", numero: "", ruc: "", fecha: new Date().toISOString().slice(0, 10),
     pagaAhora: "", forma: "transferencia",
   });
@@ -571,6 +577,29 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const susAnticipos = conAnticipo && viva && ["aprobada", "comprada", "recibida"].includes(estado) && !masAnticipos.sinTabla
     ? anticiposDeLaOrden({ orden: viva, filas: masAnticipos.filas, base: delVisto?.monto ?? null, pagado: loPagado?.pagado ?? 0 })
     : null;
+  // «OTRO ANTICIPO» EN CUALQUIER ORDEN (Hernán, 10/12/2026: «hay anticipos que
+  // se pueden poner en orden de compra… sin documento»). Hasta acá aparecía
+  // solo si la orden se había aprobado con un anticipo: en una aprobada para
+  // pagar «Todo» no había cómo darle un anticipo. Ahora también, sin subir
+  // ningún papel, mientras no haya salido plata y la factura no esté en el
+  // control: lo pagado se reparte entre los anticipos, en orden, y uno nuevo
+  // se comería un pago que se hizo por otra cosa. Con la factura ya en el
+  // control, lo que se autoriza es un pago de esa factura (Proveedores).
+  const facturaDeLaOrden = loPagado?.documento && !loPagado.documento.aCuenta ? loPagado.documento : null;
+  const primerAnticipo = !!susAnticipos && !susAnticipos.lista.length && ["aprobada", "comprada"].includes(estado)
+    && loPagado != null && !(loPagado.pagado > 0.005) && !facturaDeLaOrden;
+  // LA FACTURA YA ESTÁ EN EL CONTROL Y TIENE SALDO: se le autoriza un pago desde
+  // acá también (migración 216), el mismo que en Proveedores. Pedir uno nuevo,
+  // solo en una orden sin anticipos: la que los tiene sigue con «Otro anticipo».
+  // Lo ya autorizado se ve siempre: también lo que se autorizó desde Proveedores.
+  const [pagoDeLaFactura, setPagoDeLaFactura] = useState(null);
+  const conPagoDeLaFactura = !!facturaDeLaOrden && !!susAnticipos && estado !== "anulada";
+  const pedirPagoDeLaFactura = conPagoDeLaFactura && !susAnticipos.lista.length;
+  const cargarPagoDeLaFactura = useCallback(async () => {
+    setPagoDeLaFactura(conPagoDeLaFactura ? await facturaParaAutorizar(facturaDeLaOrden.id) : null);
+    // eslint-disable-next-line
+  }, [conPagoDeLaFactura, facturaDeLaOrden?.id]);
+  useEffect(() => { cargarPagoDeLaFactura(); }, [cargarPagoDeLaFactura]);
   // Con más de un anticipo, «anticipo aprobado» es la suma de los que tienen visto.
   const anticipoDeLaPlata = susAnticipos && susAnticipos.lista.some(a => a.id != null && a.tipo !== DIFERENCIA && a.estado === APROBADO)
     ? { tipo: MONTO, pct: null, monto: susAnticipos.aprobado, base: delVisto?.monto ?? null, saldo: susAnticipos.despues }
@@ -583,7 +612,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // Con qué clase entra al control lo que compras carga al pagar: el anticipo
   // aprobado, sin el número de ninguna factura, entra como anticipo.
   const claseQueEntra = claseAlCargar({ clase: compra.clase, total: compra.monto, numero: compra.numero,
-    anticipo: anticipoGuardado?.monto ?? null, base: delVisto?.monto ?? null });
+    anticipo: anticipoGuardado?.monto ?? (susAnticipos?.aprobado > 0.005 ? susAnticipos.aprobado : null), base: delVisto?.monto ?? null });
   const laPlata = viva && loPagado && ["aprobada", "comprada", "recibida"].includes(estado)
     ? plataDeLaCompra({ estado, base: delVisto?.monto ?? null, de: delVisto?.de || null, anticipo: anticipoDeLaPlata,
       pagado: loPagado.pagado, segun: loPagado.segun, documento: loPagado.documento })
@@ -1273,8 +1302,33 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     historialDe(viva.id).then(setHistorial);
     // La tarea de «Pagar anticipo…» que se acaba de cumplir se cierra sola.
     if (!masAnticipos.sinTabla) { await cerrarAnticiposPagados(viva, delVisto?.monto ?? null); await cargarAnticipos(); }
+    // Y la del pago autorizado de la factura, si lo había.
+    if (pagoDeLaFactura && !pagoDeLaFactura.sinTabla) { await cerrarAutorizadosPagados(pagoDeLaFactura.factura.id); await cargarPagoDeLaFactura(); }
     return { cerrar: false };
   });
+
+  // ── UN PAGO AUTORIZADO DE LA FACTURA DE LA ORDEN (pagosAutorizados.js) ──
+  const equipoDelPago = () => ({ aprueba: apruebo, paraAprobar: viva.aprobador_id || gerenteDelProyecto(), paraPagar: personaDeCompras(), leadId: viva.lead_id ?? null });
+  const autorizarPagoDeLaFactura = async pedido => {
+    setOcupado(true); setError("");
+    const r = await pedirPagoAutorizado(pagoDeLaFactura.factura, pedido, currentUser, equipoDelPago());
+    setOcupado(false);
+    await cargarPagoDeLaFactura();
+    if (r.error) { setError(r.error); return false; }
+    onCambio?.();
+    return true;
+  };
+  const resolverPagoDeLaFactura = async (a, decision) => {
+    const fila = (pagoDeLaFactura?.filas || []).find(f => f.id === a.id);
+    if (!fila) return false;
+    setOcupado(true); setError("");
+    const r = await resolverPagoAutorizado(pagoDeLaFactura.factura, fila, decision, currentUser, equipoDelPago());
+    setOcupado(false);
+    await cargarPagoDeLaFactura();
+    if (r.error) { setError(r.error); return false; }
+    onCambio?.();
+    return true;
+  };
 
   // ── OTRO ANTICIPO, Y SU VISTO (anticipos.js) ──
   const equipoDeAnticipos = () => ({ aprueba: apruebo, paraAprobar: viva.aprobador_id || gerenteDelProyecto(), paraPagar: personaDeCompras() });
@@ -1441,6 +1495,20 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 : anticipoForm.valor === "" ? "Escribí cuánto se anticipa." : <span style={{ color: colors.warning }}>{anticipoEscritoAca.error}</span>}
             {" "}{apruebo ? "Queda aprobado así: quien compra lo ve al pagar." : "Lo confirma o lo cambia quien da el visto."}
           </div>
+          {/* UNA ORDEN QUE ES SOLO UN ANTICIPO (Hernán, 10/12/2026): sin
+              cotización ni factura todavía. Hace falta decir a quién: el que
+              da el visto tiene que saberlo, y compras lo encuentra puesto. */}
+          {anticipoForm.tipo !== TODO && !proformas.length && (
+            <div className="anticipo-sin-cotizacion" style={{ marginTop: 8, display: "grid", gap: 4 }}>
+              <label style={lbl}>A QUIÉN SE LE ANTICIPA</label>
+              <CampoProveedor valor={form.proveedor_a_mano ?? viva?.proveedor ?? ""} registrar={false}
+                onChange={v => setForm(p => ({ ...p, proveedor_a_mano: v }))}
+                placeholder="El proveedor, si ya se sabe" estilo={mini} />
+              <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.5 }}>
+                Sin cotización todavía: se aprueba el anticipo, compras lo paga y lo carga al control como anticipo. La factura llega después.
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <div className="anticipo-pedido" style={{ fontSize: 12.5, color: colors.ink, lineHeight: 1.5 }}>
@@ -2110,12 +2178,36 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
 
         {/* LOS ANTICIPOS, DE A UNO (Hernán, 8/12/2026): cuál espera el visto,
             cuál falta pagar, y el botón para pedir otro. */}
-        {susAnticipos && susAnticipos.lista.length > 0 && (
+        {susAnticipos && (susAnticipos.lista.length > 0 || primerAnticipo) && (
           <AnticiposDeLaOrden anticipos={susAnticipos} base={delVisto?.monto ?? null}
-            puedePedir={susAnticipos.hay && estado !== "anulada" && (apruebo || esMia || gestionaCompras)
+            puedePedir={(susAnticipos.hay || primerAnticipo) && estado !== "anulada" && (apruebo || esMia || gestionaCompras)
               && !(susAnticipos.despues != null && susAnticipos.despues <= 0.005)}
             apruebo={apruebo} ocupado={ocupado} onPedir={pedirOtroAnticipo} onResolver={resolverElAnticipo} mini={mini} />
         )}
+
+        {/* LA FACTURA DE LA ORDEN YA ESTÁ EN EL CONTROL: lo que falta se
+            autoriza como un pago de esa factura (Hernán, 10/12/2026). Es el
+            mismo que se ve en Proveedores; no es otra orden ni otra TR. */}
+        {conPagoDeLaFactura && pagoDeLaFactura && !pagoDeLaFactura.sinTabla && (() => {
+          const { factura, filas, pagos } = pagoDeLaFactura;
+          const pagadoYa = Math.round(pagos.reduce((t, p) => t + (Number(p.monto) || 0), 0) * 100) / 100;
+          const saldo = Math.round(((Number(factura.total) || 0) - pagadoYa) * 100) / 100;
+          const res = autorizadosDeLaFactura({ filas, pagos });
+          if (!res.lista.length && !(pedirPagoDeLaFactura && saldo > 0.005)) return null;
+          return (
+            <div className="pago-de-la-factura" style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 4 }}>
+              <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>PAGOS DE LA FACTURA</div>
+              <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 }}>
+                La factura ya está en el control: pagado {enPlata(pagadoYa)} de {enPlata(factura.total)}
+                {saldo > 0.005 ? <>, faltan <strong style={{ color: colors.ink }}>{enPlata(saldo)}</strong></> : ", está pagada entera"}.
+                {" "}{pedirPagoDeLaFactura ? "Un anticipo de lo que falta se autoriza acá, y se ve también en Proveedores." : "Lo autorizado se ve también en Proveedores."}
+              </div>
+              <PagosAutorizados res={res} saldo={saldo} apruebo={apruebo}
+                puedePedir={pedirPagoDeLaFactura && (apruebo || esMia || gestionaCompras) && saldo > 0.005} ocupado={ocupado}
+                onPedir={autorizarPagoDeLaFactura} onResolver={resolverPagoDeLaFactura} />
+            </div>
+          );
+        })()}
 
         {/* Lo que compras necesita completar cuando concreta. */}
         {editando && gestionaCompras && (estado === "aprobada" || sinControl) && (

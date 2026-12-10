@@ -11,6 +11,7 @@ import { nivelDeAcceso, nivelDeArea, veLaTarea } from "./lib/acceso";
 import { volvioAlVisto } from "./lib/estadoDeCompra";
 import { misObservaciones } from "./modules/observaciones/observaciones";
 import { claseDe } from "./theme/constants";
+import { esAvisoDePago } from "./modules/controlObra/pagosAutorizados.js";
 
 import LoginScreen from "./components/LoginScreen";
 import { salir, mensajeError } from "./lib/sesion";
@@ -584,7 +585,14 @@ export default function App() {
     // dueño no puede quedar esperando a nadie.
     if (c.estado === "aprobada") return leToca("compras.gestionar") || !hayQuienCompre;
     return c.solicitante_id === usuario.id;        // requiere_info: se la devolvieron
-  });
+  }).concat(
+    // LOS PAGOS AUTORIZADOS DE FACTURAS (migración 216): su aviso es de compras
+    // y no sale en Tareas. Cuentan los que esperan a esta persona —el visto o
+    // pagarlo—, salvo que su orden ya esté contada arriba.
+    tareas.filter(t => esAvisoDePago(t) && String(t.assignee_id) === String(usuario.id)
+      && !(t.compra_id && misCompras.some(c => Number(c.id) === Number(t.compra_id))))
+      .map(t => ({ id: `tarea-${t.id}`, descripcion: t.title, estado: "pago" })),
+  );
   // LOS AVISOS: todo lo activo que pide que esta persona haga algo. Del
   // pipeline, los leads a los que llega; cada quien ve los suyos y el Director
   // los de toda la oficina. Es la misma regla que arma el correo de la mañana.
