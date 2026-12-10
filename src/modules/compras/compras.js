@@ -112,6 +112,8 @@ export async function crearSolicitud(datos, quien) {
     obra_rubro_id: datos.obra_rubro_id ? Number(datos.obra_rubro_id) : null,
     monto_estimado: datos.monto_estimado ? Number(datos.monto_estimado) : null,
     estado: "borrador", solicitante_id: quien?.id ?? null, solicitante_nombre: quien?.name || null,
+    // A quién se le anticipa, en una orden que es solo un anticipo (Hernán, 10/12/2026).
+    ...(String(datos.proveedor_a_mano || "").trim() ? { proveedor: String(datos.proveedor_a_mano).trim() } : {}),
   };
   let { data, error } = await supabase.from("compras_solicitudes").insert(fila).select().single();
   // Sin la 056 no existen esas tres columnas: la solicitud se crea igual.
@@ -134,6 +136,10 @@ export async function guardarSolicitud(id, datos) {
     obra_rubro_id: datos.obra_rubro_id ? Number(datos.obra_rubro_id) : null,
     monto_estimado: datos.monto_estimado ? Number(datos.monto_estimado) : null,
     destino: datos.destino?.trim() || null,
+    // El proveedor SOLO si se escribió a mano en esta ventana (la orden que es
+    // solo un anticipo). El de la cotización elegida lo pone «comprar con
+    // esta»: mandarlo siempre lo pisaría con lo que la ventana tenía al abrirse.
+    ...(datos.proveedor_a_mano !== undefined ? { proveedor: String(datos.proveedor_a_mano || "").trim() || null } : {}),
   };
   // CON `select()`, y mirando cuántas filas tocó.
   //

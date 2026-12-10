@@ -1,0 +1,125 @@
+// Autorizar un pago de una factura con saldo, y anticipos sin papel en una
+// orden de compra (Hernán, 10/12/2026: «hay anticipos que se pueden poner en
+// orden de compra… sin documento, también quiero poder autorizar un anticipo a
+// una cuenta por pagar facturada, de lo que se les debe a proveedores»).
+//
+//   node --test pruebas/
+//
+// Todos los nombres y los números son inventados.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { POR_APROBAR, APROBADO, NO_APROBADO, autorizadosDeLaFactura, autorizacionNueva, enQueAnda, tituloDeLaTarea,
+  notaAlPedir, notaAlResolver, tareasCumplidas, porFactura, nombreDeLaFactura } from "../src/modules/controlObra/pagosAutorizados.js";
+
+const codigoDe = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
+const liso = t => String(t).replace(/ | /g, " ");
+
+// Una factura de 1.000: se pagaron 300 el 1/12. El 5/12 se autorizan 400 y el
+// 6/12 compras paga 250; el 8/12, 150 más.
+const autorizado = { id: 1, factura_id: 7, monto: 400, estado: APROBADO, resuelto_nombre: "Dora",
+  created_at: "2026-12-05T14:00:00Z", resuelto_at: "2026-12-05T14:00:00Z", tarea_id: 90 };
+const antes = { factura_id: 7, monto: 300, created_at: "2026-12-01T10:00:00Z" };
+
+test("lo pagado ANTES del visto no cuenta: el visto es para plata que todavía no salió", () => {
+  const r = autorizadosDeLaFactura({ filas: [autorizado], pagos: [antes] });
+  assert.equal(r.lista[0].pagado, 0);
+  assert.equal(r.lista[0].falta, 400);
+  assert.equal(r.porPagar, 400);
+  assert.equal(r.comprometido, 400);
+  assert.equal(liso(enQueAnda(r.lista[0]).texto), "autorizado · falta pagarlo");
+});
+
+test("los pagos de después del visto se descuentan, de a uno y en orden", () => {
+  const pagos = [antes, { monto: 250, created_at: "2026-12-06T09:00:00Z" }];
+  let r = autorizadosDeLaFactura({ filas: [autorizado], pagos });
+  assert.equal(r.lista[0].pagado, 250);
+  assert.equal(r.lista[0].falta, 150);
+  assert.equal(liso(enQueAnda(r.lista[0]).texto), "faltan pagar $150,00");
+  assert.deepEqual(tareasCumplidas(r), []);
+
+  r = autorizadosDeLaFactura({ filas: [autorizado], pagos: [...pagos, { monto: 150, created_at: "2026-12-08T09:00:00Z" }] });
+  assert.equal(r.lista[0].falta, 0);
+  assert.equal(enQueAnda(r.lista[0]).texto, "pagado");
+  assert.equal(r.porPagar, 0);
+  // Pagado entero: su tarea de «Pagar…» se cierra.
+  assert.deepEqual(tareasCumplidas(r), [{ id: 1, tarea_id: 90 }]);
+});
+
+test("dos autorizados: un pago llena primero el más viejo y lo que sobra va al siguiente", () => {
+  const otro = { ...autorizado, id: 2, monto: 200, created_at: "2026-12-07T10:00:00Z", resuelto_at: "2026-12-07T10:00:00Z", tarea_id: 91 };
+  const r = autorizadosDeLaFactura({ filas: [otro, autorizado], pagos: [{ monto: 500, created_at: "2026-12-09T10:00:00Z" }] });
+  assert.deepEqual(r.lista.map(a => [a.id, a.pagado, a.falta]), [[1, 400, 0], [2, 100, 100]]);
+  // Un pago entre los dos vistos solo puede ir al primero.
+  const r2 = autorizadosDeLaFactura({ filas: [autorizado, otro], pagos: [{ monto: 500, created_at: "2026-12-06T10:00:00Z" }] });
+  assert.deepEqual(r2.lista.map(a => [a.id, a.pagado, a.falta]), [[1, 400, 0], [2, 0, 200]]);
+});
+
+test("lo que espera el visto no se paga, pero ya no se puede volver a pedir", () => {
+  const espera = { id: 3, factura_id: 7, monto: 250, estado: POR_APROBAR, pedido_nombre: "Iván", created_at: "2026-12-09T10:00:00Z", tarea_id: 92 };
+  const r = autorizadosDeLaFactura({ filas: [autorizado, espera], pagos: [] });
+  assert.equal(r.esperan.length, 1);
+  assert.equal(r.porPagar, 400);
+  assert.equal(r.comprometido, 650);
+  assert.equal(enQueAnda(r.lista[1]).texto, "espera el visto");
+  // El que no se aprobó no compromete nada.
+  const no = autorizadosDeLaFactura({ filas: [{ ...espera, estado: NO_APROBADO, resuelto_nota: "todavía no entregan" }] });
+  assert.equal(no.comprometido, 0);
+  assert.equal(no.lista[0].motivo, "todavía no entregan");
+});
+
+test("no se autoriza más de lo que la factura todavía debe, descontando lo ya autorizado", () => {
+  assert.deepEqual(autorizacionNueva({ escrito: "400", saldo: 700, comprometido: 0 }), { monto: 400 });
+  assert.match(autorizacionNueva({ escrito: "", saldo: 700 }).error, /Escribí cuánto/);
+  assert.match(liso(autorizacionNueva({ escrito: 800, saldo: 700 }).error), /le faltan \$700,00/);
+  assert.match(liso(autorizacionNueva({ escrito: 400, saldo: 700, comprometido: 400 }).error), /quedan \$300,00 sin autorizar/);
+  assert.match(autorizacionNueva({ escrito: 10, saldo: 700, comprometido: 700 }).error, /ya está todo autorizado/);
+  assert.match(autorizacionNueva({ escrito: 10, saldo: 0 }).error, /ya está pagada/);
+});
+
+test("la tarea dice a quién, qué factura y su TR; la historia dice cuánto", () => {
+  const f = { razon_social: "Aceros del Valle", numero_factura: "001-002-000345", tr: 52 };
+  assert.equal(liso(tituloDeLaTarea("Pagar", { monto: 400 }, f)), "Pagar $400,00 a Aceros del Valle · factura 001-002-000345 · TR52");
+  assert.equal(liso(tituloDeLaTarea("Aprobar el pago de", { monto: 400 }, { detalle: "Anticipo vidrios" })), "Aprobar el pago de $400,00 · «Anticipo vidrios»");
+  assert.equal(nombreDeLaFactura({}), "documento sin número");
+  assert.equal(liso(notaAlPedir({ monto: 400, nota: "para que arranquen" }, { aprobado: true })), "Se autoriza pagar $400,00 de esta factura. para que arranquen");
+  assert.equal(liso(notaAlPedir({ monto: 400 })), "Se pide el visto para pagar $400,00 de esta factura.");
+  assert.equal(liso(notaAlResolver({ monto: 400 }, { aprobado: false, motivo: "falta la entrega" })), "No se aprueba pagar $400,00 de esta factura. falta la entrega");
+  assert.deepEqual(Object.keys(porFactura([{ factura_id: 7 }, { factura_id: 8 }, { factura_id: 7 }])), ["7", "8"]);
+});
+
+test("la migración 216 es una tabla nueva y no toca nada de lo que ya existe", () => {
+  const sql = codigoDe("../supabase/migrations/216_pagos_autorizados.sql");
+  assert.match(sql, /create table if not exists public\.obra_pagos_autorizados/);
+  assert.match(sql, /enable row level security/);
+  assert.doesNotMatch(sql, /\b(update|delete from|drop table|alter table public\.(obra_facturas|obra_pagos)\b)/i);
+});
+
+test("Proveedores: al lado de cada factura con saldo, autorizar un pago; y el pago cierra la tarea", () => {
+  const panel = codigoDe("../src/modules/controlObra/PanelProveedores.jsx");
+  assert.match(panel, /<PagosAutorizados res=\{res\} saldo=\{d\.saldo\}/);
+  assert.match(panel, /await cerrarAutorizadosPagados\(d\.id\)/);
+  assert.match(panel, /puede\?\.\("compras\.aprobar"\)/);
+  const base = codigoDe("../src/modules/controlObra/pagosAutorizadosEnLaBase.js");
+  // El equipo se pide por columnas: nunca la fila entera de usuarios.
+  assert.match(base, /from\("usuarios"\)\.select\("id,nombre,rol"\)/);
+  assert.doesNotMatch(base, /from\("usuarios"\)\.select\("\*"\)/);
+  // No crea ninguna orden de compra.
+  assert.doesNotMatch(base, /compras_solicitudes/);
+});
+
+test("orden de compra: el primer anticipo también en una aprobada para pagar todo, sin papel", () => {
+  const modal = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
+  assert.match(modal, /const primerAnticipo = !!susAnticipos && !susAnticipos\.lista\.length && \["aprobada", "comprada"\]\.includes\(estado\)\s+&& loPagado != null && !\(loPagado\.pagado > 0\.005\) && !facturaDeLaOrden;/);
+  assert.match(modal, /puedePedir=\{\(susAnticipos\.hay \|\| primerAnticipo\)/);
+  // Con la factura ya en el control, el pago autorizado de esa factura.
+  assert.match(modal, /className="pago-de-la-factura"/);
+  // La orden que es solo un anticipo dice a quién, sin dar de alta un proveedor.
+  assert.match(modal, /className="anticipo-sin-cotizacion"[\s\S]{0,300}registrar=\{false\}/);
+  const anticipos = codigoDe("../src/modules/compras/AnticiposDeLaOrden.jsx");
+  assert.match(anticipos, /lista\.length \? "Otro anticipo" : "Pedir un anticipo"/);
+  const compras = codigoDe("../src/modules/compras/compras.js");
+  // El proveedor escrito a mano se guarda; el de la cotización no se pisa.
+  assert.match(compras, /datos\.proveedor_a_mano !== undefined \? \{ proveedor:/);
+});
