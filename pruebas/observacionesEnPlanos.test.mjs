@@ -272,7 +272,7 @@ test("la 512: al abrir la revisión nueva se guarda cómo estaba cada una y se c
   assert.ok(guarda > 0 && cierra > guarda, "primero se guarda el estado: con la revisión cerrada, sus marcas ya no se tocan");
   assert.match(cuerpo, /m\.borrada_at is null and o\.estado in \('abierta', 'en_proceso', 'resuelta'\)/, "lo verificado, lo anulado y lo borrado se quedan");
   assert.match(cuerpo, /m\.id, m\.creado_por, m\.creado_nombre/, "cada copia dice de cuál viene y quién la dibujó");
-  assert.match(cuerpo, /coalesce\(p_fecha, current_date\)/);
+  assert.match(cuerpo, /coalesce\(p_fecha, \(now\(\) at time zone 'America\/Guayaquil'\)::date\)/, "sin fecha, la de hoy en Ecuador");
   assert.match(sql, /pg_advisory_xact_lock\(hashtext\('documento_rondas'\), p_documento::integer\)/, "dos personas a la vez no abren dos revisiones");
 });
 

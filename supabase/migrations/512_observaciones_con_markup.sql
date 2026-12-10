@@ -34,13 +34,16 @@ create table if not exists public.documento_rondas (
   documento_id    bigint not null references public.documentos(id) on delete cascade,
   revision_id     bigint not null references public.documento_revisiones(id),
   numero          integer not null check (numero >= 1),
-  fecha           date not null default current_date,
+  fecha           date not null default ((now() at time zone 'America/Guayaquil')::date),
   cerrada_at      timestamptz,
   creado_por      bigint,
   creado_nombre   text,
   created_at      timestamptz not null default now(),
   unique (documento_id, numero)
 );
+-- El día es el de Ecuador: el reloj de la base está en Londres, y a las ocho de
+-- la noche en Quito allá ya es mañana.
+alter table public.documento_rondas alter column fecha set default ((now() at time zone 'America/Guayaquil')::date);
 
 -- ── 2. Las marcas: la tabla de pines de la 511, con lo que le falta ─────────
 
@@ -78,7 +81,7 @@ create index if not exists observacion_marcas_de_la_foto on public.observacion_m
 -- versión del documento que tiene pines pasa a ser una revisión de
 -- Observaciones, en orden; la última queda abierta y las otras, cerradas.
 insert into public.documento_rondas (organizacion_id, documento_id, revision_id, numero, fecha, cerrada_at, created_at)
-select g.organizacion_id, g.documento_id, g.revision_id, g.numero, g.desde::date,
+select g.organizacion_id, g.documento_id, g.revision_id, g.numero, (g.desde at time zone 'America/Guayaquil')::date,
        case when g.numero < g.cuantas then now() end, g.desde
   from (select m.organizacion_id, m.documento_id, m.revision_id, m.desde,
                row_number() over (partition by m.documento_id order by r.created_at, r.id) as numero,
@@ -176,8 +179,7 @@ drop function if exists public.documento_pin_coherente();
 
 -- La revisión abierta de un documento en Observaciones. Si no tiene ninguna,
 -- abre la siguiente sobre la versión vigente: la primera marca la crea sola.
--- La fecha la manda la pantalla: la de la base es la de Londres, y a las ocho
--- de la noche en Quito allá ya es mañana.
+-- La fecha la manda la pantalla; si no la manda, la de hoy en Ecuador.
 drop function if exists public.documento_ronda_abierta(bigint, bigint, text);
 create or replace function public.documento_ronda_abierta(p_documento bigint, p_fecha date default null, p_autor_id bigint default null, p_autor_nombre text default null)
 returns public.documento_rondas
@@ -195,7 +197,7 @@ begin
   insert into public.documento_rondas (documento_id, revision_id, numero, fecha, creado_por, creado_nombre)
   values (p_documento, vigente,
           (select coalesce(max(numero), 0) + 1 from public.documento_rondas where documento_id = p_documento),
-          coalesce(p_fecha, current_date), p_autor_id, p_autor_nombre)
+          coalesce(p_fecha, (now() at time zone 'America/Guayaquil')::date), p_autor_id, p_autor_nombre)
   returning * into abierta;
   return abierta;
 end;
@@ -226,7 +228,7 @@ begin
   insert into public.documento_rondas (documento_id, revision_id, numero, fecha, creado_por, creado_nombre)
   values (p_documento, vigente,
           (select coalesce(max(numero), 0) + 1 from public.documento_rondas where documento_id = p_documento),
-          coalesce(p_fecha, current_date), p_autor_id, p_autor_nombre)
+          coalesce(p_fecha, (now() at time zone 'America/Guayaquil')::date), p_autor_id, p_autor_nombre)
   returning * into nueva;
   if vieja.id is not null then
     insert into public.observacion_marcas
