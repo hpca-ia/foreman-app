@@ -19,6 +19,7 @@
 
 const num = v => (v == null || v === "" || isNaN(Number(v)) ? null : Number(v));
 const c2 = v => Math.round((Number(v) || 0) * 100) / 100;
+const plata = v => `$${c2(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const CON_VISTO = ["aprobada", "comprada", "recibida"];
 
@@ -78,6 +79,9 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  * @param anticipoPorPagar  { numero, monto } del anticipo con visto que todavía no se pagó (anticipos.js), o null.
  *   Con él la fila dice cuál es —«Por pagar el anticipo N° 2»— y que le toca a compras: sin eso un anticipo
  *   nuevo quedaba entre las aprobadas sin que nadie supiera que había algo por pagar (Hernán, 8/12/2026).
+ *   En una orden sin comprar también se dice: pagar el anticipo ES comprarla (Hernán, 10/12/2026).
+ * @param autorizadoPorPagar  lo que se autorizó pagar de la factura de la orden y todavía no se pagó
+ *   (pagosAutorizados.js): «Por pagar los $400,00 autorizados», y le toca a compras.
  * @returns null si la orden no tiene el visto todavía (o está anulada); si no
  *   { titulo, hecho, toca, completa, pago }
  *   · titulo   lo que falta: «Por comprar», «Por pagar y recibir»… o «Completa»
@@ -85,18 +89,21 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  *   · toca     a quién espera el paso que sigue, cuando es uno solo
  *   · completa comprada, pagada entera y recibida, sin nada pendiente
  */
-export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, segun = "pedido", conPendiente = false, anticipoPorPagar = null } = {}) {
+export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, segun = "pedido", conPendiente = false, anticipoPorPagar = null,
+  autorizadoPorPagar = 0 } = {}) {
   if (!CON_VISTO.includes(estado)) return null;
   const pago = pagoDe({ base, pagado, marcada, segun });
   const parte = pago === "parte" ? " · pagó una parte" : "";
 
   if (estado === "aprobada") {
-    return { titulo: "Por comprar", hecho: (pago === "entero" ? "aprobada y pagada" : "aprobada") + parte, toca: "compras", completa: false, pago };
+    const conAnticipo = anticipoPorPagar?.numero != null && pago !== "entero" ? ` y pagar el anticipo N° ${anticipoPorPagar.numero}` : "";
+    return { titulo: `Por comprar${conAnticipo}`, hecho: (pago === "entero" ? "aprobada y pagada" : "aprobada") + parte, toca: "compras", completa: false, pago };
   }
 
   const llego = estado === "recibida";
   const falta = [];
-  const delAnticipo = anticipoPorPagar?.numero != null && pago !== "entero" ? `pagar el anticipo N° ${anticipoPorPagar.numero}` : "";
+  const delAnticipo = anticipoPorPagar?.numero != null && pago !== "entero" ? `pagar el anticipo N° ${anticipoPorPagar.numero}`
+    : c2(autorizadoPorPagar) > 0.005 && pago !== "entero" ? `pagar los ${plata(autorizadoPorPagar)} autorizados` : "";
   if (delAnticipo) falta.push(delAnticipo);
   else if (pago === "nada") falta.push("pagar");
   else if (pago === "parte") falta.push("pagar el saldo");

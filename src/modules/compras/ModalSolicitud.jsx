@@ -589,10 +589,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const primerAnticipo = !!susAnticipos && !susAnticipos.lista.length && ["aprobada", "comprada"].includes(estado)
     && loPagado != null && !(loPagado.pagado > 0.005) && !facturaDeLaOrden;
   // LA FACTURA YA ESTÁ EN EL CONTROL Y TIENE SALDO: se le autoriza un pago desde
-  // acá también (migración 216), el mismo que en Proveedores. Solo en una orden
-  // sin anticipos: la que los tiene sigue con «Otro anticipo».
+  // acá también (migración 216), el mismo que en Proveedores. Pedir uno nuevo,
+  // solo en una orden sin anticipos: la que los tiene sigue con «Otro anticipo».
+  // Lo ya autorizado se ve siempre: también lo que se autorizó desde Proveedores.
   const [pagoDeLaFactura, setPagoDeLaFactura] = useState(null);
-  const conPagoDeLaFactura = !!facturaDeLaOrden && !!susAnticipos && !susAnticipos.lista.length && estado !== "anulada";
+  const conPagoDeLaFactura = !!facturaDeLaOrden && !!susAnticipos && estado !== "anulada";
+  const pedirPagoDeLaFactura = conPagoDeLaFactura && !susAnticipos.lista.length;
   const cargarPagoDeLaFactura = useCallback(async () => {
     setPagoDeLaFactura(conPagoDeLaFactura ? await facturaParaAutorizar(facturaDeLaOrden.id) : null);
     // eslint-disable-next-line
@@ -2191,17 +2193,17 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           const pagadoYa = Math.round(pagos.reduce((t, p) => t + (Number(p.monto) || 0), 0) * 100) / 100;
           const saldo = Math.round(((Number(factura.total) || 0) - pagadoYa) * 100) / 100;
           const res = autorizadosDeLaFactura({ filas, pagos });
-          if (!res.lista.length && !(saldo > 0.005)) return null;
+          if (!res.lista.length && !(pedirPagoDeLaFactura && saldo > 0.005)) return null;
           return (
             <div className="pago-de-la-factura" style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 4 }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>PAGOS DE LA FACTURA</div>
               <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 }}>
                 La factura ya está en el control: pagado {enPlata(pagadoYa)} de {enPlata(factura.total)}
                 {saldo > 0.005 ? <>, faltan <strong style={{ color: colors.ink }}>{enPlata(saldo)}</strong></> : ", está pagada entera"}.
-                {" "}Un anticipo de lo que falta se autoriza acá, y se ve también en Proveedores.
+                {" "}{pedirPagoDeLaFactura ? "Un anticipo de lo que falta se autoriza acá, y se ve también en Proveedores." : "Lo autorizado se ve también en Proveedores."}
               </div>
               <PagosAutorizados res={res} saldo={saldo} apruebo={apruebo}
-                puedePedir={(apruebo || esMia || gestionaCompras) && saldo > 0.005} ocupado={ocupado}
+                puedePedir={pedirPagoDeLaFactura && (apruebo || esMia || gestionaCompras) && saldo > 0.005} ocupado={ocupado}
                 onPedir={autorizarPagoDeLaFactura} onResolver={resolverPagoDeLaFactura} />
             </div>
           );

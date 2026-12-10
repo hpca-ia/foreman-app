@@ -6,6 +6,8 @@ import Button from "../../components/ui/Button";
 import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras, decisionesDeLasCompras,
   anticiposDeLasCompras } from "./compras";
 import { anticiposDeLaOrden, paraLaLista } from "./anticipos.js";
+import { autorizadosDeLaFactura, paraLaListaDeOrdenes } from "../controlObra/pagosAutorizados.js";
+import { autorizadosDeLasFacturas } from "../controlObra/pagosAutorizadosEnLaBase.js";
 import { decisionEnPalabras } from "./cuandoSeDecidio.js";
 import { enQueEsta } from "./enQueEsta.js";
 import { montoDelVisto } from "./montoDelVisto.js";
@@ -72,6 +74,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const [pagos, setPagos] = useState(null);
   // Los anticipos de después del visto, por orden (migración 212). Sin ella, ninguno.
   const [masAnticipos, setMasAnticipos] = useState({});
+  // Lo autorizado para pagar de la factura de cada orden (migración 216), por factura.
+  const [autorizados, setAutorizados] = useState({});
   // Cuándo se aprobó, se devolvió o se anuló cada una, y quién.
   const [decisiones, setDecisiones] = useState({});
   // La traza de cada orden: su TR, y la caja y la planilla de su factura.
@@ -111,6 +115,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     papelesDelControl((s || []).map(x => x.factura_id)).then(setPapeles, () => {});
     pagadoDeLasCompras(s || []).then(setPagos, () => setPagos({}));
     anticiposDeLasCompras(s || []).then(setMasAnticipos, () => {});
+    autorizadosDeLasFacturas((s || []).filter(x => YA_APROBADAS.includes(x.estado)).map(x => x.factura_id))
+      .then(setAutorizados, () => {});
     decisionesDeLasCompras(s || []).then(setDecisiones, () => {});
     trazasDeCompras(s || []).then(setTrazas, () => {});
     trUnidas().then(setUnidas, () => {});
@@ -187,13 +193,23 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
       pagado: pagos?.[s.id]?.pagado ?? (s.pagado_at ? Number(s.pagado_monto) || 0 : 0),
     }));
   };
+  // EL PAGO AUTORIZADO DE SU FACTURA (Hernán, 10/12/2026: «el anticipo pasado
+  // a compras, ¿dónde se lo ve?… ¿no va a ODC?»). Como un anticipo: lo que
+  // espera el visto la pone en «Por aprobar», y lo autorizado sin pagar le toca
+  // a compras.
+  const SIN_AUTORIZADOS = { esperaVisto: "", porPagar: 0 };
+  const autorizadoEnLista = s => {
+    const suyos = YA_APROBADAS.includes(s.estado) && s.factura_id != null ? autorizados[s.factura_id] : null;
+    return suyos ? paraLaListaDeOrdenes(autorizadosDeLaFactura(suyos)) : SIN_AUTORIZADOS;
+  };
   const estaEn = s => (pagos ? enQueEsta({
     estado: s.estado,
     base: montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null,
     ...(pagos[s.id] || { pagado: s.pagado_at ? Number(s.pagado_monto) || 0 : 0, segun: "pedido" }),
     marcada: !!s.pagado_at, conPendiente: tienePendiente(s),
-    // Comprada o recibida: el anticipo con visto que falta pagar. En una aprobada sin comprar, compras ya la tiene.
-    anticipoPorPagar: s.estado === "aprobada" ? null : anticiposEnLista(s).porPagar,
+    // El anticipo con visto que falta pagar. En una aprobada sin comprar, pagarlo es comprarla: también se dice.
+    anticipoPorPagar: anticiposEnLista(s).porPagar,
+    autorizadoPorPagar: autorizadoEnLista(s).porPagar,
   }) : null);
   const meToca = s => {
     // La devuelta que ya tiene su cotización nueva espera a quien la puede reactivar.
@@ -202,7 +218,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     if (pendientesDe(s).some(p => Number(p.para_id) === Number(currentUser.id))) return true;
     // Un anticipo nuevo que espera el visto, a quien aprueba; el que ya lo tiene y falta pagar, a compras.
     if (s.espera_visto) return apruebo;
-    if (s.estado !== "aprobada" && anticiposEnLista(s).porPagar) return comproYo;
+    if (s.estado !== "aprobada" && (anticiposEnLista(s).porPagar || autorizadoEnLista(s).porPagar)) return comproYo;
     if (s.estado === "pendiente_aprobacion") return apruebo;
     if (s.estado === "aprobada") return comproYo;
     if (s.estado === "borrador" || s.estado === "requiere_info" || s.estado === "comprada") {
@@ -218,7 +234,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const visibles = solicitudes.filter(s => veLaCompra({
     compra: s, usuarioId: currentUser.id, nivel: asignados.has(s.lead_id) ? "editar" : null, todasLasObras,
   })).map(s => {
-    const espera = anticiposEnLista(s).esperaVisto;
+    const espera = [anticiposEnLista(s).esperaVisto, autorizadoEnLista(s).esperaVisto].filter(Boolean).join(" y ");
     return espera ? { ...s, espera_visto: espera } : s;
   });
 
@@ -266,7 +282,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const sumaListas = listas.reduce((t, s) => t + montoDe(s), 0);
 
   const esParaMi = s => (ABIERTAS.includes(s.estado) || s.estado === "borrador" || pendientesDe(s).length > 0
-    || !!s.espera_visto || !!anticiposEnLista(s).porPagar) && meToca(s);
+    || !!s.espera_visto || !!anticiposEnLista(s).porPagar || !!autorizadoEnLista(s).porPagar) && meToca(s);
   // Lo que le toca y quedó fuera del proyecto elegido: se avisa, para que mirar una obra no esconda lo de las otras.
   const meTocanEnOtros = proyecto === TODOS ? 0 : visibles.filter(esParaMi).length - delElegido.filter(esParaMi).length;
   const filtrando = !!(busca?.texto || "").trim() || !!busca?.min || !!busca?.max;

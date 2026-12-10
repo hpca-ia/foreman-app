@@ -127,14 +127,33 @@ export function nombreDeLaFactura(f = {}) {
 }
 
 /**
- * El título de la tarea: «Pagar $400,00 a Ferretería X · factura 001-002-345 · TR52».
+ * El título de la tarea: «Pagar $400,00 a Ferretería X · factura 001-002-345 · TR52 · ODC62».
  *
  * @param paso  "Pagar" | "Aprobar el pago de" | "No se aprobó el pago de"
+ * @param odc   la orden de compra de esa factura, si la tiene: { id }
  */
-export function tituloDeLaTarea(paso, a, factura = {}) {
+export function tituloDeLaTarea(paso, a, factura = {}, odc = null) {
   const quien = String(factura.razon_social || "").trim();
   const tr = Number(factura.tr) > 0 ? ` · TR${Number(factura.tr)}` : "";
-  return `${paso} ${plata(a.monto)}${quien ? ` a ${quien}` : ""} · ${nombreDeLaFactura(factura)}${tr}`;
+  const orden = Number(odc?.id) > 0 ? ` · ODC${Number(odc.id)}` : "";
+  return `${paso} ${plata(a.monto)}${quien ? ` a ${quien}` : ""} · ${nombreDeLaFactura(factura)}${tr}${orden}`;
+}
+
+/**
+ * Lo que la lista de órdenes de compra dice del pago autorizado de la factura
+ * de una orden (Hernán, 10/12/2026: «el anticipo pasado a compras, ¿dónde se
+ * lo ve?… ¿no va a ODC?»). Lo mismo que un anticipo de la orden: lo que espera
+ * el visto la pone en «Por aprobar», y lo autorizado sin pagar le toca a compras.
+ *
+ * @param res  lo de autorizadosDeLaFactura, o null
+ * @returns { esperaVisto, porPagar }
+ */
+export function paraLaListaDeOrdenes(res = null) {
+  if (!res) return { esperaVisto: "", porPagar: 0 };
+  return {
+    esperaVisto: (res.esperan || []).map(a => `pago de la factura · ${plata(a.monto)}`).join(" y "),
+    porPagar: res.porPagar > 0.005 ? res.porPagar : 0,
+  };
 }
 
 /** Lo que queda en la historia de la TR. */

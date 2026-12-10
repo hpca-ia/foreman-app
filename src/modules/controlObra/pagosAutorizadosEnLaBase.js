@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { anotarCambio } from "../../lib/cambiosDeTR";
+import { anotar } from "../compras/compras";
 import {
   APROBADO, NO_APROBADO, POR_APROBAR, autorizadosDeLaFactura, tareasCumplidas,
   tituloDeLaTarea, notaAlPedir, notaAlResolver, plata,
@@ -10,6 +11,13 @@ import {
 //
 // El aviso es una tarea, como en las compras: primero a quien da el visto,
 // después a compras. Queda escrito en la historia de la TR de la factura.
+//
+// SI LA FACTURA VINO DE UNA ORDEN DE COMPRA, EL AVISO VA A ESA ORDEN (Hernán,
+// 10/12/2026: «el anticipo pasado a compras, ¿dónde se lo ve?… ¿no va a
+// ODC?»). Como el de un anticipo: es un aviso de compras —se sigue en Compras
+// y al tocarlo abre la orden—, la orden lo dice en la lista y en su historial.
+// Una factura cargada directo al control no tiene orden: su aviso es una tarea
+// de las de siempre, y se ve en Tareas y en Proveedores.
 
 export const SIN_216 = "Falta correr la migración 216 en Supabase para autorizar pagos de una factura.";
 
@@ -49,13 +57,31 @@ export async function equipoParaPagos() {
   return { paraAprobar: aprueba, paraPagar: gente.find(u => u.rol === "assistant")?.id || aprueba };
 }
 
-async function tarea({ titulo, paraQuien, quien, leadId = null, nota = "" }) {
+/** La orden de compra de esa factura, si la tiene (y no está anulada). */
+export async function odcDeLaFactura(facturaId) {
+  if (!facturaId) return null;
+  const { data } = await supabase.from("compras_solicitudes")
+    .select("id,estado,lead_id,descripcion,urgente,tr").eq("factura_id", facturaId).order("id");
+  return (data || []).find(o => o.estado !== "anulada") || null;
+}
+
+/**
+ * @param odc   la orden de la factura, o null
+ * @param paso  lo que el tablero de compras dice de esa tarea: «pendiente_aprobacion», «aprobada» o «requiere_info»
+ */
+async function tarea({ titulo, paraQuien, quien, leadId = null, nota = "", odc = null, paso = "aprobada" }) {
   if (!paraQuien) return null;
-  const { data } = await supabase.from("tasks").insert({
-    title: titulo, lead_id: Number(leadId) > 0 ? Number(leadId) : null, assignee_id: paraQuien,
-    due_date: null, priority: "media", status: "en-progreso", type: "Gestión",
-    notes: `Proveedores · pago de una factura${nota ? `\n${nota}` : ""}`, created_by: quien?.id ?? null,
-  }).select().single();
+  const proyecto = Number(odc?.lead_id) > 0 ? odc.lead_id : leadId;
+  const fila = {
+    title: titulo, lead_id: Number(proyecto) > 0 ? Number(proyecto) : null, assignee_id: paraQuien,
+    due_date: null, priority: odc?.urgente ? "urgente" : "media", status: "en-progreso", type: "Gestión",
+    notes: `${odc ? `Gestión de compras · ${odc.descripcion || ""}` : "Proveedores"} · pago de una factura${nota ? `\n${nota}` : ""}`,
+    created_by: quien?.id ?? null,
+  };
+  let data = null;
+  // Con orden, es un aviso de compras: abre la orden. Sin la 069 queda como tarea.
+  if (odc) ({ data } = await supabase.from("tasks").insert({ ...fila, type: "Compra", compra_id: odc.id, compra_estado: paso }).select().single());
+  if (!data) ({ data } = await supabase.from("tasks").insert(fila).select().single());
   // A uno mismo no se le manda un correo.
   if (data?.id && String(paraQuien) !== String(quien?.id)) {
     fetch("/api/aviso?de=tarea", {
@@ -92,12 +118,15 @@ export async function pedirPagoAutorizado(factura, pedido, quien, equipo = {}) {
   }).select().single();
   if (error) return { error: falta(error) ? SIN_216 : error.message };
 
+  const odc = await odcDeLaFactura(factura.id);
   const t = await tarea(aprobado
-    ? { titulo: tituloDeLaTarea("Pagar", a, factura), paraQuien: equipo.paraPagar, quien, leadId: equipo.leadId, nota: a.nota }
-    : { titulo: tituloDeLaTarea("Aprobar el pago de", a, factura), paraQuien: equipo.paraAprobar, quien, leadId: equipo.leadId, nota: a.nota });
+    ? { titulo: tituloDeLaTarea("Pagar", a, factura, odc), paraQuien: equipo.paraPagar, quien, leadId: equipo.leadId, nota: a.nota, odc, paso: "aprobada" }
+    : { titulo: tituloDeLaTarea("Aprobar el pago de", a, factura, odc), paraQuien: equipo.paraAprobar, quien, leadId: equipo.leadId, nota: a.nota,
+      odc, paso: "pendiente_aprobacion" });
   if (t?.id) await supabase.from("obra_pagos_autorizados").update({ tarea_id: t.id }).eq("id", fila.id);
   await anotarCambio({ tr: factura.tr ?? null, facturaId: factura.id, tabla: "obra_pagos_autorizados", filaId: fila.id,
     que: aprobado ? "Se autorizó un pago" : "Se pidió el visto para un pago", nota: notaAlPedir(a, { aprobado }), quien });
+  if (odc) await anotar(odc.id, odc.estado, odc.estado, quien, notaAlPedir(a, { aprobado }));
   return { fila: { ...fila, tarea_id: t?.id ?? null } };
 }
 
@@ -118,15 +147,18 @@ export async function resolverPagoAutorizado(factura, fila, { aprobar, motivo = 
   if (!data?.length) return { error: `El pago de ${plata(fila.monto)} ya se decidió desde otra pantalla. Volvé a abrir Proveedores.` };
   await cerrarTarea(fila.tarea_id);
   const a = { monto: fila.monto };
+  const odc = await odcDeLaFactura(factura.id);
   if (aprobar) {
-    const t = await tarea({ titulo: tituloDeLaTarea("Pagar", a, factura), paraQuien: equipo.paraPagar, quien, leadId: equipo.leadId, nota: fila.nota || "" });
+    const t = await tarea({ titulo: tituloDeLaTarea("Pagar", a, factura, odc), paraQuien: equipo.paraPagar, quien, leadId: equipo.leadId,
+      nota: fila.nota || "", odc, paso: "aprobada" });
     if (t?.id) await supabase.from("obra_pagos_autorizados").update({ tarea_id: t.id }).eq("id", fila.id);
   } else if (fila.pedido_por != null && String(fila.pedido_por) !== String(quien?.id)) {
-    await tarea({ titulo: tituloDeLaTarea("No se aprobó el pago de", a, factura), paraQuien: fila.pedido_por, quien,
-      leadId: equipo.leadId, nota: `No se aprobó: ${porque}` });
+    await tarea({ titulo: tituloDeLaTarea("No se aprobó el pago de", a, factura, odc), paraQuien: fila.pedido_por, quien,
+      leadId: equipo.leadId, nota: `No se aprobó: ${porque}`, odc, paso: "requiere_info" });
   }
   await anotarCambio({ tr: factura.tr ?? null, facturaId: factura.id, tabla: "obra_pagos_autorizados", filaId: fila.id,
     que: aprobar ? "Se aprobó un pago" : "No se aprobó un pago", nota: notaAlResolver(a, { aprobado: aprobar, motivo: porque }), quien });
+  if (odc) await anotar(odc.id, odc.estado, odc.estado, quien, notaAlResolver(a, { aprobado: aprobar, motivo: porque }));
   return { ok: true };
 }
 
@@ -156,4 +188,28 @@ export async function facturaParaAutorizar(facturaId) {
   if (error || !factura || factura.anulada_at) return null;
   const { filas, pagos, sinTabla } = await autorizadosDeUnaFactura(facturaId);
   return { factura, filas, pagos, sinTabla };
+}
+
+/**
+ * Los de las facturas de las órdenes de la lista de compras, con sus pagos:
+ * { [facturaId]: { filas, pagos } }. Sin la 216, ninguno.
+ */
+export async function autorizadosDeLasFacturas(ids = []) {
+  const unicos = [...new Set((ids || []).filter(x => x != null).map(Number))];
+  const res = {};
+  if (!unicos.length || _sin216) return res;
+  for (let i = 0; i < unicos.length; i += 200) {
+    const { data, error } = await supabase.from("obra_pagos_autorizados")
+      .select("id,factura_id,monto,estado,nota,tarea_id,created_at,resuelto_at,pedido_nombre,resuelto_nombre")
+      .in("factura_id", unicos.slice(i, i + 200));
+    if (error) { _sin216 = falta(error); return {}; }
+    (data || []).forEach(f => { (res[f.factura_id] = res[f.factura_id] || { filas: [], pagos: [] }).filas.push(f); });
+  }
+  // Los pagos, solo de las que tienen algo autorizado: son pocas.
+  const conAlgo = Object.keys(res).map(Number);
+  for (let i = 0; i < conAlgo.length; i += 200) {
+    const { data } = await supabase.from("obra_pagos").select("id,factura_id,monto,created_at").in("factura_id", conAlgo.slice(i, i + 200));
+    (data || []).forEach(p => res[p.factura_id]?.pagos.push(p));
+  }
+  return res;
 }

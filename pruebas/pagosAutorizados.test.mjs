@@ -11,7 +11,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { POR_APROBAR, APROBADO, NO_APROBADO, autorizadosDeLaFactura, autorizacionNueva, enQueAnda, tituloDeLaTarea,
-  notaAlPedir, notaAlResolver, tareasCumplidas, porFactura, nombreDeLaFactura } from "../src/modules/controlObra/pagosAutorizados.js";
+  notaAlPedir, notaAlResolver, tareasCumplidas, porFactura, nombreDeLaFactura, paraLaListaDeOrdenes } from "../src/modules/controlObra/pagosAutorizados.js";
+import { enQueEsta } from "../src/modules/compras/enQueEsta.js";
 
 const codigoDe = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
 const liso = t => String(t).replace(/ | /g, " ");
@@ -105,8 +106,8 @@ test("Proveedores: al lado de cada factura con saldo, autorizar un pago; y el pa
   // El equipo se pide por columnas: nunca la fila entera de usuarios.
   assert.match(base, /from\("usuarios"\)\.select\("id,nombre,rol"\)/);
   assert.doesNotMatch(base, /from\("usuarios"\)\.select\("\*"\)/);
-  // No crea ninguna orden de compra.
-  assert.doesNotMatch(base, /compras_solicitudes/);
+  // No crea ninguna orden de compra: solo busca la de la factura.
+  assert.doesNotMatch(base, /from\("compras_solicitudes"\)\s*\.(insert|update|upsert|delete)/);
 });
 
 test("orden de compra: el primer anticipo también en una aprobada para pagar todo, sin papel", () => {
@@ -122,4 +123,36 @@ test("orden de compra: el primer anticipo también en una aprobada para pagar to
   const compras = codigoDe("../src/modules/compras/compras.js");
   // El proveedor escrito a mano se guarda; el de la cotización no se pisa.
   assert.match(compras, /datos\.proveedor_a_mano !== undefined \? \{ proveedor:/);
+});
+
+// Hernán, 10/12/2026: «el anticipo pasado a compras, ¿dónde se lo ve?… ¿no va a ODC?»
+test("en la lista de órdenes: lo que espera el visto va a «Por aprobar» y lo autorizado sin pagar le toca a compras", () => {
+  const espera = { id: 3, factura_id: 7, monto: 250, estado: POR_APROBAR, created_at: "2026-12-09T10:00:00Z" };
+  const r = autorizadosDeLaFactura({ filas: [autorizado, espera], pagos: [] });
+  assert.deepEqual(Object.fromEntries(Object.entries(paraLaListaDeOrdenes(r)).map(([k, v]) => [k, liso(v)])),
+    { esperaVisto: "pago de la factura · $250,00", porPagar: "400" });
+  assert.deepEqual(paraLaListaDeOrdenes(null), { esperaVisto: "", porPagar: 0 });
+
+  const dice = o => { const e = enQueEsta(o); return liso(`${e.titulo} | ${e.toca}`); };
+  assert.equal(dice({ estado: "comprada", base: 1000, pagado: 300, segun: "control", autorizadoPorPagar: 400 }), "Por pagar los $400,00 autorizados y recibir | null");
+  assert.equal(dice({ estado: "recibida", base: 1000, pagado: 300, segun: "control", autorizadoPorPagar: 400 }), "Por pagar los $400,00 autorizados | compras");
+  // Pagada entera, ya no hay nada que pagar.
+  assert.equal(dice({ estado: "recibida", base: 1000, pagado: 1000, segun: "control", autorizadoPorPagar: 400 }), "Completa | null");
+  // Sin nada autorizado, como siempre.
+  assert.equal(dice({ estado: "recibida", base: 1000, pagado: 300, segun: "control" }), "Por pagar el saldo | null");
+  // En una orden sin comprar, el anticipo se nombra: pagarlo es comprarla.
+  assert.equal(dice({ estado: "aprobada", base: 2000, anticipoPorPagar: { numero: 1, monto: 500 } }), "Por comprar y pagar el anticipo N° 1 | compras");
+  assert.equal(dice({ estado: "aprobada", base: 2000 }), "Por comprar | compras");
+});
+
+test("si la factura vino de una orden, el aviso va a esa orden: abre la orden y queda en su historial", () => {
+  const f = { razon_social: "Aceros del Valle", numero_factura: "001-002-000345", tr: 52 };
+  assert.equal(liso(tituloDeLaTarea("Pagar", { monto: 400 }, f, { id: 62 })), "Pagar $400,00 a Aceros del Valle · factura 001-002-000345 · TR52 · ODC62");
+  const base = codigoDe("../src/modules/controlObra/pagosAutorizadosEnLaBase.js");
+  assert.match(base, /type: "Compra", compra_id: odc\.id, compra_estado: paso/);
+  assert.match(base, /if \(odc\) await anotar\(odc\.id/);
+  const lista = codigoDe("../src/modules/compras/ModuloCompras.jsx");
+  assert.match(lista, /autorizadoPorPagar: autorizadoEnLista\(s\)\.porPagar/);
+  assert.match(lista, /\[anticiposEnLista\(s\)\.esperaVisto, autorizadoEnLista\(s\)\.esperaVisto\]/);
+  assert.match(lista, /anticiposEnLista\(s\)\.porPagar \|\| autorizadoEnLista\(s\)\.porPagar\)\) return comproYo/);
 });
