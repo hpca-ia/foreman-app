@@ -16,6 +16,8 @@ import { PRIORIDADES_OBS, TIPOS_RECORRIDA, cargarRecorridas } from "../observaci
 // necesariamente son referentes a un pin. Pueden ser referentes a algo general
 // como limpieza»): queda en la lista del plano, con su número. Con el
 // formulario abierto, tocar el plano le pone el pin, y «sin pin» se lo saca.
+// La que no tiene pin se ve solo en la lista de su plano («que se vean en el
+// listado lateral, no afuera»): no va a la lista de Observaciones del proyecto.
 
 const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginBottom: 4, display: "block" };
 
@@ -69,7 +71,7 @@ export default function ObservacionNueva({ lead, users = [], dice = "Observació
           </button>
         )}
       </div>
-      {general && <div style={{ fontSize: 11.5, color: colors.inkSoft, marginBottom: 8 }}>No está en un punto del plano: queda en su lista. Si es de un lugar, tocalo en el plano y queda con su pin.</div>}
+      {general && <div style={{ fontSize: 11.5, color: colors.inkSoft, marginBottom: 8 }}>No está en un punto del plano: se ve en la lista de este plano. Si es de un lugar, tocalo en el plano y queda con su pin.</div>}
       <input aria-label="Qué se observó" value={titulo} autoFocus onChange={e => setTitulo(e.target.value)}
         placeholder={general ? "¿Qué se observó? «Falta limpieza», «No hay señalización»…" : "¿Qué se observó? «Fisura en la losa», «Falta el sello»…"}
         style={{ ...inputStyle, marginBottom: 8 }} />
@@ -122,7 +124,9 @@ export default function ObservacionNueva({ lead, users = [], dice = "Observació
         <Button variant="primary" size="md" disabled={!titulo.trim() || ocupado} onClick={guardar}>{ocupado ? "Guardando…" : "Guardar la observación"}</Button>
         <Button variant="secondary" size="md" disabled={ocupado} onClick={onCancelar}>Cancelar</Button>
       </div>
-      <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 7 }}>Queda también en la lista de Observaciones, con el plano escrito.</div>
+      <div className="donde-queda" style={{ fontSize: 10.5, color: colors.muted, marginTop: 7 }}>
+        {general ? "Se ve en la lista de este plano. No va a la lista de Observaciones del proyecto." : "Queda también en la lista de Observaciones del proyecto, con el plano escrito."}
+      </div>
     </div>
   );
 }

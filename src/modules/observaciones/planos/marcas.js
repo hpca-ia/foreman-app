@@ -527,6 +527,41 @@ export function listaDeLaRevision(marcas = [], { ronda = null, soloPendientes = 
   };
 }
 
+/**
+ * De las observaciones de un proyecto, cuáles están marcadas en un plano: con
+ * su pin, o generales, sin pin. Las que no tienen pin se ven solo en la lista
+ * de su plano, y no en la de Observaciones del proyecto (Hernán, 10/12/2026:
+ * «las observaciones hechas sin pin, que se vean en el listado lateral, no
+ * afuera»). Vale la revisión más nueva en que está cada una —la de su marca
+ * más nueva—: si a una general después se le puso un pin, tiene pin.
+ * @param marcas  [{ id, observacion_id, ronda_id, documento_id, tipo, borrada_at }]
+ * @returns { conPin: Set, sinPin: Set } con los ids de las observaciones
+ */
+export function observacionesDePlanos(marcas = []) {
+  const porObservacion = new Map();
+  for (const m of Array.isArray(marcas) ? marcas : []) {
+    if (!m || m.observacion_id == null || m.documento_id == null || m.borrada_at) continue;
+    if (m.tipo !== "pin" && !esGeneral(m)) continue;
+    if (!porObservacion.has(m.observacion_id)) porObservacion.set(m.observacion_id, []);
+    porObservacion.get(m.observacion_id).push(m);
+  }
+  const conPin = new Set(), sinPin = new Set();
+  for (const [id, suyas] of porObservacion) {
+    const ultima = suyas.reduce((a, b) => (Number(b.id) > Number(a.id) ? b : a));
+    const tienePin = suyas.some(m => m.ronda_id === ultima.ronda_id && m.tipo === "pin");
+    (tienePin ? conPin : sinPin).add(id);
+  }
+  return { conPin, sinPin };
+}
+
+/**
+ * Lo escrito en un dibujo —sus textos y sus cuadros de texto—, para proponerlo
+ * como lo que hay que cambiar: quien ya lo escribió en el plano no lo escribe
+ * de nuevo.
+ */
+export const textoDelDibujo = (formas = []) =>
+  (Array.isArray(formas) ? formas : []).filter(f => LARGO_DEL_TEXTO[f?.tipo]).map(f => String(f.texto || "").trim()).filter(Boolean).join("\n").slice(0, 2000);
+
 // ── Las revisiones de Observaciones ─────────────────────────────────────────
 
 export const rondaAbiertaDe = (rondas = []) => (Array.isArray(rondas) ? rondas : []).find(r => r && !r.cerrada_at) || null;

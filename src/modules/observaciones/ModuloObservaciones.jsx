@@ -82,6 +82,9 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // porque se miran en la misma visita.
   const [solapa, setSolapa] = useState("observaciones");
   const [verCerradas, setVerCerradas] = useState(false);
+  // Con el CDE, las observaciones sin pin de un plano se ven solo en la lista de su plano
+  // (Hernán, 10/12/2026: «que se vean en el listado lateral, no afuera»). Acá se dice cuántas son.
+  const [enSuPlano, setEnSuPlano] = useState([]);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
   const [nota, setNota] = useState("");
@@ -136,14 +139,25 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const cargar = useCallback(async () => {
     if (!lead?.id) return;
     const r = await cargarObservaciones(lead.id);
+    // Las que se anotaron en un plano sin pin no van en esta lista: se ven en la de su plano. Solo
+    // para quien ve los planos; y si no se puede saber cuáles son, se ven todas: nada queda escondido.
+    let sinPin = new Set();
+    if (conPlanos && r.observaciones.length) {
+      try {
+        const { observacionesMarcadasEnPlanos } = await import("./planos/datosDePlanos");
+        sinPin = (await observacionesMarcadasEnPlanos(r.observaciones.map(o => o.id))).sinPin;
+      } catch { /* se ven todas */ }
+    }
+    const deAca = r.observaciones.filter(o => !sinPin.has(o.id));
+    setEnSuPlano(r.observaciones.filter(o => sinPin.has(o.id)));
     setSinTablas(r.sinTablas);
-    setObservaciones(r.observaciones);
+    setObservaciones(deAca);
     setFotos(r.fotos);
     setEnlaces(await enlacesDeFotosObs(Object.values(r.fotos).flat()));
-    setResponsables(await responsablesDe(r.observaciones.map(o => o.id)));
+    setResponsables(await responsablesDe(deAca.map(o => o.id)));
     const rec = await cargarRecorridas(lead.id);
     setRecorridas(rec.recorridas);
-  }, [lead?.id]);
+  }, [lead?.id, conPlanos]);
   useEffect(() => { cargar(); }, [cargar]);
 
   useEffect(() => {
@@ -211,11 +225,15 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const lista = ordenarObservaciones(observaciones)
     .filter(o => verCerradas || ABIERTAS_OBS.includes(o.estado))
     .filter(o => !recorridaSel || o.recorrida_id === recorridaSel);
+  // Las que no están acá porque se ven en la lista de su plano: las mismas que esta lista mostraría.
+  const sinPinEnPlanos = enSuPlano
+    .filter(o => verCerradas || ABIERTAS_OBS.includes(o.estado))
+    .filter(o => !recorridaSel || o.recorrida_id === recorridaSel).length;
   const hoyISO = new Date().toISOString().split("T")[0];
 
   return (
     <div style={{ fontFamily: colors.font }}>
-      <button onClick={() => { setLead(null); setObservaciones([]); setAbierta(null); }}
+      <button onClick={() => { setLead(null); setObservaciones([]); setEnSuPlano([]); setAbierta(null); }}
         style={{ background: "none", border: "none", color: colors.inkSoft, fontSize: 12.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 4, padding: 0, marginBottom: 10 }}>
         <ChevronLeft size={14} /> Observaciones
       </button>
@@ -322,7 +340,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
               })}
             </div>
             <input value={nueva.responsable_externo} onChange={e => setNueva(n => ({ ...n, responsable_externo: e.target.value }))}
-              placeholder="O un contratista de afuera" style={{ ...inputStyle, marginTop: 6 }} />
+              placeholder="O un contratista, por su nombre" style={{ ...inputStyle, marginTop: 6 }} />
           </div>
 
           <div style={{ display: "flex", gap: 6 }}>
@@ -464,6 +482,15 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
           <Check size={24} style={{ marginBottom: 6 }} />
           <div>{observaciones.length ? "No queda ninguna abierta." : "Todavía no hay observaciones en esta obra."}</div>
+          {/* Las de recorrido no tienen que ver con un plano (Hernán, 10/12/2026: «solo fotos con comentarios y
+              responsables de resolver»): se dice cómo se anota la primera. */}
+          {puedeAnotar && (recorridaSel ? !observaciones.some(o => o.recorrida_id === recorridaSel) : !observaciones.length) && (
+            <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
+              {recorridaSel
+                ? "Tocá «Observación» y anotá cada cosa que veas: la foto, qué se vio y quién la resuelve. No hace falta un plano."
+                : "Para anotar lo que se ve al recorrer la obra, tocá «Empezar una recorrida». Cada observación lleva su foto, qué se vio y quién la resuelve; no hace falta un plano."}
+            </div>
+          )}
         </div>
       )}
 
@@ -633,6 +660,15 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           </div>
         );
       })}
+
+      {conPlanos && sinPinEnPlanos > 0 && (
+        <div className="en-la-lista-de-su-plano" style={{ fontSize: 11.5, color: colors.muted, margin: "4px 2px 8px", lineHeight: 1.5 }}>
+          {sinPinEnPlanos === 1 ? "Hay 1 observación sin pin anotada en un plano: se ve" : `Hay ${sinPinEnPlanos} observaciones sin pin anotadas en planos: se ven`} en la lista de su plano.{" "}
+          <button onClick={() => setSolapa("planos")} style={{ background: "none", border: "none", padding: 0, color: colors.brand, fontWeight: 600, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font }}>
+            Ir a Planos
+          </button>
+        </div>
+      )}
 
       {/* Una sola entrada de cámara para todas: en el teléfono va directo a la
           trasera, en la computadora abre el explorador. */}

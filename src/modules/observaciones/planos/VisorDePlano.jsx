@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { X, MapPin, Plus, Minus, Maximize2, ChevronLeft, ChevronRight, PenLine, CalendarPlus, Trash2, List, Share2 } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
@@ -9,7 +10,7 @@ import {
   marcasQueSeVen, numerosDeObservaciones, insigniasDe, puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl,
   marcaTocada, estadoQueSeVe, colorDeLaMarca, esDeCambio, esGeneral, etiquetaDeCambio, rondaAbiertaDe, rondaQueSeMira, hayVersionNueva,
   etiquetaDeRonda, pendientesEn, observacionesEn, cambiosPendientesEn, cambiosEn, listaDeLaRevision, pedazoVisible, puedeTocarMarca, altoDeLaCapa, hoyLocal,
-  ANCHO_DE_LA_CAPA, ELEGIR, GOMA,
+  textoDelDibujo, ANCHO_DE_LA_CAPA, ELEGIR, GOMA,
 } from "./marcas";
 import { conAncla, manijasDe, cambiosDelDibujo } from "./edicion";
 import { medirEnPantalla } from "./medidaDeTexto";
@@ -59,6 +60,16 @@ import { armarPdfDelPlano } from "./exportarPlano";
 // Cada documento tiene en Observaciones su revisión 1, 2… con su fecha («la A»
 // de Hernán): se marca en la abierta; las cerradas se miran como estaban ese
 // día. Sobre una foto no hay revisiones: se dibuja para su observación.
+//
+// Y después de probar eso (10/12/2026): «tanto los markup como los pins quiero
+// poder ver en la misma pantalla. Las observaciones hechas sin pin, que se
+// vean en el listado lateral, no afuera». La lista está al costado desde que
+// se abre el plano —abajo, si la pantalla está parada, como el iPad vertical;
+// en el teléfono taparía el plano, y ahí se abre con su botón—. Lo que se
+// abre o se anota se lee y se llena en la lista, no en un cartel encima del
+// plano; si la lista se cierra, pasa abajo del plano sin perder lo escrito.
+// Una observación sin pin está solo en la lista: abrirla la trae, aunque
+// estuviera cerrada.
 
 // Puede haber un visor encima de otro (la foto de una observación, abierta desde
 // el plano): Escape cierra solo el de arriba.
@@ -66,12 +77,32 @@ const abiertos = [];
 const CLAVE_DEL_DEDO = "foreman-dedo-dibuja";
 const leerDedo = () => { try { return localStorage.getItem(CLAVE_DEL_DEDO) !== "no"; } catch { return true; } };
 const guardarDedo = si => { try { localStorage.setItem(CLAVE_DEL_DEDO, si ? "si" : "no"); } catch { /* sin memoria del aparato */ } };
+// La lista al costado del plano: a la vista, salvo que la persona la haya cerrado en este aparato.
+const CLAVE_DE_LA_LISTA = "foreman-lista-del-plano";
+const leerLista = () => { try { return localStorage.getItem(CLAVE_DE_LA_LISTA) !== "no"; } catch { return true; } };
+const guardarLista = si => { try { localStorage.setItem(CLAVE_DE_LA_LISTA, si ? "si" : "no"); } catch { /* sin memoria del aparato */ } };
+/** Más angosto que esto (el teléfono), la lista va encima del plano, y no está abierta de entrada. */
+const ANGOSTO = 760;
 /** El radio del borrador en la pantalla, en píxeles: lo mismo con cualquier zoom. */
 const RADIO_DE_LA_GOMA = 13;
 
 const chico = { background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "6px 8px", cursor: "pointer", display: "inline-flex", alignItems: "center", color: colors.inkSoft };
 const panel = { position: "absolute", right: 10, bottom: 10, left: 10, maxWidth: 560, marginLeft: "auto", maxHeight: "52%", overflow: "auto",
   background: colors.surface, borderRadius: 12, boxShadow: "0 8px 28px rgba(0,0,0,.4)", padding: 14 };
+
+// LO ABIERTO NO SE VUELVE A EMPEZAR. La tarjeta de una observación o de un cambio, y lo nuevo que se está
+// anotando, se leen en la lista si está al costado y, si no, abajo del plano. Para que abrir o cerrar la
+// lista no borre lo que se estaba escribiendo, se dibujan una sola vez en una caja propia (`cajaDeLoAbierto`),
+// y lo que cambia de lugar es la caja: este hueco la recibe donde esté.
+function Hueco({ caja }) {
+  const aca = useRef(null);
+  useLayoutEffect(() => {
+    const el = aca.current;
+    el.appendChild(caja);
+    return () => { if (caja.parentNode === el) el.removeChild(caja); };
+  }, [caja]);
+  return <div ref={aca} className="hueco-de-lo-abierto" />;
+}
 
 /**
  * @param documento            el documento, con sus revisiones y sus archivos (cargarDocumentos); o
@@ -112,12 +143,18 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const [nitida, setNitida] = useState(null);
   const [fotoAbierta, setFotoAbierta] = useState(null);
   const [noPreguntar, setNoPreguntar] = useState(false);
-  const [verLista, setVerLista] = useState(false);
+  // En una pantalla angosta (el teléfono), la lista va encima del plano; si no, al costado. Y en una pantalla
+  // parada (el iPad vertical), abajo del plano: los planos son apaisados, y ahí el lugar que sobra está abajo.
+  const [angosto, setAngosto] = useState(() => window.innerWidth < ANGOSTO);
+  const [parada, setParada] = useState(() => window.innerHeight > window.innerWidth);
+  // La lista está a la vista desde que se abre el plano, si entra al costado y no se la cerró antes.
+  const [verLista, setVerLista] = useState(() => !esFoto && window.innerWidth >= ANGOSTO && leerLista());
+  // Lo abierto —una tarjeta o lo que se está anotando— se dibuja una sola vez, en una caja propia, y esa caja
+  // se lleva adonde toque: a la lista o abajo del plano (ver `Hueco`).
+  const [cajaDeLoAbierto] = useState(() => document.createElement("div"));
   const [preguntando, setPreguntando] = useState(false);
   // Mandar el plano: { armando } mientras se arma el PDF, { pdf } cuando está, o { error }.
   const [mandando, setMandando] = useState(null);
-  // En una pantalla angosta (el teléfono), la lista va encima del plano; si no, al costado.
-  const [angosto, setAngosto] = useState(() => window.innerWidth < 760);
   // Adónde llevar el plano (una fila de la lista, «Ver en el plano»): { hoja, x, y }.
   const [objetivo, setObjetivo] = useState(null);
   // La hoja cuya imagen ya cargó: hasta entonces no se sabe cuánto mide.
@@ -220,10 +257,17 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   }, [objetivo, dibujo, hoja, hojaCargada, zoom]);
 
   useEffect(() => {
-    const medir = () => setAngosto(window.innerWidth < 760);
+    let era = window.innerWidth < ANGOSTO;
+    const medir = () => {
+      const es = window.innerWidth < ANGOSTO;
+      setAngosto(es);
+      setParada(window.innerHeight > window.innerWidth);
+      // Al achicarse, la lista taparía el plano: se cierra. Al agrandarse, vuelve como se la dejó.
+      if (es !== era) { era = es; if (!esFoto) setVerLista(es ? false : leerLista()); }
+    };
     window.addEventListener("resize", medir);
     return () => window.removeEventListener("resize", medir);
-  }, []);
+  }, [esFoto]);
 
   // Mientras el visor está abierto, la página de atrás no se mueve.
   useEffect(() => {
@@ -275,7 +319,11 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const dibujoTocado = marcas.find(m => m.id === marcaElegida) || null;
   const siguiente = (rondas.reduce((mx, r) => Math.max(mx, r.numero), 0) || 0) + 1;
   const versionNueva = !esFoto && hayVersionNueva(rondaAbierta, documento) && ronda?.id === rondaAbierta?.id && !noPreguntar;
-  const lista = verLista && !esFoto ? listaDeLaRevision(marcas, { ronda, soloPendientes, numeros: numero }) : null;
+  // Una observación sin pin no está en el plano: se ve en la lista, que entonces está aunque se la haya cerrado.
+  const generalElegida = !nueva && !!obsElegida && !!generalDeLaElegida && !pinDeLaElegida;
+  const listaALaVista = !esFoto && (verLista || generalElegida);
+  const lista = listaALaVista ? listaDeLaRevision(marcas, { ronda, soloPendientes, numeros: numero }) : null;
+  const listaAbajo = parada && !angosto;
 
   // ── Nítido con zoom: se vuelve a dibujar el pedazo que se ve ──
   const afinarAhora = useCallback(async () => {
@@ -375,11 +423,25 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     setDestino(cambio); setModo("dibujar");
     elegir();
   }
-  // Una observación general, sin pin: se anota como las demás, sin marcar un punto.
+  // Una observación general, sin pin: se anota como las demás, sin marcar un punto. Con lugar al costado,
+  // en la lista, que es donde va a quedar; en el teléfono la lista taparía el plano, y se llena abajo.
   function anotarGeneral() {
     setNueva({ marcas: [{ tipo: "general" }], deCambio: false });
     setModo(null); elegir();
-    if (angosto) setVerLista(false);
+    setVerLista(!angosto);
+  }
+  // La lista se cierra con su botón o con su cruz, y el aparato se acuerda. Una observación sin pin
+  // se ve solo en la lista: si estaba abierta, se cierra con ella.
+  function cerrarLista() {
+    setVerLista(false);
+    if (!angosto) guardarLista(false);
+    if (generalElegida) elegir();
+  }
+  // El botón hace lo que muestra: si la lista está a la vista —aunque sea porque la trajo una observación sin pin—, la cierra.
+  function alternarLista() {
+    if (listaALaVista) { cerrarLista(); return; }
+    setVerLista(true);
+    if (!angosto) guardarLista(true);
   }
 
   // ── Los dedos: un toque marca o elige; dos dedos acercan. Dibujando, el lápiz (o el dedo) traza. ──
@@ -493,13 +555,11 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   async function guardarNueva({ datos, gente, foto: fotoDelProblema }) {
     const r = await marcarObservacion({ lead, documento, revision, hoja, hojas, marcas: nueva.marcas, datos, gente, foto: fotoDelProblema, quien });
     if (r.error) return r.error;
-    const general = nueva.marcas.every(esGeneral);
     setNueva(null);
     if (r.ronda?.id) setRondaId(r.ronda.id);
     await cargar();
+    // Queda abierta: con su pin, en el plano; sin pin, en la lista, que es donde está.
     elegir(r.observacion.id);
-    // Una general no se ve en el plano: se abre la lista, que es donde está.
-    if (general && !angosto) setVerLista(true);
     if (r.aviso) setAviso(r.aviso);
     onCambio?.();
     return null;
@@ -563,7 +623,8 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       if (suHoja !== hoja) setHoja(suHoja);
       setObjetivo({ hoja: suHoja, x, y });
     }
-    if (angosto) setVerLista(false);
+    // En el teléfono la lista tapa el plano: se cierra para ver adónde llevó. Una sin pin se queda en la lista.
+    if (angosto && !general) setVerLista(false);
   }
 
   // Escape: primero cierra lo que está abierto adentro; después, el visor. Solo el de arriba.
@@ -586,7 +647,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     else if (dibujando) cancelarDibujo();
     else if (modo) setModo(null);
     else if (elegida != null || cambioElegido != null || marcaElegida != null) elegir();
-    else if (verLista) setVerLista(false);
+    else if (verLista && angosto) setVerLista(false);
     else onCerrar?.();
   };
   useEffect(() => {
@@ -621,6 +682,39 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     : d.herramienta === ELEGIR ? (!d.formaElegida ? "Tocá una forma para elegirla." : manijas.length ? "Arrastrala para moverla; de sus puntos se estira." : "Arrastrala para moverla.")
     : d.herramienta === GOMA ? "Pasá el borrador por lo que querés borrar." : "";
   const paraQue = [esFoto ? "" : destino ? `Para el cambio ${etiquetaDeCambio(destino)}` : "Cambio nuevo al plano", pista].filter(Boolean).join(" · ");
+
+  // Lo que se anota y lo que se abre, de a uno. Va a la lista —lo nuevo, en su lugar; lo abierto, en su fila—
+  // o, si la lista no está al costado, a un cartel abajo del plano.
+  const formularioNuevo = !nueva ? null : nueva.deCambio ? (
+    <CambioNuevo users={users} sugerido={textoDelDibujo(nueva.marcas)} cancelar="Volver al dibujo" onGuardar={guardarCambioNuevo} onCancelar={volverAlDibujo} />
+  ) : (
+    <ObservacionNueva lead={lead} users={users} general={generalNueva} dice={generalNueva ? "Observación general, sin pin" : "Observación nueva en este punto"}
+      onSinPin={() => setNueva(n => ({ ...n, marcas: [{ tipo: "general" }] }))} onGuardar={guardarNueva} onCancelar={() => setNueva(null)} />
+  );
+  const tarjetaAbierta = nueva ? null : obsElegida ? (
+    <TarjetaDeObservacion key={obsElegida.id} observacion={obsElegida} numero={numero[obsElegida.id] || "·"} quien={quien} entra={entra} editable={editable}
+      cerrada={cerrada} estadoEnLaRonda={cerrada ? estadoQueSeVe(marcaDeLaElegida, ronda) : null} ronda={ronda}
+      general={!!generalDeLaElegida && !pinDeLaElegida}
+      puedeMover={!!paraCorrer && puedeTocarMarca(paraCorrer, { editable, quienId: quien?.id, abierta: puedeMarcar })}
+      onMover={() => { setModo({ mover: paraCorrer }); setElegida(null); if (angosto) setVerLista(false); }}
+      onVerFoto={f => setFotoAbierta({ foto: f, observacion: obsElegida })}
+      onCambio={async () => { await cargar(); onCambio?.(); }} onCerrar={() => elegir()} />
+  ) : cambioAbierto ? (
+    <TarjetaDeCambio key={cambioAbierto.id} cambio={cambioAbierto} quien={quien} users={users} editable={editable}
+      abierta={puedeMarcar} cerrada={cerrada} estadoEnLaRonda={cerrada ? estadoQueSeVe(marcaDelCambio, ronda) : null} ronda={ronda}
+      revisiones={documento.revisiones || []} conDibujoAca={dibujosDelCambio.length > 0}
+      dibujo={dibujoTocado && dibujoTocado.cambio_id === cambioAbierto.id ? dibujoTocado : null}
+      puedeBorrarDibujo={!!dibujoTocado && dibujoTocado.cambio_id === cambioAbierto.id && dibujosDelCambio.length > 1
+        && puedeTocarMarca(dibujoTocado, { editable, quienId: quien?.id, abierta: puedeMarcar })}
+      soloUnDibujo={dibujosDelCambio.length <= 1}
+      onBorrarDibujo={() => borrarElDibujo(dibujoTocado)}
+      onDibujar={() => empezarADibujar(cambioAbierto)}
+      onCambio={async () => { await cargar(); onCambio?.(); }} onCerrar={() => elegir()} />
+  ) : null;
+  const loAbierto = dibujando ? null : formularioNuevo || tarjetaAbierta;
+  // Con la lista al costado, lo abierto se lee y se llena en ella; en el teléfono, donde la lista tapa el plano, solo lo que no tiene pin.
+  const enLaLista = !!loAbierto && !!lista && (!angosto || generalElegida);
+  const hueco = loAbierto ? <Hueco caja={cajaDeLoAbierto} /> : null;
 
   return (
     <div className="visor-de-plano" role="dialog" aria-label={esFoto ? titulo : `${documento.codigo} rev. ${revision?.revision || ""}`}
@@ -660,7 +754,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
         </span>
         {puedeMarcar && !dibujando && (
           <Button variant={modo === "marcar" ? "primary" : "outline"} size="sm" aria-pressed={modo === "marcar"} disabled={!dibujo || !!nueva}
-            onClick={() => { setModo(m => (m === "marcar" ? null : "marcar")); elegir(); }}>
+            onClick={() => { setModo(m => (m === "marcar" ? null : "marcar")); elegir(); if (angosto) setVerLista(false); }}>
             <MapPin size={13} /> {modo === "marcar" ? "Tocá el plano…" : "Observación"}
           </Button>
         )}
@@ -671,7 +765,8 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
           </Button>
         )}
         {!esFoto && (
-          <Button variant={verLista ? "primary" : "outline"} size="sm" aria-pressed={verLista} onClick={() => setVerLista(v => !v)}>
+          <Button variant={listaALaVista ? "primary" : "outline"} size="sm" aria-pressed={listaALaVista} onClick={alternarLista}
+            title={listaALaVista ? "Cerrar la lista, para ver más plano" : "Las observaciones y los cambios de este plano, en lista"}>
             <List size={13} /> Lista
           </Button>
         )}
@@ -716,8 +811,8 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       )}
 
       {/* El cuerpo: el plano —con su tarjeta abajo— y, si se pidió, la lista al costado (encima, en el teléfono). */}
-      <div className="cuerpo-del-visor" style={{ flex: 1, minHeight: 0, display: "flex", position: "relative" }}>
-        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", position: "relative" }}>
+      <div className="cuerpo-del-visor" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: listaAbajo ? "column" : "row", position: "relative" }}>
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
           <div ref={marco} className="marco-del-plano" onPointerDown={alApoyar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alCancelar} onScroll={pedirAfinar}
             style={{ flex: 1, overflow: "auto", touchAction: dedoQueDibuja ? "none" : "pan-x pan-y", position: "relative", cursor: modo && !(dibujando && d.herramienta === ELEGIR) ? "crosshair" : "default" }}>
             {!dibujo && <div style={{ color: "#e5e7e3", padding: "60px 20px", textAlign: "center", fontSize: 13, maxWidth: 520, margin: "0 auto", lineHeight: 1.5 }}>{sinHoja || "Dibujando…"}</div>}
@@ -774,36 +869,9 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
             )}
           </div>
 
-          {!dibujando && (nueva || obsElegida || cambioAbierto || (esFoto && dibujoTocado)) && (
+          {!dibujando && ((loAbierto && !enLaLista) || (esFoto && dibujoTocado)) && (
             <div className="panel-del-plano" style={panel}>
-              {nueva && !nueva.deCambio && (
-                <ObservacionNueva lead={lead} users={users} general={generalNueva} dice={generalNueva ? "Observación general, sin pin" : "Observación nueva en este punto"}
-                  onSinPin={() => setNueva(n => ({ ...n, marcas: [{ tipo: "general" }] }))} onGuardar={guardarNueva} onCancelar={() => setNueva(null)} />
-              )}
-              {nueva?.deCambio && (
-                <CambioNuevo users={users} cancelar="Volver al dibujo" onGuardar={guardarCambioNuevo} onCancelar={volverAlDibujo} />
-              )}
-              {!nueva && obsElegida && (
-                <TarjetaDeObservacion key={obsElegida.id} observacion={obsElegida} numero={numero[obsElegida.id] || "·"} quien={quien} entra={entra} editable={editable}
-                  cerrada={cerrada} estadoEnLaRonda={cerrada ? estadoQueSeVe(marcaDeLaElegida, ronda) : null} ronda={ronda}
-                  general={!!generalDeLaElegida && !pinDeLaElegida}
-                  puedeMover={!!paraCorrer && puedeTocarMarca(paraCorrer, { editable, quienId: quien?.id, abierta: puedeMarcar })}
-                  onMover={() => { setModo({ mover: paraCorrer }); setElegida(null); }}
-                  onVerFoto={f => setFotoAbierta({ foto: f, observacion: obsElegida })}
-                  onCambio={async () => { await cargar(); onCambio?.(); }} onCerrar={() => elegir()} />
-              )}
-              {!nueva && cambioAbierto && (
-                <TarjetaDeCambio key={cambioAbierto.id} cambio={cambioAbierto} quien={quien} users={users} editable={editable}
-                  abierta={puedeMarcar} cerrada={cerrada} estadoEnLaRonda={cerrada ? estadoQueSeVe(marcaDelCambio, ronda) : null} ronda={ronda}
-                  revisiones={documento.revisiones || []} conDibujoAca={dibujosDelCambio.length > 0}
-                  dibujo={dibujoTocado && dibujoTocado.cambio_id === cambioAbierto.id ? dibujoTocado : null}
-                  puedeBorrarDibujo={!!dibujoTocado && dibujoTocado.cambio_id === cambioAbierto.id && dibujosDelCambio.length > 1
-                    && puedeTocarMarca(dibujoTocado, { editable, quienId: quien?.id, abierta: puedeMarcar })}
-                  soloUnDibujo={dibujosDelCambio.length <= 1}
-                  onBorrarDibujo={() => borrarElDibujo(dibujoTocado)}
-                  onDibujar={() => empezarADibujar(cambioAbierto)}
-                  onCambio={async () => { await cargar(); onCambio?.(); }} onCerrar={() => elegir()} />
-              )}
+              {!enLaLista && hueco}
               {!nueva && esFoto && dibujoTocado && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <span style={{ flex: 1, fontSize: 12.5, color: colors.ink }}>Dibujo de <b>{dibujoTocado.creado_nombre || "—"}</b></span>
@@ -819,9 +887,11 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
 
         {lista && (
           <ListaDelPlano lista={lista} ronda={ronda} cerrada={cerrada} hojas={hojas} soloPendientes={soloPendientes} revisiones={documento.revisiones || []}
-            elegida={elegida} cambioElegido={cambioElegido} encima={angosto} deshabilitada={!!modo || !!nueva}
+            elegida={elegida} cambioElegido={cambioElegido} encima={angosto} abajo={listaAbajo} deshabilitada={!!modo || !!nueva}
+            formulario={enLaLista && nueva ? { tipo: nueva.deCambio ? "cambio" : "observacion", nodo: hueco } : null}
+            tarjeta={enLaLista && !nueva ? { tipo: obsElegida ? "observacion" : "cambio", id: (obsElegida || cambioAbierto).id, nodo: hueco } : null}
             onGeneral={puedeMarcar && !modo && !nueva ? anotarGeneral : null}
-            onElegir={irA} onCerrar={() => setVerLista(false)} />
+            onElegir={irA} onCerrar={cerrarLista} />
         )}
 
         {dibujando && d.escribiendo && (
@@ -842,6 +912,9 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
         <VisorDePlano lead={lead} foto={fotoAbierta.foto} observacionDeLaFoto={fotoAbierta.observacion} users={users} quien={quien} entra={entra} editable={editable}
           onCerrar={() => setFotoAbierta(null)} onCambio={onCambio} />
       )}
+
+      {/* Va último: cuando lo abierto se dibuja, su caja ya está en su hueco, y el cursor queda en el primer campo. */}
+      {loAbierto && createPortal(loAbierto, cajaDeLoAbierto)}
     </div>
   );
 }

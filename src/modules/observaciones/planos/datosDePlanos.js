@@ -13,7 +13,7 @@ import { enlaceArchivo } from "../../../lib/archivos";
 import { crearObservacion, asignarResponsables, subirFotoObs, borrarObservacion, guardarObservacion } from "../observaciones";
 import { cargarDocumentos, cargarConfiguracion, enlacesDeVistas } from "../../documentos/datos";
 import { enTandas } from "../../documentos/reglas";
-import { ubicacionDe, ubicacionGeneral, esGeneral, resumenPorDocumento, hoyLocal, numerosDeObservaciones, LARGO_DEL_TEXTO } from "./marcas";
+import { ubicacionDe, ubicacionGeneral, esGeneral, resumenPorDocumento, hoyLocal, numerosDeObservaciones, observacionesDePlanos, LARGO_DEL_TEXTO } from "./marcas";
 
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
 export const SIN_TABLAS = "Faltan las migraciones 512 a 514 del CDE en esta base.";
@@ -65,6 +65,25 @@ async function resumenDe(ids = []) {
     filas.push(...r.filas);
   }
   return { resumen: resumenPorDocumento(rondas, filas) };
+}
+
+/**
+ * Para la lista de Observaciones del proyecto: cuáles de esas observaciones
+ * están marcadas en un plano, con pin o sin pin (marcas.js →
+ * observacionesDePlanos). Las que no tienen pin se ven solo en la lista de su
+ * plano. Si no se puede leer, ninguna: la lista de afuera las muestra todas,
+ * que es lo que no esconde nada.
+ * @returns { conPin: Set, sinPin: Set }
+ */
+export async function observacionesMarcadasEnPlanos(ids = []) {
+  const filas = [];
+  for (const tanda of enTandas(ids, 100)) {
+    const r = await todasLasFilas(() => supabase.from("observacion_marcas").select("id,observacion_id,ronda_id,documento_id,tipo,borrada_at")
+      .in("observacion_id", tanda).not("documento_id", "is", null).is("borrada_at", null).order("id"));
+    if (r.error) return observacionesDePlanos([]);
+    filas.push(...r.filas);
+  }
+  return observacionesDePlanos(filas);
 }
 
 /** Un documento con sus revisiones y archivos, para abrirlo desde una observación. */

@@ -21,6 +21,12 @@
 // cuadros de texto aparte del texto normal»; y «esos comentarios tener la
 // capacidad de exportar y enviar por correo o WP».
 //
+// Y al probar eso, el mismo día: «tanto los markup como los pins quiero poder
+// ver en la misma pantalla. Las observaciones hechas sin pin, que se vean en
+// el listado lateral, no afuera. En el menú solo se verían las observaciones.
+// Ahora. En recorridos de obra hay observaciones no relacionadas a un plano,
+// solo fotos con comentarios y responsables de resolver».
+//
 // Un número que se corre o un dibujo que aparece donde no estaba manda a
 // arreglar otra cosa: estas reglas no se dejan a ojo.
 import { test } from "node:test";
@@ -34,6 +40,7 @@ import {
   rondaAbiertaDe, rondaQueSeMira, hayVersionNueva, hoyLocal, fechaCorta, etiquetaDeRonda, resumenPorDocumento,
   ubicacionDe, accionesDe, puedeTocarMarca, altoDeLaCapa, HERRAMIENTAS, COLORES, COLOR_DEL_ESTADO, COLOR_DEL_CAMBIO, ESTADOS_DEL_CAMBIO, PENDIENTES,
   caminoDeLinea, renglonesDe, cajaDelCuadro, distanciaALaTinta, esGeneral, ubicacionGeneral, DIBUJOS, ELEGIR, GOMA, LARGO_DEL_TEXTO,
+  observacionesDePlanos, textoDelDibujo,
 } from "../src/modules/observaciones/planos/marcas.js";
 import {
   manijasDe, manijaTocada, moverForma, estirarForma, cuadroPorDefecto, cortarLapiz, pasarLaGoma, cambiosDelDibujo, hayCambios, formaDe,
@@ -755,7 +762,7 @@ test("la observación general se guarda sin lugar, y lo que no tiene lugar no se
   assert.match(datos, /\(marca\.observacion\.ubicacion \|\| ""\) === antes\) await guardarObservacion/, "la ubicación escrita a mano no se pisa");
   const lista = leer("../src/modules/observaciones/planos/ListaDelPlano.jsx");
   assert.match(lista, /Observación general, sin pin/);
-  assert.match(lista, /o\.general \? " · general, sin pin" : enLaHoja\(o\.hoja\)/);
+  assert.match(lista, /o\.general \? " · sin pin" : enLaHoja\(o\.hoja\)/);
   const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
   assert.match(visor, /if \(esGeneral\(suya\)\) return;/, "«Ver en el plano» no lleva el plano a ningún lado");
   assert.match(visor, /if \(!general && suHoja != null && x != null && y != null\)/, "tocar su fila tampoco");
@@ -820,4 +827,96 @@ test("mandar el plano: lo manda la persona desde su WhatsApp o su correo; FOREMA
   }
   const exportar = leer("../src/modules/observaciones/planos/exportarPlano.js");
   assert.match(exportar, /Promise\.all\(\[import\("jspdf"\), import\("jspdf-autotable"\)\]\)/, "el PDF pesa: se carga recién cuando se pide");
+});
+
+// ── La misma pantalla: el plano con su lista, y lo que no tiene pin, en la lista ──
+
+test("cuáles observaciones se ven solo en la lista de su plano: las que no tienen pin, por su revisión más nueva", () => {
+  const m = (id, observacion_id, tipo, extra = {}) => ({ id, observacion_id, ronda_id: 2, documento_id: 7, tipo, borrada_at: null, ...extra });
+  const r = observacionesDePlanos([
+    m(1, 100, "pin"),
+    m(2, 106, "general"),
+    // La 107 era general en la revisión 1 y en la 2 se le puso un pin: tiene pin.
+    m(3, 107, "general", { ronda_id: 1 }), m(4, 107, "pin"),
+    // La 108 tenía pin en la 1… y eso no pasa al revés: una general no nace de un pin; vale la más nueva.
+    m(5, 108, "pin", { ronda_id: 1 }), m(6, 108, "general"),
+    // Lo borrado, lo dibujado sobre una foto y los dibujos de un cambio no cuentan.
+    m(7, 109, "general", { borrada_at: "2026-12-10" }),
+    m(8, 110, "lapiz", { documento_id: null, foto_id: 55 }),
+    { id: 9, observacion_id: null, cambio_id: 301, ronda_id: 2, documento_id: 7, tipo: "nube", borrada_at: null },
+    // La general que pasó a la revisión siguiente sigue siendo una sola observación.
+    m(10, 111, "general", { ronda_id: 1 }), m(11, 111, "general"),
+  ]);
+  assert.deepEqual([...r.sinPin].sort(), [106, 108, 111]);
+  assert.deepEqual([...r.conPin].sort(), [100, 107]);
+  assert.deepEqual([observacionesDePlanos().sinPin.size, observacionesDePlanos(null).conPin.size], [0, 0]);
+  // En la misma revisión, si tiene pin, tiene pin: es lo que muestra el plano.
+  assert.deepEqual([...observacionesDePlanos([m(1, 5, "pin"), m(2, 5, "general")]).conPin], [5]);
+});
+
+test("en la lista de Observaciones del proyecto no van las que no tienen pin: se ven en la lista de su plano", () => {
+  const datos = leer("../src/modules/observaciones/planos/datosDePlanos.js");
+  const lee = datos.slice(datos.indexOf("export async function observacionesMarcadasEnPlanos"), datos.indexOf("/** Un documento con sus revisiones y archivos"));
+  assert.match(lee, /\.in\("observacion_id", tanda\)\.not\("documento_id", "is", null\)\.is\("borrada_at", null\)/, "solo las marcas de un plano, sin las borradas");
+  assert.match(lee, /if \(r\.error\) return observacionesDePlanos\(\[\]\);/, "si no se puede leer, ninguna queda escondida");
+  const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
+  assert.match(modulo, /if \(conPlanos && r\.observaciones\.length\) \{/, "solo para quien ve los planos: los demás las siguen viendo en la lista");
+  assert.match(modulo, /const \{ observacionesMarcadasEnPlanos \} = await import\("\.\/planos\/datosDePlanos"\);/, "lo del CDE se carga recién cuando se usa");
+  assert.match(modulo, /\} catch \{ \/\* se ven todas \*\/ \}/);
+  assert.match(modulo, /setObservaciones\(deAca\);/, "la lista y sus cuentas, sin las que están en la lista de su plano");
+  assert.match(modulo, /className="en-la-lista-de-su-plano"/, "y se dice cuántas son y dónde están");
+  assert.match(modulo, /onClick=\{\(\) => setSolapa\("planos"\)\}/);
+  const nueva = leer("../src/modules/observaciones/planos/ObservacionNueva.jsx");
+  assert.match(nueva, /Se ve en la lista de este plano\. No va a la lista de Observaciones del proyecto\./);
+  assert.match(nueva, /Queda también en la lista de Observaciones del proyecto, con el plano escrito\./, "la que tiene pin sigue yendo");
+  // Las de recorrido no tienen que ver con un plano: se dice cómo se anota la primera.
+  assert.match(modulo, /className="como-se-anota"/);
+  assert.match(modulo, /no hace falta un plano\./);
+  assert.doesNotMatch(modulo, /de afuera/, "se dice Externos o contratista, no «de afuera»");
+});
+
+test("la misma pantalla: la lista está al costado desde que se abre el plano, y lo abierto se lee y se llena en ella", () => {
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  assert.match(visor, /useState\(\(\) => !esFoto && window\.innerWidth >= ANGOSTO && leerLista\(\)\)/, "a la vista de entrada, si entra al costado y no se la cerró");
+  assert.match(visor, /const listaALaVista = !esFoto && \(verLista \|\| generalElegida\);/, "una observación sin pin trae la lista, aunque estuviera cerrada");
+  assert.match(visor, /const enLaLista = !!loAbierto && !!lista && \(!angosto \|\| generalElegida\);/, "en el teléfono la lista tapa el plano: ahí, solo lo que no tiene pin");
+  assert.match(visor, /\{!enLaLista && hueco\}/, "el cartel de abajo queda para cuando la lista no está al costado");
+  assert.match(visor, /formulario=\{enLaLista && nueva \? \{ tipo: nueva\.deCambio \? "cambio" : "observacion", nodo: hueco \} : null\}/);
+  assert.match(visor, /tarjeta=\{enLaLista && !nueva \? \{ tipo: obsElegida \? "observacion" : "cambio", id: \(obsElegida \|\| cambioAbierto\)\.id, nodo: hueco \} : null\}/);
+  // Lo abierto se dibuja una sola vez, en su caja, y la caja cambia de lugar: abrir o cerrar la lista no borra lo que se escribía.
+  assert.match(visor, /\{loAbierto && createPortal\(loAbierto, cajaDeLoAbierto\)\}/);
+  assert.match(visor, /el\.appendChild\(caja\);\s*return \(\) => \{ if \(caja\.parentNode === el\) el\.removeChild\(caja\); \};/);
+  assert.equal(visor.split("createPortal(").length, 2, "una sola caja, un solo lugar donde se dibuja");
+  assert.match(visor, /setNueva\(\{ marcas: \[\{ tipo: "general" \}\], deCambio: false \}\);\s*setModo\(null\); elegir\(\);\s*setVerLista\(!angosto\);/, "la sin pin se anota con la lista a la vista, donde va a quedar");
+  assert.match(visor, /else if \(verLista && angosto\) setVerLista\(false\);/, "Escape no cierra la lista del costado");
+  assert.match(visor, /function alternarLista\(\) \{\s*if \(listaALaVista\) \{ cerrarLista\(\); return; \}/, "el botón cierra la lista que se ve, también la que trajo una observación sin pin");
+  assert.match(visor, /if \(generalElegida\) elegir\(\);/, "y con la lista se cierra la sin pin, que no está en otro lado");
+  assert.match(visor, /if \(angosto && !general\) setVerLista\(false\);/, "en el teléfono, una sin pin se queda en la lista");
+  // Parada (el iPad vertical), la lista va abajo del plano: los planos son apaisados, y ahí sobra lugar abajo.
+  assert.match(visor, /const listaAbajo = parada && !angosto;/);
+  assert.match(visor, /flexDirection: listaAbajo \? "column" : "row"/);
+  assert.match(visor, /encima=\{angosto\} abajo=\{listaAbajo\}/);
+  const lista = leer("../src/modules/observaciones/planos/ListaDelPlano.jsx");
+  assert.match(lista, /: abajo \? \{ height: "42%", flexShrink: 0, borderTop:/);
+  assert.match(lista, /if \(abierta\("observacion"\)\?\.id === o\.id\) return enSuLugar\("abierta-en-la-lista", tarjeta\.nodo, `o\$\{o\.id\}`\);/, "la tarjeta se abre en su fila");
+  assert.match(lista, /if \(abierta\("cambio"\)\?\.id === c\.id\) return enSuLugar\("abierta-en-la-lista", tarjeta\.nodo, `c\$\{c\.id\}`\);/);
+  assert.match(lista, /sinFila\("observacion", lista\.observaciones\) && enSuLugar\(/, "lo abierto que ya no está entre las filas no desaparece mientras se lo mira");
+  assert.match(lista, /nuevo\("observacion"\) && enSuLugar\("nueva-en-la-lista", formulario\.nodo, "o-nueva"\)/, "lo nuevo se llena en su lugar");
+});
+
+test("lo escrito en el dibujo se propone como lo que hay que cambiar, y se puede corregir", () => {
+  assert.equal(textoDelDibujo([
+    { tipo: "nube", trazo: [[0.1, 0.1], [0.2, 0.2]] },
+    { tipo: "cuadro", texto: "  Mover la puerta 30 cm  " },
+    { tipo: "texto", texto: "¿cota?" },
+    { tipo: "cuadro", texto: "   " },
+    { tipo: "flecha", texto: "esto no es texto" },
+  ]), "Mover la puerta 30 cm\n¿cota?");
+  assert.equal(textoDelDibujo([{ tipo: "nube" }]), "", "sin nada escrito, no se propone nada");
+  assert.equal(textoDelDibujo(null), "");
+  assert.equal(textoDelDibujo([{ tipo: "cuadro", texto: "a".repeat(2500) }]).length, 2000, "lo que entra en un cambio");
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  assert.match(visor, /<CambioNuevo users=\{users\} sugerido=\{textoDelDibujo\(nueva\.marcas\)\}/);
+  const cambio = leer("../src/modules/observaciones/planos/CambioNuevo.jsx");
+  assert.match(cambio, /useState\(inicial\?\.texto \|\| sugerido \|\| ""\)/, "al corregir un cambio que ya está, vale lo suyo");
 });

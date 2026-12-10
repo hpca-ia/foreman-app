@@ -10,16 +10,20 @@ import { inputStyle } from "../../../components/ui/Input";
 // cambiar en el dibujo, y quién lo cambia. Dónde no se escribe: lo dice el
 // dibujo. Queda en la lista del plano, no en la de Observaciones de obra.
 // El mismo formulario sirve para corregir uno que ya está (`inicial`).
+//
+// Si en el dibujo ya se escribió —un texto, un cuadro de texto—, eso viene
+// propuesto (`sugerido`): quien ya lo dijo en el plano no lo escribe de nuevo.
 
 const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginBottom: 4, display: "block" };
 
 /**
  * @param inicial    { texto, responsable_id, responsable_nombre } de uno que ya está, para corregirlo
+ * @param sugerido   lo escrito en el dibujo de un cambio nuevo: viene puesto, y se puede corregir
  * @param cancelar   lo que dice el botón de salir: de un cambio nuevo se vuelve al dibujo, que no se pierde
  * @param onGuardar  ({ texto, responsable: { id, name } | null }) → null o el error
  */
-export default function CambioNuevo({ users = [], inicial = null, dice = "Cambio nuevo al plano", boton = "Guardar el cambio", cancelar = "Cancelar", onGuardar, onCancelar }) {
-  const [texto, setTexto] = useState(inicial?.texto || "");
+export default function CambioNuevo({ users = [], inicial = null, sugerido = "", dice = "Cambio nuevo al plano", boton = "Guardar el cambio", cancelar = "Cancelar", onGuardar, onCancelar }) {
+  const [texto, setTexto] = useState(inicial?.texto || sugerido || "");
   const [quienId, setQuienId] = useState(inicial?.responsable_id ?? null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -41,7 +45,8 @@ export default function CambioNuevo({ users = [], inicial = null, dice = "Cambio
     <div className="cambio-nuevo">
       <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink, marginBottom: 9 }}>{dice}</div>
       <textarea aria-label="Qué hay que cambiar" rows={2} value={texto} autoFocus onChange={e => setTexto(e.target.value)}
-        placeholder="¿Qué hay que cambiar en el plano? «Mover la puerta 30 cm», «Falta la cota del vano»…" style={{ ...inputStyle, resize: "vertical", marginBottom: 8 }} />
+        placeholder="¿Qué hay que cambiar en el plano? «Mover la puerta 30 cm», «Falta la cota del vano»…" style={{ ...inputStyle, resize: "vertical", marginBottom: sugerido && !inicial ? 3 : 8 }} />
+      {!!sugerido && !inicial && <div className="texto-sugerido" style={{ fontSize: 10.5, color: colors.muted, marginBottom: 8 }}>Es lo que escribiste en el dibujo. Corregilo si hace falta.</div>}
       {!!equipo.length && (
         <div style={{ marginBottom: 8 }}>
           <span style={etiqueta}>Quién lo cambia (opcional)</span>
