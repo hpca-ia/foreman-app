@@ -3,6 +3,7 @@ import { LECTURA, textoDeNova } from "../../lib/modelos";
 // La suma del pie la hace el código, no NOVA: es la misma regla que en el
 // control de obra, y vive una sola vez en el motor de lectura.
 import { montoDe } from "../lectura/aritmetica.js";
+import { datosDelDocumento, listaDeRubros } from "./datosDelDocumento.js";
 
 // NOVA lee la proforma que acaban de subir.
 //
@@ -107,8 +108,18 @@ export async function proveedorCanonico({ proveedor, ruc }) {
  * definitivo sí. Y la CLASE, porque en obra llegan los cuatro y quien carga no
  * tiene por qué saber distinguir una nota de venta de una factura: el papel lo
  * dice y NOVA lo lee.
+ *
+ * Y LOS RENGLONES, CADA UNO CON SU RUBRO (Hernán, 11/12/2026: «subo la
+ * factura que está itemizada y debería poder leer… los ítems y cada uno de
+ * los ítems ponerlos en diferentes capítulos y rubros del control»). La
+ * ventana de la orden ya tenía dónde mostrarlos y repartirlos, pero a NOVA
+ * nunca se le pedían: la factura entraba entera a un solo destino. Se le
+ * piden como en el control de obra, con la lista de rubros de la obra para
+ * que proponga el de cada renglón; quien carga la factura lo confirma.
+ *
+ * @param rubros  los rubros de la obra [{ id, capitulo, numero, descripcion }]
  */
-export async function leerDocumentoDeCompra(archivo) {
+export async function leerDocumentoDeCompra(archivo, { rubros = [] } = {}) {
   const b64 = await new Promise(res => {
     const r = new FileReader();
     r.onload = () => res(r.result.split(",")[1]);
@@ -119,11 +130,12 @@ export async function leerDocumentoDeCompra(archivo) {
   const res = await fetch("/api/nova", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: LECTURA, max_tokens: 900,
+      model: LECTURA, max_tokens: 4000,
       system: `Eres NOVA. Lees documentos de compra de proveedores de construcción en Ecuador
 —facturas, notas de venta, recibos y proformas— y devuelves SOLO JSON, sin markdown:
 
-{"clase":"factura","proveedor":"","ruc":"","numero":"","fecha":"","subtotal":null,"iva":null,"total":null,"detalle":""}
+{"clase":"factura","proveedor":"","ruc":"","numero":"","fecha":"","subtotal":null,"iva":null,"total":null,"detalle":"",
+ "items":[{"descripcion":"","cantidad":0,"unidad":"","unitario":0,"monto":0,"rubro_id":null}]}
 
 "clase" es qué documento es, mirando lo que dice el papel:
   "factura"    dice FACTURA y trae número de autorización del SRI.
@@ -149,8 +161,21 @@ escrito va en null. El total es el número más grande de abajo, no el subtotal.
 
 "detalle" es en una línea qué se compró.
 
+"items": UNA LÍNEA POR CADA RENGLÓN DEL DOCUMENTO, en el orden en que están impresos.
+Una factura de carpintería trae muebles de cocina, closets y puertas, y cada cosa va
+a un capítulo distinto de la obra: copiá lo que dice el papel.
+  "descripcion" el renglón como está impreso, corto.
+  "cantidad" y "unidad" si están; si no, 0 y "".
+  "unitario" el precio unitario impreso, sin IVA; 0 si el papel no lo trae.
+  "monto" lo que suma ESE renglón, sin IVA, como está impreso.
+  "rubro_id" el número del rubro de la lista al que corresponde ESE renglón, o null si
+  no estás seguro. Null es mejor que adivinar: quien carga la factura lo elige.
+Si la factura trae descuentos o un renglón de transporte, ponelos como un ítem más,
+con su signo. Si el documento tiene un solo renglón, va uno solo. Si no podés leer
+los renglones, "items" vacío: un ítem inventado es peor que ninguno.
+
 Lo que no puedas leer con seguridad, déjalo vacío. Un dato inventado es peor que
-uno en blanco: el blanco se ve y se completa, el inventado se guarda y nadie lo revisa.`,
+uno en blanco: el blanco se ve y se completa, el inventado se guarda y nadie lo revisa.${listaDeRubros(rubros)}`,
       messages: [{
         role: "user",
         content: [
@@ -166,33 +191,7 @@ uno en blanco: el blanco se ve y se completa, el inventado se guarda y nadie lo 
   if (!res.ok || data?.error) return { error: data?.error?.message || "NOVA no pudo leerlo." };
   try {
     const txt = (textoDeNova(data) || "{}").replace(/```json|```/g, "").trim();
-    const p = JSON.parse(txt.match(/\{[\s\S]*\}/)?.[0] || txt);
-    const clases = ["factura", "nota_venta", "recibo", "proforma"];
-    return {
-      clase: clases.includes(p.clase) ? p.clase : "factura",
-      proveedor: (p.proveedor || "").trim(),
-      ruc: String(p.ruc || "").replace(/\D/g, "").slice(0, 13),
-      numero: (p.numero || "").trim().slice(0, 40),
-      // Solo si es una fecha de verdad: "15 de marzo" guardado como fecha
-      // rompe la planilla, y vacío se completa a mano en dos segundos.
-      fecha: /^\d{4}-\d{2}-\d{2}$/.test(p.fecha || "") ? p.fecha : "",
-      // La suma la hace el código, no NOVA. Ver montoDe.
-      monto: montoDe(p),
-      subtotal: p.subtotal == null ? null : Number(p.subtotal) || null,
-      iva: p.iva == null ? null : Number(p.iva) || null,
-      detalle: (p.detalle || "").trim(),
-      // Los renglones, para poder repartir la factura entre varios rubros:
-      // una de ferretería trae cemento, varilla y alambre, y eso es
-      // albañilería, estructura e instalaciones.
-      items: (Array.isArray(p.items) ? p.items : [])
-        .filter(x => x && (x.descripcion || Number(x.monto)))
-        .map(x => ({
-          descripcion: String(x.descripcion || "").trim().slice(0, 90),
-          cantidad: Number(x.cantidad) || 0,
-          unidad: String(x.unidad || "").trim().slice(0, 10),
-          monto: Math.round((Number(x.monto) || 0) * 100) / 100,
-        })),
-    };
+    return datosDelDocumento(JSON.parse(txt.match(/\{[\s\S]*\}/)?.[0] || txt), rubros);
   } catch {
     return { error: "NOVA devolvió algo que no se entiende. Cargalo a mano." };
   }

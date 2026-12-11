@@ -33,6 +33,10 @@ import { descargarArchivo, paraLeer, tipoDelPapel } from "../../lib/archivos";
 const esImagen = p => tipoDelPapel(p?.nombre, p?.ruta) === "imagen";
 const esPDF = p => tipoDelPapel(p?.nombre, p?.ruta) === "pdf";
 
+/** Qué es un papel de la orden, para su etiqueta. */
+export const queEsElPapel = p => (p?.tipo === "pago" ? "Comprobante de pago"
+  : p?.es_factura ? "Factura" : p?.tipo === "respaldo" ? "Documento de la compra" : "Cotización");
+
 export default function VisorAdjuntos({ solicitudId, proformas = [], lista = null, titulo = "" }) {
   const [papeles, setPapeles] = useState([]);
   const [i, setI] = useState(0);
@@ -59,11 +63,16 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
     if (!solicitudId) return;
     // Las proformas cuelgan de la solicitud; los anexos, de la carpeta que usa
     // InlineFiles. Dos lugares por historia, un solo visor por sentido común.
-    const deProformas = proformas.map(p => ({
-      clave: `p${p.id}`, ruta: p.storage_path, nombre: p.nombre || p.proveedor || "Cotización",
-      etiqueta: p.proveedor ? `Cotización · ${p.proveedor}` : "Cotización",
-      monto: p.monto,
-    }));
+    // Cada papel dice lo que es: una factura subida a la orden no es una
+    // cotización, y el comprobante de un pago tampoco (Hernán, 11/12/2026).
+    const deProformas = proformas.map(p => {
+      const que = queEsElPapel(p);
+      return {
+        clave: `p${p.id}`, ruta: p.storage_path, nombre: p.nombre || p.proveedor || que,
+        etiqueta: p.proveedor ? `${que} · ${p.proveedor}` : que,
+        monto: p.monto,
+      };
+    });
     const { data: sueltos } = await supabase.storage.from("task-files")
       .list(`task-compra-${solicitudId}/`, { sortBy: { column: "created_at", order: "asc" } });
     const deAnexos = (sueltos || [])

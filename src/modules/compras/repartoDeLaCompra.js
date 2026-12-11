@@ -57,6 +57,13 @@ export function marcarTodos(reparto = [], ids = []) {
 }
 
 /**
+ * Los renglones que leyó NOVA, listos para la ventana: cada uno con el rubro
+ * que propone NOVA (o ninguno), para que quien carga lo vea y lo cambie.
+ */
+export const renglonesLeidos = leido => (leido?.items || [])
+  .map((x, k) => ({ ...x, k, obra_rubro_id: x.rubro_id != null ? Number(x.rubro_id) : null }));
+
+/**
  * Los renglones que leyó NOVA, cada uno con su rubro, como reparto: llevados
  * al total del documento —el papel los trae sin IVA— y exactos al centavo.
  * Es la misma cuenta del control («Asignar N de M»).

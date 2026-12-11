@@ -427,6 +427,29 @@ async function cambiarElTotalDelDocumento(doc, total, destino, otros = {}) {
 }
 
 /**
+ * El documento a cuenta pasa a ser la factura, y la factura dice a qué rubro
+ * va cada renglón (Hernán, 11/12/2026): sus asignaciones son las del reparto.
+ *
+ * Primero se ponen las nuevas y después se sacan las de antes: si la base no
+ * deja poner las nuevas, el documento se queda con las que tenía y no sin
+ * ninguna.
+ */
+async function cambiarElDocumentoConSuReparto(doc, total, repartos, otros = {}) {
+  const { data: hecho, error } = await supabase.from("obra_facturas").update({ ...otros, total }).eq("id", doc.id).select("id");
+  if (error) return { error: error.message };
+  if (!hecho?.length) return { error: "la base no dejó tocar ese documento." };
+  const { data: antes } = await supabase.from("obra_asignaciones").select("id").eq("factura_id", doc.id);
+  const filas = await aSusRubros(doc.obra_id, repartos.map(x => ({
+    obra_rubro_id: x.obra_rubro_id ?? null, obra_actividad_id: x.obra_actividad_id ?? null, monto: Number(x.monto),
+  })));
+  const { error: e1 } = await supabase.from("obra_asignaciones").insert(filas.map(f => ({ factura_id: doc.id, ...f })));
+  if (e1) return { error: "la factura cambió de total, pero sus rubros no se pudieron poner: " + e1.message };
+  const viejas = (antes || []).map(x => x.id);
+  if (viejas.length) await supabase.from("obra_asignaciones").delete().in("id", viejas);
+  return { error: null, sinDestino: false };
+}
+
+/**
  * LLEGÓ LA FACTURA de una compra que ya se hizo: entra directo al control.
  *
  * Hernán, 8/12/2026: «cuando es factura puede ir directo a control, como en
@@ -447,6 +470,10 @@ export async function facturaAlControl(solicitud, datos, quien) {
   const total = Math.round((Number(datos.total) || 0) * 100) / 100;
   if (!(total > 0)) return { error: "¿Por cuánto es la factura?" };
   if (!solicitud.lead_id) return { error: "Un gasto de oficina no entra al control de una obra." };
+  // Los renglones a sus rubros, si se repartió. Sin reparto, todo al destino de la orden, como siempre.
+  const repartos = (datos.repartos || []).filter(x => Number(x.monto) > 0 && (x.obra_rubro_id || x.obra_actividad_id));
+  const pasado = avisoDeSobra(repartos, total, "la factura");
+  if (pasado) return { error: pasado };
 
   const ahora = await pedidoAhora(solicitud.id);
   const facturaId = ahora ? ahora.factura_id : solicitud.factura_id;
@@ -487,7 +514,9 @@ export async function facturaAlControl(solicitud, datos, quien) {
     fecha: datos.fecha || new Date().toISOString().slice(0, 10),
     ...(datos.archivo_url ? { archivo_url: datos.archivo_url, archivo_nombre: datos.archivo_nombre || null } : {}),
   };
-  const c = await cambiarElTotalDelDocumento(doc, total, destinoDe(solicitud), campos);
+  const c = repartos.length
+    ? await cambiarElDocumentoConSuReparto(doc, total, repartos, campos)
+    : await cambiarElTotalDelDocumento(doc, total, destinoDe(solicitud), campos);
   if (c.error) return { error: "No se pudo cargar la factura: " + c.error };
   const sinDestino = !!c.sinDestino;
 
