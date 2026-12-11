@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ListTodo, Wallet, HardHat, PiggyBank, Target, ShoppingCart, BookOpen, ClipboardList,
-  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen } from "lucide-react";
+  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown } from "lucide-react";
 import { rolInfo } from "../lib/roles";
 import { colors } from "../theme/colors";
 import Avatar from "./ui/Avatar";
@@ -46,9 +46,24 @@ const EN_LA_BARRA = {
   ehs:           ["libro"],
 };
 
+/** ¿A esta caja que se desliza le queda algo abajo, sin ver? */
+const quedaAbajo = caja => !!caja && caja.scrollHeight - caja.scrollTop - caja.clientHeight > 8;
+
 export default function Sidebar({ puede, usuario, empresa, vista, setVista, admin, verPipeline, pendientes = {} }) {
   // El cajón con todo lo demás, en el teléfono.
   const [verTodo, setVerTodo] = useState(false);
+  // Y si el cajón no entra entero (el teléfono acostado), abajo lo dice. Se
+  // mira al abrirlo, al deslizar y cuando la pantalla cambia de tamaño, que es
+  // lo que pasa al girar el teléfono.
+  const listaDelCajon = useRef(null);
+  const [hayMasAbajo, setHayMasAbajo] = useState(false);
+  useEffect(() => {
+    if (!verTodo) return undefined;
+    const mirar = () => setHayMasAbajo(quedaAbajo(listaDelCajon.current));
+    mirar();
+    window.addEventListener("resize", mirar);
+    return () => window.removeEventListener("resize", mirar);
+  }, [verTodo]);
   // En el teléfono la barra es de abajo y hay siete: ahí "Control de Obra" no
   // entra y empuja a los de al lado. El nombre corto es para esa barra, y solo
   // para esa: en la computadora se lee el completo.
@@ -174,51 +189,107 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
       )}
 
       {/* EL CAJÓN CON TODO, cuando se toca "Más".
-          Renglones altos y el nombre completo: acá no hay que ahorrar espacio,
-          hay que poder tocar sin errarle. Se cierra al elegir. */}
+          Botones altos y el nombre completo, para tocar sin errarle. Se cierra
+          al elegir.
+
+          DE A DOS POR FILA (Hernán, 11/12/2026: «En móvil no se ve completo el
+          menú de opciones de observaciones»; entre dos dibujadas eligió esta).
+          Era una lista de una columna con tope en el 80% del alto. Con las
+          trece secciones del Director medía 722, y de un teléfono se ven entre
+          450 y 675: lo último —Gestión técnica, con Documentos y
+          Observaciones— quedaba abajo, y nada decía que había que deslizar. En
+          un teléfono de 390 × 844 lo único cortado era, justo, Observaciones.
+          De a dos mide 500 y entra entero desde el teléfono más chico
+          (320 × 568). Los grupos, los nombres y el orden son los de siempre.
+
+          Y el tope ya no es el 80% del alto, sino la pantalla menos una franja
+          arriba: el alto que sobra se usa. Va en `%` del fondo y no en `vh`,
+          que en el Safari del iPhone cuenta también lo que tapa su barra. */}
       {verTodo && (
         <div onClick={() => setVerTodo(false)}
           style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.45)", zIndex: 120,
             display: "flex", alignItems: "flex-end" }}>
           <div onClick={e => e.stopPropagation()}
-            style={{ background: colors.surface, width: "100%", borderTopLeftRadius: 18,
-              borderTopRightRadius: 18, padding: "10px 12px 22px", maxHeight: "80vh", overflowY: "auto" }}>
-            <div style={{ display: "flex", alignItems: "center", padding: "4px 6px 10px" }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>Ir a…</span>
-              <button onClick={() => setVerTodo(false)}
-                style={{ marginLeft: "auto", background: colors.neutralSoft, border: "none",
-                  borderRadius: 8, width: 30, height: 30, color: colors.inkSoft, cursor: "pointer",
-                  display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <X size={15} />
-              </button>
-            </div>
-            {grupos.map(([titulo, hijos]) => (
-              <div key={titulo || "inicio"}>
-                {titulo && (
-                  <div style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted,
-                    letterSpacing: 0.5, padding: "9px 6px 4px" }}>{titulo}</div>
-                )}
-                {hijos.map(m => (
-                  <button key={m.v} onClick={() => { setVista(m.v); setVerTodo(false); }}
-                    style={{ width: "100%", display: "flex", alignItems: "center", gap: 11,
-                      padding: "13px 10px", border: "none", borderRadius: colors.radiusMd,
-                      background: vista === m.v ? colors.brandSoft : "transparent",
-                      color: vista === m.v ? colors.brand : colors.ink,
-                      fontWeight: vista === m.v ? 600 : 500, fontSize: 14,
-                      fontFamily: colors.font, cursor: "pointer", textAlign: "left" }}>
-                    <m.Icon size={18} />
-                    {m.label}
-                    {pendientes[m.v] > 0 && (
-                      <span style={{ marginLeft: "auto", background: colors.warning, color: "#fff",
-                        borderRadius: 10, minWidth: 20, height: 20, padding: "0 6px", fontSize: 11,
-                        fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-                        {pendientes[m.v]}
-                      </span>
-                    )}
-                  </button>
-                ))}
+            style={{ position: "relative", background: colors.surface, width: "100%", borderTopLeftRadius: 18,
+              borderTopRightRadius: 18, maxHeight: "calc(100% - 24px)", display: "flex",
+              flexDirection: "column", overflow: "hidden" }}>
+            <div ref={listaDelCajon} onScroll={e => setHayMasAbajo(quedaAbajo(e.currentTarget))}
+              style={{ padding: "10px 12px 22px", overflowY: "auto", minHeight: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", padding: "4px 6px 10px" }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>Ir a…</span>
+                <button onClick={() => setVerTodo(false)} aria-label="Cerrar"
+                  style={{ marginLeft: "auto", background: colors.neutralSoft, border: "none",
+                    borderRadius: 8, width: 30, height: 30, color: colors.inkSoft, cursor: "pointer",
+                    display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <X size={15} />
+                </button>
               </div>
-            ))}
+              {grupos.map(([titulo, hijos]) => (
+                <div key={titulo || "inicio"}>
+                  {titulo && (
+                    <div style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted,
+                      letterSpacing: 0.5, padding: "9px 6px 4px" }}>{titulo}</div>
+                  )}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 6 }}>
+                    {hijos.map(m => {
+                      const esperan = pendientes[m.v] > 0 ? pendientes[m.v] : 0;
+                      return (
+                        <button key={m.v} onClick={() => { setVista(m.v); setVerTodo(false); }}
+                          // El número va sobre el dibujito: sin esto se leería «2 Observaciones».
+                          aria-label={esperan ? `${m.label}, ${esperan} ${esperan === 1 ? "pendiente" : "pendientes"}` : undefined}
+                          style={{ width: "100%", minWidth: 0, display: "flex", alignItems: "center", gap: 8,
+                            // EL ALTO DE SIEMPRE (44), pero como mínimo y con poco relleno. Media fila
+                            // son 165 en un teléfono angosto, y «Órdenes de compra» pide 170: baja a un
+                            // segundo renglón DENTRO del mismo alto (dos renglones de 17 y 10 de
+                            // relleno son 44). La fila no crece ni empuja a las de abajo.
+                            padding: "5px 6px", minHeight: 44, lineHeight: "17px",
+                            border: "none", borderRadius: colors.radiusMd,
+                            background: vista === m.v ? colors.brandSoft : "transparent",
+                            color: vista === m.v ? colors.brand : colors.ink,
+                            fontWeight: vista === m.v ? 600 : 500,
+                            // En el teléfono más angosto (320) media fila son 145, y «Observaciones»
+                            // en negrita, que es una sola palabra y no tiene por dónde bajar, no
+                            // entra con la letra en 14. Ahí es de 13; de 360 para arriba, de 14.
+                            fontSize: "clamp(13px, 3.9vw, 14px)",
+                            fontFamily: colors.font, cursor: "pointer", textAlign: "left" }}>
+                          {/* CUÁNTO ESPERA, SOBRE EL DIBUJITO, como en el botón "Más" de la barra.
+                              En la lista de antes iba al final del renglón, que sobraba ancho. De a
+                              dos no sobra: «Observaciones» con su número al lado pide 172, y media
+                              fila tiene 165. Arriba del dibujito no le quita lugar al nombre. */}
+                          <span style={{ position: "relative", display: "inline-flex", flexShrink: 0 }}>
+                            <m.Icon size={18} />
+                            {esperan > 0 && (
+                              <span style={{ position: "absolute", top: -8, right: -4, background: colors.warning,
+                                color: "#fff", borderRadius: 9, minWidth: 16, height: 16, padding: "0 4px",
+                                boxSizing: "border-box", fontSize: 9.5, lineHeight: 1, fontWeight: 700,
+                                display: "inline-flex", alignItems: "center", justifyContent: "center",
+                                boxShadow: `0 0 0 1.5px ${vista === m.v ? colors.brandSoft : colors.surface}` }}>
+                                {esperan > 99 ? "99+" : esperan}
+                              </span>
+                            )}
+                          </span>
+                          <span style={{ minWidth: 0 }}>{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {/* SI NO ENTRA ENTERO, LO DICE. Con el teléfono acostado quedan 351 de
+                alto para 500: ahí sí hay que deslizar, y que se sepa. Es un cartel
+                y no un botón: no se toca, lo que se desliza es la lista. */}
+            {hayMasAbajo && (
+              <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 54, pointerEvents: "none",
+                background: `linear-gradient(to bottom, rgba(255,255,255,0), ${colors.surface} 62%)`,
+                display: "flex", alignItems: "flex-end", justifyContent: "center", paddingBottom: 8 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4, background: colors.ink,
+                  color: "#fff", borderRadius: 999, padding: "4px 11px 4px 9px", fontSize: 11.5, fontWeight: 600,
+                  fontFamily: colors.font, boxShadow: "0 2px 6px rgba(0,0,0,.25)" }}>
+                  <ChevronDown size={14} /> Hay más abajo
+                </span>
+              </div>
+            )}
           </div>
         </div>
       )}

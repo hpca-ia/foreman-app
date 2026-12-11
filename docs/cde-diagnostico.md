@@ -77,6 +77,8 @@ En ADMIN no cambia nada: las 500+ no existen en `main` hasta tu «publicá». Cu
 
 **De la 511 a la 515, en producción (11/12/2026).** El chat de ADMIN avisó que las corrió en producción, a pedido de Hernán, desde los archivos de `cde` (aa919e7), antes de que el código se publique: las tablas están y están vacías. Desde esta carpeta no se puede comprobar, porque no tiene la conexión a producción. Esas cinco ya no se cambian: lo que siga va en la 516.
 
+**Las migraciones de ADMIN no se corren desde esta carpeta.** Al traer `main` llegan sus archivos —la 216 el 10/12, la 217 el 11/12—, pero `cde-en-pruebas` corre solo las del 500 en adelante: en foreman-cde no están hasta el próximo refresco, que copia la base de verdad y lo decide Hernán. El código de ADMIN lo aguanta: sin la 217, en PRUEBAS CDE los renglones de una cotización se ven igual, y lo que no deja es guardar a qué rubro va cada uno. Eso se prueba en PRUEBAS ADMIN.
+
 Dos avisos:
 - **Hay un solo PRUEBAS.** Mientras el otro chat prueba el cronograma ahí, yo no puedo mostrar lo mío, y cada publicación lo reinicia. Te aviso antes de usarlo.
 - **El refresco no toca los archivos**, solo las tablas. Mis migraciones se escriben para poder correrse muchas veces sin romper nada.
@@ -416,11 +418,34 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 
 **Lo que se encontró y no se tocó.**
 
-- **El cajón «Más».** Es el menú de toda la app (`src/components/Sidebar.jsx`), para todos los cargos: se le mostró a Hernán y se le preguntó.
+- **El cajón «Más».** Es el menú de toda la app (`src/components/Sidebar.jsx`), para todos los cargos: se le mostró a Hernán y se le preguntó. Contestó que sí: está en la sección que sigue.
 - **La barra de arriba del plano ocupa cinco o seis renglones en el teléfono** (de 190 a 224 de alto). Se ve completa, pero le saca lugar al plano.
 - En un teléfono de 320, el botón «Fotos de cómo va la obra» parte su nombre en dos renglones. Se ve entero.
 
 **Cómo se probó.** Las reglas, en `pruebas/observacionesEnPlanos.test.mjs`. La pantalla entera, recorrida de nuevo en los mismos tamaños: las cuatro pestañas (y las tres) entran enteras en 320, 360, 375, 390 y 430; acostado, en el iPad y en la computadora la fila es la de antes. Con **toques de verdad** en tamaño de teléfono (320 × 568, 375 × 667, 390 × 844 y 667 × 375): la observación nueva ocupa lo que necesita, lo que no entra se desliza con el dedo, se escribe, «Guardar» queda a la vista y la observación se guarda. Las pruebas con toques en tamaño iPad siguen pasando (14 y 11). **Sin probar: en un teléfono de verdad ni en Safari.** Cuál era el menú que él decía no se sabe: lo confirma él.
+
+### En el teléfono: el cajón «Más» del menú (11/12/2026, sin migración)
+
+**Lo que dijo Hernán.** Al mostrarle el cajón cortado y preguntarle si también lo cambiaba: «Sí, mostrame cómo». Se le dibujaron dos salidas, con el menú de verdad y datos inventados, y eligió: «Sí, la A».
+
+**Lo que mostró la pantalla.** Con el menú del Director (13 secciones) el cajón medía 722 y tenía de tope el 80% del alto. Enteras se veían 8 secciones en un teléfono de 320 × 568, 9 en uno de 375 × 667 y 12 en uno de 390 × 844, donde lo único cortado era, justo, Observaciones. Recién entraba entero desde 412 × 915.
+
+**Las dos que se le dibujaron.**
+
+- **A · De a dos por fila** (la elegida). Las 13 a la vista en todos los tamaños medidos.
+- **B · La lista de siempre, más alta y con los renglones de 40.** Entraba entera recién desde 740 de alto; en 375 × 667 seguía faltando Observaciones, con un cartel que lo avisaba.
+
+**Lo que cambió** (`src/components/Sidebar.jsx`, solo el cajón).
+
+- **Cada grupo va en dos columnas.** Los grupos, los nombres y el orden son los mismos. Con las 13 secciones mide 500 y entra entero desde el teléfono más chico (320 × 568).
+- **El tope es la pantalla menos una franja de 24 arriba**, que queda para tocar afuera y cerrarlo. Va en `%` del fondo y no en `vh`, que en el Safari del iPhone cuenta también lo que tapa su barra.
+- **Cada botón tiene el alto de siempre (44), pero como mínimo.** Un nombre que no entra en media fila —«Órdenes de compra» en un teléfono de 360 o menos— baja a un segundo renglón dentro del mismo alto: la fila no crece. En 320 de ancho la letra es de 13, para que entre «Observaciones» en negrita.
+- **El número de lo que espera va sobre el dibujito**, como en el botón «Más» de la barra. Al lado del nombre no entra: «Observaciones» con su número pide más que media fila. A quien le leen la pantalla se le dice «Observaciones, 2 pendientes».
+- **Si no entra entero, lo dice.** Con el teléfono acostado quedan 351 de alto para 500: abajo aparece «Hay más abajo», hasta que se desliza al final.
+
+**A quién le cambia.** Es el menú de toda la app: a todos los que entran desde un teléfono o desde un iPad parado (hasta 768 de ancho, que es donde la barra va abajo), con cualquier cargo. **No queda detrás del permiso del CDE: hay que decírselo en el «publicá».** En la computadora y en el iPad acostado no cambia nada. `Sidebar.jsx` también lo cambia ADMIN.
+
+**Cómo se probó.** La cuenta, en `pruebas/cajonMasDelTelefono.test.mjs`: con las secciones que haya, el cajón tiene que entrar en 320 × 568; si un día no entra, la prueba se cae y dice qué hay que decidir. El menú de verdad, en un Chrome sin ventana: las 13 enteras en 320 × 568, 360 × 640, 360 × 740, 375 × 553, 375 × 667, 390 × 664, 390 × 844, 412 × 915, 430 × 932 y 768 × 1024. Con el menú que trae cada cargo de entrada: gerente 11, admin 12, arquitecto 10, arquitecto jr. 6 y residente 10, todas enteras; conductor y EHS no tienen «Más», porque lo suyo entra en la barra. Y con **toques de verdad**, 28 comprobaciones: abrir, elegir, cerrar con la X y tocando afuera, girar el teléfono con el cajón abierto, deslizar con el teléfono acostado, y que en la computadora el menú sea la columna de siempre. **Sin probar: en un teléfono de verdad ni en Safari.**
 
 ### La pantalla del proyecto: «Todo el proyecto» (10/12/2026, propuesta; espera el visto de Hernán)
 
@@ -450,5 +475,6 @@ Se le mostró dibujada, con datos de ejemplo; **no está programada**. Una pesta
 - **Del 10/12, los dedos.** Que el plano siga con impulso al soltarlo, y cuánto. En Mark-up el dedo dibuja de entrada y el plano se mueve con dos (ya era así); el segundo dedo descarta el trazo empezado. El renglón «Con dos dedos se mueve y se acerca el plano.». Fuera de Mark-up, el lápiz mueve el plano como un dedo.
 - **Del 10/12, el mouse.** La rueda siempre acerca, también con dos dedos en el panel táctil (como en los mapas), y no desplaza la hoja. Desde un pin no se arrastra. Dibujando, el plano se mueve con el botón del medio. La mano de puntero aparece solo cuando la hoja no entra entera.
 - **Del 11/12 (515).** «Tipo de letra» leído como tamaño. Que se elija a mano entre cuatro tamaños —y cuáles—, en vez de calcularlo solo según el papel o según cuánto se acercó el plano; que sea de cada texto y que el aparato recuerde el último. Cuánto perdona el dedo (26 y 22 píxeles). El marco punteado y las esquinas del trazo a mano, y que se estire libre, sin guardar la proporción. Que con «El dedo mueve» el dedo elija con un toque y agarre lo elegido. Cómo se ve el pin recién puesto. Que «Empezar una recorrida» cambie de solapa, en una pantalla que también usa ADMIN.
+- **Del 11/12, el cajón «Más».** Hernán vio el dibujo y eligió: de a dos por fila, el número sobre el dibujito y «Órdenes de compra» en dos renglones en un teléfono angosto. Sin confirmar: la franja de 24 arriba; el cartel «Hay más abajo» y su aspecto; la letra de 13 en el teléfono de 320; lo que se le dice a quien le leen la pantalla («…, 2 pendientes»); y que la prueba se caiga el día que el cajón deje de entrar en 320 × 568.
 - **Del 11/12, el teléfono.** Las pestañas de a dos por fila, en vez de deslizarse o de acortarles el nombre, y su aspecto (un bloque gris con la elegida en blanco). Que el cambio sea hasta 480 de ancho. Que lo abierto sobre el plano tape la barra de arriba, y que «pantalla chica» sea menos de 760 de ancho o de 600 de alto.
 - **Del 10/12 (514).** «Observaciones» conserva su permiso propio: solo cambió de grupo en el menú y en la lista de permisos. La observación general cuelga de la revisión abierta de ese plano (se anota desde un plano, no suelta). El borrador saca enteras las formas que toca, salvo el lápiz; adentro de una nube no hay nada que borrar. El tamaño de la letra del mark-up era fijo (desde la 515 se elige). Cancelar un dibujo con cambios pregunta antes. El PDF trae lo que se está mirando, sin elegir hojas. Mandar es compartir desde el aparato: sin envío desde el servidor y sin registro de destinatarios. Los enlaces de WhatsApp y de correo llevan solo la lista en texto, sin destinatario.

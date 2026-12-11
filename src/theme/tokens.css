@@ -130,8 +130,8 @@ input, select, textarea { outline: none; font-family: var(--font); }
      una pantalla de 375 píxeles cada uno mide 37, y el mínimo para acertarle
      con el dedo son 44. Errarle no era mala suerte, era lo que tenía que
      pasar. Con cinco cada uno mide 75.
-     Los demás no se van: viven en el cajón que abre "Más", con renglones
-     altos y el nombre completo. */
+     Los demás no se van: viven en el cajón que abre "Más", de a dos por
+     fila, con botones altos y el nombre completo. */
   .app-sidebar .nav-escondido { display: none; }
   .app-nav-item {
     flex-direction: column; gap: 3px; padding: 7px 2px; flex: 1;
