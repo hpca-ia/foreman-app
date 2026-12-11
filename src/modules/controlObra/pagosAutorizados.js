@@ -46,7 +46,7 @@ export function autorizadosDeLaFactura({ filas = [], pagos = [] } = {}) {
       pidio: f.pedido_nombre || null, quien: f.resuelto_nombre || null,
       cuando: f.resuelto_at || f.created_at || null, motivo: f.resuelto_nota || "",
       tarea_id: f.tarea_id ?? null, creado: f.created_at || null, desde: f.estado === APROBADO ? cuando(f.resuelto_at || f.created_at) : null,
-      pagado: 0, falta: 0,
+      pagado: 0, falta: 0, pagadoEl: null,
     }))
     .sort((a, b) => String(a.creado || "").localeCompare(String(b.creado || "")) || n(a.id) - n(b.id));
 
@@ -56,7 +56,7 @@ export function autorizadosDeLaFactura({ filas = [], pagos = [] } = {}) {
     .sort((a, b) => (a.desde ?? 0) - (b.desde ?? 0) || n(a.id) - n(b.id));
   conVisto.forEach(a => { a.falta = a.monto; });
   const enOrden = (pagos || []).filter(p => p && n(p.monto) > 0)
-    .map(p => ({ monto: c2(p.monto), t: cuando(p.created_at) }))
+    .map(p => ({ monto: c2(p.monto), t: cuando(p.created_at), fecha: p.fecha || p.created_at || null }))
     .filter(p => p.t != null)
     .sort((a, b) => a.t - b.t);
   for (const p of enOrden) {
@@ -67,6 +67,8 @@ export function autorizadosDeLaFactura({ filas = [], pagos = [] } = {}) {
       const va = c2(Math.min(a.falta, queda));
       a.pagado = c2(a.pagado + va);
       a.falta = c2(a.falta - va);
+      // El día del pago que le tocó: el que dice el comprobante, si se escribió.
+      if (va > 0.005) a.pagadoEl = p.fecha;
       queda = c2(queda - va);
     }
   }
@@ -183,22 +185,32 @@ export function porFactura(filas = []) {
 // LOS DE FACTURAS SIN ORDEN DE COMPRA (Hernán, 10/12/2026: eligió «fila en
 // Órdenes de compra»). Una factura cargada directo al control no tiene orden
 // donde mostrar su pago; va en la lista de órdenes como una fila propia, en
-// «Por aprobar» mientras espera el visto y en «Aprobadas» mientras falta
-// pagarlo. No se crea ninguna orden.
+// «Por aprobar» mientras espera el visto y en «Aprobadas» después. No se crea
+// ninguna orden.
+//
+// YA PAGADO, SE QUEDA (Hernán, 11/12/2026: «el rato de ejecutarla ya
+// desapareció… si queremos volver a hacer otro anticipo, ¿por dónde se va?»).
+// Como una orden pagada, sigue en «Aprobadas» con lo pagado y lo que le queda
+// a la factura, y al abrirla está «Autorizar otro pago».
 
 const sinTildes = s => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /**
  * @param factura  { id, obra_id, tr, razon_social, numero_factura, detalle, total, anulada_at }
  * @param obra     { id, nombre, lead_id } o null
- * @returns null si no queda nada por hacer; si no
- *   { clave, facturaId, leadId, proveedor, factura, obra, res, esperaVisto, porPagar, monto, tareas }
+ * @returns null si no hay nada autorizado ni pedido; si no
+ *   { clave, facturaId, leadId, proveedor, factura, obra, res, esperaVisto, porPagar, pagado, pagadoEl, saldo, monto, tareas }
  */
 export function pagoSinOrden({ factura, obra = null, filas = [], pagos = [] } = {}) {
   if (!factura || factura.anulada_at) return null;
   const res = autorizadosDeLaFactura({ filas, pagos });
   const espera = c2(res.esperan.reduce((t, a) => t + a.monto, 0));
-  if (!res.esperan.length && !(res.porPagar > 0.005)) return null;
+  const conVisto = res.lista.filter(a => a.estado === APROBADO);
+  // Lo pagado de lo autorizado, y el día del último de esos pagos.
+  const pagado = c2(conVisto.reduce((t, a) => t + a.pagado, 0));
+  const pagadoEl = conVisto.map(a => a.pagadoEl).filter(Boolean).sort().at(-1) || null;
+  if (!res.esperan.length && !(res.porPagar > 0.005) && !(pagado > 0.005)) return null;
+  const saldo = c2(Math.max(0, n(factura.total) - (pagos || []).reduce((t, p) => t + n(p?.monto), 0)));
   return {
     clave: `pago-${factura.id}`, facturaId: Number(factura.id),
     leadId: Number(obra?.lead_id) > 0 ? Number(obra.lead_id) : null,
@@ -206,19 +218,45 @@ export function pagoSinOrden({ factura, obra = null, filas = [], pagos = [] } = 
     factura, obra, res,
     esperaVisto: paraLaListaDeOrdenes(res).esperaVisto,
     porPagar: res.porPagar > 0.005 ? res.porPagar : 0,
-    // Lo que se muestra: lo que falta pagar, o lo que espera el visto.
-    monto: res.porPagar > 0.005 ? res.porPagar : espera,
+    pagado, pagadoEl, saldo,
+    // Lo que se muestra: lo que falta pagar, lo que espera el visto o lo que ya se pagó.
+    monto: res.porPagar > 0.005 ? res.porPagar : espera > 0.005 ? espera : pagado,
     tareas: filas.map(f => f.tarea_id).filter(x => x != null).map(Number),
   };
 }
 
-/** En qué ficha de la lista va: lo que espera el visto en «Por aprobar», lo autorizado sin pagar en «Aprobadas». */
+/** En qué ficha de la lista va: lo que espera el visto en «Por aprobar»; lo autorizado, pagado o no, en «Aprobadas». */
 export function enLaFicha(p, ficha) {
   if (!p) return false;
   if (ficha === "todas") return true;
   if (ficha === "por_aprobar") return !!p.esperaVisto;
-  if (ficha === "aprobadas") return !p.esperaVisto && p.porPagar > 0.005;
+  if (ficha === "aprobadas") return !p.esperaVisto && (p.porPagar > 0.005 || p.pagado > 0.005);
   return false;
+}
+
+/** ¿Le falta algo a alguien? Pagado entero, ya no: queda a la vista, sin pedir nada. */
+export const faltaHacerAlgo = p => !!p && (!!p.esperaVisto || p.porPagar > 0.005);
+
+const elDia = v => {
+  const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}` : "";
+};
+
+/**
+ * Lo que la fila dice de un pago autorizado (sin el visto, que la pantalla dice aparte).
+ *   «Por pagar los $400,00 autorizados» · «sin orden de compra · le toca a compras»
+ *   «Pagado $3.000,00 el 11/12» · «a la factura le quedan $1.500,00»
+ */
+export function comoVaElPago(p) {
+  if (!p) return { titulo: "", detalle: "" };
+  if (p.porPagar > 0.005) {
+    return { titulo: `Por pagar los ${plata(p.porPagar)} autorizados`, detalle: "sin orden de compra · le toca a compras" };
+  }
+  const dia = elDia(p.pagadoEl);
+  return {
+    titulo: `Pagado ${plata(p.pagado)}${dia ? ` el ${dia}` : ""}`,
+    detalle: p.saldo > 0.005 ? `a la factura le quedan ${plata(p.saldo)}` : "la factura está pagada entera",
+  };
 }
 
 /**

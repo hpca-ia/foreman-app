@@ -249,7 +249,7 @@ export async function pagosAutorizadosParaCompras() {
     enTandas(ids, t => supabase.from("obra_facturas")
       .select("id,obra_id,tr,razon_social,numero_factura,detalle,total,clase,anulada_at").in("id", t)),
     enTandas(ids, t => supabase.from("obra_facturas").select("id,facturada_con_id").in("facturada_con_id", t)),
-    enTandas(ids, t => supabase.from("obra_pagos").select("id,factura_id,monto,created_at").in("factura_id", t)),
+    enTandas(ids, t => supabase.from("obra_pagos").select("id,factura_id,monto,fecha,created_at").in("factura_id", t)),
   ]);
   // La factura de cada orden: la que tiene enganchada, o la que reemplazó a su anticipo o proforma.
   const facturaDe = new Map(ids.map(id => [id, id]));

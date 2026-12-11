@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { POR_APROBAR, APROBADO, NO_APROBADO, autorizadosDeLaFactura, autorizacionNueva, enQueAnda, tituloDeLaTarea,
   notaAlPedir, notaAlResolver, tareasCumplidas, porFactura, nombreDeLaFactura, paraLaListaDeOrdenes,
-  pagoSinOrden, enLaFicha, esElPagoBuscado, esAvisoDePago } from "../src/modules/controlObra/pagosAutorizados.js";
+  pagoSinOrden, enLaFicha, esElPagoBuscado, esAvisoDePago, faltaHacerAlgo, comoVaElPago } from "../src/modules/controlObra/pagosAutorizados.js";
 import { enQueEsta } from "../src/modules/compras/enQueEsta.js";
 
 const codigoDe = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
@@ -185,8 +185,32 @@ test("factura sin orden: su pago es una fila de la lista de órdenes, en «Por a
   assert.equal(enLaFicha(q, "por_aprobar"), true);
   assert.equal(enLaFicha(q, "aprobadas"), false);
 
-  // Pagado entero, anulada o sin factura: no hay fila.
-  assert.equal(pagoSinOrden({ factura, obra, filas: [autorizado], pagos: [{ monto: 400, created_at: "2026-12-10T12:00:00Z" }] }), null);
+  // PAGADO ENTERO, SE QUEDA (Hernán, 11/12/2026: «el rato de ejecutarla ya
+  // desapareció»): en «Aprobadas», con lo pagado y lo que le queda a la
+  // factura, y sin pedirle nada a nadie.
+  const pagada = pagoSinOrden({ factura, obra, filas: [autorizado],
+    pagos: [{ monto: 400, fecha: "2026-12-11", created_at: "2026-12-11T16:05:00Z" }] });
+  assert.ok(pagada, "no desaparece");
+  assert.equal(pagada.porPagar, 0);
+  assert.equal(pagada.pagado, 400);
+  assert.equal(pagada.pagadoEl, "2026-12-11");
+  assert.equal(pagada.saldo, 600);
+  assert.equal(pagada.monto, 400);
+  assert.equal(enLaFicha(pagada, "aprobadas"), true);
+  assert.equal(enLaFicha(pagada, "por_aprobar"), false);
+  assert.equal(faltaHacerAlgo(pagada), false);
+  assert.equal(faltaHacerAlgo(p), true);
+  assert.deepEqual(Object.fromEntries(Object.entries(comoVaElPago(pagada)).map(([k, v]) => [k, liso(v)])),
+    { titulo: "Pagado $400,00 el 11/12", detalle: "a la factura le quedan $600,00" });
+  assert.equal(liso(comoVaElPago(p).titulo), "Por pagar los $400,00 autorizados");
+  // La factura pagada entera lo dice.
+  const entera = pagoSinOrden({ factura, obra, filas: [autorizado],
+    pagos: [{ monto: 600, created_at: "2026-11-01T10:00:00Z" }, { monto: 400, fecha: "2026-12-11", created_at: "2026-12-11T16:05:00Z" }] });
+  assert.equal(entera.saldo, 0);
+  assert.equal(comoVaElPago(entera).detalle, "la factura está pagada entera");
+  // Lo que no se aprobó, y nada más: no hay fila.
+  assert.equal(pagoSinOrden({ factura, obra, filas: [{ ...espera, estado: "no_aprobado" }], pagos: [] }), null);
+  // Anulada o sin factura: no hay fila.
   assert.equal(pagoSinOrden({ factura: { ...factura, anulada_at: "2026-12-10" }, obra, filas: [autorizado], pagos: [] }), null);
   assert.equal(pagoSinOrden({ factura: null, filas: [autorizado] }), null);
 
