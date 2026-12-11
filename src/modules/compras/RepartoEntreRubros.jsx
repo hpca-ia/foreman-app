@@ -62,7 +62,11 @@ export default function RepartoEntreRubros({ total, rubros = [], actividades = [
         </span>
       </div>
       {desdeRenglones && reparto.length > 0 && (
-        <div style={{ fontSize: 10.5, color: colors.muted }}>Se llenó con los renglones que leyó NOVA, con su parte del IVA. Podés corregirlo.</div>
+        <div style={{ fontSize: 10.5, color: colors.muted }}>
+          {desdeRenglones === "cotizacion"
+            ? "Se llenó con el reparto de la cotización, llevado al total con su IVA. Podés corregirlo."
+            : "Se llenó con los renglones que leyó NOVA, con su parte del IVA. Podés corregirlo."}
+        </div>
       )}
 
       {reparto.map((x, i) => {

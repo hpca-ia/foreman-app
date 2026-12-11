@@ -1,5 +1,7 @@
 import { supabase } from "../../lib/supabase";
 import { renglonesParaGuardar, pieParaGuardar, tipoDelPapel } from "./porRenglones.js";
+import { columnasDelDestino, pedidoDePropuesta, propuestasDe, destinoDe, conservarDestinos } from "./destinoDelRenglon.js";
+import { LECTURA, textoDeNova } from "../../lib/modelos";
 
 // LOS RENGLONES DE CADA COTIZACIÓN, EN LA BASE (migración 208).
 //
@@ -20,14 +22,68 @@ export const SIN_208 = "Falta correr la migración 208 en Supabase para leer los
 /** Los estados en los que todavía se puede volver a leer el papel: después hay una decisión escrita sobre esos renglones. */
 export const SE_PUEDE_LEER = ["borrador", "requiere_info", "pendiente_aprobacion"];
 
-/** @returns { items, sinTabla } — los renglones de todas las cotizaciones del pedido, en el orden del papel. */
+const COLUMNAS = "id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,unitario,monto,aprobado,decidido_nombre,decidido_at";
+// A dónde va cada renglón en el control (migración 217).
+const DESTINO = "obra_rubro_id,obra_actividad_id,capitulo";
+export const SIN_217 = "Falta correr la migración 217 para guardar a qué rubro va cada renglón.";
+
+/**
+ * @returns { items, sinTabla, sinDestinos } — los renglones de todas las cotizaciones del pedido, en el orden del papel.
+ *   Sin la 217 los renglones se ven igual, sin a dónde va cada uno (`sinDestinos`).
+ */
 export async function renglonesDe(solicitudId) {
-  if (!solicitudId) return { items: [], sinTabla: false };
-  const { data, error } = await supabase.from("compras_items")
-    .select("id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,unitario,monto,aprobado,decidido_nombre,decidido_at")
+  if (!solicitudId) return { items: [], sinTabla: false, sinDestinos: false };
+  const pedir = columnas => supabase.from("compras_items").select(columnas)
     .eq("solicitud_id", solicitudId).order("adjunto_id").order("orden");
-  if (error) return { items: [], sinTabla: falta(error), error: falta(error) ? null : error.message };
-  return { items: data || [], sinTabla: false };
+  const { data, error } = await pedir(`${COLUMNAS},${DESTINO}`);
+  if (!error) return { items: (data || []).map(x => ({ ...x, destino: destinoDe(x) })), sinTabla: false, sinDestinos: false };
+  // Sin la 217: los renglones, sin destino.
+  const { data: d2, error: e2 } = await pedir(COLUMNAS);
+  if (e2) return { items: [], sinTabla: falta(e2), sinDestinos: true, error: falta(e2) ? null : e2.message };
+  return { items: d2 || [], sinTabla: false, sinDestinos: true };
+}
+
+/**
+ * Guardar a dónde va un renglón de la cotización (Hernán, 11/12/2026). Se
+ * guarda solo, al elegirlo: el reparto de la orden sale de acá.
+ *
+ * @param destino  «rubro:12», «act:7», «cap:NOMBRE» o null para quitarlo
+ * @returns null o el error
+ */
+export async function guardarDestino(itemId, destino) {
+  const { data, error } = await supabase.from("compras_items").update(columnasDelDestino(destino)).eq("id", itemId).select("id");
+  if (error) return falta(error) ? SIN_217 : error.message;
+  if (!data?.length) return "Ese renglón ya no está: la cotización se volvió a leer. Cerrá la ventana y volvé a abrir la orden.";
+  return null;
+}
+
+/**
+ * QUE NOVA PROPONGA EL RUBRO DE CADA RENGLÓN. Solo texto: lo que dice cada
+ * renglón y la lista de rubros de la obra. Lo que quien carga ya eligió no se
+ * pisa: NOVA propone para los que están sin destino.
+ *
+ * @returns { propuestos } cuántos quedaron con rubro, o { error }
+ */
+export async function proponerRubros(items = [], rubros = []) {
+  const sinDestino = (items || []).filter(x => !destinoDe(x));
+  if (!sinDestino.length || !(rubros || []).length) return { propuestos: 0 };
+  try {
+    const res = await fetch("/api/nova", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: LECTURA, max_tokens: 2000, ...pedidoDePropuesta(sinDestino, rubros) }),
+    });
+    const data = await res.json();
+    if (!res.ok || data?.error) return { error: data?.error?.message || "NOVA no pudo proponer los rubros." };
+    const txt = (textoDeNova(data) || "{}").replace(/```json|```/g, "").trim();
+    const propuestas = propuestasDe(JSON.parse(txt.match(/\{[\s\S]*\}/)?.[0] || txt), sinDestino, rubros);
+    for (const { id, destino } of propuestas) {
+      const err = await guardarDestino(id, destino);
+      if (err) return { error: err };
+    }
+    return { propuestos: propuestas.length };
+  } catch (ex) {
+    return { error: ex?.message || "NOVA no pudo proponer los rubros." };
+  }
 }
 
 /** El papel de una cotización ya subida, traído del depósito para leerlo. */
@@ -79,7 +135,10 @@ export async function leerYGuardar(adjunto, { archivo = null, forzar = false, on
     const { data: pedido } = await supabase.from("compras_solicitudes").select("estado").eq("id", adjunto.solicitud_id).maybeSingle();
     if (pedido?.estado && !SE_PUEDE_LEER.includes(pedido.estado)) return { yaSeDecidio: true };
 
-    const filas = renglonesParaGuardar(leida.items)
+    // LO QUE YA SE REPARTIÓ NO SE PIERDE AL LEER DE NUEVO (migración 217): el
+    // renglón que dice lo mismo que antes conserva el rubro que se le eligió.
+    const { data: antes } = await supabase.from("compras_items").select(`descripcion,${DESTINO}`).eq("adjunto_id", adjunto.id);
+    const filas = conservarDestinos(renglonesParaGuardar(leida.items), antes || [])
       .map(f => ({ ...f, solicitud_id: adjunto.solicitud_id, adjunto_id: adjunto.id }));
     const { error: e1 } = await supabase.from("compras_items").delete().eq("adjunto_id", adjunto.id);
     if (e1) return { error: falta(e1) ? SIN_208 : e1.message, sinTabla: falta(e1) };

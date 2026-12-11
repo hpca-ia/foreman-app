@@ -34,7 +34,9 @@ import { registrarPago as registrarPagoDeFactura, CLASES_DOC, FORMAS_PAGO } from
 import PanelBodega from "./PanelBodega";
 import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
 import RepartoEntreRubros from "./RepartoEntreRubros";
-import { desdeLosRenglones, repartosParaElControl, renglonesLeidos } from "./repartoDeLaCompra.js";
+import { desdeLosRenglones, repartosParaElControl, renglonesLeidos, renglonesDeLaCotizacion, cotizacionRepartida } from "./repartoDeLaCompra.js";
+import { destinoDe, opcionesDeDestino, columnasDelDestino, plata as plataDelDestino } from "./destinoDelRenglon.js";
+import BuscadorDeDestino from "../../components/BuscadorDeDestino";
 import VisorAdjuntos from "./VisorAdjuntos";
 import { CLASES_PEDIDO, vaABodega } from "./bodega";
 import CampoProveedor from "../../components/CampoProveedor";
@@ -51,7 +53,8 @@ import BotonExpediente from "../../components/BotonExpediente";
 import { trazasDeCompras } from "../../lib/origenes";
 import RenglonesDeCotizacion from "./RenglonesDeCotizacion";
 import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego, montoAlAprobarEntera } from "./porRenglones.js";
-import { renglonesDe, leerYGuardar, guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER } from "./renglones";
+import { renglonesDe, leerYGuardar, guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER,
+  guardarDestino, proponerRubros } from "./renglones";
 
 const sinLaClave = (mapa, clave) => { const copia = { ...mapa }; delete copia[clave]; return copia; };
 // Lo que NOVA sabe leer sola: un PDF, una foto o un Excel. Otro archivo se sube igual y no se intenta leer.
@@ -673,6 +676,63 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     return partes.join(" — ");
   })();
 
+  // ── A QUÉ RUBRO VA CADA RENGLÓN (Hernán, 11/12/2026: «el camino de la
+  // asignación puede iniciar desde la proforma, no en la factura
+  // necesariamente»). Se elige sobre la cotización, con el buscador, y queda
+  // guardado en sus renglones (migración 217). De ahí sale el reparto del
+  // anticipo y de la factura que llega después, aunque llegue en un renglón.
+  const opcionesDeRubros = useMemo(() => opcionesDeDestino({ rubros,
+    detalleDe: r => (r.total_base != null ? `presupuesto ${plataDelDestino(r.total_base)}` : "") }), [rubros]);
+  // El papel cuyo reparto manda: la cotización elegida, o la única.
+  const papelDelReparto = enJuego || null;
+  const renglonesDelPedido = useMemo(() => (papelDelReparto ? renglonesDeLaCotizacion(renglones.items, papelDelReparto.id) : []),
+    [renglones.items, papelDelReparto]);
+  const puedeAsignar = !!viva?.lead_id && rubros.length > 0 && estado !== "anulada" && renglones.sinDestinos === false
+    && (puedeEditar || apruebo || gestionaCompras);
+  // Lo que NOVA leyó del último papel, para poder volver a usarlo si se eligió el reparto de la cotización.
+  const [leidosDelPapel, setLeidosDelPapel] = useState([]);
+  const [proponiendo, setProponiendo] = useState(null);
+  const [avisoDestino, setAvisoDestino] = useState("");
+
+  /** Elegir a dónde va un renglón de la cotización: se guarda solo. */
+  const ponerDestino = async (item, destino) => {
+    setAvisoDestino("");
+    setRenglones(r => ({ ...r, items: r.items.map(x => (x.id === item.id ? { ...x, ...columnasDelDestino(destino), destino } : x)) }));
+    const err = await guardarDestino(item.id, destino);
+    if (err) { setAvisoDestino(err); await cargarRenglones(); }
+  };
+  /** «NOVA propone los rubros»: solo para los renglones sin destino. */
+  const pedirPropuesta = async adjunto => {
+    setProponiendo(adjunto.id); setAvisoDestino("");
+    const r = await proponerRubros(renglones.items.filter(x => Number(x.adjunto_id) === Number(adjunto.id)), rubros);
+    setProponiendo(null);
+    if (r.error) setAvisoDestino(`NOVA no pudo proponer los rubros: ${r.error}`);
+    else if (!r.propuestos) setAvisoDestino("NOVA no se animó con ninguno: elegilos con el buscador.");
+    await cargarRenglones();
+  };
+  /**
+   * Lo que NOVA leyó de un papel, a la ventana. Si el papel viene en un solo
+   * renglón y la cotización ya está repartida, manda el reparto de la
+   * cotización, llevado al total del papel.
+   */
+  const usarLoLeido = (leidos, total) => {
+    setLeidosDelPapel(leidos);
+    cambiarRenglones(leidos.length <= 1 && cotizacionRepartida(renglonesDelPedido) ? renglonesDelPedido : leidos, total);
+  };
+  // EL REPARTO DE LA COTIZACIÓN, YA PUESTO al pagar y cargar: si nadie leyó
+  // otro papel ni repartió a mano, el anticipo o la compra entran al control
+  // con los rubros que se eligieron sobre la cotización.
+  useEffect(() => {
+    if (!cotizacionRepartida(renglonesDelPedido)) {
+      if (itemsFactura.length && itemsFactura.every(x => x.deLaCotizacion)) cambiarRenglones([]);
+      return;
+    }
+    const soloDeLaCotizacion = itemsFactura.every(x => x.deLaCotizacion);
+    if (!soloDeLaCotizacion || (!itemsFactura.length && reparto.length)) return;
+    cambiarRenglones(renglonesDelPedido);
+    // eslint-disable-next-line
+  }, [renglonesDelPedido, compra.monto, llego?.datos?.total]);
+
   /**
    * La solicitud existe en la base, cueste lo que cueste.
    *
@@ -793,7 +853,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         : faltan.length ? `Revisá ${faltan.join(" y ")}: no se leyó del papel.` : "",
     });
     // Sus renglones, cada uno con el rubro que propone NOVA (Hernán, 11/12/2026).
-    cambiarRenglones(leido.error ? [] : renglonesLeidos(leido), Number(total) || 0);
+    usarLoLeido(leido.error ? [] : renglonesLeidos(leido), Number(total) || 0);
   }
 
   /** Cerrar la factura que llegó sin cargarla: sus renglones y su reparto se van con ella. */
@@ -1265,7 +1325,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // estructura e instalaciones. Cada uno con el rubro que propone NOVA, a la
     // vista para cambiarlo.
     // Un papel nuevo: lo repartido con los renglones del anterior ya no vale.
-    cambiarRenglones(renglonesLeidos(leido), leido.monto != null ? leido.monto : compra.monto);
+    usarLoLeido(renglonesLeidos(leido), leido.monto != null ? leido.monto : compra.monto);
     setCompra(c => ({
       ...c,
       clase: leido.clase || c.clase,
@@ -1625,7 +1685,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           puedeLeer={puedeLeerRenglones} onLeer={forzar => leerRenglones(a, { forzar })}
           marcando={seMarcaAca} fuera={seMarcaAca ? fuera : undefined} cuenta={seMarcaAca ? cuenta : null}
           onMarcar={marcarRenglon} onTodos={() => setMarcado({ firma: firmaDeLosRenglones, fuera: new Set() })}
-          ocupado={ocupado} />
+          ocupado={ocupado}
+          asignar={puedeAsignar ? { opciones: opcionesDeRubros, onDestino: ponerDestino, onProponer: () => pedirPropuesta(a),
+            proponiendo: proponiendo === a.id, aviso: avisoDestino } : null} />
       )}
       </Fragment>
     );
@@ -1667,37 +1729,51 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           del pedido, y lo que no entraba ahí se repartía a ojo después.
           Lo que no se empareja va al destino del pedido, como siempre. */}
       {itemsFactura.length > 0 && rubros.length > 0 && (
-        <div style={{ background: colors.bg, borderRadius: 8, padding: "9px 10px", display: "grid", gap: 5 }}>
+        <div className={itemsFactura.some(x => x.deLaCotizacion) ? "renglones-al-control de-la-cotizacion" : "renglones-al-control"}
+          style={{ background: colors.bg, borderRadius: 8, padding: "9px 10px", display: "grid", gap: 5 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 7, flexWrap: "wrap" }}>
             <Sparkles size={13} color={colors.brand} />
             <span style={{ fontSize: 11.5, fontWeight: 600, color: colors.ink }}>
-              NOVA leyó {itemsFactura.length} {itemsFactura.length === 1 ? "renglón" : "renglones"}
+              {itemsFactura.some(x => x.deLaCotizacion)
+                ? `El reparto de la cotización: ${itemsFactura.length} ${itemsFactura.length === 1 ? "renglón" : "renglones"}`
+                : `NOVA leyó ${itemsFactura.length} ${itemsFactura.length === 1 ? "renglón" : "renglones"}`}
             </span>
             <button onClick={() => cambiarRenglones([])}
               style={{ marginLeft: "auto", background: "none", border: "none", color: colors.muted,
                 fontSize: 10.5, cursor: "pointer", fontFamily: colors.font }}>descartar</button>
           </div>
           {itemsFactura.map((it, i) => (
-            <div key={it.k} style={{ display: "grid", gridTemplateColumns: "1fr 76px 1.1fr", gap: 6, alignItems: "center" }}>
+            <div key={it.k} className="renglon-al-control" style={{ display: "grid", gridTemplateColumns: "1fr 76px 1.3fr", gap: 6, alignItems: "center" }}>
               <span style={{ minWidth: 0, fontSize: 11, color: colors.ink, overflow: "hidden",
                 textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={it.descripcion}>{it.descripcion}</span>
               <input type="number" step="0.01" value={it.monto}
                 onChange={ev => cambiarRenglones(itemsFactura.map((x, j) => j === i ? { ...x, monto: ev.target.value } : x))}
                 style={{ ...mini, padding: "4px 6px", fontSize: 11, textAlign: "right" }} />
-              <select value={it.obra_rubro_id ?? ""}
-                onChange={ev => cambiarRenglones(itemsFactura.map((x, j) => j === i
-                  ? { ...x, obra_rubro_id: ev.target.value ? Number(ev.target.value) : null } : x))}
-                style={{ ...mini, padding: "4px 6px", fontSize: 10.5,
-                  color: it.obra_rubro_id ? colors.ink : colors.warning }}>
-                <option value="">¿a qué rubro va?</option>
-                {rubros.map(r => (
-                  <option key={r.id} value={r.id}>{r.capitulo} · {r.numero} {String(r.descripcion).slice(0, 38)}</option>
-                ))}
-              </select>
+              {/* EL BUSCADOR: todos los rubros, por capítulo, y el capítulo
+                  entero a prorrata (Hernán, 11/12/2026). Lo de la cotización se
+                  guarda en la cotización: es el reparto de la orden. */}
+              <BuscadorDeDestino value={destinoDe(it)} opciones={opcionesDeRubros} mini={mini}
+                onChange={d => {
+                  if (it.deLaCotizacion && it.id != null) { ponerDestino(it, d); return; }
+                  cambiarRenglones(itemsFactura.map((x, j) => j === i
+                    ? { ...x, destino: d, obra_rubro_id: d?.startsWith("rubro:") ? Number(d.slice(6)) : null } : x));
+                }} />
             </div>
           ))}
           <div style={{ fontSize: 10, color: colors.muted, lineHeight: 1.45 }}>
             Lo que quede sin rubro va al destino del pedido, como siempre.
+            {/* La proforma itemizada y la factura en un renglón (Hernán,
+                11/12/2026): se puede ir y volver entre los dos repartos. */}
+            {itemsFactura.some(x => x.deLaCotizacion) && leidosDelPapel.length > 0 && (
+              <> <button className="usar-los-de-la-factura" onClick={() => cambiarRenglones(leidosDelPapel)}
+                style={{ background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 10, cursor: "pointer", fontFamily: colors.font }}>
+                {leidosDelPapel.length === 1 ? "Usar el renglón que leyó NOVA" : `Usar los ${leidosDelPapel.length} renglones que leyó NOVA`}</button></>
+            )}
+            {!itemsFactura.some(x => x.deLaCotizacion) && cotizacionRepartida(renglonesDelPedido) && (
+              <> <button className="usar-el-de-la-cotizacion" onClick={() => cambiarRenglones(renglonesDelPedido)}
+                style={{ background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 10, cursor: "pointer", fontFamily: colors.font }}>
+                Usar el reparto de la cotización</button></>
+            )}
           </div>
         </div>
       )}
@@ -1707,7 +1783,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       {viva?.lead_id && rubros.length > 0 && (
         <RepartoEntreRubros total={total} rubros={rubros} actividades={actividades}
           destino={{ obra_actividad_id: viva.obra_actividad_id, obra_rubro_id: viva.obra_rubro_id }}
-          imputado={imputado} reparto={reparto} onReparto={setReparto} desdeRenglones={deRenglones} mini={mini} />
+          imputado={imputado} reparto={reparto} onReparto={setReparto} mini={mini}
+          desdeRenglones={deRenglones && itemsFactura.some(x => x.deLaCotizacion) ? "cotizacion" : deRenglones} />
       )}
     </>
   );
