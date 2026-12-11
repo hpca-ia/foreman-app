@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { trazoParaGuardar, marcaTocada, COLORES, ELEGIR, GOMA, LARGO_DEL_TEXTO, ANCHO_DE_LA_CAPA } from "./marcas";
+import { trazoParaGuardar, marcaTocada, COLORES, ELEGIR, GOMA, LARGO_DEL_TEXTO, ANCHO_DE_LA_CAPA, letraDe, llevaLetra } from "./marcas";
 import { conAncla, formaDe, manijaTocada, moverForma, estirarForma, pasarLaGoma, cuadroPorDefecto, claveNueva, hayCambios } from "./edicion";
 import { medirEnPantalla } from "./medidaDeTexto";
 
@@ -15,23 +15,30 @@ import { medirEnPantalla } from "./medidaDeTexto";
 //
 // Las herramientas: las de dibujar (nube, flecha, línea, lápiz, rectángulo,
 // texto, cuadro de texto), «elegir» —tocar una forma para moverla; de sus
-// manijas se estira— y el borrador.
+// manijas se estira— y el borrador. Lo escrito tiene su tamaño de letra
+// (Hernán, 11/12/2026: «dependiendo del tamaño del plano, escoger el tipo de
+// letra»): el que está elegido al escribirlo, y después se le puede cambiar.
 //
 // Los toques llegan más rápido de lo que se pinta la pantalla: lo que manda
 // mientras se arrastra está en `s` (al día en cada toque), y el estado de React
 // lo sigue.
 
 const ESPERA_DEL_DOBLE_TOQUE = 450;
-/** Un toque siempre tiembla un poco. Hasta correrse esta parte de lo que se perdona al tocar (unos 5 píxeles), una forma no se mueve ni se estira. */
+/** Un toque siempre tiembla un poco. Hasta correrse esta parte de lo que se perdona al tocar (unos 5 píxeles; con el dedo, unos 9), una forma no se mueve ni se estira. */
 const TEMBLOR = 0.35;
 
-/** @returns la sesión: lo que se ve (formas, elegida, trazando…) y lo que se puede hacer */
-export default function useDibujo() {
+/**
+ * @param letra  el tamaño de letra con que se empieza (el último que se usó en este aparato)
+ * @returns la sesión: lo que se ve (formas, elegida, trazando…) y lo que se puede hacer
+ */
+export default function useDibujo({ letra: letraInicial = 1 } = {}) {
   const [formas, setFormas] = useState([]);
   const [pasos, setPasos] = useState(0);
   const [elegida, setElegida] = useState(null);
   const [herramienta, setHerramienta] = useState("nube");
   const [color, setColor] = useState(COLORES[0].id);
+  // El tamaño de la letra de lo que se escriba: cuántas veces la mediana.
+  const [letra, setLetra] = useState(() => letraDe({ letra: letraInicial }));
   const [trazando, setTrazando] = useState(null);
   // El texto que se está escribiendo: { tipo, trazo, texto } de uno nuevo, o con `clave` si se corrige uno.
   const [escribiendo, setEscribiendo] = useState(null);
@@ -81,13 +88,13 @@ export default function useDibujo() {
   /**
    * Se apoyó el lápiz, el dedo o el ratón en la hoja.
    * @param punto    de 0 a 1 sobre la hoja
-   * @param medidas  { alto, tolerancia, radio } en unidades de la capa: el alto de la hoja, cuánto se perdona al tocar y el radio del borrador
+   * @param medidas  { alto, tolerancia, manija, radio } en unidades de la capa: el alto de la hoja, cuánto se perdona al tocar una forma y al tocar uno de sus puntos, y el radio del borrador
    */
   function apoyar(punto, medidas) {
     const st = s.current;
     if (herramienta === ELEGIR) {
       const f = st.formas.find(x => x.clave === st.elegida) || null;
-      const manija = f ? manijaTocada(f, punto, medidas.alto, medidas.tolerancia * 1.2, medirEnPantalla) : null;
+      const manija = f ? manijaTocada(f, punto, medidas.alto, medidas.manija ?? medidas.tolerancia * 1.2, medirEnPantalla) : null;
       if (manija) { st.gesto = { tipo: "estirar", clave: f.clave, manija, original: f, desde: punto, antes: st.formas }; return; }
       const tocada = marcaTocada(st.formas, punto, medidas.alto, medidas.tolerancia, medirEnPantalla);
       elegir(tocada?.clave || null);
@@ -100,7 +107,7 @@ export default function useDibujo() {
       return;
     }
     st.gesto = { tipo: "dibujar", puntos: [punto] };
-    if (herramienta !== "texto") setTrazando({ tipo: herramienta, color, trazo: [[punto.x, punto.y], [punto.x, punto.y]] });
+    if (herramienta !== "texto") setTrazando({ tipo: herramienta, color, letra, trazo: [[punto.x, punto.y], [punto.x, punto.y]] });
   }
 
   function mover(punto, medidas) {
@@ -108,7 +115,7 @@ export default function useDibujo() {
     if (!g) return;
     if (g.tipo === "dibujar") {
       g.puntos = herramienta === "lapiz" ? [...g.puntos, punto] : [g.puntos[0], punto];
-      if (herramienta !== "texto") setTrazando({ tipo: herramienta, color, trazo: g.puntos.map(q => [q.x, q.y]) });
+      if (herramienta !== "texto") setTrazando({ tipo: herramienta, color, letra, trazo: g.puntos.map(q => [q.x, q.y]) });
       return;
     }
     if (g.tipo === "goma") { borrarEn(punto, medidas); return; }
@@ -134,8 +141,8 @@ export default function useDibujo() {
         return;
       }
       if (herramienta === "cuadro") {
-        // Arrastrando se le da el tamaño; con un toque sale de un tamaño cómodo.
-        setEscribiendo({ tipo: "cuadro", trazo: trazoParaGuardar("cuadro", g.puntos) || cuadroPorDefecto(g.puntos[0], medidas.alto), texto: "" });
+        // Arrastrando se le da el tamaño; con un toque sale de un tamaño cómodo para esa letra.
+        setEscribiendo({ tipo: "cuadro", trazo: trazoParaGuardar("cuadro", g.puntos) || cuadroPorDefecto(g.puntos[0], medidas.alto, { letra }), texto: "" });
         return;
       }
       const tr = trazoParaGuardar(herramienta, g.puntos);
@@ -180,6 +187,17 @@ export default function useDibujo() {
     poner(st.formas.map(x => (x.clave === f.clave ? { ...x, color: c } : x)));
   }
 
+  /** El tamaño de la letra para lo que se escriba; y, si hay un texto o un cuadro de texto elegido, se lo cambia. */
+  function ponerLetra(n) {
+    const nueva = letraDe({ letra: n });
+    setLetra(nueva);
+    const st = s.current;
+    const f = herramienta === ELEGIR ? st.formas.find(x => x.clave === st.elegida) : null;
+    if (!f || !llevaLetra(f) || letraDe(f) === nueva) return;
+    recordar(st.formas);
+    poner(st.formas.map(x => (x.clave === f.clave ? { ...x, letra: nueva } : x)));
+  }
+
   function borrarElegida() {
     const st = s.current;
     if (!st.elegida || !st.formas.some(f => f.clave === st.elegida)) return;
@@ -203,7 +221,8 @@ export default function useDibujo() {
     const dicho = limpio.trim().slice(0, LARGO_DEL_TEXTO[e.tipo] || 500);
     if (!dicho) return;
     const st = s.current;
-    if (!e.clave) { agregar({ tipo: e.tipo, trazo: e.trazo, color, texto: dicho }); return; }
+    // Lo nuevo sale con la letra que está elegida en la barra.
+    if (!e.clave) { agregar({ tipo: e.tipo, trazo: e.trazo, color, texto: dicho, letra }); return; }
     const f = st.formas.find(x => x.clave === e.clave);
     if (!f || f.texto === dicho) return;
     recordar(st.formas);
@@ -215,14 +234,19 @@ export default function useDibujo() {
     if (h !== ELEGIR) elegir(null);
   }
 
+  const formaElegida = formas.find(f => f.clave === elegida) || null;
   return {
     formas, pasos, elegida, herramienta, color, trazando, escribiendo, goma,
-    formaElegida: formas.find(f => f.clave === elegida) || null,
+    formaElegida,
+    /** El tamaño de letra que se ve elegido: el del texto elegido o, si no hay, el de lo próximo que se escriba. */
+    letra: llevaLetra(formaElegida) ? letraDe(formaElegida) : letra,
+    /** ¿Se está por escribir, o hay algo escrito elegido? Ahí se ofrece el tamaño de la letra. */
+    conLetra: herramienta === "texto" || herramienta === "cuadro" || (herramienta === ELEGIR && llevaLetra(formaElegida)),
     /** Las guardadas con las que se empezó: mientras se dibuja, se ven desde acá y no desde lo guardado. */
     iniciales: s.current.iniciales,
     cambio: hayCambios(s.current.iniciales, formas),
     enGesto: () => !!s.current.gesto,
-    empezar, retomar, apoyar, mover, soltar, cancelarGesto, deshacer, ponerColor, borrarElegida, corregirTexto, escribir,
+    empezar, retomar, apoyar, mover, soltar, cancelarGesto, deshacer, ponerColor, ponerLetra, borrarElegida, corregirTexto, escribir,
     noEscribir: () => setEscribiendo(null), soltarForma: () => elegir(null), elegirHerramienta,
   };
 }

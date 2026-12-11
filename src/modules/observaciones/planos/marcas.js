@@ -93,6 +93,35 @@ export const LETRA_DEL_CUADRO = 14;
 export const RENGLON_DEL_CUADRO = 18;
 export const MARGEN_DEL_CUADRO = 7;
 export const ANCHO_MINIMO_DEL_CUADRO = 60;
+/**
+ * Los tamaños de letra del texto y del cuadro de texto (Hernán, 11/12/2026:
+ * «dependiendo del tamaño del plano, escoger el tipo de letra»). Lo escrito va
+ * sobre el papel: crece y se achica con la hoja. En un plano grande, que se
+ * mira de cerca, la letra mediana tapa el dibujo: para eso están las chicas.
+ * Cada tamaño es tantas veces la mediana, que es la de siempre.
+ */
+export const LETRAS = [
+  { id: 0.35, dice: "Muy chica" },
+  { id: 0.6, dice: "Chica" },
+  { id: 1, dice: "Mediana" },
+  { id: 1.6, dice: "Grande" },
+];
+/** Cuántas veces la mediana mide la letra de una marca. Sin anotar —lo escrito antes de que se pudiera elegir—, es la mediana. */
+export const letraDe = marca => { const n = Number(marca?.letra); return n >= 0.2 && n <= 4 ? n : 1; };
+/** ¿Es una marca que se escribe? Solo esas tienen tamaño de letra. */
+export const llevaLetra = marca => marca?.tipo === "texto" || marca?.tipo === "cuadro";
+/**
+ * Cuánto se perdona al tocar un dibujo, en píxeles de la pantalla. El dedo tapa
+ * lo que toca y apunta peor que el lápiz o el mouse: con lo mismo que ellos, un
+ * trazo fino casi nunca se dejaba elegir.
+ */
+export const perdonAlTocar = tipo => (tipo === "touch" ? 26 : 14);
+/**
+ * Y en los puntos de donde se estira una forma. Con el dedo, algo menos que al
+ * tocar la forma: en una forma chica tiene que quedar de dónde agarrarla para
+ * moverla sin estirarla.
+ */
+export const perdonEnLaManija = tipo => (tipo === "touch" ? 22 : 16.8);
 
 const redondear = n => Math.round(n * 100000) / 100000;
 const entre01 = n => Math.max(0, Math.min(1, Number(n) || 0));
@@ -311,8 +340,9 @@ export function caminoDe(marca, alto) {
 /**
  * Cuánto mide un texto, a ojo, en unidades de la capa. Sirve donde no hay
  * pantalla; en la pantalla y en el PDF se mide de verdad (medidaDeTexto.js).
+ * @param tamano  el tamaño de la letra con que se escribe, en unidades de la capa
  */
-export const medirAOjo = (texto, letra = LETRA_DEL_CUADRO) => String(texto ?? "").length * letra * 0.56;
+export const medirAOjo = (texto, tamano = LETRA_DEL_CUADRO) => String(texto ?? "").length * tamano * 0.56;
 
 /**
  * Lo escrito, partido en renglones que entran en ese ancho: por palabras, y
@@ -350,16 +380,21 @@ export function renglonesDe(texto, ancho, medir = medirAOjo) {
  * El cuadro de texto como se ve, en unidades de la capa: tiene el ancho que se
  * le dio, y el alto que se le dio o el que pide lo escrito, lo que sea más.
  * Así nunca queda texto escondido.
- * @returns { izq, arr, ancho, alto, renglones } o null
+ * @param medir  (texto, tamaño de la letra) → su ancho, las dos cosas en unidades de la capa
+ * @returns { izq, arr, ancho, alto, renglones, letra } o null (`letra`: cuántas veces la mediana)
  */
 export function cajaDelCuadro(marca, alto, medir = medirAOjo) {
   const t = Array.isArray(marca?.trazo) ? marca.trazo : [];
   if (!t.length) return null;
+  const letra = letraDe(marca);
   const [x1, y1] = enCapa(t[0], alto), [x2, y2] = enCapa(t[t.length - 1], alto);
-  const ancho = Math.max(Math.abs(x2 - x1), ANCHO_MINIMO_DEL_CUADRO);
-  const renglones = renglonesDe(marca.texto, ancho - 2 * MARGEN_DEL_CUADRO, medir);
-  const pide = renglones.length * RENGLON_DEL_CUADRO + 2 * MARGEN_DEL_CUADRO;
-  return { izq: Math.min(x1, x2), arr: Math.min(y1, y2), ancho, alto: Math.max(Math.abs(y2 - y1), pide), renglones };
+  const ancho = Math.max(Math.abs(x2 - x1), ANCHO_MINIMO_DEL_CUADRO * letra);
+  // Lo escrito se mide con el tamaño con que se escribe, no con la mediana multiplicada: la letra de la app no
+  // crece pareja (más chica, cada letra ocupa en proporción más), y con la cuenta lo escrito se salía del cuadro.
+  const tamano = LETRA_DEL_CUADRO * letra;
+  const renglones = renglonesDe(marca.texto, ancho - 2 * MARGEN_DEL_CUADRO * letra, texto => medir(texto, tamano));
+  const pide = (renglones.length * RENGLON_DEL_CUADRO + 2 * MARGEN_DEL_CUADRO) * letra;
+  return { izq: Math.min(x1, x2), arr: Math.min(y1, y2), ancho, alto: Math.max(Math.abs(y2 - y1), pide), renglones, letra };
 }
 
 // ── Tocar un dibujo ──────────────────────────────────────────────────────────
@@ -390,9 +425,10 @@ export function distanciaA(marca, punto, alto, medir = medirAOjo) {
   const r = rectanguloDe(marca, t, alto, medir);
   if (r) return Math.hypot(Math.max(r.izq - p[0], 0, p[0] - r.der), Math.max(r.arr - p[1], 0, p[1] - r.aba));
   if (marca.tipo === "texto") {
-    const ancho = Math.max(1, String(marca.texto || "").length) * LETRA * 0.55;
+    const letra = LETRA * letraDe(marca);
+    const ancho = Math.max(1, String(marca.texto || "").length) * letra * 0.55;
     const [x, y] = t[0];
-    const dx = Math.max(x - p[0], 0, p[0] - (x + ancho)), dy = Math.max(y - LETRA - p[1], 0, p[1] - (y + 4));
+    const dx = Math.max(x - p[0], 0, p[0] - (x + ancho)), dy = Math.max(y - letra - p[1], 0, p[1] - (y + letra * 0.22));
     return Math.hypot(dx, dy);
   }
   if (t.length === 1) return Math.hypot(p[0] - t[0][0], p[1] - t[0][1]);

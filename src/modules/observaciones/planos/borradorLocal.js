@@ -11,7 +11,7 @@
 // Es un borrador por persona y por documento: el de la hoja donde se estaba
 // dibujando, sobre esa versión del plano. Dura unos días. No reemplaza a la
 // base: guardado de verdad es lo que está en la base, y eso lo ve el equipo.
-import { DIBUJOS, LARGO_DEL_TEXTO } from "./marcas.js";
+import { DIBUJOS, LARGO_DEL_TEXTO, letraDe } from "./marcas.js";
 
 const CLAVE = "foreman-dibujo-sin-guardar";
 /** Cuánto se guarda un dibujo que nadie volvió a buscar: una semana. */
@@ -26,7 +26,9 @@ function formaLimpia(f) {
   const largo = LARGO_DEL_TEXTO[f.tipo];
   const texto = largo ? String(f.texto || "").slice(0, largo) : null;
   if (largo && !texto.trim()) return null;
-  return { tipo: f.tipo, trazo: f.trazo.map(p => [p[0], p[1]]), color: /^#[0-9A-Fa-f]{6}$/.test(f.color || "") ? f.color : null, ...(largo ? { texto } : {}) };
+  return { tipo: f.tipo, trazo: f.trazo.map(p => [p[0], p[1]]), color: /^#[0-9A-Fa-f]{6}$/.test(f.color || "") ? f.color : null,
+    // Lo escrito vuelve con su texto y con el tamaño de letra que tenía.
+    ...(largo ? { texto, letra: letraDe(f) } : {}) };
 }
 
 /**

@@ -1,7 +1,7 @@
 import { Cloud, ArrowUpRight, Slash, PenLine, Square, Type, MessageSquareText, MousePointer2, Eraser, Undo2, Check, X, Hand, Trash2, Pencil } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
-import { HERRAMIENTAS, COLORES, ELEGIR, GOMA } from "./marcas";
+import { HERRAMIENTAS, COLORES, LETRAS, ELEGIR, GOMA } from "./marcas";
 
 // LO QUE SE USA PARA DIBUJAR. Primero «Elegir» —tocar una forma para moverla,
 // estirarla de sus manijas, cambiarle el color o lo escrito, o borrarla—;
@@ -13,7 +13,9 @@ import { HERRAMIENTAS, COLORES, ELEGIR, GOMA } from "./marcas";
 // Abajo, un renglón que está siempre: dice para qué es lo que se dibuja o qué
 // hacer con la herramienta, y ahí aparecen los botones de la forma elegida. Así
 // la barra mide lo mismo con o sin una forma elegida, y el plano no salta
-// justo cuando se la está tocando.
+// justo cuando se la está tocando. En ese renglón va también el tamaño de la
+// letra, cuando se va a escribir o hay algo escrito elegido (Hernán,
+// 11/12/2026: «dependiendo del tamaño del plano, escoger el tipo de letra»).
 //
 // «Guardar» guarda lo dibujado, sin pedir nada más (Hernán, 10/12/2026: «no se
 // queda grabado el mark up»). «Cancelar» es la única salida que no guarda, y
@@ -28,11 +30,13 @@ const raya = <span style={{ width: 1, height: 22, background: colors.border, mar
 
 /**
  * @param formaElegida  la forma elegida, o null: con una elegida, el color se le cambia a ella
+ * @param letra         el tamaño de letra elegido (marcas.js → LETRAS); con un texto elegido, es el suyo y se le cambia
+ * @param conLetra      si se ofrece el tamaño de la letra: se va a escribir, o hay algo escrito elegido
  * @param pasos         cuántos pasos se pueden deshacer
  * @param cambio        si hay algo para guardar
  */
 export default function BarraDeDibujo({ herramienta, color, dedoDibuja, formaElegida = null, hayFormas = false, pasos = 0, cambio = false, ocupado = false, paraQue = "",
-  onHerramienta, onColor, onDedo, onDeshacer, onBorrar, onTexto, onListo, onCancelar }) {
+  letra = 1, conLetra = false, onHerramienta, onColor, onLetra, onDedo, onDeshacer, onBorrar, onTexto, onListo, onCancelar }) {
   const conTexto = formaElegida && (formaElegida.tipo === "texto" || formaElegida.tipo === "cuadro");
   const colorActivo = formaElegida?.color || color;
   return (
@@ -74,6 +78,15 @@ export default function BarraDeDibujo({ herramienta, color, dedoDibuja, formaEle
       <Button variant="secondary" size="sm" disabled={ocupado} onClick={onCancelar} title={cambio ? "Salir sin guardar lo que dibujaste o cambiaste" : undefined}><X size={13} /> Cancelar</Button>
       <div className="renglon-de-la-forma" style={{ flexBasis: "100%", display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", minHeight: 30 }}>
         <span style={{ flex: 1, minWidth: 160, fontSize: 11.5, color: colors.brand, fontWeight: 600 }}>{paraQue}</span>
+        {conLetra && (
+          <span className="tamano-de-la-letra" role="group" aria-label="Tamaño de la letra" style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+            <span style={{ fontSize: 11.5, color: colors.inkSoft, fontWeight: 600 }}>Letra</span>
+            {LETRAS.map((l, i) => (
+              <button key={l.id} aria-label={`Letra ${l.dice.toLowerCase()}`} title={`Letra ${l.dice.toLowerCase()}`} aria-pressed={letra === l.id} onClick={() => onLetra?.(l.id)}
+                style={{ ...boton(letra === l.id), minWidth: 30, height: 30, padding: "0 7px", justifyContent: "center", fontSize: 10 + i * 3, lineHeight: 1 }}>A</button>
+            ))}
+          </span>
+        )}
         {conTexto && <button onClick={onTexto} style={boton(false)}><Pencil size={14} /> Cambiar el texto</button>}
         {formaElegida && <button onClick={onBorrar} style={boton(false)}><Trash2 size={14} /> Borrar la forma</button>}
       </div>

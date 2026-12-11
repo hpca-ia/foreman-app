@@ -1,4 +1,4 @@
-// LEER Y GUARDAR LAS MARCAS DE LAS OBSERVACIONES Y LOS CAMBIOS AL PLANO (migraciones 512 a 514).
+// LEER Y GUARDAR LAS MARCAS DE LAS OBSERVACIONES Y LOS CAMBIOS AL PLANO (migraciones 512 a 515).
 //
 // En el plano, un pin es de una observación de obra: la observación se crea,
 // se resuelve y se verifica con sus mismas funciones (observaciones.js). Una
@@ -13,18 +13,18 @@ import { enlaceArchivo } from "../../../lib/archivos";
 import { crearObservacion, asignarResponsables, subirFotoObs, borrarObservacion, guardarObservacion } from "../observaciones";
 import { cargarDocumentos, cargarConfiguracion, enlacesDeVistas } from "../../documentos/datos";
 import { enTandas } from "../../documentos/reglas";
-import { ubicacionDe, ubicacionGeneral, esGeneral, resumenPorDocumento, hoyLocal, numerosDeObservaciones, observacionesDePlanos, textoDelCambioNuevo, CAMBIO_SIN_DECIR, LARGO_DEL_TEXTO } from "./marcas";
+import { ubicacionDe, ubicacionGeneral, esGeneral, resumenPorDocumento, hoyLocal, numerosDeObservaciones, observacionesDePlanos, textoDelCambioNuevo, CAMBIO_SIN_DECIR, LARGO_DEL_TEXTO, letraDe, llevaLetra } from "./marcas";
 
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
-export const SIN_TABLAS = "Faltan las migraciones 512 a 514 del CDE en esta base.";
+export const SIN_TABLAS = "Faltan las migraciones 512 a 515 del CDE en esta base.";
 // Sin señal, el navegador dice «Load failed» o «Failed to fetch»: acá se dice en castellano.
 const sinSenal = e => /failed to fetch|load failed|networkerror|network request failed/i.test(e?.message || "");
 const dice = e => (falta(e) ? SIN_TABLAS : sinSenal(e) ? "No hay conexión." : e?.message || "No se pudo.");
 const OTRA_VERSION = "La revisión abierta de este plano está sobre otra versión. Cerrá y volvé a abrir el plano.";
 
-const COLUMNAS = "id,observacion_id,cambio_id,documento_id,revision_id,ronda_id,foto_id,hoja,x,y,tipo,trazo,color,texto,estado_al_cerrar,borrada_at,viene_de,creado_por,creado_nombre,created_at";
+const COLUMNAS = "id,observacion_id,cambio_id,documento_id,revision_id,ronda_id,foto_id,hoja,x,y,tipo,trazo,color,texto,letra,estado_al_cerrar,borrada_at,viene_de,creado_por,creado_nombre,created_at";
 // Una observación general no tiene lugar: x e y vienen vacíos, y vacíos quedan (Number(null) sería 0, una esquina).
-const conNumeros = m => ({ ...m, x: m.x == null ? null : Number(m.x), y: m.y == null ? null : Number(m.y), hoja: Number(m.hoja) || 1 });
+const conNumeros = m => ({ ...m, x: m.x == null ? null : Number(m.x), y: m.y == null ? null : Number(m.y), hoja: Number(m.hoja) || 1, letra: m.letra == null ? null : Number(m.letra) });
 const quienEs = quien => ({ creado_por: quien?.id ?? null, creado_nombre: quien?.name || null });
 
 const MIL = 1000;
@@ -164,6 +164,8 @@ export async function nuevaRonda(documento, { fecha = null, quien = null, anteri
 const textoDe = m => (LARGO_DEL_TEXTO[m.tipo] ? String(m.texto || "").slice(0, LARGO_DEL_TEXTO[m.tipo]) : null);
 /** ¿Es un dibujo? El pin y la observación general no llevan trazo ni color. */
 const esDibujo = m => !!m.tipo && m.tipo !== "pin" && !esGeneral(m);
+/** El tamaño de la letra de lo escrito, como se guarda (515): vacío es la mediana, la de siempre. */
+const letraParaGuardar = m => (llevaLetra(m) && letraDe(m) !== 1 ? letraDe(m) : null);
 
 /** La fila de una marca: de una observación (`dueno.observacion`) o de un cambio (`dueno.cambio`). La general no tiene lugar. */
 const filaDe = (m, base, dueno, quien) => ({
@@ -173,6 +175,8 @@ const filaDe = (m, base, dueno, quien) => ({
     : { documento_id: base.documento.id, revision_id: base.ronda.revision_id, ronda_id: base.ronda.id, hoja: base.hoja || 1 }),
   x: esGeneral(m) ? null : m.x, y: esGeneral(m) ? null : m.y, tipo: m.tipo || "pin", trazo: esDibujo(m) ? m.trazo : null,
   color: esDibujo(m) ? m.color || null : null, texto: textoDe(m),
+  // Solo si se eligió otra letra que la mediana: lo demás se guarda como siempre.
+  ...(letraParaGuardar(m) ? { letra: letraParaGuardar(m) } : {}),
   ...quienEs(quien),
 });
 
@@ -252,7 +256,7 @@ export async function guardarDibujo({ observacion = null, cambio = null, base, n
   hechos += nuevas.length;
   for (const f of cambiadas) {
     const { error } = await supabase.from("observacion_marcas")
-      .update({ trazo: f.trazo, x: f.x, y: f.y, color: f.color || null, texto: textoDe(f) }).eq("id", f.id);
+      .update({ trazo: f.trazo, x: f.x, y: f.y, color: f.color || null, texto: textoDe(f), ...(llevaLetra(f) && f.letra != null ? { letra: letraParaGuardar(f) } : {}) }).eq("id", f.id);
     if (error) return fallo(dice(error));
     hechos += 1;
   }

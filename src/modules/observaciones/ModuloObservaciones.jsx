@@ -253,7 +253,10 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
               <Plus size={13} /> Observación
             </Button>
           : <Button variant="primary" size="sm"
-              onClick={() => setNuevaRec({ fecha: hoyISO, tipo: "interna", participantes: "", nota: "" })}>
+              // Las recorridas están en la solapa «Observaciones»: desde «Planos» o «Fotos de avance» el botón
+              // abría el formulario donde no se veía, y parecía que no hacía nada (Hernán, 11/12/2026: «el
+              // recorrido de obra no funciona»). Lleva a esa solapa.
+              onClick={() => { setSolapa("observaciones"); setNuevaRec({ fecha: hoyISO, tipo: "interna", participantes: "", nota: "" }); }}>
               <Plus size={13} /> Empezar una recorrida
             </Button>
         )}

@@ -8,14 +8,21 @@
 // Una forma es un dibujo mientras se trabaja: { clave, id, tipo, trazo, color,
 // texto, x, y }. `clave` la distingue en la pantalla; `id` lo tienen solo las
 // que ya estaban guardadas. Todo va de 0 a 1 sobre la hoja, como en marcas.js.
-import { ANCHO_DE_LA_CAPA, anclaDe, cajaDelCuadro, distanciaALaTinta, medirAOjo } from "./marcas.js";
+import { ANCHO_DE_LA_CAPA, anclaDe, cajaDelCuadro, distanciaALaTinta, medirAOjo, letraDe, llevaLetra } from "./marcas.js";
 
 const redondear = n => Math.round(n * 100000) / 100000;
 const entre01 = n => Math.max(0, Math.min(1, Number(n) || 0));
 
-/** Las que se estiran por sus dos puntas, y las que se estiran por sus cuatro esquinas. El lápiz y el texto solo se mueven. */
+/**
+ * Las que se estiran por sus dos puntas, y las que se estiran por sus cuatro
+ * esquinas. El trazo a mano alzada, por las esquinas del marco que lo rodea
+ * (Hernán, 11/12/2026: «la opción de escoger el elemento del freehand para
+ * editar no funciona»: elegido, no se veía nada de dónde agarrarlo). El texto
+ * solo se mueve: su tamaño es el de la letra.
+ */
 const DE_DOS_PUNTAS = ["linea", "flecha"];
 const DE_CUATRO_ESQUINAS = ["rect", "nube", "cuadro"];
+const A_MANO = "lapiz";
 /** Lo más chico que puede quedar un lado al estirar, de 0 a 1: menos que eso ya no se ve. */
 const LADO_MINIMO = 0.004;
 
@@ -30,6 +37,8 @@ export const conAncla = forma => ({ ...forma, ...anclaDe(forma.tipo, forma.trazo
 export const formaDe = marca => ({
   clave: `g${marca.id}`, id: marca.id, tipo: marca.tipo, trazo: marca.trazo, color: marca.color || null, texto: marca.texto || null,
   x: marca.x, y: marca.y,
+  // El tamaño de la letra, solo en lo escrito y solo si se eligió uno: sin anotar es la mediana.
+  ...(llevaLetra(marca) && marca.letra != null ? { letra: letraDe(marca) } : {}),
 });
 
 /** Los lados de una forma de cuatro esquinas, de 0 a 1. El cuadro de texto, como se ve (crece con lo escrito). */
@@ -46,9 +55,23 @@ const esquinasDe = l => ({ no: [l.izq, l.arr], ne: [l.der, l.arr], se: [l.der, l
 const OPUESTA = { no: "se", ne: "so", se: "no", so: "ne" };
 
 /**
+ * El marco que rodea a un trazo a mano alzada, de 0 a 1: se dibuja alrededor
+ * del trazo elegido —que se note que está elegido— y de sus esquinas se estira.
+ * @returns { izq, arr, der, aba } o null si la forma no es un trazo a mano o es apenas un punto
+ */
+export function marcoDe(forma) {
+  const t = Array.isArray(forma?.trazo) ? forma.trazo : [];
+  if (forma?.tipo !== A_MANO || t.length < 2) return null;
+  let izq = 1, der = 0, arr = 1, aba = 0;
+  for (const p of t) { izq = Math.min(izq, p[0]); der = Math.max(der, p[0]); arr = Math.min(arr, p[1]); aba = Math.max(aba, p[1]); }
+  return der - izq < LADO_MINIMO && aba - arr < LADO_MINIMO ? null : { izq, arr, der, aba };
+}
+
+/**
  * De dónde se agarra una forma para cambiarle el tamaño: las dos puntas de una
  * línea o una flecha; las cuatro esquinas de un rectángulo, una nube o un
- * cuadro de texto. El lápiz y el texto no tienen: solo se mueven.
+ * cuadro de texto; y las cuatro esquinas del marco de un trazo a mano alzada.
+ * El texto no tiene: solo se mueve.
  * @returns [{ id, x, y }] de 0 a 1
  */
 export function manijasDe(forma, alto, medir = medirAOjo) {
@@ -61,7 +84,8 @@ export function manijasDe(forma, alto, medir = medirAOjo) {
   if (DE_CUATRO_ESQUINAS.includes(forma.tipo)) {
     return Object.entries(esquinasDe(ladosDe(forma, alto, medir))).map(([id, [x, y]]) => ({ id, x, y }));
   }
-  return [];
+  const marco = marcoDe(forma);
+  return marco ? Object.entries(esquinasDe(marco)).map(([id, [x, y]]) => ({ id, x, y })) : [];
 }
 
 /** La manija que se tocó: la más cercana, a menos de `tolerancia` (en unidades de la capa). */
@@ -109,12 +133,23 @@ export function estirarForma(forma, manija, punto, alto, medir = medirAOjo) {
     if (Math.abs(p[0] - fija[0]) < LADO_MINIMO || Math.abs(p[1] - fija[1]) < LADO_MINIMO) return forma;
     return conAncla({ ...forma, trazo: [fija, p] });
   }
+  const marco = OPUESTA[manija] ? marcoDe(forma) : null;
+  if (marco) {
+    // El trazo a mano alzada: todos sus puntos se acercan a la esquina opuesta —o se alejan— lo mismo que la que
+    // se lleva. No se da vuelta ni se achica hasta desaparecer; y un trazo derecho, sin ancho o sin alto, se
+    // estira solo a lo largo.
+    const fija = esquinasDe(marco)[OPUESTA[manija]], llevada = esquinasDe(marco)[manija];
+    const cuanto = (hasta, desde, lado) => (Math.abs(lado) < LADO_MINIMO ? 1 : Math.max(LADO_MINIMO / Math.abs(lado), (hasta - desde) / lado));
+    const kx = cuanto(p[0], fija[0], llevada[0] - fija[0]), ky = cuanto(p[1], fija[1], llevada[1] - fija[1]);
+    if (kx === 1 && ky === 1) return forma;
+    return conAncla({ ...forma, trazo: t.map(q => [redondear(entre01(fija[0] + (q[0] - fija[0]) * kx)), redondear(entre01(fija[1] + (q[1] - fija[1]) * ky))]) });
+  }
   return forma;
 }
 
-/** Un toque con el cuadro de texto: un cuadro de tamaño cómodo desde donde se tocó, sin salirse de la hoja. */
-export function cuadroPorDefecto(punto, alto, { ancho = 240, altoDelCuadro = 60 } = {}) {
-  const w = Math.min(1, ancho / ANCHO_DE_LA_CAPA), h = Math.min(1, altoDelCuadro / alto);
+/** Un toque con el cuadro de texto: un cuadro de tamaño cómodo para esa letra desde donde se tocó, sin salirse de la hoja. */
+export function cuadroPorDefecto(punto, alto, { ancho = 240, altoDelCuadro = 60, letra = 1 } = {}) {
+  const w = Math.min(1, (ancho * letra) / ANCHO_DE_LA_CAPA), h = Math.min(1, (altoDelCuadro * letra) / alto);
   const x = Math.min(entre01(punto?.x), 1 - w), y = Math.min(entre01(punto?.y), 1 - h);
   return [[redondear(x), redondear(y)], [redondear(x + w), redondear(y + h)]];
 }
@@ -195,7 +230,7 @@ export function pasarLaGoma(formas = [], punto, alto, radio, medir = medirAOjo) 
 // ── Qué cambió ───────────────────────────────────────────────────────────────
 
 const igual = (a, b) => a.tipo === b.tipo && (a.color || null) === (b.color || null) && (a.texto || "") === (b.texto || "")
-  && JSON.stringify(a.trazo) === JSON.stringify(b.trazo);
+  && letraDe(a) === letraDe(b) && JSON.stringify(a.trazo) === JSON.stringify(b.trazo);
 
 /**
  * Qué cambió al dibujar, para guardar solo eso: las formas nuevas, las

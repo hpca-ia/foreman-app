@@ -1,4 +1,4 @@
-// Las observaciones sobre planos, PDFs y fotos (CDE, migraciones 512 a 514).
+// Las observaciones sobre planos, PDFs y fotos (CDE, migraciones 512 a 515).
 //
 // Hernán, 9/12/2026: «Planos y documentos son un módulo, en donde solo se ven
 // planos en su versión más actualizada. El otro módulo es Observaciones, en
@@ -41,6 +41,14 @@
 // desplazara, y el navegador se quedaba con el gesto; y dibujando con el dedo,
 // el pellizco se perdía en un redondeo. Ahora los dedos los atiende el plano.
 //
+// Y AL PROBARLO EN EL iPAD (Hernán, 11/12/2026, 515): «dependiendo del tamaño
+// del plano, escoger el tipo de letra»; «la opción de escoger el elemento del
+// freehand para editar no funciona»; «el pin que apenas lo pones aparece con
+// una forma extraña antes de que sea un pin»; y «el recorrido de obra no
+// funciona». La letra de lo escrito se elige; al dedo se le perdona más al
+// tocar, y el trazo a mano elegido se ve y se estira; el pin recién puesto ya
+// es un pin; y «Empezar una recorrida» lleva adonde está su formulario.
+//
 // Un número que se corre o un dibujo que aparece donde no estaba manda a
 // arreglar otra cosa: estas reglas no se dejan a ojo.
 import { test } from "node:test";
@@ -55,11 +63,12 @@ import {
   ubicacionDe, accionesDe, puedeTocarMarca, altoDeLaCapa, HERRAMIENTAS, COLORES, COLOR_DEL_ESTADO, COLOR_DEL_CAMBIO, ESTADOS_DEL_CAMBIO, PENDIENTES,
   caminoDeLinea, renglonesDe, cajaDelCuadro, distanciaALaTinta, esGeneral, ubicacionGeneral, DIBUJOS, ELEGIR, GOMA, LARGO_DEL_TEXTO,
   observacionesDePlanos, textoDelDibujo, textoDelCambioNuevo, sinDecir, CAMBIO_SIN_DECIR,
+  LETRAS, letraDe, llevaLetra, perdonAlTocar, perdonEnLaManija, LETRA,
 } from "../src/modules/observaciones/planos/marcas.js";
 import { guardarBorrador, leerBorrador, borrarBorrador, DURA_EL_BORRADOR } from "../src/modules/observaciones/planos/borradorLocal.js";
 import { UMBRAL_DEL_ARRASTRE, empezarPellizco, pellizcoA, velocidadAlSoltar, pasoDelImpulso, deslizar } from "../src/modules/observaciones/planos/gestos.js";
 import {
-  manijasDe, manijaTocada, moverForma, estirarForma, cuadroPorDefecto, cortarLapiz, pasarLaGoma, cambiosDelDibujo, hayCambios, formaDe,
+  manijasDe, manijaTocada, moverForma, estirarForma, cuadroPorDefecto, cortarLapiz, pasarLaGoma, cambiosDelDibujo, hayCambios, formaDe, marcoDe,
 } from "../src/modules/observaciones/planos/edicion.js";
 import { hojasParaExportar, filasDeObservaciones, filasDeCambios, nombreDelPdf, resumenParaMandar } from "../src/modules/observaciones/planos/exportarPlano.js";
 
@@ -549,14 +558,16 @@ test("una observación general no está en ninguna hoja: se cuenta y está en la
 const RECT = { clave: "r", tipo: "rect", trazo: [[0.1, 0.2], [0.3, 0.4]], color: "#DC2626" };
 const LINEA = { clave: "l", tipo: "linea", trazo: [[0.1, 0.1], [0.3, 0.2]], color: "#2563EB" };
 
-test("una forma se agarra de sus puntas o de sus esquinas; el lápiz y el texto solo se mueven", () => {
+test("una forma se agarra de sus puntas o de sus esquinas; el trazo a mano, de las de su marco; el texto solo se mueve", () => {
   assert.deepEqual(manijasDe(LINEA, 1000), [{ id: "a", x: 0.1, y: 0.1 }, { id: "b", x: 0.3, y: 0.2 }]);
   assert.deepEqual(manijasDe({ tipo: "flecha", trazo: [[0.5, 0.5], [0.7, 0.5]] }, 1000).map(m => m.id), ["a", "b"]);
   assert.deepEqual(manijasDe({ ...RECT, trazo: [[0.3, 0.4], [0.1, 0.2]] }, 1000),
     [{ id: "no", x: 0.1, y: 0.2 }, { id: "ne", x: 0.3, y: 0.2 }, { id: "se", x: 0.3, y: 0.4 }, { id: "so", x: 0.1, y: 0.4 }], "las mismas esquinas, se haya dibujado desde donde sea");
   assert.equal(manijasDe({ tipo: "nube", trazo: [[0.1, 0.2], [0.3, 0.4]] }, 1000).length, 4);
-  assert.deepEqual(manijasDe({ tipo: "lapiz", trazo: [[0, 0], [0.1, 0.1]] }, 1000), []);
-  assert.deepEqual(manijasDe({ tipo: "texto", trazo: [[0.5, 0.5]], texto: "Ojo" }, 1000), []);
+  assert.deepEqual(manijasDe({ tipo: "lapiz", trazo: [[0.2, 0.3], [0.1, 0.1], [0.4, 0.2]] }, 1000),
+    [{ id: "no", x: 0.1, y: 0.1 }, { id: "ne", x: 0.4, y: 0.1 }, { id: "se", x: 0.4, y: 0.3 }, { id: "so", x: 0.1, y: 0.3 }], "las esquinas del marco que rodea al trazo");
+  assert.deepEqual(manijasDe({ tipo: "lapiz", trazo: [[0.5, 0.5], [0.5001, 0.5001]] }, 1000), [], "un punto no tiene de dónde estirarse");
+  assert.deepEqual(manijasDe({ tipo: "texto", trazo: [[0.5, 0.5]], texto: "Ojo" }, 1000), [], "el tamaño del texto es el de su letra");
   assert.equal(manijaTocada(RECT, { x: 0.305, y: 0.395 }, 1000, 16), "se");
   assert.equal(manijaTocada(RECT, { x: 0.2, y: 0.3 }, 1000, 16), null, "en el medio no hay manija");
   assert.equal(manijaTocada(LINEA, { x: 0.1, y: 0.11 }, 1000, 16), "a");
@@ -590,7 +601,8 @@ test("estirar una forma: la punta o la esquina va adonde se la lleva, y la opues
   assert.deepEqual(estirarForma(RECT, "se", { x: 1.4, y: -0.2 }, 1000).trazo, [[0.1, 0.2], [1, 0]], "no se sale de la hoja");
   assert.equal(estirarForma(RECT, "se", { x: 0.101, y: 0.3 }, 1000), RECT, "si quedaría un pelo, no cambia");
   assert.equal(estirarForma(LINEA, "b", { x: 0.1005, y: 0.1 }, 1000), LINEA);
-  assert.equal(estirarForma({ tipo: "lapiz", trazo: [[0, 0], [0.1, 0.1]] }, "a", { x: 0.5, y: 0.5 }, 1000).trazo.length, 2, "el lápiz no se estira");
+  const aMano = { tipo: "lapiz", trazo: [[0, 0], [0.1, 0.1]] };
+  assert.equal(estirarForma(aMano, "a", { x: 0.5, y: 0.5 }, 1000), aMano, "el lápiz no tiene puntas: se estira de las esquinas de su marco");
   // El cuadro de texto se agarra de las esquinas que se ven: si creció con lo escrito, desde ahí.
   const cuadro = { tipo: "cuadro", trazo: [[0.1, 0.1], [0.3, 0.12]], texto: "Mover la puerta 30 cm" };
   assert.deepEqual(manijasDe(cuadro, 1000, DIEZ_POR_LETRA).find(m => m.id === "se"), { id: "se", x: 0.3, y: 0.15 });
@@ -790,7 +802,8 @@ test("el mark-up se edita: lo que estaba se corrige en su lugar, y un cambio no 
   const agrega = guardar.indexOf("agregarMarcas({ observacion, cambio, base, marcas: nuevas, quien })");
   const corrige = guardar.indexOf("for (const f of cambiadas)"), borra = guardar.indexOf("for (const f of borradas)");
   assert.ok(agrega > 0 && corrige > agrega && borra > corrige, "primero lo nuevo, después lo corregido y al final lo borrado");
-  assert.match(guardar, /\.update\(\{ trazo: f\.trazo, x: f\.x, y: f\.y, color: f\.color \|\| null, texto: textoDe\(f\) \}\)\.eq\("id", f\.id\)/);
+  assert.match(guardar, /\.update\(\{ trazo: f\.trazo, x: f\.x, y: f\.y, color: f\.color \|\| null, texto: textoDe\(f\), \.\.\.\(llevaLetra\(f\) && f\.letra != null \? \{ letra: letraParaGuardar\(f\) \} : \{\}\) \}\)\.eq\("id", f\.id\)/,
+    "la letra se manda solo si a ese texto se le eligió una: lo demás se corrige como siempre");
   assert.match(guardar, /await borrarMarca\(f, quien\)/, "lo borrado no se borra de la base: queda marcado");
   const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
   assert.doesNotMatch(visor, /window\.prompt/, "el texto se escribe en su ventana, no en un cartel del navegador");
@@ -1031,8 +1044,12 @@ test("el dibujo sin guardar queda anotado en el aparato: si la página se va sol
   // Se lee lo dibujado y nada más: sin las claves de la pantalla ni identificadores de la base.
   assert.deepEqual(leerBorrador(a, { quienId: 1, documentoId: 13 }, AHORA + 60000), {
     revisionId: 14, hoja: 2, at: AHORA,
-    formas: [{ tipo: "nube", trazo: [[0.1, 0.2], [0.3, 0.4]], color: "#DC2626" }, { tipo: "cuadro", trazo: [[0.5, 0.2], [0.7, 0.26]], color: "#2563EB", texto: "Mover la puerta" }],
+    formas: [{ tipo: "nube", trazo: [[0.1, 0.2], [0.3, 0.4]], color: "#DC2626" }, { tipo: "cuadro", trazo: [[0.5, 0.2], [0.7, 0.26]], color: "#2563EB", texto: "Mover la puerta", letra: 1 }],
   });
+  // Lo escrito vuelve con el tamaño de letra que tenía; lo que no se escribe no lleva letra.
+  guardarBorrador(a, donde, [{ ...cuadro, letra: 0.35 }, { tipo: "texto", trazo: [[0.2, 0.2]], color: "#DC2626", texto: "Ojo", letra: 1.6 }, { ...nube, letra: 0.6 }, { ...cuadro, letra: 99 }], AHORA);
+  assert.deepEqual(leerBorrador(a, donde, AHORA).formas.map(f => [f.tipo, f.letra]), [["cuadro", 0.35], ["texto", 1.6], ["nube", undefined], ["cuadro", 1]]);
+  guardarBorrador(a, donde, [nube, cuadro], AHORA);
   // Es de esa persona y de ese documento.
   assert.equal(leerBorrador(a, { quienId: 5, documentoId: 13 }, AHORA), null);
   assert.equal(leerBorrador(a, { quienId: 1, documentoId: 14 }, AHORA), null);
@@ -1113,7 +1130,7 @@ test("con el mouse: la rueda acerca hacia donde está el puntero, y arrastrando 
   assert.match(visor, /useLayoutEffect\(\(\) => \{ zoomPintado\.current = zoom; ponerElScroll\(\); \}, \[zoom, ponerElScroll\]\)/);
   assert.match(visor, /requestAnimationFrame\(\(\) => \{ if \(zoomPintado\.current === zoomRef\.current\) ponerElScroll\(\); \}\)/);
   // Arrastrar con el mouse: no desde un pin, y dibujando solo con el botón del medio.
-  assert.match(visor, /if \(\(solo \|\| tipo === "pen"\) && !delMedio && esTrazo\(e\) && !enUnPin\) \{/);
+  assert.match(visor, /if \(\(solo \|\| tipo === "pen"\) && !delMedio && \(esTrazo\(e\) \|\| agarra\) && !enUnPin\) \{/);
   assert.match(visor, /if \(\(delMedio \|\| e\.button === 0 \|\| e\.button == null\) && !enUnPin\) \{/);
   assert.equal(UMBRAL_DEL_ARRASTRE, 8, "lo mismo que perdona un toque");
   assert.match(visor, /if \(!a\.corrio && Math\.hypot\(dx, dy\) < UMBRAL_DEL_ARRASTRE\) return;/, "menos que eso es un clic");
@@ -1294,7 +1311,7 @@ test("en el iPad, los dedos los atiende el plano: el navegador no se queda con e
   assert.match(visor, /if \(p && p\.tipo !== "mouse"\) anclarLosDedos\(\);/);
   // El toque que frena el plano que venía deslizándose no marca ni elige.
   assert.match(visor, /const freno = frenar\(\);/);
-  assert.match(visor, /if \(p\.freno \|\| gesto\.current\.huboPellizco \|\| punteros\.current\.size \|\| dibujando\) return;/);
+  assert.match(visor, /if \(p\.freno \|\| gesto\.current\.huboPellizco \|\| punteros\.current\.size\) return;/);
   // El lápiz dibuja aunque la mano ya esté apoyada: lo que la mano movía se suelta.
   assert.match(visor, /if \(!solo\) soltarLosDemas\(e\.pointerId\);\s*empezarTrazo\(e\);\s*return;/);
   // Un segundo dedo mientras se dibujaba con el dedo: era para mover el plano, y lo empezado no queda dibujado.
@@ -1306,4 +1323,212 @@ test("en el iPad, los dedos los atiende el plano: el navegador no se queda con e
   assert.match(visor, /m\.addEventListener\("touchend", alLevantar\); m\.addEventListener\("touchcancel", alLevantar\);/);
   // Mientras el dedo dibuja, en una pantalla que se toca se dice cómo se mueve el plano.
   assert.match(visor, /const conDosDedos = tactil && dedoQueDibuja \? "Con dos dedos se mueve y se acerca el plano\." : "";/);
+});
+
+// ══ Al probarlo en el iPad (11/12/2026, 515): la letra, elegir con el dedo, el pin recién puesto y el recorrido ══
+
+test("la letra de lo escrito se elige entre cuatro tamaños; sin anotar es la mediana, la de siempre", () => {
+  assert.deepEqual(LETRAS.map(l => [l.id, l.dice]), [[0.35, "Muy chica"], [0.6, "Chica"], [1, "Mediana"], [1.6, "Grande"]]);
+  assert.equal(letraDe({ tipo: "texto" }), 1);
+  assert.equal(letraDe({ letra: null }), 1);
+  assert.equal(letraDe(null), 1);
+  assert.equal(letraDe({ letra: "0.60" }), 0.6, "de la base viene escrita");
+  assert.equal(letraDe({ letra: 0.35 }), 0.35);
+  for (const rara of [0, -1, 0.05, 9, "grande", NaN]) assert.equal(letraDe({ letra: rara }), 1, String(rara));
+  assert.ok(llevaLetra({ tipo: "texto" }) && llevaLetra({ tipo: "cuadro" }));
+  for (const tipo of ["nube", "flecha", "linea", "lapiz", "rect", "pin", "general"]) assert.equal(llevaLetra({ tipo }), false, tipo);
+  // Una marca guardada con su letra se edita con esa letra; sin letra anotada, no se le inventa una.
+  const guardada = { id: 5, tipo: "texto", trazo: [[0.8, 0.8]], color: null, texto: "Ojo", x: 0.8, y: 0.8, letra: 0.6 };
+  assert.equal(formaDe(guardada).letra, 0.6);
+  assert.equal("letra" in formaDe({ ...guardada, letra: null }), false);
+  assert.equal("letra" in formaDe({ id: 6, tipo: "nube", trazo: [[0.1, 0.1], [0.3, 0.3]], letra: 0.6 }), false, "solo lo escrito tiene letra");
+  // Cambiarle la letra es cambiarla; dejarla en la mediana cuando no tenía ninguna, no.
+  const antes = [formaDe({ ...guardada, letra: null })];
+  assert.deepEqual(cambiosDelDibujo(antes, [{ ...antes[0], letra: 0.35 }]).cambiadas.map(f => [f.id, f.letra]), [[5, 0.35]]);
+  assert.equal(hayCambios(antes, [{ ...antes[0], letra: 1 }]), false);
+  assert.equal(hayCambios([formaDe(guardada)], [{ ...formaDe(guardada), letra: 1 }]), true, "de chica a mediana sí es un cambio");
+});
+
+// Diez por letra con la mediana (14), y en proporción con las demás.
+const POR_TAMANO = (t, tamano = 14) => String(t ?? "").length * 10 * (tamano / 14);
+
+test("el cuadro de texto con otra letra: lo escrito, sus márgenes y lo que pide crecen o se achican juntos", () => {
+  const cuadro = { tipo: "cuadro", trazo: [[0.1, 0.1], [0.3, 0.12]], texto: "Mover la puerta 30 cm" };
+  assert.equal(cajaDelCuadro(cuadro, 1000, DIEZ_POR_LETRA).letra, 1);
+  assert.deepEqual(cajaDelCuadro(cuadro, 1000, POR_TAMANO), cajaDelCuadro(cuadro, 1000, DIEZ_POR_LETRA), "con la mediana, como siempre");
+  // Con la mitad de letra, en el mismo ancho entra el doble: todo en un renglón, que pide (18 + 14) × 0,5 = 16.
+  const chica = cajaDelCuadro({ ...cuadro, letra: 0.5 }, 1000, POR_TAMANO);
+  assert.deepEqual(chica.renglones, ["Mover la puerta 30 cm"]);
+  assert.deepEqual([chica.izq, chica.arr, chica.ancho, chica.alto, chica.letra], [100, 100, 200, 20, 0.5], "queda el alto que se le dio");
+  // Con el doble, entra la mitad: (200 / 2) − 14 = 86, ocho letras por renglón.
+  const grande = cajaDelCuadro({ ...cuadro, letra: 2 }, 1000, POR_TAMANO);
+  assert.deepEqual(grande.renglones, ["Mover la", "puerta", "30 cm"]);
+  assert.equal(grande.alto, (3 * 18 + 14) * 2, "crece hacia abajo: nunca queda texto escondido");
+  assert.equal(cajaDelCuadro({ tipo: "cuadro", trazo: [[0.1, 0.1], [0.11, 0.3]], texto: "a", letra: 0.5 }, 1000, POR_TAMANO).ancho, 30, "lo más angosto también se achica");
+  // De sus esquinas se agarra donde se ve, con cualquier letra.
+  assert.deepEqual(manijasDe({ ...cuadro, letra: 2 }, 1000, POR_TAMANO).find(m => m.id === "se"), { id: "se", x: 0.3, y: 0.236 });
+  // Lo escrito se mide con el tamaño con que se escribe: la letra de la app no crece pareja (más chica, cada
+  // letra ocupa en proporción más), y medir con la mediana y multiplicar dejaba lo escrito fuera del cuadro.
+  const pedidos = [];
+  const despareja = (t, tamano) => { pedidos.push(tamano); return String(t ?? "").length * tamano * (tamano < 10 ? 0.8 : 0.6); };
+  const frase = { tipo: "cuadro", trazo: [[0.1, 0.1], [0.3, 0.12]], texto: "Mover la puerta 30 cm hacia el eje B", letra: 0.5 };
+  // Con letra de 7, cada una mide 5,6: en 200 − 7 entran 34, y son 36. Con la cuenta desde la mediana (4,2) entraban todas.
+  assert.deepEqual(cajaDelCuadro(frase, 1000, despareja).renglones, ["Mover la puerta 30 cm hacia el eje", "B"]);
+  assert.ok(pedidos.length > 0 && pedidos.every(t => t === 7), "siempre con el tamaño de esa letra");
+  assert.equal(renglonesDe("Mover la puerta 30 cm", 100).length > 1, true, "y sin decir con qué medir, a ojo con la mediana");
+  // Un toque con el cuadro de texto da un cuadro cómodo para esa letra.
+  assert.deepEqual(cuadroPorDefecto({ x: 0.5, y: 0.5 }, 1000, { letra: 0.5 }), [[0.5, 0.5], [0.62, 0.53]]);
+  assert.deepEqual(cuadroPorDefecto({ x: 0.5, y: 0.5 }, 1000, { letra: 1.6 }), [[0.5, 0.5], [0.884, 0.596]]);
+  // El texto suelto se toca donde se ve: con letra chica ocupa menos; con grande, más.
+  const texto = { tipo: "texto", trazo: [[0.5, 0.5]], texto: "Ojo" };
+  assert.equal(LETRA, 18);
+  assert.equal(distanciaA(texto, { x: 0.51, y: 0.49 }, 1000), 0);
+  assert.ok(Math.abs(distanciaA({ ...texto, letra: 0.35 }, { x: 0.51, y: 0.49 }, 1000) - 3.7) < 1e-6, "la letra muy chica mide 6,3 de alto: ese punto queda 3,7 arriba");
+  assert.ok(distanciaA(texto, { x: 0.54, y: 0.475 }, 1000) > 10);
+  assert.equal(distanciaA({ ...texto, letra: 1.6 }, { x: 0.54, y: 0.475 }, 1000), 0);
+});
+
+test("la letra elegida se ve en el plano y en el PDF, se guarda con la marca y se recuerda en el aparato", () => {
+  const capa = leer("../src/modules/observaciones/planos/CapaDeMarcas.jsx");
+  assert.match(capa, /fontSize=\{LETRA \* letra\}/);
+  assert.match(capa, /strokeWidth=\{\(resaltada \? 7 : 4\) \* letra\}/, "el borde blanco de la letra acompaña su tamaño");
+  assert.match(capa, /fontSize=\{LETRA_DEL_CUADRO \* c\.letra\}/);
+  assert.match(capa, /y=\{c\.arr \+ \(MARGEN_DEL_CUADRO \+ LETRA_DEL_CUADRO \* 0\.9 \+ i \* RENGLON_DEL_CUADRO\) \* c\.letra\}/);
+  const pdf = leer("../src/modules/observaciones/planos/exportarPlano.js");
+  assert.match(pdf, /ctx\.font = `700 \$\{LETRA \* letra\}px \$\{LETRA_DE_LA_APP\}`;/);
+  assert.match(pdf, /ctx\.font = fuenteDelCuadro\(LETRA_DEL_CUADRO \* c\.letra\);/, "en el papel, lo mismo que en la pantalla");
+  assert.match(pdf, /const medir = \(t, tamano = LETRA_DEL_CUADRO\) => \{ ctx\.font = fuenteDelCuadro\(tamano\); return ctx\.measureText\(String\(t \?\? ""\)\)\.width; \};/, "y se mide con ese tamaño");
+  const medida = leer("../src/modules/observaciones/planos/medidaDeTexto.js");
+  assert.match(medida, /export const fuenteDelCuadro = \(tamano = LETRA_DEL_CUADRO\) => `600 \$\{tamano\}px \$\{LETRA_DE_LA_APP\}`;/);
+  assert.match(medida, /export function medirEnPantalla\(texto, tamano = LETRA_DEL_CUADRO\) \{[\s\S]*?const fuente = fuenteDelCuadro\(tamano\);\s*if \(fuente !== puesta\) \{ c\.font = fuente; puesta = fuente; \}/);
+  assert.match(leer("../src/modules/observaciones/planos/marcas.js"), /renglonesDe\(marca\.texto, ancho - 2 \* MARGEN_DEL_CUADRO \* letra, texto => medir\(texto, tamano\)\)/);
+  // La barra: los cuatro tamaños, cuando se va a escribir o hay algo escrito elegido.
+  const barra = leer("../src/modules/observaciones/planos/BarraDeDibujo.jsx");
+  assert.match(barra, /\{conLetra && \(\s*<span className="tamano-de-la-letra" role="group" aria-label="Tamaño de la letra"/);
+  assert.match(barra, /LETRAS\.map\(\(l, i\) => \(\s*<button key=\{l\.id\} aria-label=\{`Letra \$\{l\.dice\.toLowerCase\(\)\}`\}[^\n]*aria-pressed=\{letra === l\.id\} onClick=\{\(\) => onLetra\?\.\(l\.id\)\}/);
+  const sesion = leer("../src/modules/observaciones/planos/useDibujo.js");
+  assert.match(sesion, /conLetra: herramienta === "texto" \|\| herramienta === "cuadro" \|\| \(herramienta === ELEGIR && llevaLetra\(formaElegida\)\),/);
+  assert.match(sesion, /letra: llevaLetra\(formaElegida\) \? letraDe\(formaElegida\) : letra,/, "con un texto elegido, se ve la suya");
+  assert.match(sesion, /if \(!e\.clave\) \{ agregar\(\{ tipo: e\.tipo, trazo: e\.trazo, color, texto: dicho, letra \}\); return; \}/, "lo nuevo sale con la letra elegida");
+  assert.match(sesion, /function ponerLetra\(n\) \{[\s\S]*?if \(!f \|\| !llevaLetra\(f\) \|\| letraDe\(f\) === nueva\) return;\s*recordar\(st\.formas\);\s*poner\(st\.formas\.map\(x => \(x\.clave === f\.clave \? \{ \.\.\.x, letra: nueva \} : x\)\)\);/,
+    "al texto elegido se le cambia, y se puede deshacer");
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  assert.match(visor, /const d = useDibujo\(\{ letra: leerLetra\(\) \}\);/);
+  assert.match(visor, /letra=\{d\.letra\} conLetra=\{d\.conLetra\}/);
+  assert.match(visor, /onLetra=\{n => \{ d\.ponerLetra\(n\); guardarLetra\(n\); \}\}/, "la próxima vez empieza con la última que se usó");
+  // La base: se lee, y se guarda solo si no es la mediana.
+  const datos = leer("../src/modules/observaciones/planos/datosDePlanos.js");
+  assert.match(datos, /const COLUMNAS = "[^"]*,texto,letra,[^"]*";/);
+  assert.match(datos, /const letraParaGuardar = m => \(llevaLetra\(m\) && letraDe\(m\) !== 1 \? letraDe\(m\) : null\);/);
+  assert.match(datos, /\.\.\.\(letraParaGuardar\(m\) \? \{ letra: letraParaGuardar\(m\) \} : \{\}\),/);
+  assert.match(datos, /letra: m\.letra == null \? null : Number\(m\.letra\)/);
+  assert.match(datos, /SIN_TABLAS = "Faltan las migraciones 512 a 515 del CDE en esta base\."/);
+});
+
+const LA_515 = "../supabase/migrations/515_letra_del_markup.sql";
+
+test("la 515 no toca las tablas de ADMIN, no borra nada y no abre nada a nadie", () => {
+  const sql = leer(LA_515).replace(/--.*$/gm, "");
+  assert.doesNotMatch(sql, /alter table public\.(?!observacion_marcas\b)/, "solo la tabla de las marcas, que es del CDE");
+  assert.doesNotMatch(sql, /\b(drop table|drop column|delete from|truncate)\b/i, "no borra nada");
+  assert.doesNotMatch(sql, /\b(create policy|security definer)\b/i, "no abre nada: valen las reglas de la 512");
+  assert.match(sql, /add column if not exists letra numeric\(3,2\);/);
+  for (const regla of sql.match(/add constraint (\w+)/g)) {
+    assert.ok(sql.includes(`drop constraint if exists ${regla.replace("add constraint ", "")};`), `${regla}: se puede correr más de una vez`);
+  }
+  assert.match(sql.replace(/\s+/g, " "), /check \( letra is null or \(tipo in \('texto', 'cuadro'\) and letra >= 0\.2 and letra <= 4\)\)/, "solo lo escrito tiene letra, y de un tamaño que se puede leer");
+  for (const l of LETRAS) assert.ok(l.id >= 0.2 && l.id <= 4 && Math.round(l.id * 100) === l.id * 100, `${l.dice}: entra en la base tal cual`);
+  // La función de la revisión nueva es la de la 513, copiando además la letra. Nada más cambia.
+  const funcion = texto => { const i = texto.indexOf("create or replace function public.documento_nueva_ronda("); return texto.slice(i, texto.indexOf("$$;", i)); };
+  const la513 = funcion(leer(LA_513)), la515 = funcion(leer(LA_515));
+  assert.ok(la513.length > 500 && la515.length > 500);
+  assert.equal(la515.replace("color, texto, letra, viene_de", "color, texto, viene_de").replace("m.color, m.texto, m.letra,", "m.color, m.texto,"), la513);
+  assert.match(la515, /m\.color, m\.texto, m\.letra,\s*m\.id, m\.creado_por, m\.creado_nombre/, "lo que pasa a la revisión siguiente se ve del mismo tamaño");
+  assert.match(sql, /revoke all on function public\.documento_nueva_ronda\(bigint, date, bigint, text, bigint\[\]\) from public, anon;/);
+  assert.match(sql, /grant execute on function public\.documento_nueva_ronda\(bigint, date, bigint, text, bigint\[\]\) to authenticated, service_role;/);
+});
+
+test("al dedo se le perdona más que al lápiz o al mouse: un trazo fino se deja elegir, y no se elige la nube de alrededor", () => {
+  assert.equal(perdonAlTocar("touch"), 26);
+  for (const tipo of ["pen", "mouse", undefined]) assert.equal(perdonAlTocar(tipo), 14, String(tipo));
+  assert.equal(perdonEnLaManija("touch"), 22, "en los puntos de una forma, algo menos: que quede de dónde moverla");
+  assert.equal(perdonEnLaManija("pen"), 16.8);
+  // Un trazo a mano adentro de una nube, y un toque unos 20 píxeles al costado del trazo.
+  const nube = { id: 1, tipo: "nube", trazo: [[0.1, 0.3], [0.6, 0.8]] };
+  const aMano = { id: 2, tipo: "lapiz", trazo: [[0.2, 0.5], [0.3, 0.52], [0.4, 0.5]] };
+  const toque = { x: 0.3, y: 0.54 };
+  assert.ok(distanciaALaTinta(aMano, toque, 1000) > 14 && distanciaALaTinta(aMano, toque, 1000) < 26);
+  assert.equal(marcaTocada([nube, aMano], toque, 1000, perdonAlTocar("pen")), nube, "con lo que se le perdona al lápiz, ese toque elige la nube");
+  assert.equal(marcaTocada([nube, aMano], toque, 1000, perdonAlTocar("touch")), aMano, "con el dedo, elige el trazo");
+  assert.equal(marcaTocada([aMano], toque, 1000, perdonAlTocar("pen")), null);
+  assert.equal(marcaTocada([aMano], { x: 0.3, y: 0.56 }, 1000, perdonAlTocar("touch")), null, "pero no desde cualquier lado");
+
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  assert.match(visor, /function medidas\(tipo\) \{[\s\S]*?tolerancia: perdonAlTocar\(tipo\) \* porPixel, manija: perdonEnLaManija\(tipo\) \* porPixel, radio: RADIO_DE_LA_GOMA \* porPixel \};/);
+  assert.match(visor, /d\.apoyar\(p, medidas\(e\.pointerType\)\);/);
+  assert.match(visor, /if \(p\) d\.mover\(p, medidas\(trazo\.current\.tipo\)\);/);
+  assert.match(visor, /const tocado = marcaTocada\(visibles, punto, altoDeLaHoja, medidas\(tipo\)\.tolerancia, medirEnPantalla\);/, "fuera del mark-up también: abrir un cambio tocando su dibujo");
+  assert.match(visor, /tocarHoja\(e\.clientX, e\.clientY, p\.tipo\);/);
+  assert.match(leer("../src/modules/observaciones/planos/useDibujo.js"), /manijaTocada\(f, punto, medidas\.alto, medidas\.manija \?\? medidas\.tolerancia \* 1\.2, medirEnPantalla\)/);
+  // Con «El dedo mueve», el dedo igual elige con un toque, y agarra la forma ya elegida; en otro lado mueve el plano.
+  assert.match(visor, /if \(dibujando\) \{\s*\/\/[^\n]*\n\s*if \(p\.tipo !== "mouse" && d\.herramienta === ELEGIR && !ocupado && !d\.escribiendo\) elegirConUnToque\(e\.clientX, e\.clientY, p\.tipo\);\s*return;\s*\}/);
+  assert.match(visor, /function elegirConUnToque\(cx, cy, tipo\) \{\s*const p = puntoDentro\(lienzo\.current\?\.getBoundingClientRect\(\), cx, cy\);\s*if \(!p\) return;\s*d\.apoyar\(p, medidas\(tipo\)\);\s*d\.soltar\(medidas\(tipo\)\);\s*\}/);
+  assert.match(visor, /const agarra = solo && tipo === "touch" && dibujando && !dedoDibuja && !ocupado && !d\.escribiendo && !enUnPin && sobreLaElegida\(e\);/);
+  assert.match(visor, /const f = d\.herramienta === ELEGIR \? d\.formaElegida : null;[\s\S]*?return !!manijaTocada\(f, p, m\.alto, m\.manija, medirEnPantalla\) \|\| distanciaALaTinta\(f, p, m\.alto, medirEnPantalla\) <= m\.tolerancia;/,
+    "sobre su trazo o sus puntos; adentro de una nube elegida el dedo sigue moviendo el plano");
+});
+
+test("el trazo a mano alzada elegido se ve —con un marco— y se estira de las esquinas de ese marco", () => {
+  const aMano = { clave: "m", tipo: "lapiz", trazo: [[0.2, 0.3], [0.1, 0.1], [0.4, 0.2]], color: "#DC2626" };
+  assert.deepEqual(marcoDe(aMano), { izq: 0.1, arr: 0.1, der: 0.4, aba: 0.3 });
+  for (const otra of [RECT, LINEA, { tipo: "texto", trazo: [[0.5, 0.5]], texto: "Ojo" }, { tipo: "lapiz", trazo: [[0.5, 0.5]] }, null]) assert.equal(marcoDe(otra), null);
+  // La esquina va adonde se la lleva y la opuesta se queda: todo el trazo se agranda o se achica con ella.
+  const grande = estirarForma(aMano, "se", { x: 0.7, y: 0.5 }, 1000);
+  assert.deepEqual(grande.trazo, [[0.3, 0.5], [0.1, 0.1], [0.7, 0.3]]);
+  assert.deepEqual(marcoDe(grande), { izq: 0.1, arr: 0.1, der: 0.7, aba: 0.5 });
+  assert.equal(grande.color, "#DC2626");
+  assert.deepEqual(estirarForma(aMano, "no", { x: 0.25, y: 0.2 }, 1000).trazo, [[0.3, 0.3], [0.25, 0.2], [0.4, 0.25]]);
+  assert.equal(estirarForma(aMano, "se", { x: 0.4, y: 0.3 }, 1000), aMano, "sin llevarla a ningún lado, es la misma");
+  // No se da vuelta ni desaparece: cruzando a la esquina opuesta, queda chiquito y del mismo lado.
+  const cruzada = estirarForma(aMano, "se", { x: 0, y: 0 }, 1000);
+  assert.ok(cruzada.trazo.every(([x, y]) => x >= 0.1 && x <= 0.105 && y >= 0.1 && y <= 0.105), JSON.stringify(cruzada.trazo));
+  assert.ok(cruzada.trazo[0][0] > cruzada.trazo[1][0] && cruzada.trazo[0][1] > cruzada.trazo[1][1], "el primer punto sigue abajo y a la derecha del segundo");
+  // No se sale de la hoja.
+  assert.ok(estirarForma(aMano, "se", { x: 1.4, y: 1.7 }, 1000).trazo.every(([x, y]) => x >= 0 && x <= 1 && y >= 0 && y <= 1));
+  assert.deepEqual(marcoDe(estirarForma(aMano, "se", { x: 1.4, y: 1.7 }, 1000)), { izq: 0.1, arr: 0.1, der: 1, aba: 1 });
+  // Un trazo derecho, sin alto, se estira solo a lo largo.
+  const derecho = { tipo: "lapiz", trazo: [[0.1, 0.5], [0.2, 0.5], [0.3, 0.5]] };
+  assert.deepEqual(estirarForma(derecho, "ne", { x: 0.5, y: 0.9 }, 1000).trazo, [[0.1, 0.5], [0.3, 0.5], [0.5, 0.5]]);
+  assert.equal(manijaTocada(aMano, { x: 0.405, y: 0.295 }, 1000, 22), "se");
+  assert.equal(manijaTocada(aMano, { x: 0.25, y: 0.2 }, 1000, 22), null, "lejos de las esquinas, se mueve");
+  // Lo estirado se guarda como cualquier forma que cambió.
+  const guardado = formaDe({ id: 9, ...aMano });
+  assert.deepEqual(cambiosDelDibujo([guardado], [estirarForma(guardado, "se", { x: 0.7, y: 0.5 }, 1000)]).cambiadas.map(f => f.id), [9]);
+
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  assert.match(visor, /const marcoDeLaElegida = dibujando && d\.herramienta === ELEGIR \? marcoDe\(d\.formaElegida\) : null;/);
+  assert.match(visor, /\{marcoDeLaElegida && \(\s*<div className="marco-de-la-elegida"[^\n]*left: `\$\{marcoDeLaElegida\.izq \* 100\}%`, top: `\$\{marcoDeLaElegida\.arr \* 100\}%`,/);
+  assert.match(visor, /manijas\.length \? "Arrastrala para moverla; de sus puntos se estira\." : "Arrastrala para moverla\. El tamaño se cambia con «Letra»\."/);
+});
+
+test("el pin recién puesto ya es un pin: redondo, con su borde y con el número que le va a tocar", () => {
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  const pin = visor.slice(visor.indexOf('<div className="pin-nuevo"'), visor.indexOf("</div>", visor.indexOf('<div className="pin-nuevo"')));
+  assert.ok(pin.length > 100);
+  assert.doesNotMatch(pin, /dashed/, "el borde a rayas sobre un círculo, en el iPad se veía como una mancha");
+  assert.match(pin, /width: 32, height: 32, boxSizing: "border-box", borderRadius: "50%", background: COLOR_DEL_ESTADO\.abierta, color: "#fff", border: "3px solid #fff"/);
+  assert.match(pin, /pointerEvents: "none"/, "no tapa el toque que lo corre");
+  assert.match(pin, /\{Object\.keys\(numero\)\.length \+ 1\}$/);
+  // El número que muestra es el que va a tener: las observaciones se numeran en el orden en que se marcaron.
+  assert.equal(Object.keys(numerosDeObservaciones(MARCAS)).length + 1, numerosDeObservaciones([...MARCAS, { id: 9999, observacion_id: 9999, created_at: "2099-01-01T00:00:00Z" }])[9999]);
+});
+
+test("«Empezar una recorrida» lleva a la solapa donde está su formulario: desde «Planos» parecía que no hacía nada", () => {
+  const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
+  assert.match(modulo, /onClick=\{\(\) => \{ setSolapa\("observaciones"\); setNuevaRec\(\{ fecha: hoyISO, tipo: "interna", participantes: "", nota: "" \}\); \}\}>\s*<Plus size=\{13\} \/> Empezar una recorrida/);
+  // El formulario de la recorrida y sus fichas están en esa solapa, y en ninguna otra.
+  const desde = modulo.indexOf('{solapa === "observaciones" && (<>');
+  assert.ok(desde > 0 && modulo.indexOf("{nuevaRec && (") > desde && modulo.indexOf("Empezar la recorrida</Button>") > desde);
+  // El de la observación nueva está arriba de las solapas: se ve desde cualquiera.
+  assert.ok(modulo.indexOf("{nueva && (") > 0 && modulo.indexOf("{nueva && (") < modulo.indexOf('[["observaciones", "Observaciones"]'));
 });

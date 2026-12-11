@@ -13,10 +13,10 @@
 // Qué va escrito —las filas, el resumen para el mensaje, el nombre del
 // archivo— no necesita pantalla y se prueba; el dibujo necesita un lienzo.
 import {
-  ANCHO_DE_LA_CAPA, LETRA, LETRA_DEL_CUADRO, RENGLON_DEL_CUADRO, MARGEN_DEL_CUADRO, caminoDe, cajaDelCuadro, esGeneral, esDeCambio,
+  ANCHO_DE_LA_CAPA, LETRA, LETRA_DEL_CUADRO, RENGLON_DEL_CUADRO, MARGEN_DEL_CUADRO, caminoDe, cajaDelCuadro, letraDe, esGeneral, esDeCambio,
   insigniasDe, colorDeLaMarca, estadoQueSeVe, etiquetaDeCambio, etiquetaDeRonda, fechaCorta, hoyLocal, ESTADOS_DEL_CAMBIO,
 } from "./marcas.js";
-import { FUENTE_DEL_CUADRO, LETRA_DE_LA_APP } from "./medidaDeTexto.js";
+import { fuenteDelCuadro, LETRA_DE_LA_APP } from "./medidaDeTexto.js";
 import { seguro } from "../../../lib/textoDelPdf.js";
 
 /** Los estados de una observación, como se leen (los mismos de observaciones.js, que acá no se puede traer: lee la base). */
@@ -123,7 +123,8 @@ function rectRedondo(ctx, x, y, w, h, r) {
 export function pintarMarcas(ctx, { marcas = [], ancho, alto, ronda = null, numeros = {} }) {
   const k = ancho / ANCHO_DE_LA_CAPA;
   const altoDeLaHoja = alto / k;
-  const medir = t => { ctx.font = FUENTE_DEL_CUADRO; return ctx.measureText(String(t ?? "")).width; };
+  // Con el tamaño con que se escribe, como en la pantalla: los renglones caen igual en el papel.
+  const medir = (t, tamano = LETRA_DEL_CUADRO) => { ctx.font = fuenteDelCuadro(tamano); return ctx.measureText(String(t ?? "")).width; };
   ctx.save();
   ctx.scale(k, k);
   ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
@@ -134,8 +135,9 @@ export function pintarMarcas(ctx, { marcas = [], ancho, alto, ronda = null, nume
     const color = m.color || "#DC2626";
     if (m.tipo === "texto") {
       const [x, y] = m.trazo?.[0] || [0, 0];
-      ctx.font = `700 ${LETRA}px ${LETRA_DE_LA_APP}`;
-      ctx.lineWidth = 4; ctx.strokeStyle = "#fff"; ctx.strokeText(m.texto || "", x * ANCHO_DE_LA_CAPA, y * altoDeLaHoja);
+      const letra = letraDe(m);
+      ctx.font = `700 ${LETRA * letra}px ${LETRA_DE_LA_APP}`;
+      ctx.lineWidth = 4 * letra; ctx.strokeStyle = "#fff"; ctx.strokeText(m.texto || "", x * ANCHO_DE_LA_CAPA, y * altoDeLaHoja);
       ctx.fillStyle = color; ctx.fillText(m.texto || "", x * ANCHO_DE_LA_CAPA, y * altoDeLaHoja);
       continue;
     }
@@ -145,8 +147,9 @@ export function pintarMarcas(ctx, { marcas = [], ancho, alto, ronda = null, nume
       rectRedondo(ctx, c.izq, c.arr, c.ancho, c.alto, 4);
       ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill();
       ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.stroke();
-      ctx.font = FUENTE_DEL_CUADRO; ctx.fillStyle = color;
-      c.renglones.forEach((renglon, i) => ctx.fillText(renglon, c.izq + MARGEN_DEL_CUADRO, c.arr + MARGEN_DEL_CUADRO + LETRA_DEL_CUADRO * 0.9 + i * RENGLON_DEL_CUADRO));
+      // Con la letra que se le eligió: los renglones ya vienen partidos para ese tamaño.
+      ctx.font = fuenteDelCuadro(LETRA_DEL_CUADRO * c.letra); ctx.fillStyle = color;
+      c.renglones.forEach((renglon, i) => ctx.fillText(renglon, c.izq + MARGEN_DEL_CUADRO * c.letra, c.arr + (MARGEN_DEL_CUADRO + LETRA_DEL_CUADRO * 0.9 + i * RENGLON_DEL_CUADRO) * c.letra));
       continue;
     }
     const d = caminoDe(m, altoDeLaHoja);

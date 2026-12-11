@@ -8,11 +8,11 @@ import { abrirPlano, abrirImagen } from "./dibujoDePlano";
 import { cargarMarcasDelDocumento, cargarMarcasDeLaFoto, marcarObservacion, guardarDibujo, pedirCambio, corregirCambio, borrarMarca, moverPin, nuevaRonda, enlaceDeLaFoto } from "./datosDePlanos";
 import {
   marcasQueSeVen, numerosDeObservaciones, insigniasDe, puntoEn, puntoDentro, hojaDelTrazo, esToque, zoomEntre, desplazamientoAl, factorDeLaRueda,
-  marcaTocada, estadoQueSeVe, colorDeLaMarca, esDeCambio, esGeneral, etiquetaDeCambio, rondaAbiertaDe, rondaQueSeMira, hayVersionNueva,
+  marcaTocada, distanciaALaTinta, estadoQueSeVe, colorDeLaMarca, esDeCambio, esGeneral, etiquetaDeCambio, rondaAbiertaDe, rondaQueSeMira, hayVersionNueva,
   etiquetaDeRonda, pendientesEn, observacionesEn, cambiosPendientesEn, cambiosEn, listaDeLaRevision, pedazoVisible, puedeTocarMarca, altoDeLaCapa, hoyLocal,
-  textoDelDibujo, sinDecir, ANCHO_DE_LA_CAPA, ELEGIR, GOMA,
+  textoDelDibujo, sinDecir, letraDe, perdonAlTocar, perdonEnLaManija, ANCHO_DE_LA_CAPA, COLOR_DEL_ESTADO, ELEGIR, GOMA,
 } from "./marcas";
-import { conAncla, manijasDe, cambiosDelDibujo, claveNueva } from "./edicion";
+import { conAncla, manijasDe, manijaTocada, marcoDe, cambiosDelDibujo, claveNueva } from "./edicion";
 import { guardarBorrador, leerBorrador, borrarBorrador, memoriaDelAparato } from "./borradorLocal";
 import { UMBRAL_DEL_ARRASTRE, empezarPellizco, pellizcoA, velocidadAlSoltar, deslizar } from "./gestos";
 import { medirEnPantalla } from "./medidaDeTexto";
@@ -105,6 +105,10 @@ const abiertos = [];
 const CLAVE_DEL_DEDO = "foreman-dedo-dibuja";
 const leerDedo = () => { try { return localStorage.getItem(CLAVE_DEL_DEDO) !== "no"; } catch { return true; } };
 const guardarDedo = si => { try { localStorage.setItem(CLAVE_DEL_DEDO, si ? "si" : "no"); } catch { /* sin memoria del aparato */ } };
+// El tamaño de letra del mark-up que se usó la última vez en este aparato: quien trabaja con planos grandes no lo elige cada vez.
+const CLAVE_DE_LA_LETRA = "foreman-letra-del-markup";
+const leerLetra = () => { try { return letraDe({ letra: localStorage.getItem(CLAVE_DE_LA_LETRA) }); } catch { return 1; } };
+const guardarLetra = n => { try { localStorage.setItem(CLAVE_DE_LA_LETRA, String(n)); } catch { /* sin memoria del aparato */ } };
 // La lista al costado del plano: a la vista, salvo que la persona la haya cerrado en este aparato.
 const CLAVE_DE_LA_LISTA = "foreman-lista-del-plano";
 const leerLista = () => { try { return localStorage.getItem(CLAVE_DE_LA_LISTA) !== "no"; } catch { return true; } };
@@ -160,7 +164,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const [modo, setModo] = useState(null);
   const [dedoDibuja, setDedoDibuja] = useState(leerDedo);
   // Lo que se dibuja, se mueve y se borra antes de guardar: las formas, la herramienta, el color, deshacer.
-  const d = useDibujo();
+  const d = useDibujo({ letra: leerLetra() });
   // En el plano, a qué cambio se le suman o se le corrigen los dibujos; null es un cambio nuevo.
   const [destino, setDestino] = useState(null);
   // La observación que se está por anotar: { marcas } — con su pin, o general (sin pin). Un cambio al plano no pasa por acá: se guarda solo.
@@ -504,11 +508,11 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const esTrazo = e => dibujando && !ocupado && !d.escribiendo && (e.pointerType === "pen" || e.pointerType === "mouse" || (e.pointerType === "touch" && dedoDibuja));
   const altoDeLaHoja = altoDeLaCapa(proporcion || 1);
   // Cuánto se perdona al tocar y cuánto borra el borrador, en unidades de la capa: lo mismo en
-  // la pantalla con cualquier zoom, en el iPad y en el teléfono.
-  function medidas() {
+  // la pantalla con cualquier zoom. Al dedo se le perdona más que al lápiz o al mouse (marcas.js).
+  function medidas(tipo) {
     const ancho = lienzo.current?.getBoundingClientRect().width || 0;
     const porPixel = ancho > 0 ? ANCHO_DE_LA_CAPA / ancho : 1 / (zoomRef.current || 1);
-    return { alto: altoDeLaHoja, tolerancia: 14 * porPixel, radio: RADIO_DE_LA_GOMA * porPixel };
+    return { alto: altoDeLaHoja, tolerancia: perdonAlTocar(tipo) * porPixel, manija: perdonEnLaManija(tipo) * porPixel, radio: RADIO_DE_LA_GOMA * porPixel };
   }
 
   function empezarTrazo(e) {
@@ -519,20 +523,38 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     // Dónde estaban la hoja y el plano al apoyar: si mientras se arrastra algo de la pantalla se
     // corre (un cartel que aparece, la barra que cambia de alto), el trazo no pega un salto.
     const m = marco.current;
-    trazo.current = { pointerId: e.pointerId, deDedo: e.pointerType === "touch",
+    trazo.current = { pointerId: e.pointerId, deDedo: e.pointerType === "touch", tipo: e.pointerType,
       alApoyar: { left: donde.left, top: donde.top, width: donde.width, height: donde.height, scrollLeft: m?.scrollLeft || 0, scrollTop: m?.scrollTop || 0 } };
-    d.apoyar(p, medidas());
+    d.apoyar(p, medidas(e.pointerType));
     return true;
   }
   function seguirTrazo(e) {
     if (!trazo.current) return;
     const p = puntoDentro(hojaDelTrazo(trazo.current.alApoyar, lienzo.current?.getBoundingClientRect(), marco.current), e.clientX, e.clientY);
-    if (p) d.mover(p, medidas());
+    if (p) d.mover(p, medidas(trazo.current.tipo));
   }
   function terminarTrazo() {
     if (!trazo.current) return;
+    const { tipo } = trazo.current;
     trazo.current = null;
-    d.soltar(medidas());
+    d.soltar(medidas(tipo));
+  }
+  // Con «El dedo mueve», el dedo no dibuja; pero con «Elegir» sigue eligiendo y cambiando (Hernán, 11/12/2026: «la
+  // opción de escoger el elemento del freehand para editar no funciona»): un toque suyo elige la forma tocada…
+  function elegirConUnToque(cx, cy, tipo) {
+    const p = puntoDentro(lienzo.current?.getBoundingClientRect(), cx, cy);
+    if (!p) return;
+    d.apoyar(p, medidas(tipo));
+    d.soltar(medidas(tipo));
+  }
+  // …y apoyado sobre la forma ya elegida —en su trazo o en uno de sus puntos— la arrastra o la estira. En
+  // cualquier otro lado sigue moviendo el plano.
+  function sobreLaElegida(e) {
+    const f = d.herramienta === ELEGIR ? d.formaElegida : null;
+    const p = f && puntoEn(lienzo.current?.getBoundingClientRect(), e.clientX, e.clientY);
+    if (!p) return false;
+    const m = medidas(e.pointerType);
+    return !!manijaTocada(f, p, m.alto, m.manija, medirEnPantalla) || distanciaALaTinta(f, p, m.alto, medirEnPantalla) <= m.tolerancia;
   }
   const cancelarTrazo = () => { trazo.current = null; d.cancelarGesto(); };
   const quienId = quien?.id ?? null;
@@ -674,8 +696,10 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     punteros.current.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: Date.now(), tipo, freno });
     const enUnPin = !!e.target?.closest?.(".pin");
     const solo = punteros.current.size === 1;
+    // El dedo que mueve el plano, apoyado sobre la forma elegida, la agarra a ella.
+    const agarra = solo && tipo === "touch" && dibujando && !dedoDibuja && !ocupado && !d.escribiendo && !enUnPin && sobreLaElegida(e);
     // El lápiz dibuja aunque la mano ya esté apoyada: lo que la mano estuviera moviendo se suelta.
-    if ((solo || tipo === "pen") && !delMedio && esTrazo(e) && !enUnPin) {
+    if ((solo || tipo === "pen") && !delMedio && (esTrazo(e) || agarra) && !enUnPin) {
       if (!solo) soltarLosDemas(e.pointerId);
       empezarTrazo(e);
       return;
@@ -738,10 +762,15 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     }
     // Si se arrastró el plano, no fue un toque; y el botón del medio no marca ni elige.
     if (corrio || (e.pointerType === "mouse" && e.button === 1)) return;
-    if (p.freno || gesto.current.huboPellizco || punteros.current.size || dibujando) return;
+    if (p.freno || gesto.current.huboPellizco || punteros.current.size) return;
     if (e.target?.closest?.(".pin")) return;
     if (!esToque({ x: p.x0, y: p.y0, t: p.t0 }, { x: e.clientX, y: e.clientY, t: Date.now() })) return;
-    tocarHoja(e.clientX, e.clientY);
+    if (dibujando) {
+      // Dibujando, un toque que no dibujó (el dedo que mueve) elige una forma, si se está con «Elegir».
+      if (p.tipo !== "mouse" && d.herramienta === ELEGIR && !ocupado && !d.escribiendo) elegirConUnToque(e.clientX, e.clientY, p.tipo);
+      return;
+    }
+    tocarHoja(e.clientX, e.clientY, p.tipo);
   }
   const alCancelar = e => {
     const p = punteros.current.get(e.pointerId);
@@ -771,7 +800,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     anclarLosDedos();
   };
 
-  async function tocarHoja(cx, cy) {
+  async function tocarHoja(cx, cy, tipo) {
     const punto = puntoEn(lienzo.current?.getBoundingClientRect(), cx, cy);
     if (!punto) return;
     if (modo === "marcar") { setNueva({ marcas: [{ tipo: "pin", x: punto.x, y: punto.y }] }); setModo(null); elegir(); return; }
@@ -791,7 +820,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       return;
     }
     // Un dibujo tocado: en el plano es de un cambio, y se abre el cambio; en una foto, se elige el dibujo.
-    const tocado = marcaTocada(visibles, punto, altoDeLaHoja, medidas().tolerancia, medirEnPantalla);
+    const tocado = marcaTocada(visibles, punto, altoDeLaHoja, medidas(tipo).tolerancia, medirEnPantalla);
     if (tocado && esDeCambio(tocado)) elegir(null, tocado.cambio_id, tocado.id);
     else if (tocado) elegir(esFoto ? null : tocado.observacion_id, null, tocado.id);
     else elegir();
@@ -986,11 +1015,14 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const enElBorrador = dibujando && d.iniciales.length ? new Set(d.iniciales.map(f => f.id)) : null;
   const enLaCapa = enElBorrador ? visibles.filter(m => !enElBorrador.has(m.id)) : visibles;
   const insigniasQueSeVen = dibujando && destino ? insignias.filter(i => i.cambio_id !== destino.id) : insignias;
-  // De dónde se estira la forma elegida: sus puntas o sus esquinas. El lápiz y el texto no tienen: solo se mueven.
+  // De dónde se estira la forma elegida: sus puntas o sus esquinas. El texto no tiene: solo se mueve.
   const manijas = dibujando && d.herramienta === ELEGIR && d.formaElegida ? manijasDe(d.formaElegida, altoDeLaHoja, medirEnPantalla) : [];
+  // El trazo a mano alzada elegido lleva un marco alrededor: un trazo fino resaltado casi no se notaba.
+  const marcoDeLaElegida = dibujando && d.herramienta === ELEGIR ? marcoDe(d.formaElegida) : null;
   // El renglón de la barra dice siempre para qué es lo que se dibuja y, con «Elegir» o el borrador, qué hacer.
   const pista = !d.formas.length && (d.herramienta === ELEGIR || d.herramienta === GOMA) ? "No queda nada dibujado: elegí con qué dibujar."
-    : d.herramienta === ELEGIR ? (!d.formaElegida ? "Tocá una forma para elegirla." : manijas.length ? "Arrastrala para moverla; de sus puntos se estira." : "Arrastrala para moverla.")
+    : d.herramienta === ELEGIR ? (!d.formaElegida ? "Tocá una forma para elegirla."
+      : manijas.length ? "Arrastrala para moverla; de sus puntos se estira." : "Arrastrala para moverla. El tamaño se cambia con «Letra».")
     : d.herramienta === GOMA ? "Pasá el borrador por lo que querés borrar." : "";
   // Y, con algo dibujado, cómo se guarda: que nadie se quede buscando.
   const comoSeGuarda = d.cambio ? "Se guarda con «Guardar», o al cerrar el plano." : "";
@@ -1093,8 +1125,8 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
 
       {dibujando && (
         <BarraDeDibujo herramienta={d.herramienta} color={d.color} dedoDibuja={dedoDibuja} formaElegida={d.formaElegida} hayFormas={d.formas.length > 0}
-          pasos={d.pasos} cambio={d.cambio} ocupado={ocupado} paraQue={paraQue}
-          onHerramienta={d.elegirHerramienta} onColor={d.ponerColor}
+          pasos={d.pasos} cambio={d.cambio} ocupado={ocupado} paraQue={paraQue} letra={d.letra} conLetra={d.conLetra}
+          onHerramienta={d.elegirHerramienta} onColor={d.ponerColor} onLetra={n => { d.ponerLetra(n); guardarLetra(n); }}
           onDedo={() => { const si = !dedoDibuja; setDedoDibuja(si); guardarDedo(si); }}
           onDeshacer={d.deshacer} onBorrar={d.borrarElegida} onTexto={d.corregirTexto} onListo={() => terminarDibujo()} onCancelar={cancelarDibujo} />
       )}
@@ -1171,6 +1203,11 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
                     </button>
                   );
                 })}
+                {marcoDeLaElegida && (
+                  <div className="marco-de-la-elegida" style={{ position: "absolute", left: `${marcoDeLaElegida.izq * 100}%`, top: `${marcoDeLaElegida.arr * 100}%`,
+                    width: `${(marcoDeLaElegida.der - marcoDeLaElegida.izq) * 100}%`, height: `${(marcoDeLaElegida.aba - marcoDeLaElegida.arr) * 100}%`,
+                    boxSizing: "border-box", border: `1.5px dashed ${colors.brand}`, pointerEvents: "none" }} />
+                )}
                 {/* La forma elegida se estira de sus manijas; el borrador se ve mientras se pasa. Del mismo tamaño con cualquier zoom. */}
                 {manijas.map(m => (
                   <div key={m.id} className="manija" style={{ position: "absolute", left: `${m.x * 100}%`, top: `${m.y * 100}%`, transform: "translate(-50%, -50%)", width: 14, height: 14,
@@ -1180,7 +1217,14 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
                   <div className="goma" style={{ position: "absolute", left: `${d.goma.x * 100}%`, top: `${d.goma.y * 100}%`, transform: "translate(-50%, -50%)", width: RADIO_DE_LA_GOMA * 2, height: RADIO_DE_LA_GOMA * 2,
                     boxSizing: "border-box", borderRadius: "50%", border: "2px solid #111827", background: "rgba(255,255,255,.55)", pointerEvents: "none" }} />
                 )}
-                {pinNuevo && <div className="pin-nuevo" style={{ position: "absolute", left: `${pinNuevo.x * 100}%`, top: `${pinNuevo.y * 100}%`, transform: "translate(-50%, -50%)", width: 28, height: 28, borderRadius: "50%", border: "3px dashed #fff", background: "rgba(192,57,43,.65)", pointerEvents: "none" }} />}
+                {/* El pin recién puesto ya es un pin, con el número que le va a tocar (Hernán, 11/12/2026: «aparece con una forma
+                    extraña antes de que sea un pin»). El aro de alrededor dice que todavía falta guardarlo. */}
+                {pinNuevo && (
+                  <div className="pin-nuevo" aria-hidden="true" style={{ position: "absolute", left: `${pinNuevo.x * 100}%`, top: `${pinNuevo.y * 100}%`, transform: "translate(-50%, -50%)",
+                    width: 32, height: 32, boxSizing: "border-box", borderRadius: "50%", background: COLOR_DEL_ESTADO.abierta, color: "#fff", border: "3px solid #fff",
+                    boxShadow: "0 0 0 5px rgba(192,57,43,.35), 0 1px 5px rgba(0,0,0,.5)", display: "flex", alignItems: "center", justifyContent: "center",
+                    fontSize: 11, fontWeight: 700, fontFamily: colors.font, lineHeight: 1, pointerEvents: "none" }}>{Object.keys(numero).length + 1}</div>
+                )}
               </div>
             )}
           </div>
