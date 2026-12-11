@@ -199,7 +199,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
       orden: s, filas: masAnticipos[s.id] || [],
       base: montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null,
       pagado: pagos?.[s.id]?.pagado ?? (s.pagado_at ? Number(s.pagado_monto) || 0 : 0),
-    }));
+    }), { conFactura: !!pagos?.[s.id]?.conFactura });
   };
   // EL PAGO AUTORIZADO DE SU FACTURA (Hernán, 10/12/2026: «el anticipo pasado
   // a compras, ¿dónde se lo ve?… ¿no va a ODC?»). Como un anticipo: lo que

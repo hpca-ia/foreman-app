@@ -70,7 +70,8 @@ test("en Compras y en Presupuestos el papel se abre a pantalla completa; el cuad
   assert.equal((visor.match(/className="descargar-papel" onClick=\{\(\) => bajar\(actual\)\}/g) || []).length, 2);
   assert.match(visor, /const bajar = async p => \{ setBajando\(p\.clave\); await descargarArchivo\(p\.ruta, p\.nombre\); setBajando\(null\); \};/);
   // Lo usan las dos pantallas.
-  assert.match(codigoDe("../src/modules/compras/ModalSolicitud.jsx"), /<VisorAdjuntos solicitudId=\{viva\.id\} proformas=\{proformas\} \/>/);
+  // En la orden, con los papeles en orden: cotizaciones, factura y comprobantes (11/12/2026).
+  assert.match(codigoDe("../src/modules/compras/ModalSolicitud.jsx"), /<VisorAdjuntos solicitudId=\{viva\.id\} proformas=\{papelesEnOrden\} \/>/);
   assert.match(codigoDe("../src/modules/presupuestos/ArchivosPresupuesto.jsx"), /<VisorAdjuntos lista=\{papeles\} \/>/);
 });
 

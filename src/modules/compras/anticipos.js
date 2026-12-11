@@ -109,16 +109,30 @@ export function anticiposDeLaOrden({ orden = {}, filas = [], base = null, pagado
   };
 }
 
-/** Cómo se llama: «Anticipo N° 2», o «Diferencia de la factura». */
-export const nombreDe = a => (a?.tipo === DIFERENCIA ? "Diferencia de la factura" : `Anticipo N° ${a?.numero ?? ""}`.trim());
+/**
+ * ¿Es un abono a la factura? (Hernán, 11/12/2026: con la factura ya cargada,
+ * lo que se pide después «no es un anticipo, es un abono o la liquidación».)
+ *
+ * Con la factura de la orden en el control —no un documento a cuenta—, los
+ * pagos que se piden después del primero son abonos a esa factura. El N° 1
+ * es el anticipo que se aprobó con la orden y conserva su nombre. Nada de
+ * esto se guarda: lo dice el documento del control.
+ *
+ * @param conFactura  la orden ya tiene su factura en el control
+ */
+export const esAbono = (a, conFactura = false) => !!conFactura && a?.tipo !== DIFERENCIA && Number(a?.numero) > 1;
+
+/** Cómo se llama: «Anticipo N° 2», «Abono N° 2» o «Diferencia de la factura». */
+export const nombreDe = (a, { conFactura = false } = {}) => (a?.tipo === DIFERENCIA ? "Diferencia de la factura"
+  : `${esAbono(a, conFactura) ? "Abono" : "Anticipo"} N° ${a?.numero ?? ""}`.trim());
 
 /** En una línea, para la fila de la lista y el título de la tarea: «anticipo N° 2 · $600,00». */
-export const enCorto = a => (a?.tipo === DIFERENCIA
+export const enCorto = (a, { conFactura = false } = {}) => (a?.tipo === DIFERENCIA
   ? `la factura llegó por ${plata(a.monto)} más`
-  : `anticipo N° ${a?.numero}${a?.monto != null ? ` · ${plata(a.monto)}` : ""}`);
+  : `${esAbono(a, conFactura) ? "abono" : "anticipo"} N° ${a?.numero}${a?.monto != null ? ` · ${plata(a.monto)}` : ""}`);
 
 /** En el título de la tarea: «Aprobar anticipo N° 2 · $600,00», «Aprobar la diferencia de la factura · $122,50». */
-export const paraElTitulo = a => (a?.tipo === DIFERENCIA ? `la diferencia de la factura · ${plata(a.monto)}` : enCorto(a));
+export const paraElTitulo = (a, opciones = {}) => (a?.tipo === DIFERENCIA ? `la diferencia de la factura · ${plata(a.monto)}` : enCorto(a, opciones));
 
 /**
  * El anticipo nuevo que alguien escribió: ¿se puede pedir?
@@ -131,16 +145,19 @@ export const paraElTitulo = a => (a?.tipo === DIFERENCIA ? `la diferencia de la 
  * @param base      el monto de la compra, o null
  * @param aprobado  lo ya aprobado en anticipos
  * @param esperan   lo que ya espera el visto
+ * @param conFactura  la factura ya está en el control: lo que se pide es un abono
  * @returns { monto } o { error }
  */
-export function anticipoNuevo({ escrito, base = null, aprobado = 0, esperan = 0 } = {}) {
+export function anticipoNuevo({ escrito, base = null, aprobado = 0, esperan = 0, conFactura = false } = {}) {
   const monto = c2(escrito);
-  if (!(monto > 0)) return { error: "Escribí de cuánto es el anticipo." };
+  if (!(monto > 0)) return { error: conFactura ? "Escribí de cuánto es el abono." : "Escribí de cuánto es el anticipo." };
   const b = n(base) > 0 ? c2(base) : null;
   if (b != null) {
     const libre = c2(b - c2(aprobado) - c2(esperan));
-    if (libre <= 0.005) return { error: `La compra es por ${plata(b)} y ya está toda en anticipos: no queda nada por anticipar.` };
-    if (monto > libre + 0.005) return { error: `De esta compra quedan ${plata(libre)} por anticipar: no se puede pedir un anticipo mayor.` };
+    if (libre <= 0.005) return { error: conFactura ? `La compra es por ${plata(b)} y ya está toda pedida: no queda nada por pagar.`
+      : `La compra es por ${plata(b)} y ya está toda en anticipos: no queda nada por anticipar.` };
+    if (monto > libre + 0.005) return { error: conFactura ? `De esta compra quedan ${plata(libre)} por pagar: no se puede pedir un abono mayor.`
+      : `De esta compra quedan ${plata(libre)} por anticipar: no se puede pedir un anticipo mayor.` };
   }
   return { monto };
 }
@@ -151,8 +168,8 @@ export function anticipoNuevo({ escrito, base = null, aprobado = 0, esperan = 0 
  * @param a        el anticipo o la diferencia
  * @param despues  lo que queda de la compra después de este, o null
  */
-export function notaAlPedir(a, { aprobado = false, despues = null } = {}) {
-  const que = `${nombreDe(a)}: ${plata(a.monto)}`;
+export function notaAlPedir(a, { aprobado = false, despues = null, conFactura = false } = {}) {
+  const que = `${nombreDe(a, { conFactura })}: ${plata(a.monto)}`;
   const saldo = a.tipo === ANTICIPO && despues != null && despues > 0.005 ? ` El saldo, ${plata(despues)}, se paga después.` : "";
   const nota = a.nota ? ` ${a.nota}` : "";
   return aprobado
@@ -160,8 +177,8 @@ export function notaAlPedir(a, { aprobado = false, despues = null } = {}) {
     : `Se pide el visto para otro pago. ${que}.${nota}`;
 }
 
-export function notaAlResolver(a, { aprobado, motivo = "" } = {}) {
-  const que = `${nombreDe(a)}: ${plata(a.monto)}`;
+export function notaAlResolver(a, { aprobado, motivo = "", conFactura = false } = {}) {
+  const que = `${nombreDe(a, { conFactura })}: ${plata(a.monto)}`;
   return aprobado ? `Se aprueba. ${que}.` : `No se aprueba. ${que}.${motivo ? ` ${motivo}` : ""}`;
 }
 
@@ -190,10 +207,10 @@ export const tareasCumplidas = (anticipos = {}, { total = null, pagado = 0 } = {
  *   · esperaVisto  qué espera el visto, en corto, o "" («anticipo N° 2 · $600,00»)
  *   · porPagar     { numero, monto } del anticipo con visto que falta pagar, o null
  */
-export function paraLaLista(anticipos = null) {
+export function paraLaLista(anticipos = null, { conFactura = false } = {}) {
   if (!anticipos) return { esperaVisto: "", porPagar: null };
   return {
-    esperaVisto: (anticipos.esperan || []).map(enCorto).join(" y "),
+    esperaVisto: (anticipos.esperan || []).map(a => enCorto(a, { conFactura })).join(" y "),
     porPagar: anticipos.porPagar || null,
   };
 }

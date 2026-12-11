@@ -80,6 +80,8 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  *   Con él la fila dice cuál es —«Por pagar el anticipo N° 2»— y que le toca a compras: sin eso un anticipo
  *   nuevo quedaba entre las aprobadas sin que nadie supiera que había algo por pagar (Hernán, 8/12/2026).
  *   En una orden sin comprar también se dice: pagar el anticipo ES comprarla (Hernán, 10/12/2026).
+ * @param conFactura  el documento del control ya es la factura: un anticipo después del N° 1 es un abono
+ *   («Por pagar el abono N° 2», Hernán, 11/12/2026)
  * @param autorizadoPorPagar  lo que se autorizó pagar de la factura de la orden y todavía no se pagó
  *   (pagosAutorizados.js): «Por pagar los $400,00 autorizados», y le toca a compras.
  * @returns null si la orden no tiene el visto todavía (o está anulada); si no
@@ -90,7 +92,7 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  *   · completa comprada, pagada entera y recibida, sin nada pendiente
  */
 export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, segun = "pedido", conPendiente = false, anticipoPorPagar = null,
-  autorizadoPorPagar = 0 } = {}) {
+  autorizadoPorPagar = 0, conFactura = false } = {}) {
   if (!CON_VISTO.includes(estado)) return null;
   const pago = pagoDe({ base, pagado, marcada, segun });
   const parte = pago === "parte" ? " · pagó una parte" : "";
@@ -102,7 +104,8 @@ export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, se
 
   const llego = estado === "recibida";
   const falta = [];
-  const delAnticipo = anticipoPorPagar?.numero != null && pago !== "entero" ? `pagar el anticipo N° ${anticipoPorPagar.numero}`
+  const delAnticipo = anticipoPorPagar?.numero != null && pago !== "entero"
+    ? `pagar el ${conFactura && Number(anticipoPorPagar.numero) > 1 ? "abono" : "anticipo"} N° ${anticipoPorPagar.numero}`
     : c2(autorizadoPorPagar) > 0.005 && pago !== "entero" ? `pagar los ${plata(autorizadoPorPagar)} autorizados` : "";
   if (delAnticipo) falta.push(delAnticipo);
   else if (pago === "nada") falta.push("pagar");

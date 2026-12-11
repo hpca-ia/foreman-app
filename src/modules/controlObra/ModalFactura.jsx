@@ -7,6 +7,8 @@ import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { fmt, TIPOS_GASTO, recibeGasto } from "./calculos";
+import BuscadorDeDestino from "../../components/BuscadorDeDestino";
+import { opcionesDeDestino } from "../compras/destinoDelRenglon.js";
 import { CLASES_DOC, esNotaDeCredito } from "./pagos";
 import { buscarDuplicados, hashArchivo } from "./duplicados";
 import { comprimirImagen, noEntraElArchivo } from "../../lib/imagenes";
@@ -841,6 +843,12 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
 
   const lbl = { fontSize: 10, color: colors.muted, fontWeight: 600, display: "block", marginBottom: 3 };
   const mini = { ...inputStyle, padding: "7px 9px", fontSize: 12 };
+  // Los destinos de cada renglón, para el buscador: los mismos que tenía la
+  // lista —rubros con lo que les queda, capítulos enteros, agrupaciones—.
+  const opcionesDeRubros = opcionesDeDestino({
+    rubros: rubros.filter(r => r.capitulo && !r.oculto && recibeGasto(r)), actividades, conAgrupaciones: true,
+    detalleDe: r => { const acc = control[r.id]; return `queda $${fmt(acc ? acc.saldo : n(r.total_base))}`; },
+  });
 
   return (
     <Modal onClose={onCerrar} maxWidth={640}>
@@ -1306,41 +1314,13 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
                   Y CADA RUBRO DICE CUÁNTO LE QUEDA. Asignar sin ver eso es
                   cómo un rubro se pasa de su presupuesto sin que nadie lo note
                   hasta el cierre del mes. */}
-              <select value={it.destino ?? ""}
-                onChange={e => setItems(xs => xs.map((x, j) => j === i
-                  ? { ...x, destino: e.target.value || null } : x))}
-                style={{ ...mini, padding: "5px 7px", fontSize: 11,
-                  color: it.destino ? colors.ink : colors.warning }}>
-                <option value="">¿a dónde va?</option>
-                {capitulosDeRubros.map(c => (
-                  <optgroup key={c} label={c}>
-                    <option value={`cap:${c}`}>Todo el capítulo {c}, repartido entre sus rubros</option>
-                    {rubros.filter(r => r.capitulo === c && !r.oculto && recibeGasto(r)).map(r => {
-                      const acc = control[r.id];
-                      const queda = acc ? acc.saldo : n(r.total_base);
-                      return (
-                        <option key={r.id} value={`rubro:${r.id}`}>
-                          {r.numero} {String(r.descripcion).slice(0, 38)} · queda ${fmt(queda)}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                ))}
-                {actividades.filter(a => !a.extra).length > 0 && (
-                  <optgroup label="Agrupaciones del control">
-                    {actividades.filter(a => !a.extra).map(a => (
-                      <option key={a.id} value={`act:${a.id}`}>{a.codigo ? `${a.codigo} · ` : ""}{a.nombre}</option>
-                    ))}
-                  </optgroup>
-                )}
-                {actividades.filter(a => a.extra).length > 0 && (
-                  <optgroup label="Fuera del presupuesto">
-                    {actividades.filter(a => a.extra).map(a => (
-                      <option key={a.id} value={`act:${a.id}`}>{a.codigo ? `${a.codigo} · ` : ""}{a.nombre}</option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+              {/* CON BUSCADOR (Hernán, 11/12/2026): una lista de cien rubros
+                  no se recorre en el iPad. Se escribe parte del nombre y
+                  quedan los que son, por capítulo, con el capítulo entero
+                  arriba. Los mismos destinos que tenía la lista. */}
+              <BuscadorDeDestino value={it.destino ?? null} opciones={opcionesDeRubros} mini={mini}
+                placeholder="¿a dónde va?" sinDestino="Sin destino"
+                onChange={d => setItems(xs => xs.map((x, j) => j === i ? { ...x, destino: d || null } : x))} />
             </div>
           ))}
 

@@ -12,6 +12,7 @@
 // que es lo que la pantalla siempre dijo. Hasta ahora, con algún renglón
 // repartido, el resto quedaba sin asignar en el control.
 
+import { destinoDe } from "./destinoDelRenglon.js";
 import { asignadoDe, sobraDelReparto, prorratearEntreRubros, repartoDeRenglones, sinTitulos } from "../controlObra/repartoDeFactura.js";
 
 const n = v => Number(v) || 0;
@@ -57,6 +58,32 @@ export function marcarTodos(reparto = [], ids = []) {
 }
 
 /**
+ * Los renglones que leyó NOVA, listos para la ventana: cada uno con el rubro
+ * que propone NOVA (o ninguno), para que quien carga lo vea y lo cambie.
+ */
+export const renglonesLeidos = leido => (leido?.items || [])
+  .map((x, k) => ({ ...x, k, obra_rubro_id: x.rubro_id != null ? Number(x.rubro_id) : null,
+    destino: x.rubro_id != null ? `rubro:${Number(x.rubro_id)}` : null }));
+
+/**
+ * Los renglones de la cotización, con a dónde va cada uno (migración 217),
+ * listos para la ventana (Hernán, 11/12/2026: «el camino de la asignación
+ * puede iniciar desde la proforma»). Los que quien dio el visto dejó fuera no
+ * se compran: no entran al reparto.
+ */
+export const renglonesDeLaCotizacion = (items = [], adjuntoId) => (items || [])
+  .filter(x => Number(x.adjunto_id) === Number(adjuntoId) && x.aprobado !== false)
+  .map((x, k) => {
+    const destino = destinoDe(x);
+    return { k: `c${x.id ?? k}`, id: x.id, descripcion: x.descripcion, cantidad: x.cantidad, unidad: x.unidad,
+      monto: Number(x.monto) || 0, destino, obra_rubro_id: destino?.startsWith("rubro:") ? Number(destino.slice(6)) : null,
+      deLaCotizacion: true };
+  });
+
+/** ¿La cotización ya dice a dónde va algún renglón? */
+export const cotizacionRepartida = renglones => (renglones || []).some(x => destinoDe(x));
+
+/**
  * Los renglones que leyó NOVA, cada uno con su rubro, como reparto: llevados
  * al total del documento —el papel los trae sin IVA— y exactos al centavo.
  * Es la misma cuenta del control («Asignar N de M»).
@@ -64,7 +91,9 @@ export function marcarTodos(reparto = [], ids = []) {
  * @param items  [{ obra_rubro_id, monto }]  los renglones de la ventana
  */
 export function desdeLosRenglones(items = [], total, rubros = []) {
-  const conDestino = (items || []).map(x => ({ destino: x.obra_rubro_id ? `rubro:${x.obra_rubro_id}` : null, monto: x.monto }));
+  // A un rubro, a un capítulo entero o a una agrupación: los dos últimos se
+  // reparten entre sus rubros por lo que pesa cada uno (sinTitulos).
+  const conDestino = (items || []).map(x => ({ destino: destinoDe(x), monto: x.monto }));
   if (!conDestino.some(x => x.destino)) return [];
   return sinTitulos(repartoDeRenglones(conDestino, total), rubros).filter(x => x.tipo === "rubro");
 }

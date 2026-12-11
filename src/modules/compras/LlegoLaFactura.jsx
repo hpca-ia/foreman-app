@@ -22,8 +22,9 @@ const DEFINITIVOS = ["factura", "nota_venta", "recibo"];
  * @param enControl  lo que la orden ya tiene en el control: { clase, total, aCuenta } o null
  * @param pagado     lo ya pagado de la orden
  * @param ocupado    la ventana está guardando algo
+ * @param children   los renglones de la factura, cada uno a su rubro, y el reparto
  */
-export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso = "", enControl = null, pagado = 0, ocupado = false, onCargar, onCancelar, mini = {} }) {
+export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso = "", enControl = null, pagado = 0, ocupado = false, onCargar, onCancelar, mini = {}, children = null }) {
   const pone = campos => onDatos?.({ ...datos, ...campos });
   // La orden ya tiene su factura definitiva: esta no la reemplaza.
   const yaTiene = !!enControl && !enControl.aCuenta;
@@ -56,6 +57,8 @@ export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso 
                 ? "Esta orden ya tiene su factura en el control. Si llegó otra factura de la misma compra, cargala en el control de obra."
                 : "Entra al control contra el rubro de la orden, y Proveedores la cuenta como una deuda hasta que se pague."}
           </div>
+          {/* Antes de cargar se ve a qué rubro va cada renglón (Hernán, 11/12/2026). */}
+          {!yaTiene && children}
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             {!yaTiene && (
               <Button className="cargar-la-factura" variant="primary" size="sm" disabled={ocupado} onClick={onCargar}>

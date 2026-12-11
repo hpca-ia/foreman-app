@@ -272,7 +272,7 @@ test("la pantalla usa las cuentas de acá, y la migración crea lo que el códig
   assert.match(base, /asignacionesAlCambiarElTotal/);
   assert.match(base, /esACuenta/);
   // El «no» le llega a quien lo pidió: la orden no cambia de estado.
-  assert.match(base, /tituloDe\("No se aprobó el", fila, solicitud\), paraQuien: fila\.pedido_por/);
+  assert.match(base, /tituloDe\("No se aprobó el", fila, solicitud, \{ conFactura \}\), paraQuien: fila\.pedido_por/);
 });
 
 test("en una orden comprada no se pisa el primer anticipo: se pide otro", () => {

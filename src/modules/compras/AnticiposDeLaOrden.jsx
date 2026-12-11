@@ -36,8 +36,11 @@ function enQueEsta(a) {
  * @param onPedir      ({ monto, nota }) => pide otro anticipo
  * @param onResolver   (fila, { aprobar, motivo }) => da el visto, o no
  * @param mini         el estilo de los campos de la ventana
+ * @param conFactura   la factura de la orden ya está en el control: lo que se
+ *                     pide ahora es un abono a esa factura, no un anticipo
+ *                     (Hernán, 11/12/2026: «Autorizar otro pago»)
  */
-export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir = false, apruebo = false, ocupado = false, onPedir, onResolver, mini = {} }) {
+export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir = false, apruebo = false, ocupado = false, onPedir, onResolver, mini = {}, conFactura = false }) {
   const [pidiendo, setPidiendo] = useState(false);
   const [monto, setMonto] = useState("");
   const [nota, setNota] = useState("");
@@ -51,7 +54,7 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
 
   const esperan = (anticipos?.esperan || []).reduce((t, a) => t + (Number(a.monto) || 0), 0);
   const pedir = async () => {
-    const r = anticipoNuevo({ escrito: monto, base, aprobado: anticipos?.aprobado || 0, esperan });
+    const r = anticipoNuevo({ escrito: monto, base, aprobado: anticipos?.aprobado || 0, esperan, conFactura });
     if (r.error) { setAviso(r.error); return; }
     setAviso("");
     const hecho = await onPedir?.({ monto: r.monto, nota });
@@ -66,13 +69,13 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
 
   return (
     <div className="anticipos-de-la-orden" style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 5 }}>
-      <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>ANTICIPOS</div>
+      <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>{conFactura ? "ANTICIPOS Y ABONOS" : "ANTICIPOS"}</div>
       {lista.map(a => {
         const e = enQueEsta(a);
         return (
           <div key={a.id ?? `n${a.numero}`} className={`anticipo anticipo-${a.estado}`} style={{ display: "grid", gap: 3 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", fontSize: 12.5, color: colors.ink }}>
-              <span style={{ fontWeight: 600 }}>{nombreDe(a)}</span>
+              <span style={{ fontWeight: 600 }}>{nombreDe(a, { conFactura })}</span>
               <span style={{ color: e.color, fontSize: 11.5, fontWeight: 600 }}>{e.texto}</span>
               <span style={{ marginLeft: "auto", whiteSpace: "nowrap", fontWeight: 600,
                 textDecoration: a.estado === NO_APROBADO ? "line-through" : "none", color: a.estado === NO_APROBADO ? colors.muted : colors.ink }}>
@@ -125,22 +128,24 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
             {/* Una orden aprobada para pagar todo, que ahora pide un anticipo
                 (Hernán, 10/12/2026): no hace falta ningún papel. */}
             {!lista.length && "No hace falta subir ningún papel: cuánto y para qué. "}
+            {conFactura && "Es un abono a la factura, que ya está en el control. "}
             {apruebo
               ? "Lo aprobás vos al pedirlo: le llega a compras como una tarea para pagar."
               : "Vuelve a quien da el visto. Cuando lo apruebe, le llega a compras para pagar."}
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <Button className="pedir-anticipo" variant="primary" size="sm" disabled={ocupado} onClick={pedir}>
-              {apruebo ? `Aprobar el anticipo N° ${anticipos?.siguiente ?? ""} y pasarlo a compras` : `Pedir el visto del anticipo N° ${anticipos?.siguiente ?? ""}`}
+              {apruebo ? `Aprobar el ${conFactura ? "abono" : "anticipo"} N° ${anticipos?.siguiente ?? ""} y pasarlo a compras`
+                : `Pedir el visto del ${conFactura ? "abono" : "anticipo"} N° ${anticipos?.siguiente ?? ""}`}
             </Button>
             <Button variant="outline" size="sm" disabled={ocupado} onClick={() => { setPidiendo(false); setAviso(""); }}>Cancelar</Button>
           </div>
         </div>
       ) : (
-        <button className="mas-anticipo" onClick={() => setPidiendo(true)} disabled={ocupado}
+        <button className={conFactura ? "mas-anticipo otro-pago-de-la-factura" : "mas-anticipo"} onClick={() => setPidiendo(true)} disabled={ocupado}
           style={{ justifySelf: "start", background: "none", border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "5px 10px",
             color: colors.inkSoft, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
-          <Plus size={12} /> {lista.length ? "Otro anticipo" : "Pedir un anticipo"}
+          <Plus size={12} /> {conFactura ? "Autorizar otro pago" : lista.length ? "Otro anticipo" : "Pedir un anticipo"}
         </button>
       ))}
       {aviso && <div role="alert" style={{ fontSize: 11, color: colors.danger, lineHeight: 1.45 }}>{aviso}</div>}

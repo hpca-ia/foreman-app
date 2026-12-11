@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Check, X, Sparkles, RotateCcw, AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
 import { colors } from "../../theme/colors";
 import { comprobar, dichoDeLaComprobacion, comoSeDecidio, dichoDeLaCuenta, plata } from "./porRenglones.js";
+import { destinoDe } from "./destinoDelRenglon.js";
+import BuscadorDeDestino from "../../components/BuscadorDeDestino";
 
 // LOS RENGLONES DE UNA COTIZACIÓN, DEBAJO DE ELLA.
 //
@@ -41,10 +43,12 @@ const botonChico = {
  * @param marcando    si quien mira decide por renglón: muestra las casillas
  * @param fuera       Set con los id de los renglones sin marcar
  * @param cuenta      la cuenta de lo marcado (porRenglones.cuentaDeLoAprobado)
+ * @param asignar     a qué rubro va cada renglón (migración 217), o null:
+ *                    { opciones, onDestino(item, destino), onProponer(), proponiendo, aviso }
  */
 export default function RenglonesDeCotizacion({
   cotizacion, items = [], leyendo = null, error = "", puedeLeer = false, onLeer,
-  marcando = false, fuera = new Set(), onMarcar, onTodos, cuenta = null, ocupado = false,
+  marcando = false, fuera = new Set(), onMarcar, onTodos, cuenta = null, ocupado = false, asignar = null,
 }) {
   const [abierto, setAbierto] = useState(null);
   const pie = cotizacion?.lectura || null;
@@ -87,7 +91,10 @@ export default function RenglonesDeCotizacion({
     );
   }
 
-  const ver = abierto ?? (marcando || decidida.porRenglones || n <= 8);
+  // Con el buscador de rubros, los renglones se ven: es ahí donde se reparte.
+  const ver = abierto ?? (marcando || decidida.porRenglones || n <= 8 || !!asignar);
+  const vanAlControl = items.filter(x => x.aprobado !== false);
+  const conRubro = vanAlControl.filter(x => destinoDe(x)).length;
   // Con casilla, toda la fila la marca: en el iPad el dedo no acierta a un cuadrado de 18 px.
   const Fila = marcando ? "label" : "div";
   const c = comprobar(items, pie);
@@ -108,11 +115,35 @@ export default function RenglonesDeCotizacion({
         {decidida.porRenglones && <span style={{ color: colors.warning }}> · {decidida.no === 1 ? "1 NO APROBADO" : `${decidida.no} NO APROBADOS`}</span>}
       </button>
 
+      {/* A QUÉ RUBRO VA CADA RENGLÓN (Hernán, 11/12/2026: «el camino de la
+          asignación puede iniciar desde la proforma»). Se elige acá, con el
+          buscador, y se guarda solo. El anticipo y la factura de esta orden
+          entran al control con este reparto. */}
+      {ver && asignar && (
+        <div className="reparto-de-la-cotizacion" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+          fontSize: 11, color: colors.inkSoft, margin: "4px 0 2px" }}>
+          <span>
+            {conRubro === vanAlControl.length
+              ? "Cada renglón ya dice a qué rubro va."
+              : `${conRubro} de ${vanAlControl.length} ${vanAlControl.length === 1 ? "renglón" : "renglones"} con rubro. Lo que quede sin rubro va al destino de la orden.`}
+          </span>
+          {conRubro < vanAlControl.length && asignar.onProponer && (
+            <button className="nova-propone-rubros" disabled={ocupado || !!asignar.proponiendo} onClick={() => asignar.onProponer()} style={botonChico}>
+              <Sparkles size={11} /> {asignar.proponiendo ? "NOVA está eligiendo…" : "Que NOVA proponga los rubros"}
+            </button>
+          )}
+        </div>
+      )}
+      {ver && asignar?.aviso && (
+        <div className="aviso-del-reparto" role="alert" style={{ fontSize: 11, color: colors.warning, lineHeight: 1.45, margin: "2px 0" }}>{asignar.aviso}</div>
+      )}
+
       {ver && items.map((x, k) => {
         const noVa = marcando ? fuera.has(x.id) : x.aprobado === false;
         const detalle = [comoSeCobra(x), noVa && !marcando ? "no aprobado" : ""].filter(Boolean).join(" · ");
         return (
-          <Fila key={x.id} className={noVa ? "renglon renglon-fuera" : "renglon"}
+          <Fragment key={x.id}>
+          <Fila className={noVa ? "renglon renglon-fuera" : "renglon"}
             style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0",
               borderTop: k ? `1px solid ${colors.border}` : "none", cursor: marcando ? "pointer" : "default" }}>
             {marcando && (
@@ -131,6 +162,14 @@ export default function RenglonesDeCotizacion({
             <div style={{ fontSize: 12, fontWeight: 600, color: colors.ink, whiteSpace: "nowrap", opacity: noVa ? 0.55 : 1,
               textDecoration: noVa ? "line-through" : "none" }}>{plata(x.monto)}</div>
           </Fila>
+          {/* Afuera de la fila: con casillas la fila es un <label>, y tocar el buscador no tiene que desmarcar el renglón. */}
+          {asignar && !noVa && (
+            <div className="rubro-del-renglon" style={{ padding: "0 0 6px", marginLeft: marcando ? 26 : 0, maxWidth: 420 }}>
+              <BuscadorDeDestino value={destinoDe(x)} opciones={asignar.opciones} disabled={ocupado}
+                onChange={d => asignar.onDestino(x, d)} />
+            </div>
+          )}
+          </Fragment>
         );
       })}
 
