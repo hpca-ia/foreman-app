@@ -14,6 +14,7 @@ import {
 } from "./marcas";
 import { conAncla, manijasDe, cambiosDelDibujo, claveNueva } from "./edicion";
 import { guardarBorrador, leerBorrador, borrarBorrador, memoriaDelAparato } from "./borradorLocal";
+import { UMBRAL_DEL_ARRASTRE, empezarPellizco, pellizcoA, velocidadAlSoltar, deslizar } from "./gestos";
 import { medirEnPantalla } from "./medidaDeTexto";
 import useDibujo from "./useDibujo";
 import ObservacionNueva from "./ObservacionNueva";
@@ -88,6 +89,15 @@ import { armarPdfDelPlano } from "./exportarPlano";
 // sigue en la pantalla y se dice por qué. Y por si la página se va sola (se
 // recarga, el iPad la saca de la memoria), lo que se dibuja de un cambio nuevo
 // queda anotado en el aparato y vuelve al abrir el plano (borradorLocal.js).
+//
+// LOS DEDOS, EN EL iPAD (10/12/2026): «en el iPad el pinch in out no funciona,
+// tampoco el mover con el dedo». El plano dejaba que el navegador lo desplazara
+// con el dedo, y entonces el navegador se quedaba con el gesto: el pellizco no
+// llegaba nunca; y dibujando con el dedo se perdía en un redondeo. Ahora sobre
+// el plano el navegador no mueve ni acerca nada: lo hace esta pantalla
+// (gestos.js). Un dedo mueve el plano, dos lo acercan, lo alejan y lo mueven,
+// y soltado con impulso sigue un poco. Dibujando con el dedo, el plano se
+// mueve con dos dedos.
 
 // Puede haber un visor encima de otro (la foto de una observación, abierta desde
 // el plano): Escape cierra solo el de arriba.
@@ -194,8 +204,12 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   const scrollPendiente = useRef(null);
   // El zoom con que está dibujada la hoja en la pantalla: el desplazamiento se pone cuando ya tiene ese tamaño.
   const zoomPintado = useRef(1);
-  // El mouse que arrastra el plano: { pointerId, x0, y0, left, top, corrio }.
+  // Lo que arrastra el plano, el mouse o un dedo: { pointerId, deDedo, x0, y0, left, top, corrio, muestras }.
   const arrastre = useRef(null);
+  // El plano deslizándose solo, después de soltarlo con impulso: la función que lo frena.
+  const frenarImpulso = useRef(null);
+  // En una pantalla que se toca, se dice cómo se mueve el plano mientras el dedo dibuja.
+  const [tactil] = useState(() => (typeof navigator !== "undefined" && (navigator.maxTouchPoints || 0) > 0));
   const [arrastrando, setArrastrando] = useState(false);
   // Si la hoja no entra entera en su lugar, hay adónde moverla: el puntero es una mano.
   const [seMueve, setSeMueve] = useState(false);
@@ -310,7 +324,10 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     };
   }, []);
 
-  // Con el Apple Pencil, el lápiz no arrastra el plano: dibuja. El dedo sigue moviéndolo.
+  // Sobre el plano, el navegador no desplaza ni agranda nada con los dedos: de eso se ocupa esta pantalla (más abajo).
+  // Alcanza con `touch-action: none`; frenar acá el movimiento cubre al navegador que no le haga caso. Y con el
+  // Apple Pencil, el lápiz no arrastra el plano: dibuja.
+  const alQuedarSinDedos = useRef(null);
   useEffect(() => {
     const m = marco.current;
     if (!m) return undefined;
@@ -318,9 +335,25 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       if (modoRef.current !== "dibujar") return;
       if ([...(ev.touches || [])].some(t => t.touchType === "stylus")) ev.preventDefault();
     };
+    // (Un aparato tan viejo que no avisa de los punteros no podría mover el plano de otra forma: ahí se lo deja al navegador.)
+    const conPunteros = typeof window.PointerEvent !== "undefined";
+    const alDeslizar = ev => { if (conPunteros && ev.cancelable) ev.preventDefault(); };
+    // Si ya no hay ningún dedo en la pantalla, acá tampoco queda ninguno apoyado, aunque de alguno no hayan avisado.
+    // Se mira un instante después, y solo los que ya estaban: el aviso de siempre puede llegar justo detrás de este.
+    let abierto = true;
+    const alLevantar = ev => {
+      if (ev.touches?.length) return;
+      const estaban = [...punteros.current].filter(([, p]) => p.tipo !== "mouse").map(([id]) => id);
+      if (estaban.length) setTimeout(() => { if (abierto) alQuedarSinDedos.current?.(estaban); }, 80);
+    };
     m.addEventListener("touchstart", alTocar, { passive: false });
-    m.addEventListener("touchmove", alTocar, { passive: false });
-    return () => { m.removeEventListener("touchstart", alTocar); m.removeEventListener("touchmove", alTocar); };
+    m.addEventListener("touchmove", alDeslizar, { passive: false });
+    m.addEventListener("touchend", alLevantar); m.addEventListener("touchcancel", alLevantar);
+    return () => {
+      abierto = false;
+      m.removeEventListener("touchstart", alTocar); m.removeEventListener("touchmove", alDeslizar);
+      m.removeEventListener("touchend", alLevantar); m.removeEventListener("touchcancel", alLevantar);
+    };
   }, []);
 
   const hojas = plano?.hojas || 1;
@@ -386,22 +419,33 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     m.scrollLeft = p.left; m.scrollTop = p.top;
   }, []);
   useLayoutEffect(() => { zoomPintado.current = zoom; ponerElScroll(); }, [zoom, ponerElScroll]);
-  function acercar(valor, centro, corrido = null) {
+  // El zoom y el desplazamiento van juntos: el desplazamiento queda puesto cuando la hoja ya tiene ese tamaño.
+  function llevar(z, donde) {
+    scrollPendiente.current = donde;
+    if (z !== zoomRef.current) { zoomRef.current = z; setZoom(z); }
+    // Si el zoom no cambió (los dedos solo corrieron el plano), no hay nada que esperar.
+    if (zoomPintado.current === zoomRef.current) ponerElScroll();
+    else requestAnimationFrame(() => { if (zoomPintado.current === zoomRef.current) ponerElScroll(); });
+  }
+  // Sin cambiar el zoom: ya mismo o, si la hoja está por cambiar de tamaño, cuando lo tenga.
+  function desplazarA(left, top) {
+    const m = marco.current;
+    if (!m) return;
+    if (zoomPintado.current !== zoomRef.current) { scrollPendiente.current = { left, top }; return; }
+    scrollPendiente.current = null;
+    m.scrollLeft = left; m.scrollTop = top;
+  }
+  function acercar(valor, centro) {
     const m = marco.current;
     const viejo = zoomRef.current;
     const z = zoomEntre(valor);
-    if (z === viejo && !corrido) return;
-    zoomRef.current = z;
-    setZoom(z);
-    if (!m) return;
+    if (z === viejo) return;
+    if (!m) { zoomRef.current = z; setZoom(z); return; }
     const r = m.getBoundingClientRect();
     const cx = centro ? centro.x - r.left : m.clientWidth / 2;
     const cy = centro ? centro.y - r.top : m.clientHeight / 2;
     const desde = scrollPendiente.current || { left: m.scrollLeft, top: m.scrollTop };
-    scrollPendiente.current = desplazamientoAl({ viejo, nuevo: z, scrollLeft: desde.left, scrollTop: desde.top, cx, cy,
-      ax: corrido ? corrido.x - r.left : cx, ay: corrido ? corrido.y - r.top : cy });
-    // Si el zoom no cambió (los dedos solo corrieron el plano), no hay nada que esperar.
-    requestAnimationFrame(() => { if (zoomPintado.current === zoomRef.current) ponerElScroll(); });
+    llevar(z, desplazamientoAl({ viejo, nuevo: z, scrollLeft: desde.left, scrollTop: desde.top, cx, cy }));
   }
   const ajustar = () => { scrollPendiente.current = null; zoomRef.current = 1; setZoom(1); if (marco.current) { marco.current.scrollLeft = 0; marco.current.scrollTop = 0; } };
 
@@ -417,21 +461,25 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     zoomFino.current = Math.max(1, Math.min(8, desde * factorDeLaRueda(e)));
     acercar(zoomFino.current, { x: e.clientX, y: e.clientY });
   };
-  // En la Mac, Safari avisa del pellizco del panel táctil con eventos propios; los demás lo mandan como rueda con Ctrl.
+  // Safari avisa del pellizco con eventos propios; los demás mandan el del panel táctil como rueda con Ctrl. En la
+  // Mac es el del panel táctil. En el iPad es el de los dedos, que ya se atiende más abajo: mientras haya dedos
+  // sobre el plano acá no se hace nada, para no acercar dos veces.
   const alPellizcar = useRef(null);
-  alPellizcar.current = (valor, e) => acercar(valor, Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? { x: e.clientX, y: e.clientY } : undefined);
+  alPellizcar.current = (valor, e) => {
+    if ([...punteros.current.values()].some(p => p.tipo !== "mouse")) return;
+    acercar(valor, Number.isFinite(e.clientX) && Number.isFinite(e.clientY) ? { x: e.clientX, y: e.clientY } : undefined);
+  };
   useEffect(() => {
     const m = marco.current;
     if (!m) return undefined;
     // El navegador no deja frenar la rueda desde React: se escucha acá, para que no desplace además la hoja.
     const rueda = e => alGirar.current?.(e);
     m.addEventListener("wheel", rueda, { passive: false });
-    // En el iPad los dedos ya acercan (más abajo): esto es solo para el panel táctil de una computadora.
-    const conDedos = (navigator.maxTouchPoints || 0) > 0;
+    // Se frenan siempre: si no, el pellizco agranda la página entera en vez del plano.
     let desde = 1;
     const empieza = e => { e.preventDefault(); desde = zoomRef.current; };
     const sigue = e => { e.preventDefault(); alPellizcar.current?.(desde * (Number(e.scale) || 1), e); };
-    if (!conDedos) { m.addEventListener("gesturestart", empieza); m.addEventListener("gesturechange", sigue); }
+    m.addEventListener("gesturestart", empieza); m.addEventListener("gesturechange", sigue);
     return () => {
       m.removeEventListener("wheel", rueda);
       m.removeEventListener("gesturestart", empieza); m.removeEventListener("gesturechange", sigue);
@@ -572,86 +620,156 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     if (!angosto) guardarLista(true);
   }
 
-  // ── Los dedos: un toque marca o elige; dos dedos acercan. Dibujando, el lápiz (o el dedo) traza. ──
-  // ── El mouse: un clic marca o elige; arrastrando se mueve el plano. Dibujando traza, y el plano se mueve con el botón del medio. ──
+  // ── Los dedos y el mouse sobre el plano ──
+  // Sobre el plano el navegador no mueve ni acerca nada (`touch-action: none`): lo hace esta pantalla, y así anda igual
+  // en el iPad, en el teléfono y en la computadora (gestos.js).
+  // Los dedos: uno mueve el plano; dos lo acercan, lo alejan y lo mueven; un toque marca o elige. Dibujando, traza el
+  // lápiz —o el dedo, si «el dedo dibuja»—, y entonces el plano se mueve con dos dedos.
+  // El mouse: un clic marca o elige; arrastrando se mueve el plano. Dibujando traza, y el plano se mueve con el botón del medio.
+  /** Los dedos apoyados que no están dibujando (y el lápiz, cuando no dibuja): los que mueven el plano. */
+  const dedos = () => [...punteros.current].filter(([id, p]) => p.tipo !== "mouse" && trazo.current?.pointerId !== id);
+  // Cada vez que se apoya o se levanta un dedo se parte de cómo está el plano en ese momento: con dos dedos, el
+  // pellizco; con uno, el arrastre. Al levantar uno de los dos, el que queda sigue moviendo el plano, sin saltos.
+  function anclarLosDedos() {
+    const m = marco.current;
+    const ds = dedos();
+    if (arrastre.current?.deDedo) arrastre.current = null;
+    gesto.current.pellizco = null;
+    if (!m || !ds.length) return;
+    const { left, top } = scrollPendiente.current || { left: m.scrollLeft, top: m.scrollTop };
+    if (ds.length === 1) {
+      const [id, p] = ds[0];
+      // Después de un pellizco, el dedo que queda ya no hace un toque: mueve el plano desde el primer movimiento.
+      arrastre.current = { pointerId: id, deDedo: true, x0: p.x, y0: p.y, left, top, corrio: gesto.current.huboPellizco, muestras: [] };
+      return;
+    }
+    const [[idA, a], [idB, b]] = ds;
+    gesto.current = { huboPellizco: true, pellizco: { a: idA, b: idB, ...empezarPellizco(a, b, { zoom: zoomRef.current, scrollLeft: left, scrollTop: top, marco: m.getBoundingClientRect() }) } };
+  }
+  // Lo que estuvieran haciendo los otros punteros se suelta: de acá en más, sus movimientos no cuentan.
+  function soltarLosDemas(menos) {
+    if (trazo.current) cancelarTrazo();
+    for (const id of [...punteros.current.keys()]) if (id !== menos) { punteros.current.delete(id); soltarArrastre(id); }
+    gesto.current = { pellizco: null, huboPellizco: false };
+  }
+  // El plano soltado con impulso sigue un poco y frena solo. Cualquier toque lo frena.
+  const frenar = () => { const f = frenarImpulso.current; frenarImpulso.current = null; return !!f?.(); };
+  function impulsar(v) {
+    const m = marco.current, z = zoomRef.current;
+    if (v && m) frenarImpulso.current = deslizar(m, v, { sigue: () => marco.current === m && zoomRef.current === z });
+  }
+  useEffect(() => () => { frenarImpulso.current?.(); }, []);
+
   function alApoyar(e) {
+    const tipo = e.pointerType;
     // Mientras dibuja el lápiz, la mano apoyada no mueve ni acerca el plano.
-    if (trazo.current && !trazo.current.deDedo && e.pointerType === "touch") return;
-    if (e.pointerType === "pen" && dedoDibuja) { setDedoDibuja(false); guardarDedo(false); }
-    const delMedio = e.pointerType === "mouse" && e.button === 1;
+    if (trazo.current && !trazo.current.deDedo && tipo === "touch") return;
+    if (tipo === "pen" && dedoDibuja) { setDedoDibuja(false); guardarDedo(false); }
+    const delMedio = tipo === "mouse" && e.button === 1;
     // El botón del medio no prende la brújula de desplazamiento del navegador: mueve el plano.
     if (delMedio) e.preventDefault();
+    // Si el plano venía deslizándose solo, este toque lo frena: no marca ni elige.
+    const freno = frenar();
     if (!punteros.current.size) gesto.current = { pellizco: null, huboPellizco: false };
-    punteros.current.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: Date.now(), tipo: e.pointerType });
+    punteros.current.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: Date.now(), tipo, freno });
     const enUnPin = !!e.target?.closest?.(".pin");
-    if (punteros.current.size === 1 && !delMedio && esTrazo(e) && !enUnPin) { empezarTrazo(e); return; }
-    if (e.pointerType === "mouse" && (delMedio || e.button === 0 || e.button == null) && !enUnPin) {
-      const m = marco.current;
-      arrastre.current = { pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, left: m?.scrollLeft || 0, top: m?.scrollTop || 0, corrio: false };
+    const solo = punteros.current.size === 1;
+    // El lápiz dibuja aunque la mano ya esté apoyada: lo que la mano estuviera moviendo se suelta.
+    if ((solo || tipo === "pen") && !delMedio && esTrazo(e) && !enUnPin) {
+      if (!solo) soltarLosDemas(e.pointerId);
+      empezarTrazo(e);
+      return;
     }
-    if (punteros.current.size === 2) {
-      // Un segundo dedo mientras se dibujaba con el dedo: era para mover el plano.
-      if (trazo.current?.deDedo) cancelarTrazo();
-      const [a, b] = [...punteros.current.values()];
-      gesto.current = { pellizco: { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: zoomRef.current, medio: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }, huboPellizco: true };
+    if (tipo === "mouse") {
+      if ((delMedio || e.button === 0 || e.button == null) && !enUnPin) {
+        const m = marco.current;
+        arrastre.current = { pointerId: e.pointerId, deDedo: false, x0: e.clientX, y0: e.clientY, left: m?.scrollLeft || 0, top: m?.scrollTop || 0, corrio: false };
+      }
+      return;
     }
+    // Un segundo dedo mientras se dibujaba con el dedo: era para mover el plano.
+    if (trazo.current?.deDedo) cancelarTrazo();
+    anclarLosDedos();
   }
   function alMover(e) {
     const p = punteros.current.get(e.pointerId);
     if (!p) return;
     p.x = e.clientX; p.y = e.clientY;
     if (trazo.current && trazo.current.pointerId === e.pointerId) { seguirTrazo(e); return; }
+    const g = gesto.current.pellizco;
+    if (g) {
+      // Dos dedos: el punto de la hoja que estaba entre los dos sigue entre los dos, y el zoom cambia lo que se
+      // abrieron o se cerraron. Se cuenta desde donde se apoyaron: nada se pierde en el camino.
+      const a = punteros.current.get(g.a), b = punteros.current.get(g.b), m = marco.current;
+      if (!a || !b || !m || (e.pointerId !== g.a && e.pointerId !== g.b)) return;
+      const { zoom: z, left, top } = pellizcoA(g, a, b, m.getBoundingClientRect());
+      llevar(z, { left, top });
+      return;
+    }
     const a = arrastre.current;
-    if (a && a.pointerId === e.pointerId) {
-      // Se soltó el botón fuera del plano, y nadie avisó: no se sigue arrastrando.
-      if (!e.buttons) { punteros.current.delete(e.pointerId); soltarArrastre(e.pointerId); return; }
-      const dx = e.clientX - a.x0, dy = e.clientY - a.y0;
-      // Hasta que se mueve lo que no es un toque, puede ser un clic.
-      if (!a.corrio && Math.hypot(dx, dy) < 8) return;
-      if (!a.corrio) {
-        a.corrio = true;
+    if (!a || a.pointerId !== e.pointerId) return;
+    // Se soltó el botón del mouse fuera del plano, y nadie avisó: no se sigue arrastrando.
+    if (!a.deDedo && !e.buttons) { punteros.current.delete(e.pointerId); soltarArrastre(e.pointerId); return; }
+    const dx = e.clientX - a.x0, dy = e.clientY - a.y0;
+    // Hasta que se mueve lo que no es un toque, puede ser un toque (o un clic).
+    if (!a.corrio && Math.hypot(dx, dy) < UMBRAL_DEL_ARRASTRE) return;
+    if (!a.corrio) {
+      a.corrio = true;
+      if (!a.deDedo) {
         try { e.currentTarget?.setPointerCapture?.(e.pointerId); } catch { /* el navegador no lo deja: sigue igual */ }
         setArrastrando(true);
       }
-      const m = marco.current;
-      if (m) { m.scrollLeft = a.left - dx; m.scrollTop = a.top - dy; }
-      return;
     }
-    const g = gesto.current.pellizco;
-    if (g && punteros.current.size === 2) {
-      const [a, b] = [...punteros.current.values()];
-      const medio = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-      // Con el dedo que dibuja el navegador no mueve el plano: lo mueven los dos dedos.
-      acercar(g.z0 * Math.hypot(a.x - b.x, a.y - b.y) / g.d0, dedoQueDibuja ? g.medio : medio, dedoQueDibuja ? medio : null);
-      if (dedoQueDibuja) { g.z0 = zoomRef.current; g.d0 = Math.hypot(a.x - b.x, a.y - b.y) || 1; g.medio = medio; }
-    }
+    desplazarA(a.left - dx, a.top - dy);
+    // Por dónde pasó el dedo en el último instante: con eso se sabe con qué impulso se soltó el plano.
+    if (a.deDedo) { a.muestras.push({ t: e.timeStamp, x: e.clientX, y: e.clientY }); if (a.muestras.length > 12) a.muestras.shift(); }
   }
   function alSoltar(e) {
     const p = punteros.current.get(e.pointerId);
     punteros.current.delete(e.pointerId);
-    if (punteros.current.size < 2) gesto.current.pellizco = null;
     if (trazo.current && trazo.current.pointerId === e.pointerId) { terminarTrazo(); return; }
-    // Si el mouse arrastró el plano, no fue un clic; y el botón del medio no marca ni elige.
-    if (soltarArrastre(e.pointerId) || (e.pointerType === "mouse" && e.button === 1)) return;
-    if (!p || gesto.current.huboPellizco || punteros.current.size || dibujando) return;
+    if (!p) return;
+    const a = arrastre.current?.pointerId === e.pointerId ? arrastre.current : null;
+    const corrio = soltarArrastre(e.pointerId);
+    if (p.tipo !== "mouse") {
+      // Los dedos que quedan apoyados siguen desde acá. Y si era el último y soltó el plano con impulso, sigue un poco.
+      anclarLosDedos();
+      if (corrio && !punteros.current.size) impulsar(velocidadAlSoltar(a.muestras, e.timeStamp));
+    }
+    // Si se arrastró el plano, no fue un toque; y el botón del medio no marca ni elige.
+    if (corrio || (e.pointerType === "mouse" && e.button === 1)) return;
+    if (p.freno || gesto.current.huboPellizco || punteros.current.size || dibujando) return;
     if (e.target?.closest?.(".pin")) return;
     if (!esToque({ x: p.x0, y: p.y0, t: p.t0 }, { x: e.clientX, y: e.clientY, t: Date.now() })) return;
     tocarHoja(e.clientX, e.clientY);
   }
   const alCancelar = e => {
+    const p = punteros.current.get(e.pointerId);
     punteros.current.delete(e.pointerId);
-    if (punteros.current.size < 2) gesto.current.pellizco = null;
     if (trazo.current?.pointerId === e.pointerId) cancelarTrazo();
     soltarArrastre(e.pointerId);
+    if (p && p.tipo !== "mouse") anclarLosDedos();
   };
   /** Deja de arrastrar. @returns si el plano se llegó a mover */
   function soltarArrastre(pointerId) {
     const a = arrastre.current;
     if (!a || a.pointerId !== pointerId) return false;
     arrastre.current = null;
-    if (a.corrio) setArrastrando(false);
+    if (a.corrio && !a.deDedo) setArrastrando(false);
     return a.corrio;
   }
+  // Ya no había ningún dedo en la pantalla: si de alguno de los que estaban no avisaron que se levantó, no queda
+  // apoyado de mentira (el próximo toque se tomaría por un segundo dedo). Lo que estaba dibujando queda dibujado.
+  alQuedarSinDedos.current = estaban => {
+    const colgados = estaban.filter(id => punteros.current.has(id));
+    if (!colgados.length) return;
+    for (const id of colgados) {
+      punteros.current.delete(id);
+      if (trazo.current?.pointerId === id) terminarTrazo();
+      soltarArrastre(id);
+    }
+    anclarLosDedos();
+  };
 
   async function tocarHoja(cx, cy) {
     const punto = puntoEn(lienzo.current?.getBoundingClientRect(), cx, cy);
@@ -876,7 +994,9 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
     : d.herramienta === GOMA ? "Pasá el borrador por lo que querés borrar." : "";
   // Y, con algo dibujado, cómo se guarda: que nadie se quede buscando.
   const comoSeGuarda = d.cambio ? "Se guarda con «Guardar», o al cerrar el plano." : "";
-  const paraQue = [esFoto ? "" : destino ? `Para el cambio ${etiquetaDeCambio(destino)}` : "Cambio nuevo al plano", pista || comoSeGuarda].filter(Boolean).join(" · ");
+  // En una pantalla que se toca, mientras el dedo dibuja el plano se mueve con dos: que se sepa.
+  const conDosDedos = tactil && dedoQueDibuja ? "Con dos dedos se mueve y se acerca el plano." : "";
+  const paraQue = [esFoto ? "" : destino ? `Para el cambio ${etiquetaDeCambio(destino)}` : "Cambio nuevo al plano", pista || comoSeGuarda, conDosDedos].filter(Boolean).join(" · ");
 
   // Lo que se anota y lo que se abre, de a uno. Va a la lista —lo nuevo, en su lugar; lo abierto, en su fila—
   // o, si la lista no está al costado, a un cartel abajo del plano.
@@ -1007,7 +1127,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       <div className="cuerpo-del-visor" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: listaAbajo ? "column" : "row", position: "relative" }}>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column", position: "relative" }}>
           <div ref={marco} className="marco-del-plano" onPointerDown={alApoyar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alCancelar} onScroll={pedirAfinar}
-            style={{ flex: 1, overflow: "auto", touchAction: dedoQueDibuja ? "none" : "pan-x pan-y", position: "relative", userSelect: "none", WebkitUserSelect: "none",
+            style={{ flex: 1, overflow: "auto", touchAction: "none", position: "relative", userSelect: "none", WebkitUserSelect: "none",
               // El lugar de la barra de desplazamiento está siempre: si apareciera al acercar, la hoja se achicaría un poco y el punto que se mira se correría.
               scrollbarGutter: "stable",
               cursor: arrastrando ? "grabbing" : modo && !(dibujando && d.herramienta === ELEGIR) ? "crosshair" : !modo && seMueve ? "grab" : "default" }}>

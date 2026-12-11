@@ -325,7 +325,7 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 
 - **La rueda acerca y aleja**, hacia donde está el puntero: el punto que se mira se queda quieto. Dos dedos en el panel táctil hacen lo mismo que la rueda, y el pellizco también acerca. De costado (la rueda inclinada, o dos dedos hacia el lado), el plano se corre.
 - **Arrastrando se mueve el plano**, con la mano de puntero cuando la hoja no entra entera. Un clic sigue marcando o abriendo; desde un pin no se arrastra: se abre. Mientras se dibuja, el botón de siempre dibuja; el plano se mueve con el botón del medio, y la rueda sigue acercando.
-- **En el iPad no cambia nada:** un dedo mueve, dos dedos acercan, el lápiz dibuja.
+- **En el iPad no cambia nada:** un dedo mueve, dos dedos acercan, el lápiz dibuja. (Eso se daba por bueno sin haberlo probado con toques de verdad, y no andaba: ver «Los dedos en el iPad», más abajo.)
 - **Cómo está hecho.** `factorDeLaRueda` (`marcas.js`) dice cuánto cambia cada movimiento: una muesca se nota siempre (en la Mac una muesca lenta llega como 4 píxeles), los movimientos chicos se suman y ninguno pasa del doble. La rueda se escucha fuera de React (`passive: false`), que no deja frenarla. El desplazamiento se pone cuando la hoja ya cambió de tamaño (`useLayoutEffect`) y el marco reserva el lugar de su barra (`scrollbar-gutter`): así el punto bajo el puntero no se corre.
 - **Sin probar en un aparato de verdad:** con un mouse en la Mac de Hernán y en Safari. El pellizco del panel táctil en Safari usa eventos propios de Safari (`gesturechange`), probados solo con eventos simulados.
 
@@ -344,6 +344,28 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 - **Lo que no cubre.** Lo anotado en el aparato es solo para un cambio nuevo: al editar el dibujo de un cambio que ya estaba, o al dibujar sobre una foto, se guarda con «Guardar» o al cerrar. No se guarda trazo por trazo en la base: cada guardado a medias gastaría un número de cambio.
 - **Los mark-up que Hernán dibujó antes no se recuperan:** nunca llegaron a la base.
 - **Cómo se probó.** Las reglas, en `pruebas/observacionesEnPlanos.test.mjs`. La pantalla, simulada (jsdom) y en un navegador de verdad con datos inventados: dibujar, cerrar y volver a abrir; sin conexión; recargar a mitad del dibujo. La forma de cada pedido de guardar, contra la API de la base de pruebas, sin usuario y sin escribir nada. **Sin probar:** en el iPad con el lápiz, en Safari, y un guardado real con la sesión de Hernán.
+
+### Los dedos en el iPad: uno mueve, dos acercan (10/12/2026, sin migración)
+
+**Lo que dijo Hernán.** «En el iPad el pinch in out no funciona, tampoco el mover con el dedo.»
+
+**Lo que pasaba.** Los dedos sobre el plano nunca se habían probado con toques de verdad: solo con el mouse y con eventos simulados. Había dos fallas.
+
+- **Mirando el plano**, se le dejaba al navegador desplazarlo con el dedo (`touch-action: pan-x pan-y`). Cuando el navegador se queda con el gesto, deja de avisarle a la pantalla dónde están los dedos (`pointercancel`), y el pellizco se cortaba. Con la hoja entera a la vista no había adónde desplazarla: un dedo no movía nada.
+- **Dibujando con el dedo** (lo normal sin lápiz), el pellizco se contaba de a pasitos y cada pasito se redondeaba al centésimo: a velocidad normal cada paso era más chico que el redondeo y se perdía entero. Con dos dedos el plano casi no se movía.
+
+**Lo que cambió.**
+
+- **Sobre el plano el navegador ya no mueve ni acerca nada** (`touch-action: none`, y además se frena el `touchmove`): los gestos los atiende la pantalla (`gestos.js`), igual en el iPad, en el teléfono y en la computadora.
+- **Un dedo mueve el plano. Dos dedos lo acercan, lo alejan y lo mueven a la vez:** el punto de la hoja que está entre los dos dedos se queda entre los dos. Se cuenta desde donde se apoyaron, sin sumar redondeos. Al levantar uno, el otro sigue moviendo, sin salto.
+- **Soltado con impulso, el plano sigue un poco** y frena solo. Un toque lo frena, y ese toque no marca ni abre nada.
+- **Un toque sigue marcando o abriendo.** Arrastrar no pone un pin.
+- **En Mark-up**, con «El dedo dibuja», un dedo dibuja y el plano se mueve y se acerca con dos; lo dice el renglón de ayuda en las pantallas que se tocan. Si se apoya el segundo dedo a mitad de un trazo, ese trazo se descarta. Con «El dedo mueve», un dedo mueve y dibuja el lápiz. El lápiz dibuja aunque la mano ya esté apoyada.
+- **El mouse no cambia.**
+
+**Lo que no cubre.** Con la hoja entera a la vista no hay adónde moverla: primero se acerca. Un aparato tan viejo que no avisa de los punteros (un iPad con iOS 12 o anterior) sigue como antes: lo desplaza el navegador, y el pellizco usa los eventos propios de Safari.
+
+**Cómo se probó.** Las reglas, en `pruebas/observacionesEnPlanos.test.mjs` (el pellizco lento, el impulso, los bordes). La pantalla, simulada (jsdom). Y con **toques de verdad** —no de mouse— en un Chrome sin ventana, con datos inventados, sobre la versión de antes y sobre la nueva: de 11 comprobaciones, la de antes falla en 4 (un dedo mueve el plano solo de costado; en Mark-up el pellizco lento no acerca y dos dedos casi no lo mueven; el toque que frena el plano abre una tarjeta) y la nueva pasa las 11. **Sin probar: en un iPad de verdad, en Safari —su motor no es el de Chrome— y con el Apple Pencil.** Que las dos fallas sean las que vio Hernán es lo más probable, no algo visto en su iPad: lo confirma él.
 
 ### La pantalla del proyecto: «Todo el proyecto» (10/12/2026, propuesta; espera el visto de Hernán)
 
@@ -370,5 +392,6 @@ Se le mostró dibujada, con datos de ejemplo; **no está programada**. Una pesta
 - Los colores de los cambios (violeta, verde, gris) y la letra M.
 - **Del 10/12, la misma pantalla.** La lista abierta de entrada y recordada por aparato; abajo del plano con la pantalla parada. Las tarjetas y los formularios, dentro de la lista. Las observaciones sin pin salen de la lista del proyecto solo para quien tiene `cde.ver`. El texto del dibujo es el texto del cambio. Escape no cierra la lista del costado: cierra el plano.
 - **Del 10/12, el mark-up se guarda solo.** Un cambio se puede guardar sin decir qué hay que cambiar: dice «Cambio marcado en el plano» hasta que se lo diga. «Cerrar» guarda sin preguntar; con una observación a medio anotar, pregunta. Cada «Guardar» de un mark-up nuevo es un cambio (un número): para sumarle a uno que ya está, «Editar el dibujo». El dibujo sin guardar se anota en el aparato una semana. Las palabras de los botones y de los avisos.
+- **Del 10/12, los dedos.** Que el plano siga con impulso al soltarlo, y cuánto. En Mark-up el dedo dibuja de entrada y el plano se mueve con dos (ya era así); el segundo dedo descarta el trazo empezado. El renglón «Con dos dedos se mueve y se acerca el plano.». Fuera de Mark-up, el lápiz mueve el plano como un dedo.
 - **Del 10/12, el mouse.** La rueda siempre acerca, también con dos dedos en el panel táctil (como en los mapas), y no desplaza la hoja. Desde un pin no se arrastra. Dibujando, el plano se mueve con el botón del medio. La mano de puntero aparece solo cuando la hoja no entra entera.
 - **Del 10/12 (514).** «Observaciones» conserva su permiso propio: solo cambió de grupo en el menú y en la lista de permisos. La observación general cuelga de la revisión abierta de ese plano (se anota desde un plano, no suelta). El borrador saca enteras las formas que toca, salvo el lápiz; adentro de una nube no hay nada que borrar. El tamaño de la letra del mark-up es fijo. Cancelar un dibujo con cambios pregunta antes. El PDF trae lo que se está mirando, sin elegir hojas. Mandar es compartir desde el aparato: sin envío desde el servidor y sin registro de destinatarios. Los enlaces de WhatsApp y de correo llevan solo la lista en texto, sin destinatario.

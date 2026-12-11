@@ -36,6 +36,11 @@
 // formulario que pedía escribir qué había que cambiar, y «Cerrar» cerraba sin
 // guardar ni avisar. El mark-up se guarda solo.
 //
+// Y EN EL iPAD (Hernán, 10/12/2026): «en el iPad el pinch in out no funciona,
+// tampoco el mover con el dedo». El plano dejaba que el navegador lo
+// desplazara, y el navegador se quedaba con el gesto; y dibujando con el dedo,
+// el pellizco se perdía en un redondeo. Ahora los dedos los atiende el plano.
+//
 // Un número que se corre o un dibujo que aparece donde no estaba manda a
 // arreglar otra cosa: estas reglas no se dejan a ojo.
 import { test } from "node:test";
@@ -52,6 +57,7 @@ import {
   observacionesDePlanos, textoDelDibujo, textoDelCambioNuevo, sinDecir, CAMBIO_SIN_DECIR,
 } from "../src/modules/observaciones/planos/marcas.js";
 import { guardarBorrador, leerBorrador, borrarBorrador, DURA_EL_BORRADOR } from "../src/modules/observaciones/planos/borradorLocal.js";
+import { UMBRAL_DEL_ARRASTRE, empezarPellizco, pellizcoA, velocidadAlSoltar, pasoDelImpulso, deslizar } from "../src/modules/observaciones/planos/gestos.js";
 import {
   manijasDe, manijaTocada, moverForma, estirarForma, cuadroPorDefecto, cortarLapiz, pasarLaGoma, cambiosDelDibujo, hayCambios, formaDe,
 } from "../src/modules/observaciones/planos/edicion.js";
@@ -444,7 +450,7 @@ test("con el Apple Pencil, el lápiz dibuja y el dedo mueve el plano", () => {
   const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
   assert.match(visor, /addEventListener\("touchstart", alTocar, \{ passive: false \}\)/, "sin esto, el lápiz arrastra el plano en vez de dibujar");
   assert.match(visor, /touchType === "stylus"/);
-  assert.match(visor, /e\.pointerType === "pen" && dedoDibuja/, "al ver un lápiz, el dedo pasa a mover");
+  assert.match(visor, /if \(tipo === "pen" && dedoDibuja\) \{ setDedoDibuja\(false\); guardarDedo\(false\); \}/, "al ver un lápiz, el dedo pasa a mover");
 });
 
 // ══ Lo que pidió al probarlo (10/12/2026, migración 514) ══
@@ -1106,17 +1112,198 @@ test("con el mouse: la rueda acerca hacia donde está el puntero, y arrastrando 
   // El desplazamiento se pone cuando la hoja ya cambió de tamaño: antes, el navegador lo recorta y el punto se corre.
   assert.match(visor, /useLayoutEffect\(\(\) => \{ zoomPintado\.current = zoom; ponerElScroll\(\); \}, \[zoom, ponerElScroll\]\)/);
   assert.match(visor, /requestAnimationFrame\(\(\) => \{ if \(zoomPintado\.current === zoomRef\.current\) ponerElScroll\(\); \}\)/);
-  // Arrastrar: solo el mouse (el dedo ya mueve el plano), no desde un pin, y dibujando solo con el botón del medio.
-  assert.match(visor, /if \(punteros\.current\.size === 1 && !delMedio && esTrazo\(e\) && !enUnPin\) \{ empezarTrazo\(e\); return; \}/);
-  assert.match(visor, /if \(e\.pointerType === "mouse" && \(delMedio \|\| e\.button === 0 \|\| e\.button == null\) && !enUnPin\) \{/);
-  assert.match(visor, /if \(!a\.corrio && Math\.hypot\(dx, dy\) < 8\) return;/, "menos que eso es un clic");
-  assert.match(visor, /m\.scrollLeft = a\.left - dx; m\.scrollTop = a\.top - dy;/);
-  assert.match(visor, /if \(!e\.buttons\) \{ punteros\.current\.delete\(e\.pointerId\); soltarArrastre\(e\.pointerId\); return; \}/, "si se soltó afuera, no se sigue arrastrando");
-  assert.match(visor, /if \(soltarArrastre\(e\.pointerId\) \|\| \(e\.pointerType === "mouse" && e\.button === 1\)\) return;/, "arrastrar no marca ni elige");
+  // Arrastrar con el mouse: no desde un pin, y dibujando solo con el botón del medio.
+  assert.match(visor, /if \(\(solo \|\| tipo === "pen"\) && !delMedio && esTrazo\(e\) && !enUnPin\) \{/);
+  assert.match(visor, /if \(\(delMedio \|\| e\.button === 0 \|\| e\.button == null\) && !enUnPin\) \{/);
+  assert.equal(UMBRAL_DEL_ARRASTRE, 8, "lo mismo que perdona un toque");
+  assert.match(visor, /if \(!a\.corrio && Math\.hypot\(dx, dy\) < UMBRAL_DEL_ARRASTRE\) return;/, "menos que eso es un clic");
+  assert.match(visor, /desplazarA\(a\.left - dx, a\.top - dy\);/);
+  assert.match(visor, /if \(!a\.deDedo && !e\.buttons\) \{ punteros\.current\.delete\(e\.pointerId\); soltarArrastre\(e\.pointerId\); return; \}/, "si se soltó afuera, no se sigue arrastrando");
+  assert.match(visor, /if \(corrio \|\| \(e\.pointerType === "mouse" && e\.button === 1\)\) return;/, "arrastrar no marca ni elige");
+  // La mano que agarra y la captura del puntero son del mouse: con el dedo no hacen falta.
+  assert.match(visor, /if \(!a\.deDedo\) \{\s*try \{ e\.currentTarget\?\.setPointerCapture\?\.\(e\.pointerId\); \} catch \{[^}]*\}\s*setArrastrando\(true\);\s*\}/);
   assert.match(visor, /scrollbarGutter: "stable"/, "si la barra apareciera al acercar, la hoja se achicaría y el punto que se mira se correría");
   // La mano de puntero, cuando hay adónde mover la hoja.
   assert.match(visor, /cursor: arrastrando \? "grabbing" : modo && !\(dibujando && d\.herramienta === ELEGIR\) \? "crosshair" : !modo && seMueve \? "grab" : "default"/);
-  // En el iPad no cambia nada: los dedos siguen como estaban.
-  assert.match(visor, /touchAction: dedoQueDibuja \? "none" : "pan-x pan-y"/);
-  assert.match(visor, /if \(!conDedos\) \{ m\.addEventListener\("gesturestart", empieza\); m\.addEventListener\("gesturechange", sigue\); \}/);
+});
+
+// ══ En el iPad (10/12/2026): «el pinch in out no funciona, tampoco el mover con el dedo» ══
+
+test("dos dedos acercan, alejan y mueven el plano: el punto que estaba entre los dos sigue entre los dos", () => {
+  const marco = { left: 100, top: 50 };
+  // Los dedos se apoyan a 200 de distancia, con el plano al doble y desplazado.
+  const inicio = empezarPellizco({ x: 400, y: 350 }, { x: 600, y: 350 }, { zoom: 2, scrollLeft: 300, scrollTop: 100, marco });
+  assert.deepEqual(inicio, { d0: 200, z0: 2, left: 300, top: 100, cx: 400, cy: 300 });
+  // Sin moverlos, nada cambia.
+  assert.deepEqual(pellizcoA(inicio, { x: 400, y: 350 }, { x: 600, y: 350 }, marco), { zoom: 2, left: 300, top: 100 });
+  // Se abren al doble sin correrse: el zoom se duplica y el punto del medio (700, 400 de la hoja) queda donde estaba.
+  assert.deepEqual(pellizcoA(inicio, { x: 300, y: 350 }, { x: 700, y: 350 }, marco), { zoom: 4, left: 1000, top: 500 });
+  // Se cierran a la mitad: se aleja, y no pasa del borde de la hoja.
+  assert.deepEqual(pellizcoA(inicio, { x: 450, y: 350 }, { x: 550, y: 350 }, marco), { zoom: 1, left: 0, top: 0 });
+  // Los dos se corren juntos 60 a la izquierda y 40 hacia arriba: el plano los sigue, con el mismo zoom.
+  assert.deepEqual(pellizcoA(inicio, { x: 340, y: 310 }, { x: 540, y: 310 }, marco), { zoom: 2, left: 360, top: 140 });
+  // Abrir y correr a la vez.
+  assert.deepEqual(pellizcoA(inicio, { x: 240, y: 310 }, { x: 640, y: 310 }, marco), { zoom: 4, left: 1060, top: 540 });
+  // No pasa de ocho veces ni baja de la hoja entera.
+  assert.equal(pellizcoA(inicio, { x: 0, y: 350 }, { x: 2000, y: 350 }, marco).zoom, 8);
+  assert.equal(pellizcoA(inicio, { x: 499, y: 350 }, { x: 501, y: 350 }, marco).zoom, 1);
+  // Dos dedos en el mismo punto no rompen nada.
+  assert.equal(empezarPellizco({ x: 5, y: 5 }, { x: 5, y: 5 }).d0, 1);
+  assert.equal(pellizcoA(inicio, { x: 500, y: 350 }, { x: 500, y: 350 }, marco).zoom, 2);
+});
+
+test("el pellizco lento también acerca: se cuenta desde donde se apoyaron los dedos, no de a un movimiento", () => {
+  // Lo que pasaba dibujando con el dedo: cada movimiento era más chico que el redondeo del zoom, y se perdía entero.
+  const inicio = empezarPellizco({ x: 400, y: 300 }, { x: 600, y: 300 }, { zoom: 1 });
+  let ultimo = null;
+  // Los dedos se abren de 200 a 400 de a medio píxel: 400 movimientos de un cuarto por ciento.
+  for (let i = 1; i <= 400; i++) ultimo = pellizcoA(inicio, { x: 400 - i / 4, y: 300 }, { x: 600 + i / 4, y: 300 });
+  assert.equal(ultimo.zoom, 2);
+  // Y de a un movimiento, como estaba, no avanzaba nada: la prueba de que el arreglo va por acá.
+  let z = 1, d = 200;
+  for (let i = 1; i <= 400; i++) { const ahora = 200 + i / 2; z = zoomEntre(z * ahora / d); d = ahora; }
+  assert.equal(z, 1, "así estaba: el zoom no se movía");
+});
+
+test("soltado con impulso, el plano sigue un poco; soltado quieto, queda donde está", () => {
+  const paso = (t, x, y = 0) => ({ t, x, y });
+  // El dedo iba a la derecha a 1 píxel por milisegundo.
+  const corriendo = [paso(900, 0), paso(916, 16), paso(932, 32), paso(948, 48), paso(964, 64)];
+  assert.deepEqual(velocidadAlSoltar(corriendo, 970), { vx: 1, vy: 0 });
+  // Se detuvo antes de levantarse: no hay impulso.
+  assert.equal(velocidadAlSoltar(corriendo, 1040), null);
+  // Iba despacio: se lo dejó donde se quería.
+  assert.equal(velocidadAlSoltar([paso(900, 0), paso(932, 3), paso(964, 6)], 970), null);
+  // El dedo que resbala al levantarse (un instante, dos puntos) no alcanza para saber hacia dónde iba.
+  assert.equal(velocidadAlSoltar([paso(960, 0), paso(968, 30)], 970), null);
+  assert.equal(velocidadAlSoltar([paso(950, 0), paso(958, 20), paso(966, 40)], 970), null, "menos de 30 ms de movimiento");
+  // Lo de antes del último instante no cuenta: vino rápido y terminó despacio.
+  assert.equal(velocidadAlSoltar([paso(700, 0), paso(716, 300), paso(900, 600), paso(932, 602), paso(964, 604)], 970), null);
+  // Por rápido que se suelte, no sale más rápido que el tope; y en diagonal conserva la dirección.
+  const rapido = velocidadAlSoltar([paso(900, 0, 0), paso(932, 300, 400), paso(964, 600, 800)], 970);
+  assert.ok(Math.abs(Math.hypot(rapido.vx, rapido.vy) - 4) < 1e-9);
+  assert.ok(Math.abs(rapido.vy / rapido.vx - 4 / 3) < 1e-9);
+  assert.deepEqual([velocidadAlSoltar([], 0), velocidadAlSoltar(undefined, 0), velocidadAlSoltar(null, 5)], [null, null, null]);
+
+  // Frena de a poco, y lo mismo con cualquier ritmo de pantalla: dos pasos de 8 ms valen lo que uno de 16.
+  const uno = pasoDelImpulso({ vx: 1, vy: -0.5 }, 16);
+  const a = pasoDelImpulso({ vx: 1, vy: -0.5 }, 8), b = pasoDelImpulso(a, 8);
+  assert.ok(Math.abs(uno.dx - (a.dx + b.dx)) < 1e-9 && Math.abs(uno.vx - b.vx) < 1e-9 && Math.abs(uno.dy - (a.dy + b.dy)) < 1e-9);
+  assert.ok(uno.vx < 1 && uno.vx > 0.9 && uno.dx > 15 && uno.dx < 16);
+});
+
+test("el impulso lleva el plano hasta frenar, no empuja contra el borde, y no pelea si otra cosa lo mueve", () => {
+  // Un marco de mentira: el desplazamiento se redondea y no pasa de sus bordes, como en el navegador.
+  const marcoDe = (left, top, maxLeft = 2000, maxTop = 1000) => {
+    const m = { l: left, t: top };
+    Object.defineProperty(m, "scrollLeft", { get: () => m.l, set: v => { m.l = Math.max(0, Math.min(maxLeft, Math.round(v))); } });
+    Object.defineProperty(m, "scrollTop", { get: () => m.t, set: v => { m.t = Math.max(0, Math.min(maxTop, Math.round(v))); } });
+    return m;
+  };
+  // Los cuadros de la pantalla, a mano: uno cada 16 ms.
+  const pantalla = () => {
+    let pendiente = null, reloj = 1000, n = 0;
+    return { pedir: f => { pendiente = f; return ++n; }, soltar: () => { pendiente = null; },
+      correr: (hasta = 2000) => { let c = 0; while (pendiente && c < hasta) { const f = pendiente; pendiente = null; reloj += 16; f(reloj); c++; } return c; },
+      uno: () => { const f = pendiente; pendiente = null; reloj += 16; f?.(reloj); }, hay: () => !!pendiente };
+  };
+
+  // El dedo iba hacia la derecha y abajo: el plano sigue hacia ahí (el desplazamiento baja).
+  let p = pantalla(), m = marcoDe(1000, 500);
+  deslizar(m, { vx: 1, vy: 0.5 }, p);
+  const cuadros = p.correr();
+  assert.ok(cuadros > 20 && cuadros < 1200, `frena solo: ${cuadros} cuadros`);
+  assert.ok(m.l < 780 && m.l > 730, `unos 250 píxeles: ${1000 - m.l}`);
+  assert.ok(m.t < 390 && m.t > 365, `y la mitad hacia arriba: ${500 - m.t}`);
+  assert.equal(p.hay(), false);
+
+  // Contra el borde no sigue empujando: termina enseguida, sin quedar corriendo.
+  p = pantalla(); m = marcoDe(10, 500);
+  deslizar(m, { vx: 2, vy: 0 }, p);
+  assert.ok(p.correr() < 10);
+  assert.deepEqual([m.l, m.t], [0, 500]);
+
+  // Si la hoja entra entera no hay adónde ir: no queda nada corriendo.
+  p = pantalla(); m = marcoDe(0, 0, 0, 0);
+  deslizar(m, { vx: -2, vy: -2 }, p);
+  assert.ok(p.correr() < 5);
+
+  // Frenarlo: dice que se estaba moviendo, y no se mueve más.
+  p = pantalla(); m = marcoDe(1000, 500);
+  const frenar = deslizar(m, { vx: 1, vy: 0 }, p);
+  p.uno(); p.uno();
+  const donde = m.l;
+  assert.ok(donde < 1000);
+  assert.equal(frenar(), true);
+  assert.equal(p.hay(), false);
+  assert.equal(frenar(), false, "ya estaba frenado");
+  assert.equal(m.l, donde);
+
+  // Frena aunque el cuadro ya pedido no se pueda cancelar: cuando llega, no hace nada.
+  p = pantalla(); m = marcoDe(1000, 500);
+  const frenarIgual = deslizar(m, { vx: 1, vy: 0 }, { ...p, soltar: () => {} });
+  p.uno();
+  const quedo = m.l;
+  assert.equal(frenarIgual(), true);
+  p.correr();
+  assert.equal(m.l, quedo);
+
+  // Otra cosa mueve el plano (un botón, la rueda): el impulso se termina ahí.
+  p = pantalla(); m = marcoDe(1000, 500);
+  deslizar(m, { vx: 1, vy: 0 }, p);
+  p.uno();
+  m.scrollLeft = 200;
+  p.correr();
+  assert.equal(m.l, 200);
+
+  // Y si cambió el zoom o se cerró el plano, tampoco sigue.
+  p = pantalla(); m = marcoDe(1000, 500);
+  let sigue = true;
+  deslizar(m, { vx: 1, vy: 0 }, { ...p, sigue: () => sigue });
+  p.uno();
+  const antes = m.l;
+  sigue = false;
+  p.correr();
+  assert.equal(m.l, antes);
+  assert.equal(deslizar(null, { vx: 1, vy: 0 }, p)(), false);
+  assert.equal(deslizar(m, null, p)(), false);
+});
+
+test("en el iPad, los dedos los atiende el plano: el navegador no se queda con el gesto", () => {
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  // El navegador no desplaza ni agranda nada sobre el plano. Con `pan-x pan-y`, apenas los dedos se movían se
+  // quedaba con el gesto y cancelaba los punteros: el pellizco no llegaba nunca.
+  assert.match(visor, /className="marco-del-plano"[^\n]*\n\s*style=\{\{ flex: 1, overflow: "auto", touchAction: "none",/);
+  assert.doesNotMatch(visor, /touchAction: [^\n]*pan-x/);
+  // Por si el navegador no le hace caso a eso: el movimiento se frena también acá. Y el pellizco de Safari, siempre.
+  assert.match(visor, /const alDeslizar = ev => \{ if \(conPunteros && ev\.cancelable\) ev\.preventDefault\(\); \};/);
+  assert.match(visor, /m\.addEventListener\("touchmove", alDeslizar, \{ passive: false \}\)/);
+  assert.match(visor, /m\.addEventListener\("gesturestart", empieza\); m\.addEventListener\("gesturechange", sigue\);/);
+  assert.doesNotMatch(visor, /conDedos/);
+  // …pero mientras haya dedos sobre el plano, ese pellizco no acerca: ya lo hacen los dedos, y sería dos veces.
+  assert.match(visor, /if \(\[\.\.\.punteros\.current\.values\(\)\]\.some\(p => p\.tipo !== "mouse"\)\) return;\s*acercar\(valor,/);
+  // Un dedo mueve el plano (no captura el puntero ni cambia el cursor: eso es del mouse); dos, lo acercan y lo mueven.
+  assert.match(visor, /arrastre\.current = \{ pointerId: id, deDedo: true, x0: p\.x, y0: p\.y, left, top, corrio: gesto\.current\.huboPellizco, muestras: \[\] \};/,
+    "después de un pellizco, el dedo que queda sigue moviendo el plano");
+  assert.match(visor, /pellizco: \{ a: idA, b: idB, \.\.\.empezarPellizco\(a, b, \{ zoom: zoomRef\.current, scrollLeft: left, scrollTop: top, marco: m\.getBoundingClientRect\(\) \}\) \}/);
+  assert.match(visor, /const \{ zoom: z, left, top \} = pellizcoA\(g, a, b, m\.getBoundingClientRect\(\)\);\s*llevar\(z, \{ left, top \}\);/);
+  // Los dedos que mueven el plano son los que no dibujan; el mouse no cuenta.
+  assert.match(visor, /const dedos = \(\) => \[\.\.\.punteros\.current\]\.filter\(\(\[id, p\]\) => p\.tipo !== "mouse" && trazo\.current\?\.pointerId !== id\);/);
+  // Al levantar o cancelarse un dedo, los que quedan siguen desde ahí.
+  assert.match(visor, /anclarLosDedos\(\);\s*if \(corrio && !punteros\.current\.size\) impulsar\(velocidadAlSoltar\(a\.muestras, e\.timeStamp\)\);/);
+  assert.match(visor, /if \(p && p\.tipo !== "mouse"\) anclarLosDedos\(\);/);
+  // El toque que frena el plano que venía deslizándose no marca ni elige.
+  assert.match(visor, /const freno = frenar\(\);/);
+  assert.match(visor, /if \(p\.freno \|\| gesto\.current\.huboPellizco \|\| punteros\.current\.size \|\| dibujando\) return;/);
+  // El lápiz dibuja aunque la mano ya esté apoyada: lo que la mano movía se suelta.
+  assert.match(visor, /if \(!solo\) soltarLosDemas\(e\.pointerId\);\s*empezarTrazo\(e\);\s*return;/);
+  // Un segundo dedo mientras se dibujaba con el dedo: era para mover el plano, y lo empezado no queda dibujado.
+  assert.match(visor, /if \(trazo\.current\?\.deDedo\) cancelarTrazo\(\);\s*anclarLosDedos\(\);/);
+  // Si se levantaron todos los dedos y de alguno no avisaron, no queda apoyado de mentira. Se mira un instante
+  // después y solo los que ya estaban: así no importa en qué orden lleguen los dos avisos, ni saca un dedo nuevo.
+  assert.match(visor, /if \(ev\.touches\?\.length\) return;\s*const estaban = \[\.\.\.punteros\.current\]\.filter\(\(\[, p\]\) => p\.tipo !== "mouse"\)\.map\(\(\[id\]\) => id\);\s*if \(estaban\.length\) setTimeout\(\(\) => \{ if \(abierto\) alQuedarSinDedos\.current\?\.\(estaban\); \}, 80\);/);
+  assert.match(visor, /const colgados = estaban\.filter\(id => punteros\.current\.has\(id\)\);/);
+  assert.match(visor, /m\.addEventListener\("touchend", alLevantar\); m\.addEventListener\("touchcancel", alLevantar\);/);
+  // Mientras el dedo dibuja, en una pantalla que se toca se dice cómo se mueve el plano.
+  assert.match(visor, /const conDosDedos = tactil && dedoQueDibuja \? "Con dos dedos se mueve y se acerca el plano\." : "";/);
 });
