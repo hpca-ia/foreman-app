@@ -240,6 +240,43 @@ input, select, textarea { outline: none; font-family: var(--font); }
   .obra-tabs button { white-space: nowrap; flex-shrink: 0; }
 }
 
+/* LAS PESTAÑAS DE OBSERVACIONES: Observaciones · Planos · Fotos de avance ·
+   Para aprobar.
+   En la computadora y en el iPad van en una fila, con la elegida subrayada.
+   Si alguna vez no entran (la letra agrandada), la que sobra baja entera a
+   otra fila: ninguna se sale de la pantalla ni se le parte el nombre.
+   EN EL TELÉFONO NO ENTRAN (Hernán, 11/12/2026: «En móvil no se ve completo
+   el menú de opciones de observaciones»). Las cuatro piden unos 420 píxeles y
+   un teléfono de 375 tiene 343: los nombres se partían en dos y tres
+   renglones, y en uno de 360 o menos «Para aprobar» se salía de la pantalla.
+   Ahí van de a dos por fila, cada una con su nombre entero y con alto para el
+   dedo. No se deslizan de lado, como las de la obra: una fila que se desliza
+   deja la última cortada, y eso era justo lo que no se veía completo.
+   Cuál está elegida lo dice `aria-current`, y no un estilo puesto en el
+   botón: uno puesto ahí le gana a la clase, y la regla del teléfono no se
+   aplicaría. */
+.obs-solapas { display: flex; flex-wrap: wrap; gap: 0 4px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
+.obs-solapas button {
+  padding: 7px 14px; border: none; border-bottom: 2px solid transparent; background: transparent;
+  color: var(--ink-soft); font-size: 12.5px; font-weight: 400; font-family: var(--font);
+  cursor: pointer; white-space: nowrap;
+}
+.obs-solapas button[aria-current="true"] { border-bottom-color: var(--brand); color: var(--brand); font-weight: 600; }
+
+@media (max-width: 480px) {
+  .obs-solapas {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+    border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--neutral-soft);
+  }
+  .obs-solapas button {
+    min-width: 0; min-height: 40px; padding: 8px 6px; border-bottom: none;
+    border-radius: var(--radius-sm); font-size: 13px; text-align: center; white-space: normal;
+  }
+  .obs-solapas button[aria-current="true"] { background: var(--surface); box-shadow: 0 1px 2px rgba(17, 24, 39, 0.16); }
+  /* Sin «Planos» son tres: la última ocupa su fila entera, sin hueco al lado. */
+  .obs-solapas button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+
 /* Los botones de un modal: en el teléfono, guardar ocupa la línea entera y el
    resto va debajo. Antes se salían de la pantalla y "Guardar cambios" quedaba
    cortado por la mitad. */

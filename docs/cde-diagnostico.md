@@ -75,6 +75,8 @@ Propongo entregarlo en dos vistas previas, porque son dos cosas que se prueban d
 
 En ADMIN no cambia nada: las 500+ no existen en `main` hasta tu «publicá». Cuando publiques un módulo del CDE, sus migraciones se corren en producción desde ADMIN, como siempre.
 
+**De la 511 a la 515, en producción (11/12/2026).** El chat de ADMIN avisó que las corrió en producción, a pedido de Hernán, desde los archivos de `cde` (aa919e7), antes de que el código se publique: las tablas están y están vacías. Desde esta carpeta no se puede comprobar, porque no tiene la conexión a producción. Esas cinco ya no se cambian: lo que siga va en la 516.
+
 Dos avisos:
 - **Hay un solo PRUEBAS.** Mientras el otro chat prueba el cronograma ahí, yo no puedo mostrar lo mío, y cada publicación lo reinicia. Te aviso antes de usarlo.
 - **El refresco no toca los archivos**, solo las tablas. Mis migraciones se escriben para poder correrse muchas veces sin romper nada.
@@ -397,6 +399,29 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 
 **Cómo se probó.** Las reglas, en `pruebas/observacionesEnPlanos.test.mjs`. La pantalla, simulada (jsdom). Con **toques de verdad** en un Chrome sin ventana, con datos inventados: de 14 comprobaciones la nueva pasa las 14; la de antes falla en 5 de las 10 que le tocan (el toque a 20 píxeles del trazo no lo elige; no hay de dónde estirarlo; con «El dedo mueve» el dedo ni elige ni mueve lo elegido; y adentro de una nube no se elige la línea). La 515, en una transacción deshecha y después aplicada en foreman-cde: las 11 marcas quedaron igual. **Sin probar: en un iPad de verdad, en Safari y con el Apple Pencil.** Cuál de las causas fue la que vio Hernán no se sabe: lo confirma él.
 
+### En el teléfono: las pestañas y lo que se abre sobre el plano (11/12/2026, sin migración)
+
+**Lo que dijo Hernán.** «En móvil no se ve completo el menú de opciones de observaciones, revisá.» No dijo cuál menú, así que se miró la pantalla entera antes de tocar nada: Observaciones con datos inventados, en un Chrome sin ventana, en tamaño de teléfono (320, 360, 375, 390 y 430 de ancho, y acostado), midiendo en cada paso qué se salía de la pantalla, qué quedaba recortado y a qué botón se le partía el nombre.
+
+**Lo que mostró la pantalla.**
+
+- **Las pestañas** (Observaciones · Planos · Fotos de avance · Para aprobar). Con «Planos», que la agregó el CDE, piden unos 420 píxeles en una fila, y un teléfono de 375 tiene 343. «Fotos de avance» quedaba en tres renglones y «Para aprobar» en dos; en un teléfono de 360, «Para aprobar» llegaba al borde de la pantalla; y en uno de 320 se salía: se leía «Pa / apro» y la pantalla entera se podía correr de costado. Con tres pestañas (sin el permiso del CDE) no se salían, pero los nombres también se partían.
+- **Lo que se abre sobre el plano** —la tarjeta de una observación, o la que se está anotando— tenía de tope la mitad del alto del plano. En un teléfono de 375 × 667 la barra de arriba ocupa 190, y la mitad de lo que queda son 248: de la observación nueva, que mide 573, se veía menos de la mitad, con «Guardar» escondido abajo.
+- **El cajón «Más» del menú de la app** (no es de Observaciones). Mide 722 de alto y en un teléfono se ven entre 450 y 680. «Gestión técnica», con Documentos y Observaciones, es el último grupo: para verlo hay que deslizar el cajón, y nada avisa que sigue.
+
+**Lo que cambió.**
+
+- **Las pestañas, en el teléfono, van de a dos por fila**, cada una con su nombre entero y 40 de alto; con tres, la última ocupa su fila. Es así hasta 480 de ancho. En la computadora y en el iPad siguen en una fila con la elegida subrayada, y si alguna vez no entran, la que sobra baja entera. No se deslizan de lado, como las de la obra: una fila que se desliza deja la última cortada. Las reglas están en `src/theme/tokens.css` (`.obs-solapas`); la elegida se marca con `aria-current`, porque un estilo puesto en el botón le gana a la regla del teléfono.
+- **Lo abierto sobre el plano, en una pantalla chica, ocupa lo que necesite**, hasta la pantalla entera menos 10 de cada lado, y va también sobre la barra de arriba. Chica es menos de 760 de ancho o menos de 600 de alto: el teléfono, parado o acostado; el iPad no. Una tarjeta corta queda como estaba, con el plano a la vista. En 375 × 667 la observación nueva se ve entera (573 de 573).
+
+**Lo que se encontró y no se tocó.**
+
+- **El cajón «Más».** Es el menú de toda la app (`src/components/Sidebar.jsx`), para todos los cargos: se le mostró a Hernán y se le preguntó.
+- **La barra de arriba del plano ocupa cinco o seis renglones en el teléfono** (de 190 a 224 de alto). Se ve completa, pero le saca lugar al plano.
+- En un teléfono de 320, el botón «Fotos de cómo va la obra» parte su nombre en dos renglones. Se ve entero.
+
+**Cómo se probó.** Las reglas, en `pruebas/observacionesEnPlanos.test.mjs`. La pantalla entera, recorrida de nuevo en los mismos tamaños: las cuatro pestañas (y las tres) entran enteras en 320, 360, 375, 390 y 430; acostado, en el iPad y en la computadora la fila es la de antes. Con **toques de verdad** en tamaño de teléfono (320 × 568, 375 × 667, 390 × 844 y 667 × 375): la observación nueva ocupa lo que necesita, lo que no entra se desliza con el dedo, se escribe, «Guardar» queda a la vista y la observación se guarda. Las pruebas con toques en tamaño iPad siguen pasando (14 y 11). **Sin probar: en un teléfono de verdad ni en Safari.** Cuál era el menú que él decía no se sabe: lo confirma él.
+
 ### La pantalla del proyecto: «Todo el proyecto» (10/12/2026, propuesta; espera el visto de Hernán)
 
 **Lo que dijo Hernán.** «Este menú está extraño porque sale un pendiente… debería salir todo lo cargado referente al proyecto… planos cargados, imágenes, pines… ¿o cómo lo harías?»
@@ -425,4 +450,5 @@ Se le mostró dibujada, con datos de ejemplo; **no está programada**. Una pesta
 - **Del 10/12, los dedos.** Que el plano siga con impulso al soltarlo, y cuánto. En Mark-up el dedo dibuja de entrada y el plano se mueve con dos (ya era así); el segundo dedo descarta el trazo empezado. El renglón «Con dos dedos se mueve y se acerca el plano.». Fuera de Mark-up, el lápiz mueve el plano como un dedo.
 - **Del 10/12, el mouse.** La rueda siempre acerca, también con dos dedos en el panel táctil (como en los mapas), y no desplaza la hoja. Desde un pin no se arrastra. Dibujando, el plano se mueve con el botón del medio. La mano de puntero aparece solo cuando la hoja no entra entera.
 - **Del 11/12 (515).** «Tipo de letra» leído como tamaño. Que se elija a mano entre cuatro tamaños —y cuáles—, en vez de calcularlo solo según el papel o según cuánto se acercó el plano; que sea de cada texto y que el aparato recuerde el último. Cuánto perdona el dedo (26 y 22 píxeles). El marco punteado y las esquinas del trazo a mano, y que se estire libre, sin guardar la proporción. Que con «El dedo mueve» el dedo elija con un toque y agarre lo elegido. Cómo se ve el pin recién puesto. Que «Empezar una recorrida» cambie de solapa, en una pantalla que también usa ADMIN.
+- **Del 11/12, el teléfono.** Las pestañas de a dos por fila, en vez de deslizarse o de acortarles el nombre, y su aspecto (un bloque gris con la elegida en blanco). Que el cambio sea hasta 480 de ancho. Que lo abierto sobre el plano tape la barra de arriba, y que «pantalla chica» sea menos de 760 de ancho o de 600 de alto.
 - **Del 10/12 (514).** «Observaciones» conserva su permiso propio: solo cambió de grupo en el menú y en la lista de permisos. La observación general cuelga de la revisión abierta de ese plano (se anota desde un plano, no suelta). El borrador saca enteras las formas que toca, salvo el lápiz; adentro de una nube no hay nada que borrar. El tamaño de la letra del mark-up era fijo (desde la 515 se elige). Cancelar un dibujo con cambios pregunta antes. El PDF trae lo que se está mirando, sin elegir hojas. Mandar es compartir desde el aparato: sin envío desde el servidor y sin registro de destinatarios. Los enlaces de WhatsApp y de correo llevan solo la lista en texto, sin destinatario.

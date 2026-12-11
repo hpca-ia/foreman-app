@@ -372,13 +372,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 4, marginBottom: 12, borderBottom: `1px solid ${colors.border}` }}>
+      {/* LAS PESTAÑAS. Cómo se acomodan en cada pantalla está en tokens.css (`.obs-solapas`): en el teléfono las
+          cuatro no entran en una fila —se partían los nombres y «Para aprobar» se salía de la pantalla—, y ahí van
+          de a dos. Por eso no llevan estilo puesto acá: le ganaría a la regla del teléfono. */}
+      <div className="obs-solapas">
         {[["observaciones", "Observaciones"], ...(conPlanos ? [["planos", "Planos"]] : []), ["avance", "Fotos de avance"], ["entregas", "Para aprobar"]].map(([id, label]) => (
-          <button key={id} onClick={() => setSolapa(id)}
-            style={{ padding: "7px 14px", border: "none", background: "transparent",
-              borderBottom: solapa === id ? `2px solid ${colors.brand}` : "2px solid transparent",
-              color: solapa === id ? colors.brand : colors.inkSoft,
-              fontSize: 12.5, fontWeight: solapa === id ? 600 : 400, cursor: "pointer", fontFamily: colors.font }}>
+          <button key={id} type="button" aria-current={solapa === id ? "true" : undefined} onClick={() => setSolapa(id)}>
             {label}
           </button>
         ))}

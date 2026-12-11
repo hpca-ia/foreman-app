@@ -49,6 +49,14 @@
 // tocar, y el trazo a mano elegido se ve y se estira; el pin recién puesto ya
 // es un pin; y «Empezar una recorrida» lleva adonde está su formulario.
 //
+// Y EN EL TELÉFONO (Hernán, 11/12/2026): «en móvil no se ve completo el menú de
+// opciones de observaciones». Las cuatro pestañas no entran en una fila: los
+// nombres se partían y, en un teléfono angosto, «Para aprobar» se salía de la
+// pantalla. Ahí van de a dos por fila. Y lo que se abre sobre el plano —la
+// tarjeta de una observación, o la que se está anotando— se veía por una
+// ventanita de la mitad del alto del plano: en el teléfono ocupa lo que
+// necesite, hasta la pantalla entera.
+//
 // Un número que se corre o un dibujo que aparece donde no estaba manda a
 // arreglar otra cosa: estas reglas no se dejan a ojo.
 import { test } from "node:test";
@@ -1531,4 +1539,73 @@ test("«Empezar una recorrida» lleva a la solapa donde está su formulario: des
   assert.ok(desde > 0 && modulo.indexOf("{nuevaRec && (") > desde && modulo.indexOf("Empezar la recorrida</Button>") > desde);
   // El de la observación nueva está arriba de las solapas: se ve desde cualquiera.
   assert.ok(modulo.indexOf("{nueva && (") > 0 && modulo.indexOf("{nueva && (") < modulo.indexOf('[["observaciones", "Observaciones"]'));
+});
+
+test("en el teléfono las pestañas de Observaciones se ven completas: de a dos por fila, sin partirse ni salirse de la pantalla", () => {
+  const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
+  const hoja = leer("../src/theme/tokens.css");
+
+  // LA FILA. Lleva su clase y nada de estilo puesto a mano: uno puesto en el botón le gana a la clase, y la regla
+  // del teléfono no se aplicaría. Cuál está elegida lo dice `aria-current`.
+  const desde = modulo.indexOf('<div className="obs-solapas">');
+  const fila = modulo.slice(desde, modulo.indexOf('{solapa === "avance" && ('));
+  assert.ok(desde > 0 && fila.length > 0, "la fila de pestañas está, antes de lo que muestra cada una");
+  assert.doesNotMatch(fila, /style=/, "ni la fila ni sus botones llevan estilo puesto");
+  assert.match(fila, /<button key=\{id\} type="button" aria-current=\{solapa === id \? "true" : undefined\} onClick=\{\(\) => setSolapa\(id\)\}>\s*\{label\}\s*<\/button>/);
+  // Las cuatro, con su nombre entero y en su orden; «Planos», solo con el permiso del CDE.
+  assert.match(fila, /\[\["observaciones", "Observaciones"\], \.\.\.\(conPlanos \? \[\["planos", "Planos"\]\] : \[\]\), \["avance", "Fotos de avance"\], \["entregas", "Para aprobar"\]\]/);
+  assert.equal(modulo.split('className="obs-solapas"').length, 2, "una sola fila de pestañas");
+
+  // SUS REGLAS, en la hoja de la app.
+  const reglas = hoja.slice(hoja.indexOf("/* LAS PESTAÑAS DE OBSERVACIONES"), hoja.indexOf("/* Los botones de un modal"));
+  assert.ok(reglas.length > 0, "las reglas de las pestañas están en la hoja, antes de las de los modales");
+  const [grande, telefono] = reglas.split("@media (max-width: 480px) {");
+  assert.ok(telefono, "hay una regla para el teléfono");
+  const regla = (donde, selector) => {
+    const i = donde.indexOf(`${selector} {`);
+    assert.ok(i >= 0, `falta la regla de ${selector}`);
+    return donde.slice(i, donde.indexOf("}", i));
+  };
+
+  // En la computadora y en el iPad: una fila con la elegida subrayada, como siempre.
+  assert.match(regla(grande, ".obs-solapas"), /display: flex;/);
+  assert.match(regla(grande, ".obs-solapas"), /border-bottom: 1px solid var\(--border\)/);
+  assert.match(regla(grande, '.obs-solapas button[aria-current="true"]'), /border-bottom-color: var\(--brand\); color: var\(--brand\); font-weight: 600;/);
+  // Y si no entran, la que sobra baja entera a otra fila: a ninguna se le parte el nombre ni se sale de la pantalla.
+  assert.match(regla(grande, ".obs-solapas"), /flex-wrap: wrap;/);
+  assert.match(regla(grande, ".obs-solapas button"), /white-space: nowrap;/);
+
+  // En el teléfono: de a dos por fila, las dos del mismo ancho, y altas para el dedo.
+  assert.match(regla(telefono, ".obs-solapas"), /display: grid; grid-template-columns: 1fr 1fr;/);
+  const boton = regla(telefono, ".obs-solapas button");
+  assert.match(boton, /min-width: 0;/, "ninguna ensancha su columna");
+  assert.ok(Number(/min-height: (\d+)px;/.exec(boton)?.[1]) >= 38, "alto para acertarle con el dedo");
+  assert.match(boton, /border-bottom: none;/, "en el teléfono no va subrayada");
+  assert.match(regla(telefono, '.obs-solapas button[aria-current="true"]'), /background: var\(--surface\);/, "la elegida se distingue por su fondo");
+  // Sin «Planos» son tres: la última ocupa su fila entera.
+  assert.match(regla(telefono, ".obs-solapas button:last-child:nth-child(odd)"), /grid-column: 1 \/ -1;/);
+  // No se deslizan de lado: una fila que se desliza deja la última cortada, que era lo que no se veía completo.
+  assert.doesNotMatch(reglas.replace(/\/\*[\s\S]*?\*\//g, ""), /overflow/);
+});
+
+
+test("en el teléfono, lo abierto sobre el plano ocupa lo que necesite: la observación nueva no se llena por una ventanita", () => {
+  const visor = leer("../src/modules/observaciones/planos/VisorDePlano.jsx");
+  // En una pantalla grande, como siempre: abajo del plano y hasta la mitad de su alto, para que el plano se siga viendo.
+  assert.match(visor, /const panel = \{ position: "absolute", right: 10, bottom: 10, left: 10, maxWidth: 560, marginLeft: "auto", maxHeight: "52%", overflow: "auto",/);
+  // En una chica, la mitad del alto del plano son unos 250 píxeles (de 667, la barra de arriba se lleva 190) y la
+  // observación nueva mide más de 550: va sobre todo el visor, hasta casi la pantalla entera. Lo demás no cambia:
+  // sigue abajo, y si ni así entra se desliza por dentro.
+  assert.match(visor, /const panelEnPantallaChica = \{ \.\.\.panel, position: "fixed", maxHeight: "calc\(100% - 20px\)" \};/);
+  assert.ok(Math.round((667 - 190) * 0.52) < 550 && 667 - 20 > 550, "la cuenta que lo explica");
+  // Chica es angosta o baja: el teléfono, parado o acostado. El iPad no: ni parado (768 × 1024) ni acostado (1024 × 768).
+  const ANGOSTO = Number(/const ANGOSTO = (\d+);/.exec(visor)?.[1]), BAJA = Number(/const BAJA = (\d+);/.exec(visor)?.[1]);
+  const chica = (ancho, alto) => ancho < ANGOSTO || alto < BAJA;
+  assert.match(visor, /const \[chica, setChica\] = useState\(\(\) => window\.innerWidth < ANGOSTO \|\| window\.innerHeight < BAJA\);/);
+  for (const [ancho, alto] of [[320, 568], [360, 740], [375, 667], [390, 844], [430, 932], [667, 375], [844, 390], [932, 430]]) assert.ok(chica(ancho, alto), `${ancho} × ${alto} es un teléfono`);
+  for (const [ancho, alto] of [[768, 1024], [1024, 768], [820, 1180], [1180, 820], [1280, 800], [1440, 900]]) assert.ok(!chica(ancho, alto), `${ancho} × ${alto} no es un teléfono`);
+  // Se vuelve a medir al girar el teléfono o al cambiar el tamaño de la ventana, junto con lo demás.
+  assert.match(visor, /setAngosto\(es\);\s*setParada\(window\.innerHeight > window\.innerWidth\);\s*setChica\(es \|\| window\.innerHeight < BAJA\);/);
+  // Y es la misma caja de siempre, con otro tamaño: lo que se estaba escribiendo no se pierde al girar.
+  assert.match(visor, /<div className="panel-del-plano" style=\{chica \? panelEnPantallaChica : panel\}>\s*\{!enLaLista && hueco\}/);
 });

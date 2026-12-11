@@ -115,12 +115,21 @@ const leerLista = () => { try { return localStorage.getItem(CLAVE_DE_LA_LISTA) !
 const guardarLista = si => { try { localStorage.setItem(CLAVE_DE_LA_LISTA, si ? "si" : "no"); } catch { /* sin memoria del aparato */ } };
 /** Más angosto que esto (el teléfono), la lista va encima del plano, y no está abierta de entrada. */
 const ANGOSTO = 760;
+/** Más baja que esto (el teléfono acostado), al plano le queda muy poco alto para repartirlo con lo que se abre encima. */
+const BAJA = 600;
 /** El radio del borrador en la pantalla, en píxeles: lo mismo con cualquier zoom. */
 const RADIO_DE_LA_GOMA = 13;
 
 const chico = { background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "6px 8px", cursor: "pointer", display: "inline-flex", alignItems: "center", color: colors.inkSoft };
 const panel = { position: "absolute", right: 10, bottom: 10, left: 10, maxWidth: 560, marginLeft: "auto", maxHeight: "52%", overflow: "auto",
   background: colors.surface, borderRadius: 12, boxShadow: "0 8px 28px rgba(0,0,0,.4)", padding: 14 };
+// EN EL TELÉFONO, LO ABIERTO OCUPA LO QUE NECESITE, HASTA LA PANTALLA ENTERA (Hernán, 11/12/2026: «En móvil no se ve
+// completo el menú de opciones de observaciones»). La mitad del alto del plano, en un teléfono, son unos 250
+// píxeles —la barra de arriba se lleva casi 200—: de una observación nueva se veía menos de la mitad, con «Guardar»
+// escondido, y a la tarjeta de una observación con fotos se le cortaban los botones. Ahí va sobre todo el visor,
+// también sobre la barra de arriba; y solo si ni así entra, se desliza por dentro. Una tarjeta corta sigue
+// ocupando lo suyo, y el plano se ve arriba.
+const panelEnPantallaChica = { ...panel, position: "fixed", maxHeight: "calc(100% - 20px)" };
 
 // LO ABIERTO NO SE VUELVE A EMPEZAR. La tarjeta de una observación o de un cambio, y lo nuevo que se está
 // anotando, se leen en la lista si está al costado y, si no, abajo del plano. Para que abrir o cerrar la
@@ -181,6 +190,9 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
   // parada (el iPad vertical), abajo del plano: los planos son apaisados, y ahí el lugar que sobra está abajo.
   const [angosto, setAngosto] = useState(() => window.innerWidth < ANGOSTO);
   const [parada, setParada] = useState(() => window.innerHeight > window.innerWidth);
+  // Y en una pantalla chica —angosta o baja: el teléfono, parado o acostado—, lo abierto sobre el plano ocupa lo
+  // que necesite, y no la mitad del alto del plano (`panelEnPantallaChica`).
+  const [chica, setChica] = useState(() => window.innerWidth < ANGOSTO || window.innerHeight < BAJA);
   // La lista está a la vista desde que se abre el plano, si entra al costado y no se la cerró antes.
   const [verLista, setVerLista] = useState(() => !esFoto && window.innerWidth >= ANGOSTO && leerLista());
   // Lo abierto —una tarjeta o lo que se está anotando— se dibuja una sola vez, en una caja propia, y esa caja
@@ -308,6 +320,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
       const es = window.innerWidth < ANGOSTO;
       setAngosto(es);
       setParada(window.innerHeight > window.innerWidth);
+      setChica(es || window.innerHeight < BAJA);
       // Al achicarse, la lista taparía el plano: se cierra. Al agrandarse, vuelve como se la dejó.
       if (es !== era) { era = es; if (!esFoto) setVerLista(es ? false : leerLista()); }
     };
@@ -1230,7 +1243,7 @@ export default function VisorDePlano({ lead, documento = null, foto = null, obse
           </div>
 
           {!dibujando && ((loAbierto && !enLaLista) || (esFoto && dibujoTocado)) && (
-            <div className="panel-del-plano" style={panel}>
+            <div className="panel-del-plano" style={chica ? panelEnPantallaChica : panel}>
               {!enLaLista && hueco}
               {!nueva && esFoto && dibujoTocado && (
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
