@@ -6,7 +6,7 @@ import Button from "../../components/ui/Button";
 import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras, decisionesDeLasCompras,
   anticiposDeLasCompras } from "./compras";
 import { anticiposDeLaOrden, paraLaLista } from "./anticipos.js";
-import { autorizadosDeLaFactura, paraLaListaDeOrdenes, pagoSinOrden, enLaFicha, esElPagoBuscado, plata } from "../controlObra/pagosAutorizados.js";
+import { autorizadosDeLaFactura, paraLaListaDeOrdenes, pagoSinOrden, enLaFicha, esElPagoBuscado, plata, comoVaElPago, faltaHacerAlgo } from "../controlObra/pagosAutorizados.js";
 import { pagosAutorizadosParaCompras } from "../controlObra/pagosAutorizadosEnLaBase.js";
 import ModalPagoDeFactura from "./ModalPagoDeFactura";
 import { decisionEnPalabras } from "./cuandoSeDecidio.js";
@@ -252,7 +252,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // Los ve quien ve las órdenes de esa obra.
   const pagosSinOrden = autorizados.sinOrden.map(pagoSinOrden).filter(Boolean)
     .filter(p => todasLasObras || esDirector || (p.leadId != null && asignados.has(p.leadId)));
-  const tocaElPago = p => (p.esperaVisto ? apruebo : comproYo);
+  // Ya pagado, se queda a la vista (11/12/2026), pero no le toca a nadie.
+  const tocaElPago = p => faltaHacerAlgo(p) && (p.esperaVisto ? apruebo : comproYo);
 
   // El proyecto elegido. Se cuenta sobre lo que esta persona ve, y las fichas
   // de abajo cuentan lo de ese proyecto: si no, «Aprobadas 6» con la lista
@@ -466,8 +467,8 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                     </>
                   ) : (
                     <>
-                      <span className="en-que-esta">Por pagar los {plata(p.porPagar)} autorizados</span>
-                      <div style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>sin orden de compra · le toca a compras</div>
+                      <span className="en-que-esta" style={{ color: p.porPagar > 0.005 ? colors.ink : colors.success }}>{comoVaElPago(p).titulo}</span>
+                      <div style={{ color: colors.muted, fontWeight: 400, fontSize: 10.5 }}>{comoVaElPago(p).detalle}</div>
                     </>
                   )}
                 </div>

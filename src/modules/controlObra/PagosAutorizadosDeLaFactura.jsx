@@ -126,7 +126,11 @@ export default function PagosAutorizados({ res, saldo = 0, apruebo = false, pued
           style={{ justifySelf: "start", border: `1px solid ${colors.border}`, background: "#fff", color: colors.inkSoft, borderRadius: 12,
             padding: "3px 10px", fontSize: 10.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font,
             display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <ShieldCheck size={11} /> {apruebo ? "Autorizar un pago" : "Pedir que se autorice un pago"}
+          {/* Con uno ya autorizado, «otro»: el mismo nombre que dentro de una orden (Hernán, 11/12/2026). */}
+          <ShieldCheck size={11} /> {(() => {
+            const otro = lista.some(a => a.estado === "aprobado");
+            return apruebo ? (otro ? "Autorizar otro pago" : "Autorizar un pago") : (otro ? "Pedir que se autorice otro pago" : "Pedir que se autorice un pago");
+          })()}
         </button>
       ))}
       {aviso && <div role="alert" style={{ fontSize: 11, color: colors.danger, lineHeight: 1.45 }}>{aviso}</div>}
