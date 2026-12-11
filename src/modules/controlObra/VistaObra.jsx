@@ -677,7 +677,8 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
               onSeguidos={setSeguidos} /></SiSeRompe>
           )}
           {tab === "diferencias" && (
-            <SiSeRompe que="Diferencias"><PanelDiferencias obra={obra} rubros={rubros} currentUser={currentUser} onCambio={cargar} modalidad={modalidad} /></SiSeRompe>
+            <SiSeRompe que="Diferencias"><PanelDiferencias obra={obra} rubros={rubros} currentUser={currentUser} onCambio={cargar} modalidad={modalidad}
+              apruebaCompras={puede ? puede("compras.aprobar") : false} /></SiSeRompe>
           )}
           {tab === "actividades" && <PanelActividades obra={obra} rubros={rubros} actividades={actividades} onCambio={cargar} />}
           {tab === "alertas" && (
