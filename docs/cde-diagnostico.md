@@ -390,7 +390,7 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 
 **Lo que se encontró y no se tocó** (se le avisó).
 
-- **Hoy una recorrida no se puede cerrar:** la base tiene dónde anotarlo (`cerrada_at`) y ningún botón lo hace. Lo que se cierra es cada observación.
+- **Hoy una recorrida no se puede cerrar:** la base tiene dónde anotarlo (`cerrada_at`) y ningún botón lo hace. Lo que se cierra es cada observación. Se le ofreció el botón. Preguntó qué beneficio tenía y si sería cerrar al final; se le dijo que sí, al terminar la visita, y que hoy el beneficio es chico (en «De qué recorrida» saldrían solo las abiertas, y queda fijo lo que se vio ese día). Contestó **«Después»** (11/12/2026): se hace con la lista de entrega, donde cerrar la visita es firmar el acta.
 - **Anotada desde la lista, una observación de una recorrida «Con el cliente» queda oculta al cliente** hasta tildar «La ve el cliente». Anotada desde el plano, en la misma recorrida, queda visible de entrada.
 - **Cada trazo a mano es una forma aparte:** una palabra escrita a mano son varias, y se eligen de a una.
 - La app dice «recorrida» y él dice «recorrido».
@@ -406,7 +406,7 @@ Se le mostró dibujada, con datos de ejemplo; **no está programada**. Una pesta
 ### Lo que sigue
 
 - **Entrega 2:** externos como responsables —de una observación o de un cambio al plano—, y que vean lo suyo por su enlace.
-- **Entrega 3:** la lista de entrega (el §14, 2b): la recorrida «Entrega», su PDF, el avance, la conformidad del cliente, y el contratista que marca lo suyo por su enlace y el equipo lo verifica.
+- **Entrega 3:** la lista de entrega (el §14, 2b): la recorrida «Entrega», su PDF, el avance, la conformidad del cliente, y el contratista que marca lo suyo por su enlace y el equipo lo verifica. Y **cerrar una recorrida** al terminar la visita: ya no recibe observaciones y queda como el acta de ese día (Hernán, 11/12/2026: «Después»).
 - **Después:** que los externos vean las marcas; y, si Hernán lo quiere, que FOREMAN mande el PDF por correo desde el servidor, con registro de a quién.
 
 ### Decidido por Claude, sin confirmar
