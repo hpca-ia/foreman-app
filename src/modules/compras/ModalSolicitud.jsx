@@ -11,7 +11,7 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara,
   hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud,
   anticiposDe, pedirAnticipo, resolverAnticipo, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura } from "./compras";
-import { anticiposDeLaOrden, claseAlCargar, diferenciaPorAprobar, DIFERENCIA, APROBADO } from "./anticipos.js";
+import { anticiposDeLaOrden, claseAlCargar, diferenciaPorAprobar, DIFERENCIA, APROBADO, esAbono } from "./anticipos.js";
 import AnticiposDeLaOrden from "./AnticiposDeLaOrden";
 import PagosAutorizados from "../controlObra/PagosAutorizadosDeLaFactura";
 import { autorizadosDeLaFactura } from "../controlObra/pagosAutorizados.js";
@@ -1351,7 +1351,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   };
 
   // ── OTRO ANTICIPO, Y SU VISTO (anticipos.js) ──
-  const equipoDeAnticipos = () => ({ aprueba: apruebo, paraAprobar: viva.aprobador_id || gerenteDelProyecto(), paraPagar: personaDeCompras() });
+  // Con la factura ya en el control, lo que se pide después es un abono: así lo dicen la tarea y el historial.
+  const equipoDeAnticipos = () => ({ aprueba: apruebo, paraAprobar: viva.aprobador_id || gerenteDelProyecto(), paraPagar: personaDeCompras(),
+    conFactura: !!facturaDeLaOrden });
   const alCambiarLosAnticipos = async () => {
     await cargarAnticipos();
     historialDe(viva.id).then(setHistorial);
@@ -2296,7 +2298,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           <AnticiposDeLaOrden anticipos={susAnticipos} base={delVisto?.monto ?? null}
             puedePedir={(susAnticipos.hay || primerAnticipo) && estado !== "anulada" && (apruebo || esMia || gestionaCompras)
               && !(susAnticipos.despues != null && susAnticipos.despues <= 0.005)}
-            apruebo={apruebo} ocupado={ocupado} onPedir={pedirOtroAnticipo} onResolver={resolverElAnticipo} mini={mini} />
+            apruebo={apruebo} ocupado={ocupado} onPedir={pedirOtroAnticipo} onResolver={resolverElAnticipo} mini={mini}
+            conFactura={!!facturaDeLaOrden} />
         )}
 
         {/* LA FACTURA DE LA ORDEN YA ESTÁ EN EL CONTROL: lo que falta se
@@ -2488,7 +2491,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             <div className="otro-pago" style={{ display: "grid", gap: 6 }}>
               <div style={{ fontSize: 11.5, color: colors.ink, lineHeight: 1.45 }}>
                 {porPagarHoy
-                  ? <>Falta pagar el <strong>anticipo N° {porPagarHoy.numero}: {enPlata(porPagarHoy.monto)}</strong>.</>
+                  ? <>Falta pagar el <strong>{esAbono(porPagarHoy, !!facturaDeLaOrden) ? "abono" : "anticipo"} N° {porPagarHoy.numero}: {enPlata(porPagarHoy.monto)}</strong>.</>
                   : <>Del documento faltan pagar <strong>{enPlata(faltaPagarDelDocumento)}</strong>.</>}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
