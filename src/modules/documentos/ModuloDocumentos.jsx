@@ -38,7 +38,7 @@ const ListaDeTodos = lazy(() => import("./ListaDeTodos"));
 const TODOS = "todos";
 const esAprobado = l => l.resultado === "ganado" || !!l.obra_id || l.es_lead === false;
 
-export default function ModuloDocumentos({ currentUser, nivelProyecto = () => null, puede = () => false }) {
+export default function ModuloDocumentos({ currentUser, nivelProyecto = () => null, puede = () => false, abrir = null, onAbierto, onConsulta = null }) {
   const [todos, setTodos] = useState([]);
   const [leadId, setLeadId] = useState(TODOS);
   // Se abrió un documento desde «Todos los proyectos»: al volver, se vuelve ahí.
@@ -117,6 +117,17 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
     abrirLuego.current = null;
     setPanel(p => (p === "ajustes" ? p : null)); setAviso(""); cargar();
   }, [cargar]);
+
+  // Lo que pide Consultas («Ver el documento»): entra al proyecto con ese documento abierto.
+  // Va después del efecto de arriba, que al cambiar de proyecto abre lo que quedó anotado.
+  useEffect(() => {
+    if (!abrir) return;
+    const documentoId = Number(abrir.documentoId);
+    setVengoDeTodos(false);
+    if (String(leadId) === String(abrir.leadId)) setAbierto(documentoId);
+    else { abrirLuego.current = documentoId; setLeadId(String(abrir.leadId)); }
+    onAbierto?.();
+  }, [abrir]);
 
   // Desde «Todos los proyectos»: entra al proyecto del documento, con él abierto.
   const abrirDesdeTodos = d => { abrirLuego.current = d.id; setVengoDeTodos(true); setLeadId(String(d.lead_id)); };
@@ -203,7 +214,7 @@ export default function ModuloDocumentos({ currentUser, nivelProyecto = () => nu
         <FichaDocumento lead={lead} documento={elAbierto} documentos={documentos} disciplinas={config.disciplinas} aprobaciones={aprobaciones}
           miniaturas={miniaturas} esquema={esquema} topeMb={topeMb} sigla={sigla} editable={editable} quien={currentUser} verAnteriores={verAnteriores} puedeAprobar={puedeAprobar} mesesParaVieja={config.organizacion?.meses_para_archivar || 6}
           volverDice={vengoDeTodos ? "Todos los proyectos" : "Todos los documentos"}
-          onVolver={() => { setAbierto(null); if (vengoDeTodos) { setVengoDeTodos(false); setLeadId(TODOS); } }} onCambio={cargar} />
+          onVolver={() => { setAbierto(null); if (vengoDeTodos) { setVengoDeTodos(false); setLeadId(TODOS); } }} onCambio={cargar} onConsulta={onConsulta} />
       )}
 
       {/* Un panel: subir, o los externos. Dos pestañas arriba para pasar de una cosa a la otra. */}

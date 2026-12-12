@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import { ChevronLeft, Download, Upload, Eye, Pencil, History, FileText, Box, Image as Foto, UserCheck, Lock, Ban } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
@@ -10,6 +10,9 @@ import QuienLoVe, { ETIQUETAS } from "./QuienLoVe";
 import Comentarios from "./Comentarios";
 import { cambiarEstado, corregirDatos, cargarHistoria, pedirAprobacionDelCliente, anularRevision } from "./datos";
 import FormularioRevision from "./FormularioRevision";
+
+// Las consultas al diseñador sobre este documento (CDE, módulo 3): se cargan aparte.
+const ConsultasDelDocumento = lazy(() => import("../consultas/ConsultasDelDocumento"));
 
 // UN DOCUMENTO, CON TODA SU HISTORIA.
 //
@@ -39,7 +42,7 @@ const APROBACION = {
 };
 
 export default function FichaDocumento({ lead, documento, documentos = [], disciplinas = [], aprobaciones = [], miniaturas = {},
-  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, mesesParaVieja = 6, volverDice = "Todos los documentos", onVolver, onCambio }) {
+  esquema, topeMb, sigla, editable, quien, verAnteriores: puedeVerAnteriores = true, puedeAprobar = false, mesesParaVieja = 6, volverDice = "Todos los documentos", onVolver, onCambio, onConsulta = null }) {
   const [historia, setHistoria] = useState([]);
   const [subiendo, setSubiendo] = useState(false);
   const [corrigiendo, setCorrigiendo] = useState(null);
@@ -308,6 +311,9 @@ export default function FichaDocumento({ lead, documento, documentos = [], disci
           )}
         </div>
       )}
+
+      {/* Lo que se le preguntó al diseñador sobre este documento, y «Consultar sobre este documento». */}
+      {onConsulta && <Suspense fallback={null}><ConsultasDelDocumento documento={documento} onConsulta={onConsulta} /></Suspense>}
 
       <Comentarios documento={documento} quien={quien} onCambio={onCambio} />
 

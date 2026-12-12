@@ -77,6 +77,8 @@ En ADMIN no cambia nada: las 500+ no existen en `main` hasta tu «publicá». Cu
 
 **De la 511 a la 515, en producción (11/12/2026).** El chat de ADMIN avisó que las corrió en producción, a pedido de Hernán, desde los archivos de `cde` (aa919e7), antes de que el código se publique: las tablas están y están vacías. Desde esta carpeta no se puede comprobar, porque no tiene la conexión a producción. Esas cinco ya no se cambian: lo que siga va en la 516. El código que las usa se publicó el 12/12/2026 (§15, «Publicado el 12/12/2026»).
 
+**La 516 (consultas), solo en foreman-cde (12/12/2026).** Está corrida en la base de pruebas del CDE y **no en producción**: la corre ADMIN cuando Hernán diga «publicá» para la entrega 1 de Consultas (§16). Mientras no se publique se puede seguir corrigiendo; una vez corrida en producción no se cambia más, y lo que siga va en la 517.
+
 **Las migraciones de ADMIN no se corren desde esta carpeta.** Al traer `main` llegan sus archivos —la 216 el 10/12, la 217 el 11/12, la 218 el 12/12—, pero `cde-en-pruebas` corre solo las del 500 en adelante: en foreman-cde no están hasta el próximo refresco, que copia la base de verdad y lo decide Hernán. El código de ADMIN lo aguanta: sin la 217, en PRUEBAS CDE los renglones de una cotización se ven igual, y lo que no deja es guardar a qué rubro va cada uno; sin la 218, comparar varias cotizaciones en Diferencias dice que falta esa migración. Eso se prueba en PRUEBAS ADMIN.
 
 Dos avisos:
@@ -502,7 +504,9 @@ Lo demás —la pestaña «Planos», los pines, el mark-up y los cambios al plan
 - **Del 11/12, el teléfono.** Las pestañas de a dos por fila, en vez de deslizarse o de acortarles el nombre, y su aspecto (un bloque gris con la elegida en blanco). Que el cambio sea hasta 480 de ancho. Que lo abierto sobre el plano tape la barra de arriba, y que «pantalla chica» sea menos de 760 de ancho o de 600 de alto.
 - **Del 10/12 (514).** «Observaciones» conserva su permiso propio: solo cambió de grupo en el menú y en la lista de permisos. La observación general cuelga de la revisión abierta de ese plano (se anota desde un plano, no suelta). El borrador saca enteras las formas que toca, salvo el lápiz; adentro de una nube no hay nada que borrar. El tamaño de la letra del mark-up era fijo (desde la 515 se elige). Cancelar un dibujo con cambios pregunta antes. El PDF trae lo que se está mirando, sin elegir hojas. Mandar es compartir desde el aparato: sin envío desde el servidor y sin registro de destinatarios. Los enlaces de WhatsApp y de correo llevan solo la lista en texto, sin destinatario.
 
-## 16. Diseño del módulo 3: consultas al diseñador (12/12/2026, espera el visto de Hernán)
+## 16. Módulo 3: consultas al diseñador (diseño aprobado el 12/12/2026; entrega 1 en PRUEBAS CDE)
+
+**Dónde está.** Hernán aprobó el diseño el 12/12/2026: a «¿Programo la entrega 1 de Consultas con estas propuestas?» contestó «Ok». La **entrega 1 está programada y mandada a PRUEBAS CDE** (foreman-cde.vercel.app) ese mismo día. **No está publicada: falta su «publicá».** La migración 516 está corrida solo en foreman-cde. La entrega 2 no está empezada.
 
 **Lo que dijo Hernán.** «Siguiente punto del prompt», el 12/12, con el módulo 2 recién publicado. El punto que sigue en su prompt: «3. Consultas al diseñador (RFIs): pregunta, documento o rubro, responsable (puede ser externo), plazo, respuesta oficial e impacto estimado en costo y plazo». En el encargo del 1/12 agregaba: «Más adelante podrá generar una orden de cambio con el flujo de ADMIN».
 
@@ -567,10 +571,11 @@ Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta 
 - `consulta_mensajes`: las aclaraciones y las respuestas, con quién la dio, por dónde y quién la anotó. Se agregan; no se cambian.
 - `consulta_archivos`: las fotos y los archivos de la pregunta y de cada respuesta.
 - `consulta_movimientos`: la historia.
-- Lo que cambia el estado va en funciones de la base, todo o nada: `consulta_nueva`, `consulta_responder`, `consulta_volver_a_preguntar`, `consulta_cerrar`, `consulta_anular`.
-- No toca ninguna tabla de ADMIN ni las del cronograma. A `obra_rubros` solo la lee.
+- **El equipo solo lee las tablas; todo lo que se escribe pasa por funciones de la base**, todo o nada, que firman con la persona de la sesión y comprueban que quien llama vea la consulta: `consulta_nueva`, `consulta_aclarar`, `consulta_responder`, `consulta_volver_a_preguntar`, `consulta_cerrar`, `consulta_reabrir`, `consulta_anular`, `consulta_cambiar_fecha`, `consulta_cambiar_responsable`, `consulta_impacto` y `consulta_adjuntar`. No hay disparadores: una copia de respaldo se puede volver a cargar tal cual.
+- No toca ninguna tabla de ADMIN ni las del cronograma. A `obra_rubros` solo la lee, y del rubro guarda el número y el nombre copiados.
+- El código: `src/modules/consultas/` (`reglas.js` las reglas, `datos.js` la base, `ModuloConsultas.jsx` la lista, `ConsultaNueva.jsx`, `FichaDeConsulta.jsx`, `ConsultasDelDocumento.jsx` y `constanciaPdf.js`), `api/_aviso-consulta.js` (el correo, por `api/aviso.js?de=consulta`) y `pruebas/consultas.test.mjs`.
 
-### Lo que tiene que decidir Hernán
+### Lo que decidió Hernán (12/12/2026, «Ok» a las cuatro propuestas)
 
 1. **El nombre y las letras:** «Consultas», y el número `RBG-CON-001`. Las letras quedan en las constancias: después no conviene cambiarlas.
 2. **La fecha que se propone:** a 3 días hábiles, sin contar sábado ni domingo.
@@ -587,3 +592,29 @@ Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta 
 - A quien no ve un documento por su cargo, la consulta le dice que es sobre un documento que no ve.
 - En la entrega 1, un externo con enlace todavía no responde solo: su respuesta la anota el equipo.
 - El borrador de una consulta nueva se guarda en el aparato, no en la base; el número se da recién al enviarla.
+
+**Al programar la entrega 1 (12/12/2026), también sin confirmar:**
+
+- **Quién la ve.** Una consulta sobre un documento la ve quien ve ese documento por su cargo (la regla de la 502), y eso vale también para quien preguntó y para a quien se le pregunta: antes de enviar, la pantalla avisa si la persona elegida no lo ve. En la pantalla, quien no entra a un proyecto no ve sus consultas, salvo las que preguntó o le preguntaron. (Reemplaza a «la consulta le dice que es sobre un documento que no ve».)
+- **«Del equipo»** es quien tiene prendido el permiso del CDE: es quien puede entrar a responder. Se le puede preguntar aunque no entre a ese proyecto.
+- **La aclaración.** Pedir una aclaración no cambia el estado: la consulta sigue abierta y pasa a tenerla quien preguntó, hasta que aclare. A quien se le preguntó no se le ofrece «Agregar una aclaración»: le toca responder o pedir que le aclaren.
+- **Nada se corrige.** La pregunta queda como se envió (si salió mal, se anula y se hace otra); se le suman aclaraciones y archivos. Los archivos no se quitan. A una respuesta que ya no está en vigencia no se le agregan archivos.
+- **Lo que llegó por otro lado.** Quien no es la persona a la que se le preguntó solo anota lo que esa persona dijo por otro medio, y tiene que decir por dónde (WhatsApp, teléfono, correo, en obra, en una reunión o por otro medio).
+- **De «otra persona, por su nombre»** se guarda el nombre y la empresa; no su correo ni su teléfono.
+- **El impacto** se anota recién cuando hay respuesta; se puede anotar también en una cerrada, y queda al volver a preguntar. El monto se escribe como lo escribe una persona («1.250,50»), con «Sube» o «Baja» y «Suma» o «Resta», y la pantalla repite lo que entendió. Se guarda solo; lo que la misma persona cambia de seguido (diez minutos) es **una** línea de la historia, con de dónde partió y en qué quedó.
+- **La fecha** es lo único que lleva botón («Cambiar la fecha»): escrita con el teclado pasa por fechas a medio poner.
+- **Cambiar a quién:** se ofrece a cualquiera menos a quien preguntó y a quien ya la tiene. Quien edita el proyecto se la puede quedar.
+- **Cerrar y anular.** Se cierra solo una respondida. Una anulada no vuelve. Una cerrada se reabre con motivo y vuelve a «Respondida».
+- **«Respondida el…»** es el día en que la consulta dejó de esperar: si la respuesta se reemplaza, no cambia; si se vuelve a preguntar, se vacía. Con ese día se dice «a tiempo» o «2 días tarde».
+- **Lo que se está escribiendo** —una respuesta, una aclaración— queda en el aparato hasta enviarlo. Si la base rechaza algo, el texto no se pierde.
+- **El aviso por correo** lo pide solo quien preguntó, una vez, mientras la consulta está abierta y a alguien del equipo. Desde PRUEBAS no sale.
+- **La constancia en PDF** sale en cualquier estado, con la pregunta, todo lo que se dijo después y el impacto.
+- **El rubro** se elige en el presupuesto al costado, con buscador y sin precios (la regla de Hernán del 12/12: nunca en una lista desplegable). **El documento,** en un panel al costado con buscador.
+- **La sigla del proyecto:** si falta, el formulario la propone y la guarda; es la misma de Documentos.
+- **La lista:** «Todas» va de la más nueva a la más vieja; «Esperan respuesta», por fecha, la más atrasada primero. Va en columnas o en tarjetas según el lugar que tenga (840 px). Una anulada queda en la lista, tachada, para que no parezca que falta un número.
+- **El proyecto del borrador** manda sobre el proyecto que se está mirando; «Consultar sobre este documento» pone el proyecto y el documento.
+- **Los archivos:** hasta 25 MB cada uno; una foto HEIC se reconoce por el nombre.
+
+**Probado antes de mandarlo.** La 516, en foreman-cde, dentro de una transacción que se deshace (quién puede y quién no, los estados que no pueden darse, la historia). Las pantallas, en un navegador de verdad con una base simulada: como dueño, como quien preguntó, como a quien se le preguntó sin entrar al proyecto y como quien solo mira; en computadora y en teléfono (también el de 320 × 568, donde el menú «Más» entra entero con la sección nueva). **Sin probar:** en un teléfono o un iPad de verdad, y el correo de aviso saliendo de verdad (desde PRUEBAS no sale).
+
+**Hallazgo para después, sin tocar.** Los disparadores que ya tiene el CDE (por ejemplo `observacion_marca_coherente` y `documento_cambio_coherente`, de la 512 y la 513) rechazarían o renumerarían filas escritas por `scripts/restaurar-respaldo.mjs`. Consultas no tiene disparadores, así que no suma a ese problema; lo de las tablas anteriores queda por revisar cuando se pruebe una restauración.

@@ -50,7 +50,7 @@ export const GRUPOS_PERMISOS = [
       // del CDE van ocultos detrás de un interruptor por usuario (al inicio solo
       // para mí)». No está en ningún POR_DEFECTO a propósito: lo que no está,
       // es apagado. Se le prende a cada persona en su ficha de permisos.
-      { id: "cde.ver", label: "Gestión técnica (CDE)", nota: "Los documentos de cada proyecto, con sus revisiones; y, en Observaciones, los planos con sus pines y su mark-up. En construcción: prendelo solo a quien lo vaya a probar" },
+      { id: "cde.ver", label: "Gestión técnica (CDE)", nota: "Los documentos de cada proyecto, con sus revisiones; las consultas al diseñador; y, en Observaciones, los planos con sus pines y su mark-up. En construcción: prendelo solo a quien lo vaya a probar" },
       // Hernán, 1/12/2026: «que el equipo siempre vea solo la más actual, y a un
       // lado las previas como referencia». Prendido para la oficina y apagado
       // para la obra: con un plano reemplazado no se construye.

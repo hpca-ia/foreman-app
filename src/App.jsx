@@ -10,6 +10,7 @@ import { unirProyectos } from "./lib/proyectos";
 import { nivelDeAcceso, nivelDeArea, veLaTarea } from "./lib/acceso";
 import { volvioAlVisto } from "./lib/estadoDeCompra";
 import { misObservaciones } from "./modules/observaciones/observaciones";
+import { misConsultas } from "./modules/consultas/datos";
 import { claseDe } from "./theme/constants";
 import { esAvisoDePago } from "./modules/controlObra/pagosAutorizados.js";
 
@@ -55,6 +56,7 @@ const ModuloCronograma = lazy(() => import("./modules/cronograma/ModuloCronogram
 const ModuloManoDeObra = lazy(() => import("./modules/manoDeObra/ModuloManoDeObra"));
 // El CDE: la gestión técnica de la obra. Va detrás de su permiso (`cde.ver`).
 const ModuloDocumentos = lazy(() => import("./modules/documentos/ModuloDocumentos"));
+const ModuloConsultas = lazy(() => import("./modules/consultas/ModuloConsultas"));
 const PanelAjustes = lazy(() => import("./components/PanelAjustes"));
 
 // Mientras llega el módulo: un renglón discreto, no una pantalla en blanco.
@@ -145,6 +147,13 @@ export default function App() {
   // —una observación es un defecto, no un encargo— pero tienen que recordarse
   // en algún lado, o se enteran cuando alguien pregunta por WhatsApp.
   const [misObs, setMisObs] = useState([]);
+  // Las consultas al diseñador que esperan algo de esta persona: las que tiene
+  // que responder, y las que preguntó y ya le respondieron (CDE, módulo 3).
+  const [misCons, setMisCons] = useState([]);
+  // Lo que un módulo del CDE le pide al otro: desde un documento, preguntar
+  // sobre él o abrir una de sus consultas; desde una consulta, ver su documento.
+  const [consultaPedida, setConsultaPedida] = useState(null);
+  const [documentoPedido, setDocumentoPedido] = useState(null);
   const [misCompras, setMisCompras] = useState([]);
   // Lo que los demás módulos tienen para avisar: órdenes de cambio, las dos
   // revisiones de Control, alquileres y actas. Se trae después de dibujar.
@@ -168,6 +177,9 @@ export default function App() {
   // Al volver al tablero se traen de nuevo: un lead que se movió en el
   // pipeline tiene que dejar de avisar acá sin recargar la página.
   useEffect(() => { if (usuario && vistaPedida === "tareas") cargarLeads(); }, [usuario, vistaPedida, cargarLeads]);
+  // El número de «Consultas» en el menú se vuelve a contar cuando algo cambia adentro.
+  const miId = usuario?.id;
+  const refrescarConsultas = useCallback(() => { if (miId) misConsultas(miId).then(setMisCons).catch(() => {}); }, [miId]);
   useEffect(() => {
     if (!usuario) return;
     // Quién entra a cada proyecto del pipeline: es lo que antes decían los
@@ -186,6 +198,7 @@ export default function App() {
       setAccesosLead(m);
     });
     misObservaciones(usuario.id).then(setMisObs).catch(() => {});
+    misConsultas(usuario.id).then(setMisCons).catch(() => {});
     // Lo que espera a esta persona en compras: lo que pidió y le devolvieron,
     // y lo que le toca aprobar o comprar. El módulo ya sabe decirlo; acá solo
     // hace falta el número para el menú y la línea del tablero.
@@ -426,6 +439,9 @@ export default function App() {
   // `puede` contesta si tenés acceso; `leToca`, si es tu trabajo. Para una
   // bandeja de pendientes manda la segunda: ver más abajo, en las compras.
   const leToca = crearLeToca(usuario, permisos, permisosUsuario);
+  // A quién del equipo se le puede hacer una consulta: a quien tiene prendido
+  // el CDE, que es quien puede entrar a responderla.
+  const conCde = users.filter(u => crearPuede(u, permisos, permisosUsuario)("cde.ver"));
   // Se calcula acá y no antes: `puede` todavía no existe más arriba.
   //
   // Decía `puede("leads.ver") || tienePipeline`, y `tienePipeline` es "existe
@@ -669,7 +685,7 @@ export default function App() {
 
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
-          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length }} />
+          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length, consultas: puede("cde.ver") ? misCons.length : 0 }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
           {puede("tareas.ver") && vista === "tareas" && (
@@ -766,7 +782,15 @@ export default function App() {
               <ModuloManoDeObra currentUser={usuario} puede={puede} nivelProyecto={nivelObra} />
             )}
             {puede("cde.ver") && vista === "documentos" && (
-              <ModuloDocumentos currentUser={usuario} nivelProyecto={nivelProyecto} puede={puede} />
+              <ModuloDocumentos currentUser={usuario} nivelProyecto={nivelProyecto} puede={puede}
+                abrir={documentoPedido} onAbierto={() => setDocumentoPedido(null)}
+                onConsulta={pedida => { setConsultaPedida(pedida); setVista("consultas"); }} />
+            )}
+            {puede("cde.ver") && vista === "consultas" && (
+              <ModuloConsultas currentUser={usuario} users={conCde} nivelProyecto={nivelProyecto}
+                pedido={consultaPedida} onPedidoTomado={() => setConsultaPedida(null)}
+                onCambio={refrescarConsultas}
+                onVerDocumento={pedido => { setDocumentoPedido(pedido); setVista("documentos"); }} />
             )}
           </Suspense>
 

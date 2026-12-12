@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ListTodo, Wallet, HardHat, PiggyBank, Target, ShoppingCart, BookOpen, ClipboardList,
-  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown } from "lucide-react";
+  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, MessageCircleQuestion } from "lucide-react";
 import { rolInfo } from "../lib/roles";
 import { colors } from "../theme/colors";
 import Avatar from "./ui/Avatar";
@@ -132,6 +132,8 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
     ["GESTIÓN TÉCNICA", [
       puede("cde.ver") && item("documentos", "Documentos", FolderOpen, "Docs"),
       puede("observaciones.ver") && item("observaciones", "Observaciones", ClipboardList, "Observ."),
+      // Las consultas al diseñador (Hernán, 12/12/2026). Su número: las que esperan algo de quien mira.
+      puede("cde.ver") && item("consultas", "Consultas", MessageCircleQuestion, "Consultas"),
     ]],
   ].map(([titulo, hijos]) => [titulo, hijos.filter(Boolean)]).filter(([, hijos]) => hijos.length);
 

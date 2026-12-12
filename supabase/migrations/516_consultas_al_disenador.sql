@@ -100,6 +100,9 @@ create table if not exists public.consultas (
   -- La respuesta en vigencia: un mensaje de esta consulta. Sin atar: un
   -- respaldo escribe tabla por tabla, y dos tablas atadas entre sí no entran.
   respuesta_id         bigint,
+  -- Cuándo dejó de esperar respuesta: con eso se sabe si llegó a tiempo. Si
+  -- después la respuesta se reemplaza por otra, no cambia; si se vuelve a
+  -- preguntar, se vacía.
   respondida_at        timestamptz,
   -- El impacto, anotado por el equipo: no, sí o todavía no se sabe; con sí, el
   -- monto o los días estimados, de más (positivo) o de menos (negativo).
@@ -459,7 +462,7 @@ begin
   select * into firma from public.consulta_firma(p_autor_id, p_autor_nombre);
   m := public.consulta_mensaje_nuevo(c, 'respuesta', p_texto, p_de_nombre, p_de_empresa, p_por_donde, firma.id, firma.nombre);
   update public.consultas
-     set estado = 'respondida', respuesta_id = m.id, respondida_at = now(), aclaracion_pendiente = false
+     set estado = 'respondida', respuesta_id = m.id, respondida_at = coalesce(respondida_at, now()), aclaracion_pendiente = false
    where id = c.id;
   perform public.consulta_anota(c.id, 'respuesta', c.estado, m.de_nombre, m.por_donde, firma.id, firma.nombre);
   return m;
@@ -636,6 +639,8 @@ declare
   dias   integer := case when p_plazo = 'si' then nullif(p_plazo_dias, 0) end;
   nota   text := nullif(left(btrim(coalesce(p_nota, '')), 1000), '');
   antes  jsonb;
+  ahora  jsonb;
+  ultimo public.consulta_movimientos;
 begin
   c := public.consulta_tomar(p_consulta);
   if c.estado not in ('respondida', 'cerrada') then
@@ -655,8 +660,17 @@ begin
      set costo = p_costo, costo_monto = monto, plazo = p_plazo, plazo_dias = dias, impacto_nota = nota,
          impacto_por = firma.id, impacto_nombre = firma.nombre, impacto_at = now()
    where id = c.id returning * into c;
-  perform public.consulta_anota(c.id, 'impacto', antes::text,
-    jsonb_build_object('costo', c.costo, 'monto', c.costo_monto, 'plazo', c.plazo, 'dias', c.plazo_dias)::text, nota, firma.id, firma.nombre);
+  ahora := jsonb_build_object('costo', c.costo, 'monto', c.costo_monto, 'plazo', c.plazo, 'dias', c.plazo_dias);
+  -- El impacto se guarda solo, mientras se escribe: primero «sí», después el
+  -- monto, después la nota. Lo que la misma persona cambia de seguido es UNA
+  -- línea de la historia —de dónde partió y en qué quedó— y no una por paso.
+  -- Si en el medio pasó otra cosa (se cerró, respondió otro), es una línea nueva.
+  select * into ultimo from public.consulta_movimientos where consulta_id = c.id order by id desc limit 1;
+  if ultimo.que = 'impacto' and ultimo.autor_id is not distinct from firma.id and ultimo.created_at > now() - interval '10 minutes' then
+    update public.consulta_movimientos set a = ahora::text, detalle = nota where id = ultimo.id;
+  else
+    perform public.consulta_anota(c.id, 'impacto', antes::text, ahora::text, nota, firma.id, firma.nombre);
+  end if;
   return c;
 end;
 $$;
@@ -787,4 +801,4 @@ comment on table public.consultas is
 comment on table public.consulta_mensajes is
   'Lo que se dijo en una consulta después de preguntar: pedido de aclaración, aclaración, respuesta oficial y volver a preguntar. No se cambia.';
 comment on table public.consulta_archivos is 'Las fotos y los archivos de la pregunta y de cada mensaje de una consulta.';
-comment on table public.consulta_movimientos is 'La historia de cada consulta. No se cambia.';
+comment on table public.consulta_movimientos is 'La historia de cada consulta. No se corrige: solo el impacto que una misma persona va guardando de seguido (diez minutos) queda en una sola línea, con de dónde partió y en qué quedó.';
