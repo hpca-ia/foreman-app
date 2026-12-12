@@ -501,3 +501,89 @@ Lo demás —la pestaña «Planos», los pines, el mark-up y los cambios al plan
 - **Del 11/12, el cajón «Más».** Hernán vio el dibujo y eligió: de a dos por fila, el número sobre el dibujito y «Órdenes de compra» en dos renglones en un teléfono angosto. Sin confirmar: la franja de 24 arriba; el cartel «Hay más abajo» y su aspecto; la letra de 13 en el teléfono de 320; lo que se le dice a quien le leen la pantalla («…, 2 pendientes»); y que la prueba se caiga el día que el cajón deje de entrar en 320 × 568.
 - **Del 11/12, el teléfono.** Las pestañas de a dos por fila, en vez de deslizarse o de acortarles el nombre, y su aspecto (un bloque gris con la elegida en blanco). Que el cambio sea hasta 480 de ancho. Que lo abierto sobre el plano tape la barra de arriba, y que «pantalla chica» sea menos de 760 de ancho o de 600 de alto.
 - **Del 10/12 (514).** «Observaciones» conserva su permiso propio: solo cambió de grupo en el menú y en la lista de permisos. La observación general cuelga de la revisión abierta de ese plano (se anota desde un plano, no suelta). El borrador saca enteras las formas que toca, salvo el lápiz; adentro de una nube no hay nada que borrar. El tamaño de la letra del mark-up era fijo (desde la 515 se elige). Cancelar un dibujo con cambios pregunta antes. El PDF trae lo que se está mirando, sin elegir hojas. Mandar es compartir desde el aparato: sin envío desde el servidor y sin registro de destinatarios. Los enlaces de WhatsApp y de correo llevan solo la lista en texto, sin destinatario.
+
+## 16. Diseño del módulo 3: consultas al diseñador (12/12/2026, espera el visto de Hernán)
+
+**Lo que dijo Hernán.** «Siguiente punto del prompt», el 12/12, con el módulo 2 recién publicado. El punto que sigue en su prompt: «3. Consultas al diseñador (RFIs): pregunta, documento o rubro, responsable (puede ser externo), plazo, respuesta oficial e impacto estimado en costo y plazo». En el encargo del 1/12 agregaba: «Más adelante podrá generar una orden de cambio con el flujo de ADMIN».
+
+**Para qué sirve.** Hoy la pregunta al diseñador sale por WhatsApp o por teléfono, y la respuesta se pierde. Con esto cada pregunta tiene número, a quién se le hizo, para cuándo, qué contestó y si cambia el costo o el plazo. Se le mostraron dos pantallas dibujadas, con datos de ejemplo: la lista y una consulta respondida.
+
+### Qué ya existe y se reutiliza
+
+- **El número corrido por proyecto**, como el de los envíos (`documento_nuevo_envio`, 508): `RBG-CON-001`, dado en la base para que no se repita.
+- **Los externos y su enlace** (`documento_accesos`, 503, y `api/_externo.js`): el externo no tiene cuenta; todo pasa por el servidor, que comprueba su enlace en cada pedido.
+- **El aviso por correo** (`api/aviso.js`, `_aviso-envio.js`): sale solo si quien pregunta lo tilda, y nunca desde PRUEBAS.
+- **La constancia en PDF** (`constanciaPdf.js`, con jsPDF) y **la historia que no se corrige** (`documento_movimientos`).
+- **Los documentos y sus revisiones** (501) y **los rubros de la obra** (`obra_rubros`, de ADMIN: se leen, no se tocan).
+- **Las fotos y los archivos**, en el depósito de siempre, como los de una observación.
+- No hay nada parecido hecho: ni en ADMIN ni en el CDE existe una tabla de consultas.
+
+### Qué es una consulta
+
+- **La pregunta:** un asunto corto y el texto, con fotos o archivos.
+- **Sobre qué:** un documento —queda anotada la revisión vigente ese día—, un rubro de la obra, los dos, o ninguno.
+- **A quién:** una sola persona. Alguien del equipo, un externo que ya tiene enlace en el proyecto, u otra persona por su nombre.
+- **Para cuándo:** una fecha. Al crearla se propone a 3 días hábiles y se puede cambiar. Pasada la fecha sin respuesta, se ve en rojo: «Vencida hace 2 días».
+- **La respuesta oficial:** una sola en vigencia. No se corrige ni se borra: si cambia, se da otra y la anterior queda a la vista. Antes de responder se puede **pedir una aclaración**, que no cierra nada.
+- **El impacto:** «¿Cambia el costo?» y «¿Cambia el plazo?», cada una con No, Sí o «Todavía no se sabe»; con Sí, el monto o los días estimados, de más o de menos. Lo escribe una persona: FOREMAN no calcula nada.
+
+### Los estados
+
+Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta con la fecha pasada. Desde Respondida se puede **volver a preguntar**, y vuelve a Abierta con fecha nueva. **Anulada**, con motivo: nada se borra, y conserva su número.
+
+### Quién hace qué
+
+| Qué | Quién |
+|---|---|
+| Preguntar | Cualquiera que entra al proyecto y tiene el permiso del CDE |
+| Responder | A quien se le preguntó. Si contestó por WhatsApp, por teléfono o en obra, cualquiera del proyecto anota su respuesta, y queda dicho quién la dio, por dónde y quién la anotó |
+| Anotar el impacto, cerrar, volver a preguntar | Quien preguntó, o quien edita el proyecto |
+| Cambiar la fecha o a quién se le pregunta | Quien preguntó, o quien edita el proyecto. Queda en la historia |
+| Anular, reabrir una cerrada | Quien preguntó, o quien edita el proyecto, con motivo |
+
+### Dónde se ve
+
+- En el menú, **«Consultas»**, en GESTIÓN TÉCNICA, con Documentos y Observaciones, detrás de `cde.ver`. Con una tercera sección ahí el cajón «Más» del teléfono abre una fila: entra justo en el teléfono más chico (la cuenta de `pruebas/cajonMasDelTelefono.test.mjs`).
+- Abre con las consultas de **todos los proyectos**, como Documentos. Arriba, fichas con su cuenta: Todas, Esperan respuesta (con cuántas vencidas), Respondidas por cerrar, Cerradas; y «Solo las mías».
+- **El número del menú:** las que esperan algo de quien mira: las que tiene que responder y las que preguntó y ya le respondieron.
+- En la ficha de un documento: sus consultas, y «Consultar sobre este documento».
+- **Se guarda solo:** lo que se escribe en una consulta nueva queda anotado en el aparato si se cierra a medio llenar; el impacto se guarda al tocarlo, sin botón.
+
+### En dos entregas
+
+1. **El equipo.** Preguntar, con documento, rubro y fotos; a alguien del equipo, a un externo o a otra persona por su nombre; la fecha; pedir una aclaración; la respuesta oficial, que da el responsable del equipo o que alguien anota cuando llegó por otro lado; el impacto; cerrar, volver a preguntar, anular; la lista de todos los proyectos; el número del menú; la constancia en PDF de cada consulta; y el aviso por correo al responsable del equipo, si se lo tilda. Migración 516.
+2. **El externo responde solo.** En su mismo enlace de Documentos ve «Te consultaron», lee, pide una aclaración y responde, con archivos. Se le avisa por correo si se tilda «Avisarle», o se le manda el enlace por WhatsApp desde el aparato. Queda anotado cuándo la abrió. El documento de la consulta pasa a estar entre los que ve; si todavía estaba «En curso», queda «Liberado», igual que con un envío, y se avisa antes de mandar. Y **la lista de consultas en PDF**, para las reuniones de obra.
+
+### Para después
+
+- **Pasar una consulta con impacto a orden de cambio**, con el flujo de ADMIN: cuando se pueda tocar órdenes de cambio.
+- Marcar el lugar exacto en el plano, con un pin de la consulta.
+- Recordatorios automáticos al vencer, y las consultas en el resumen diario.
+- Que el cliente vea alguna.
+
+### Las tablas (migración 516, todas con `organizacion_id` y sus reglas)
+
+- `consultas`: el proyecto, el número y el código, el asunto y la pregunta; el documento y su revisión, con el código y la revisión copiados; el rubro, con su número y su nombre copiados; a quién (usuario, externo con enlace o nombre); la fecha; el estado; la respuesta en vigencia; el impacto; quién preguntó, quién cerró y, si se anuló, por qué.
+- `consulta_mensajes`: las aclaraciones y las respuestas, con quién la dio, por dónde y quién la anotó. Se agregan; no se cambian.
+- `consulta_archivos`: las fotos y los archivos de la pregunta y de cada respuesta.
+- `consulta_movimientos`: la historia.
+- Lo que cambia el estado va en funciones de la base, todo o nada: `consulta_nueva`, `consulta_responder`, `consulta_volver_a_preguntar`, `consulta_cerrar`, `consulta_anular`.
+- No toca ninguna tabla de ADMIN ni las del cronograma. A `obra_rubros` solo la lee.
+
+### Lo que tiene que decidir Hernán
+
+1. **El nombre y las letras:** «Consultas», y el número `RBG-CON-001`. Las letras quedan en las constancias: después no conviene cambiarlas.
+2. **La fecha que se propone:** a 3 días hábiles, sin contar sábado ni domingo.
+3. **Quién anota el impacto:** el equipo, al leer la respuesta; no el diseñador.
+4. **El cliente no ve las consultas.**
+
+### Decidido por Claude, sin confirmar
+
+- Una sola persona responsable por consulta; si hace falta otra opinión, se pregunta de nuevo o se cambia a quién.
+- Los estados y sus palabras; que «Vencida» se calcule y no sea un estado.
+- Que la respuesta que llegó por WhatsApp o por teléfono la pueda anotar cualquiera del proyecto, diciendo quién la dio.
+- Que cerrar no obligue a anotar el impacto: lo pregunta en el mismo paso y acepta «Todavía no se sabe».
+- No se muestra ninguna suma de los impactos: cada uno es una estimación de alguien.
+- A quien no ve un documento por su cargo, la consulta le dice que es sobre un documento que no ve.
+- En la entrega 1, un externo con enlace todavía no responde solo: su respuesta la anota el equipo.
+- El borrador de una consulta nueva se guarda en el aparato, no en la base; el número se da recién al enviarla.
