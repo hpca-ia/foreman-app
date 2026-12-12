@@ -75,9 +75,9 @@ Propongo entregarlo en dos vistas previas, porque son dos cosas que se prueban d
 
 En ADMIN no cambia nada: las 500+ no existen en `main` hasta tu «publicá». Cuando publiques un módulo del CDE, sus migraciones se corren en producción desde ADMIN, como siempre.
 
-**De la 511 a la 515, en producción (11/12/2026).** El chat de ADMIN avisó que las corrió en producción, a pedido de Hernán, desde los archivos de `cde` (aa919e7), antes de que el código se publique: las tablas están y están vacías. Desde esta carpeta no se puede comprobar, porque no tiene la conexión a producción. Esas cinco ya no se cambian: lo que siga va en la 516.
+**De la 511 a la 515, en producción (11/12/2026).** El chat de ADMIN avisó que las corrió en producción, a pedido de Hernán, desde los archivos de `cde` (aa919e7), antes de que el código se publique: las tablas están y están vacías. Desde esta carpeta no se puede comprobar, porque no tiene la conexión a producción. Esas cinco ya no se cambian: lo que siga va en la 516. El código que las usa se publicó el 12/12/2026 (§15, «Publicado el 12/12/2026»).
 
-**Las migraciones de ADMIN no se corren desde esta carpeta.** Al traer `main` llegan sus archivos —la 216 el 10/12, la 217 el 11/12—, pero `cde-en-pruebas` corre solo las del 500 en adelante: en foreman-cde no están hasta el próximo refresco, que copia la base de verdad y lo decide Hernán. El código de ADMIN lo aguanta: sin la 217, en PRUEBAS CDE los renglones de una cotización se ven igual, y lo que no deja es guardar a qué rubro va cada uno. Eso se prueba en PRUEBAS ADMIN.
+**Las migraciones de ADMIN no se corren desde esta carpeta.** Al traer `main` llegan sus archivos —la 216 el 10/12, la 217 el 11/12, la 218 el 12/12—, pero `cde-en-pruebas` corre solo las del 500 en adelante: en foreman-cde no están hasta el próximo refresco, que copia la base de verdad y lo decide Hernán. El código de ADMIN lo aguanta: sin la 217, en PRUEBAS CDE los renglones de una cotización se ven igual, y lo que no deja es guardar a qué rubro va cada uno; sin la 218, comparar varias cotizaciones en Diferencias dice que falta esa migración. Eso se prueba en PRUEBAS ADMIN.
 
 Dos avisos:
 - **Hay un solo PRUEBAS.** Mientras el otro chat prueba el cronograma ahí, yo no puedo mostrar lo mío, y cada publicación lo reinicia. Te aviso antes de usarlo.
@@ -198,7 +198,7 @@ Lo que el plan original ponía en el 1b y ahora pasa a una entrega 1c: el envío
 
 Hernán pegó el 9/12 el prompt completo del CDE (el que se usaría para empezar un chat de cero). Dice lo mismo que este plan; acá queda en qué está cada cosa.
 
-**Módulo 1 · Documentos.** Hecho y en PRUEBAS CDE (foreman-cde.vercel.app), sin publicar. Migraciones 500 a 507.
+**Módulo 1 · Documentos.** Hecho y en PRUEBAS CDE (foreman-cde.vercel.app), sin publicar. Migraciones 500 a 507. *(Así estaba al escribir esto: se publicó ese mismo 9/12, con las migraciones 500 a 510 corridas en producción desde ADMIN.)*
 
 - **1a, documentos y revisiones:** hecho. Además: subir varios de una vez, traer por enlace de Dropbox/Drive/OneDrive, aviso por correo al equipo, ajustes de disciplinas y revisiones, anular una revisión, quién aprobó (Director o cliente).
 - **Lo que se hizo como «1b», a pedido de Hernán durante las pruebas:** quién ve cada documento por cargo; externos por enlace con caducidad, que ven lo elegido o todo el proyecto, comentan y suben a Recibidos.
@@ -274,6 +274,8 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 **2a, hecha y en PRUEBAS CDE (9/12/2026).** Migración 511 (`documento_pines`). En la ficha de cada documento, «Observaciones en el plano»: el visor a pantalla completa, con zoom con dos dedos o con botones, hojas, filtros «Todas / Pendientes», marcar tocando el punto, la tarjeta de cada pin con las acciones de Observaciones de obra, y correr un pin. Al subir una revisión, el aviso para pasar las pendientes de la anterior («Dejarlas» no vuelve a preguntar por esa revisión, en ese aparato). La lista de Documentos cuenta las pendientes de la vigente. En ADMIN no se tocó ninguna pantalla: la observación dice dónde está en su ubicación («En el plano RBG-ARQ-101 rev C · hoja 2»), sin enlace al plano; App.jsx solo le pasa el equipo a Documentos. Los pines se dibujan sobre una hoja de 2.800 píxeles de ancho: con mucho zoom se ve borroso.
 
 ## 15. Observaciones con mark-up, y revisiones con fecha (9/12/2026, entrega 1)
+
+**Estado al 12/12/2026: publicado.** Lo de este apartado está en el FOREMAN de verdad desde el 12/12, salvo «Todo el proyecto», que es una propuesta, y «Lo que sigue». Donde más abajo dice «en PRUEBAS CDE» o «sin publicar», es de cuando se escribió. El detalle está en «Publicado el 12/12/2026».
 
 **Lo que definió Hernán después de ver la 2a (9/12/2026).** «Planos y documentos son un módulo, en donde solo se ven planos en su versión más actualizada y se comparte con el equipo y externos. El otro módulo es Observaciones, en donde se ponen pins o se hace mark up de planos y PDFs o fotos. Aquí estos planos se pueden compartir en el equipo o externos, también asignando responsables.» «Planos = documentos»: el módulo sigue llamándose Documentos. Y: «los planos que tienen las observaciones o pins se pueden copiar, con una nueva rev y nueva fecha, para futuras revisiones». Eligió **la A**: la revisión nueva es de Observaciones, no una versión nueva del documento.
 
@@ -452,6 +454,27 @@ Con esto, del 1b del prompt queda hecho todo salvo mudar de verdad las versiones
 **Lo que dijo Hernán.** «Este menú está extraño porque sale un pendiente… debería salir todo lo cargado referente al proyecto… planos cargados, imágenes, pines… ¿o cómo lo harías?»
 
 Se le mostró dibujada, con datos de ejemplo; **no está programada**. Una pestaña nueva, la primera, **«Todo el proyecto»**, con tres bloques: los **planos cargados** (miniatura, revisión, y cuántos pines, sin pin y cambios tiene cada uno); **todas las observaciones** en filas cortas (las de un plano con su número de pin, las de recorrida con su foto; abiertas y cerradas, con quién las resuelve y su estado); y las **fotos** (las de las observaciones y las de avance). Las pestañas de hoy quedan para entrar al detalle.
+
+### Publicado el 12/12/2026 (Hernán: «Publica»)
+
+**Lo que dijo Hernán.** «Publica», al recibir el cajón «Más» en PRUEBAS CDE (BETA · 5e84800) con el aviso de que ese cambio es de toda la app y no queda detrás del permiso del CDE.
+
+**Qué se publicó.** Todo lo de este apartado que estaba en PRUEBAS CDE: la entrega 1 con sus ajustes (migraciones 511 a 515), la misma pantalla, el mouse, el mark-up que se guarda solo, los dedos en el iPad, la letra y el trazo a mano, y lo del teléfono (las pestañas, lo abierto sobre el plano y el cajón «Más»). `main` quedó en **565e3ba**: es 7c98eb5 —`cde` con lo último de ADMIN traído ese día, `main` 2756ec5— más un commit sin cambios, porque Vercel no arma para producción un número que ya armó como vista previa. Las migraciones 511 a 515 ya estaban corridas en producción desde el 11/12: no hubo que correr nada.
+
+**Qué se nota sin el permiso del CDE** (`cde.ver`), con cualquier cargo:
+- «Observaciones» está en el menú en GESTIÓN TÉCNICA, con su permiso de siempre.
+- En el teléfono y en el iPad parado, el cajón «Más» va de a dos por fila.
+- En el teléfono, las pestañas de Observaciones van de a dos por fila.
+- En Observaciones, «Empezar una recorrida» lleva a la pestaña donde se ve el formulario, y la lista vacía dice cómo se anota la primera.
+- En la lista de permisos, «Documentos (CDE)» pasó a llamarse «Gestión técnica (CDE)», y «Observaciones de obra» está en ese grupo.
+
+Lo demás —la pestaña «Planos», los pines, el mark-up y los cambios al plano— lo abre `cde.ver`.
+
+**Cómo se comprobó.** `npm run revisar` sobre 7c98eb5: 2514 pruebas, ninguna falla. PRUEBAS CDE armó 7c98eb5 antes de publicar. Después, leyendo el programa público de producción: sirve 565e3ba, trae el cajón de a dos, las pestañas del teléfono y el permiso con su nombre nuevo, y se conecta a la base de producción. PRUEBAS ADMIN no tenía ningún cambio a medio probar: quedó igual a lo publicado.
+
+**Sin comprobar.** Nadie entró todavía a «Planos» en el FOREMAN de verdad: Claude no entra con el PIN, y desde esta carpeta no se ve la base de producción. Que las 511 a 515 están corridas lo avisó el chat de ADMIN; si faltaran, «Planos» lo dice y no se rompe nada. Tampoco se probó en un teléfono de verdad ni en Safari.
+
+**Qué no se publicó**, porque no está hecho: «Todo el proyecto» (espera el visto de Hernán), cerrar una recorrida, y las entregas 2 y 3.
 
 ### Lo que sigue
 
