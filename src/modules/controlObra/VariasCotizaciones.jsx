@@ -1,0 +1,360 @@
+// DOS O TRES COTIZACIONES LADO A LADO, EN DIFERENCIAS.
+//
+// Hernán, 11/12/2026: «Puedo comparar las dos… o tres, escoger ítems de cada
+// una y enviar eso a orden de compra a que se gestione». Las cuentas están en
+// cotizacionesLadoALado.js y lo que se escribe en la base, en
+// variasCotizacionesEnLaBase.js. Acá: la matriz, tocar a quién se le compra
+// cada fila, y los dos caminos de lo elegido —compararlo con el presupuesto y
+// mandarlo a Órdenes de compra—.
+//
+// SE GUARDA SOLO. Cada toque queda guardado; no hay un «Guardar».
+
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { ArrowLeft, Check, FileText, Send } from "lucide-react";
+import { colors } from "../../theme/colors";
+import { plata } from "../compras/porRenglones.js";
+import { nombreParaOtra } from "../presupuestos/matrizDeCotizaciones.js";
+import {
+  MAXIMO, papelesDe, siguienteId, matrizDe, filasDe, dondeUbicar, elegirEn, elegidosVigentes, loElegido,
+  dichoDelMonto, porMandar, ordenViva, planillaDeLoElegido, nombreDeLaPlanilla,
+} from "./cotizacionesLadoALado.js";
+import {
+  leerParaComparar, agregarPapel, guardarComparacion, enlacesDePapeles, estadosDeOrdenes, mandarAOrden,
+  nombreDelEstado, codigoODC,
+} from "./variasCotizacionesEnLaBase.js";
+import { cotizacionesDeCompras, bajarCotizacion } from "./cotizacionesDeCompras.js";
+
+const cantidad = v => Number(v || 0).toLocaleString("es-EC", { maximumFractionDigits: 2 });
+const enlace = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11, color: colors.brand, textDecoration: "underline" };
+
+export default function VariasCotizaciones({ analisis, obra, currentUser, nacenAprobadas = false, avisoInicial = "", onCambio, onVolver, onCompararConPresupuesto }) {
+  const [a, setA] = useState(analisis);
+  const [estados, setEstados] = useState({});
+  const [enlaces, setEnlaces] = useState({});
+  const [leyendo, setLeyendo] = useState("");
+  const [mandando, setMandando] = useState(false);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState(avisoInicial || "");
+  const [deCompras, setDeCompras] = useState(null);
+  // Los guardados van en fila: dos toques seguidos no se pisan al llegar.
+  const cola = useRef(Promise.resolve());
+
+  useEffect(() => { setA(analisis); }, [analisis]);
+  const papeles = papelesDe(a);
+  const matriz = useMemo(() => matrizDe(papeles), [papeles]);
+  const elegidos = useMemo(() => elegidosVigentes(matriz, a?.elegidos || {}), [matriz, a?.elegidos]);
+  const filas = filasDe(matriz);
+  const lo = useMemo(() => loElegido({ matriz, elegidos, papeles }), [matriz, elegidos, papeles]);
+  const faltan = porMandar(lo, estados);
+
+  const refrescarOrdenes = useCallback(async ps => { setEstados(await estadosDeOrdenes(ps)); }, []);
+  useEffect(() => {
+    const ps = papelesDe(analisis);
+    refrescarOrdenes(ps);
+    enlacesDePapeles(ps).then(setEnlaces, () => {});
+  }, [analisis, refrescarOrdenes]);
+
+  const papelDe = id => papeles.find(p => String(p.id) === String(id));
+  // EL PAPEL QUE YA TIENE SU ORDEN NO SE TOCA: lo elegido de él está en esa orden.
+  const cerrado = papel => !!papel && ordenViva(papel, estados);
+  const enSuOrden = papel => `${codigoODC(papel.orden.solicitud_id)}, «${nombreDelEstado(estados[papel.orden.solicitud_id])}»`;
+
+  function guardar(campos) {
+    cola.current = cola.current.then(async () => {
+      const r = await guardarComparacion(a.id, campos);
+      if (r.error) setError(r.error);
+      return r;
+    });
+    return cola.current;
+  }
+
+  function tocar(papelId, que) {
+    if (mandando || leyendo) return;
+    setError(""); setAviso("");
+    const papel = papelDe(papelId);
+    if (cerrado(papel)) { setAviso(`Lo de ${papel.proveedor} ya está en la orden ${enSuOrden(papel)}. Para cambiarlo, anulá esa orden en Órdenes de compra.`); return; }
+    const deQuien = que.fila ? papelDe(elegidos[que.fila]) : null;
+    if (cerrado(deQuien)) { setAviso(`Esa fila ya está en la orden ${enSuOrden(deQuien)} de ${deQuien.proveedor}. Para cambiarla, anulá esa orden en Órdenes de compra.`); return; }
+    const nuevo = { ...elegirEn(matriz, elegidos, papelId, que) };
+    // «Elegir todo» no le saca a una orden que ya salió las filas que tiene.
+    for (const [f, id] of Object.entries(elegidos)) if (cerrado(papelDe(id))) nuevo[f] = id;
+    setA(x => ({ ...x, elegidos: nuevo }));
+    guardar({ elegidos: nuevo });
+  }
+
+  async function renombrar(papel, nombre) {
+    const limpio = String(nombre || "").trim();
+    if (!limpio || limpio === papel.proveedor || cerrado(papel)) return;
+    const nuevos = papeles.map(p => (p.id === papel.id ? { ...p, proveedor: limpio } : p));
+    setA(x => ({ ...x, papeles: nuevos }));
+    const r = await guardar({ papeles: nuevos });
+    if (r?.analisis) { setA(x => ({ ...x, titulo: r.analisis.titulo })); onCambio?.(); }
+  }
+
+  // OTRA COTIZACIÓN: NOVA la lee y pone cada renglón en la fila de lo mismo.
+  async function agregar(file, origen = {}, nombreDeCompras = "") {
+    setLeyendo("leyendo"); setError(""); setAviso("");
+    const leida = await leerParaComparar(file, dondeUbicar(matriz), p => setLeyendo(String(p || "leyendo").replace(/…$/, "")));
+    if (leida.error) { setLeyendo(""); setError(`${file.name}: ${leida.error}`); return; }
+    const leido = String(nombreDeCompras || "").trim() || leida.proveedor || file.name.replace(/\.[a-z0-9]+$/i, "");
+    const papel = {
+      id: siguienteId(papeles), proveedor: nombreParaOtra(leido, papeles),
+      renglones: leida.renglones, totales: leida.totales, ...(leida.incompleta ? { incompleta: true } : {}), ...origen,
+    };
+    const r = await agregarPapel({ analisis: a, papel, archivo: file });
+    setLeyendo("");
+    if (r.error) { setError(r.error); return; }
+    setA(x => ({ ...x, papeles: r.analisis.papeles, titulo: r.analisis.titulo }));
+    enlacesDePapeles(r.analisis.papeles).then(setEnlaces, () => {});
+    onCambio?.();
+    const suya = matrizDe(r.analisis.papeles).empresas.find(e => String(e.id) === String(papel.id));
+    const juntos = (suya?.renglones || []).filter(x => x.vivas?.[0] && !String(x.vivas[0]).startsWith(`c${papel.id}-`)).length;
+    const total = suya?.renglones?.length || 0;
+    setAviso(`${papel.proveedor}: ${total} ${total === 1 ? "renglón leído" : "renglones leídos"}, ${plata(suya?.cotizado)}. `
+      + (juntos ? `NOVA puso ${juntos} en la fila de lo mismo que cotizaron las otras` : "NOVA no encontró nada igual a lo que cotizaron las otras")
+      + (total - juntos > 0 ? `; ${total - juntos} ${total - juntos === 1 ? "quedó en su propia fila" : "quedaron en filas propias"}.` : ".")
+      + (leida.incompleta ? " OJO: la cotización es muy larga y NOVA no llegó al final: revisá el final contra el papel." : ""));
+  }
+
+  async function verLasDeCompras() {
+    if (deCompras) { setDeCompras(null); return; }
+    setError("");
+    const r = await cotizacionesDeCompras(obra);
+    if (r.error) { setError(r.error); return; }
+    const yaEstan = new Set(papeles.map(p => p.adjunto_id).filter(x => x != null).map(Number));
+    setDeCompras((r.cotizaciones || []).filter(c => !yaEstan.has(Number(c.id))));
+  }
+  async function traer(c) {
+    setDeCompras(null); setError(""); setAviso("");
+    setLeyendo("trayendo el archivo del pedido");
+    const r = await bajarCotizacion(c);
+    if (r.error) { setLeyendo(""); setError(r.error); return; }
+    await agregar(r.file, { adjunto_id: c.id, solicitud_id: c.pedidoId }, c.proveedor);
+  }
+
+  // MANDAR LO ELEGIDO: una orden por proveedor. La más grande primero, por si
+  // dos cotizaciones vienen de la misma orden: esa orden se queda con la mayor.
+  async function mandar() {
+    if (mandando || !faltan.length) return;
+    setMandando(true); setError(""); setAviso("");
+    const hechas = [], problemas = [];
+    let ps = papeles;
+    const tomadas = new Set(Object.entries(estados).filter(([, e]) => e !== "anulada" && e !== "no-esta").map(([id]) => Number(id)));
+    const enOrden = [...faltan].sort((x, y) => (Number(y.cuenta.total) || 0) - (Number(x.cuenta.total) || 0));
+    for (const e of enOrden) {
+      const otros = papeles.filter(p => p.id !== e.papel.id).map(p => p.proveedor).filter(Boolean);
+      const r = await mandarAOrden({ obra, titulo: a.titulo, elegido: e, otros, quien: currentUser, nacenAprobadas, tomadas });
+      const suya = r.solicitud || r.yaSeManeja;
+      if (suya) {
+        ps = ps.map(p => (p.id === e.papel.id
+          ? { ...p, orden: { solicitud_id: suya.id, at: new Date().toISOString(), renglones: e.ks, ...(r.nueva ? { nueva: true } : {}) } } : p));
+        const g = await guardarComparacion(a.id, { papeles: ps });
+        if (g.error) problemas.push(`No quedó anotado que lo de ${e.papel.proveedor} está en la orden N° ${suya.id}: ${g.error}`);
+      }
+      if (r.yaSeManeja) {
+        problemas.push(`${e.papel.proveedor}: la orden N° ${r.yaSeManeja.id} ya está «${nombreDelEstado(r.yaSeManeja.estado)}» con esta cotización; lo de ${e.papel.proveedor} se maneja desde esa orden.`);
+      } else if (r.error) {
+        problemas.push(`${e.papel.proveedor}: ${r.error}`);
+      } else {
+        hechas.push(`${codigoODC(r.solicitud.id)} a ${e.papel.proveedor}, por ${plata(e.cuenta.total)}`
+          + (r.nueva ? "" : " (la orden de donde vino su cotización)"));
+      }
+    }
+    setA(x => ({ ...x, papeles: ps }));
+    await refrescarOrdenes(ps);
+    setMandando(false);
+    onCambio?.();
+    if (hechas.length) {
+      setAviso(`${hechas.length === 1 ? "Quedó la orden" : `Quedaron ${hechas.length} órdenes`}: ${hechas.join("; ")}. `
+        + (nacenAprobadas ? "Están aprobadas: le llegaron a compras para gestionarlas." : "Esperan el visto en «Por aprobar», con lo elegido ya marcado."));
+    }
+    if (problemas.length) setError(problemas.join(" "));
+  }
+
+  async function compararConPresupuesto() {
+    if (!lo.length) return;
+    setError("");
+    try {
+      const XLSX = await import("xlsx");
+      const hoja = XLSX.utils.aoa_to_sheet(planillaDeLoElegido({ matriz, elegidos: lo }));
+      const libro = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(libro, hoja, "Lo elegido");
+      const datos = XLSX.write(libro, { type: "array", bookType: "xlsx" });
+      onCompararConPresupuesto?.(new File([datos], nombreDeLaPlanilla(lo), { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    } catch (ex) { setError(`No se pudo armar la planilla de lo elegido: ${ex?.message || ex}`); }
+  }
+
+  const caja = { background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "10px 12px", marginBottom: 10 };
+  const th = { textAlign: "left", verticalAlign: "top", padding: "7px 9px", borderBottom: `1px solid ${colors.border}`, background: colors.bg, fontWeight: 600 };
+  const td = { verticalAlign: "top", padding: "5px 7px", borderBottom: `1px solid ${colors.neutralSoft}` };
+  const sinElegir = filas.filter(f => elegidos[f.clave] == null).length;
+  const totalDeTodo = lo.reduce((t, e) => t + (Number(e.cuenta.total) || 0), 0);
+  const ocupado = mandando || !!leyendo;
+
+  return (
+    <div className="varias-cotizaciones" style={{ fontFamily: colors.font }}>
+      <button onClick={onVolver} style={{ ...enlace, display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, textDecoration: "none", marginBottom: 8 }}>
+        <ArrowLeft size={13} /> Volver a la lista
+      </button>
+      <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink }}>{a.titulo || "Cotizaciones"}</div>
+      <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5, margin: "3px 0 10px" }}>
+        Cada fila es el mismo trabajo en los papeles; cada columna, un proveedor. <strong>Tocá en cada fila el precio del que se lo comprás</strong>,
+        o «Elegir todo» para todo lo que cotizó uno. El que dio un solo total va por su total, en su propia fila.
+        Lo elegido de cada proveedor sale como una orden de compra.
+      </div>
+
+      <div style={{ overflowX: "auto", border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, marginBottom: 10, background: colors.surface }}>
+        <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 240 + 160 * papeles.length, fontSize: 11.5 }}>
+          <thead>
+            <tr>
+              <th style={{ ...th, minWidth: 200 }}>Lo cotizado</th>
+              {matriz.empresas.map(emp => {
+                const papel = papelDe(emp.id);
+                const suyas = filas.filter(f => f.celdas[emp.id]);
+                const todo = suyas.length > 0 && suyas.every(f => String(elegidos[f.clave]) === String(emp.id));
+                return (
+                  <th key={emp.id} className="columna-del-proveedor" data-papel={emp.id} style={{ ...th, minWidth: 150 }}>
+                    {/* El nombre se cambia escribiendo encima; uno largo se parte en dos líneas. */}
+                    <textarea className="nombre-del-proveedor" defaultValue={papel.proveedor} key={`${papel.id}-${papel.proveedor}`} rows={2}
+                      disabled={cerrado(papel) || ocupado} title="El nombre se cambia escribiendo encima"
+                      onBlur={e => renombrar(papel, e.target.value.replace(/\s+/g, " "))}
+                      onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } }}
+                      style={{ width: "100%", border: "none", borderBottom: `1px dashed ${colors.border}`, background: "transparent", resize: "none",
+                        fontFamily: colors.font, fontSize: 12, fontWeight: 700, color: colors.ink, padding: "1px 0", lineHeight: 1.3 }} />
+                    <div style={{ fontSize: 10.5, color: colors.muted, fontWeight: 400, marginTop: 2 }}>
+                      cotizó {plata(emp.cotizado)}{emp.descuento > 0 ? ` · con su descuento de ${cantidad(emp.descuento)} % ya restado` : ""}
+                    </div>
+                    {enlaces[papel.id] && <a href={enlaces[papel.id]} target="_blank" rel="noreferrer" style={{ fontSize: 10.5, color: colors.brand, fontWeight: 400 }}>ver el papel</a>}
+                    {papel.incompleta && <div style={{ fontSize: 10.5, color: colors.warning, fontWeight: 400 }}>NOVA no llegó al final de este papel: revisalo</div>}
+                    {cerrado(papel)
+                      ? <div className="orden-del-papel" style={{ fontSize: 10.5, color: colors.success, fontWeight: 700, marginTop: 3 }}>En la orden {enSuOrden(papel)}</div>
+                      : (
+                        <button className="elegir-todo" onClick={() => tocar(emp.id, { todo: true })} disabled={ocupado}
+                          style={{ ...enlace, fontSize: 10.5, marginTop: 3, display: "block" }}>
+                          {todo ? "Soltar todo" : "Elegir todo"}
+                        </button>
+                      )}
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map(f => (
+              <tr key={f.clave} className="fila-de-la-matriz" data-fila={f.clave}>
+                <td style={{ ...td, color: colors.ink, lineHeight: 1.35 }}>
+                  {f.descripcion}
+                  <div style={{ fontSize: 10.5, color: colors.muted }}>
+                    {f.suma ? "un solo total por lo que cotizó" : `${cantidad(f.cantidad)} ${f.unidad || ""}`.trim()}
+                  </div>
+                </td>
+                {matriz.empresas.map(emp => {
+                  const c = f.celdas[emp.id];
+                  if (!c) return <td key={emp.id} style={{ ...td, color: colors.border, textAlign: "center" }}>—</td>;
+                  const elegida = String(elegidos[f.clave]) === String(emp.id);
+                  const menor = String(f.menor) === String(emp.id);
+                  return (
+                    <td key={emp.id} style={td}>
+                      <button className="celda" data-fila={f.clave} data-papel={emp.id} aria-pressed={elegida} onClick={() => tocar(emp.id, { fila: f.clave })}
+                        disabled={ocupado}
+                        style={{ width: "100%", textAlign: "right", cursor: ocupado ? "wait" : "pointer", fontFamily: colors.font,
+                          border: `1px solid ${elegida ? colors.brand : "transparent"}`, borderRadius: colors.radiusSm,
+                          background: elegida ? colors.brandSoft : "transparent", padding: "4px 6px" }}>
+                        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4, fontWeight: 700, color: colors.ink, fontVariantNumeric: "tabular-nums" }}>
+                          {elegida && <Check size={12} color={colors.brand} />}{plata(c.total)}
+                        </div>
+                        {c.tipo === "rubro" && (
+                          <div style={{ fontSize: 10, color: colors.muted, fontVariantNumeric: "tabular-nums" }}>
+                            {cantidad(c.cantidad)} × {plata(c.unitario)}{c.otraCantidad ? " · otra cantidad" : ""}
+                          </div>
+                        )}
+                        {menor && <div style={{ fontSize: 10, color: colors.success, fontWeight: 700 }}>el menor</div>}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+            {!filas.length && (
+              <tr><td colSpan={1 + papeles.length} style={{ ...td, color: colors.muted }}>Ninguna cotización tiene renglones leídos.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {papeles.length < MAXIMO && (
+        <div style={{ marginBottom: 10 }}>
+          <label style={{ ...caja, display: "flex", alignItems: "center", justifyContent: "center", gap: 7, marginBottom: 4,
+            cursor: ocupado ? "wait" : "pointer", borderStyle: "dashed", color: colors.inkSoft, fontSize: 12.5 }}>
+            <input type="file" className="agregar-cotizacion" accept="image/*,.pdf,.xlsx,.xlsm,.xls,.csv" style={{ display: "none" }} disabled={ocupado}
+              onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) agregar(file); }} />
+            <FileText size={14} />
+            {leyendo ? `NOVA está leyendo… ${leyendo === "leyendo" ? "" : leyendo}`
+              : `Agregar ${papeles.length === 1 ? "la segunda" : "la tercera"} cotización (PDF, foto o Excel)`}
+          </label>
+          <button onClick={verLasDeCompras} disabled={ocupado} style={enlace}>
+            {deCompras ? "ocultar las cotizaciones de Órdenes de compra" : "o traerla de un pedido de Órdenes de compra"}
+          </button>
+          {deCompras && (deCompras.length ? (
+            <div style={{ marginTop: 6, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
+              {deCompras.map(c => (
+                <button key={c.id} className="traer-de-compras" onClick={() => traer(c)} disabled={ocupado}
+                  style={{ display: "flex", gap: 10, alignItems: "baseline", width: "100%", textAlign: "left", background: "none", border: "none",
+                    borderTop: `1px solid ${colors.neutralSoft}`, padding: "7px 12px", cursor: "pointer", fontFamily: colors.font, flexWrap: "wrap" }}>
+                  <span style={{ flex: 1, minWidth: 180, fontSize: 12.5, color: colors.ink }}>{c.pedido || "Pedido sin descripción"}</span>
+                  <span style={{ fontSize: 10.5, color: colors.muted }}>{c.fecha}{c.proveedor ? ` · ${c.proveedor}` : ""} · {c.nombre}</span>
+                  <span style={{ fontSize: 11, color: colors.brand, fontWeight: 700, whiteSpace: "nowrap" }}>agregar esta →</span>
+                </button>
+              ))}
+            </div>
+          ) : <div style={{ marginTop: 6, fontSize: 11.5, color: colors.muted }}>No hay otra cotización adjunta a los pedidos de esta obra.</div>)}
+        </div>
+      )}
+
+      <div className="lo-elegido" style={{ ...caja, borderLeft: `3px solid ${lo.length ? colors.brand : colors.border}` }}>
+        <div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, marginBottom: 5 }}>LO ELEGIDO</div>
+        {!lo.length ? (
+          <div style={{ fontSize: 11.5, color: colors.muted }}>Todavía nada. Tocá en cada fila el precio del proveedor al que se lo comprás.</div>
+        ) : (
+          <>
+            {lo.map(e => (
+              <div key={e.papel.id} className="elegido-de" data-papel={e.papel.id} style={{ fontSize: 12, color: colors.ink, lineHeight: 1.5, marginBottom: 3 }}>
+                <strong>{e.papel.proveedor}</strong>: {e.todos ? "toda su cotización" : `${e.ks.length} de ${e.n} renglones`} · {e.sinPrecio ? "sin monto: no se manda" : dichoDelMonto(e.cuenta)}
+                {cerrado(e.papel) && <span style={{ color: colors.success }}> · en la orden {enSuOrden(e.papel)}</span>}
+              </div>
+            ))}
+            <div style={{ fontSize: 12, color: colors.ink, marginTop: 5 }}>
+              Entre {lo.length === 1 ? "esa orden" : `las ${lo.length} órdenes`}: <strong>{plata(totalDeTodo)}</strong>
+              {sinElegir > 0 && <span style={{ color: colors.muted }}> · {sinElegir} {sinElegir === 1 ? "fila queda sin elegir: no se compra" : "filas quedan sin elegir: no se compran"}</span>}
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 9 }}>
+              <button className="mandar-a-ordenes" onClick={mandar} disabled={ocupado || !faltan.length}
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, border: "none", borderRadius: colors.radiusSm, padding: "7px 13px",
+                  background: faltan.length ? colors.brand : colors.border, color: "#fff", fontFamily: colors.font, fontSize: 12, fontWeight: 700,
+                  cursor: ocupado ? "wait" : faltan.length ? "pointer" : "default" }}>
+                <Send size={13} />
+                {mandando ? "Creando las órdenes…"
+                  : faltan.length ? `Mandar a Órdenes de compra: ${faltan.length === 1 ? "1 orden" : `${faltan.length} órdenes`}`
+                    : "Ya está todo en Órdenes de compra"}
+              </button>
+              <button className="comparar-con-presupuesto" onClick={compararConPresupuesto} disabled={ocupado}
+                style={{ border: `1px solid ${colors.brand}`, borderRadius: colors.radiusSm, padding: "7px 13px", background: "#fff",
+                  color: colors.brand, fontFamily: colors.font, fontSize: 12, fontWeight: 700, cursor: ocupado ? "wait" : "pointer" }}>
+                Comparar lo elegido con el presupuesto
+              </button>
+            </div>
+            {faltan.length > 0 && (
+              <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 5, lineHeight: 1.45 }}>
+                Una orden por proveedor, con su cotización adjunta y sus renglones: lo elegido aprobado, lo demás afuera.{" "}
+                {nacenAprobadas ? "Las mandás vos: nacen aprobadas y le llegan a compras." : "Esperan el visto en «Por aprobar», con lo elegido ya marcado."}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {error && <div className="error-de-la-comparacion" style={{ fontSize: 12, color: colors.danger, marginBottom: 10, lineHeight: 1.5 }}>{error}</div>}
+      {aviso && <div className="aviso-de-la-comparacion" style={{ fontSize: 12, color: colors.success, marginBottom: 10, lineHeight: 1.5 }}>{aviso}</div>}
+    </div>
+  );
+}

@@ -263,6 +263,10 @@ export async function cerrarAnalisis(id, ordenCambioId = null) {
 
 export async function borrarAnalisis(a) {
   if (a.archivo_path) await supabase.storage.from(BUCKET).remove([a.archivo_path]);
+  // Los papeles de una comparación de cotizaciones (218). Las órdenes de compra que salieron de ella
+  // tienen su propia copia de la cotización: quedan como están.
+  const papeles = (Array.isArray(a.papeles) ? a.papeles : []).map(p => p?.archivo_path).filter(Boolean);
+  if (papeles.length) await supabase.storage.from(BUCKET).remove(papeles);
   // LO QUE ESTE ANÁLISIS DEJÓ EN BENEFICIOS SE VA CON ÉL.
   //
   // Sus eficiencias y su descuento viven en obra_beneficios con la marca del

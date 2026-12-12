@@ -30,6 +30,10 @@ import { baseSinIva } from "./contratoDeLaObra";
 import { costosDelAnalisis, beneficioDeLoContratado, loYaAprobado } from "./costoDelRubro.js";
 import { precioDelContrato } from "./clasesDePartida.js";
 import { cotizacionesDeCompras, bajarCotizacion } from "./cotizacionesDeCompras.js";
+import VariasCotizaciones from "./VariasCotizaciones";
+import { comoVaLaComparacion } from "./cotizacionesLadoALado.js";
+import { leerParaComparar, crearComparacion } from "./variasCotizacionesEnLaBase.js";
+import { plata } from "../compras/porRenglones.js";
 // El presupuesto completo al costado, para mirarlo mientras se decide. Era de
 // esta pantalla; ahora lo usa también Beneficios, y es el mismo.
 import Presupuesto from "./PanelPresupuesto";
@@ -138,7 +142,7 @@ function Cuenta({ que, cantidad, unidad, unitario, total, color, base, fuerte })
 // quince puntos.
 const unitario = r => (Number(r.cantidad) ? baseSinIva(r) / Number(r.cantidad) : 0);
 
-export default function PanelDiferencias({ obra, rubros = [], currentUser, onCambio, modalidad = null }) {
+export default function PanelDiferencias({ obra, rubros = [], currentUser, onCambio, modalidad = null, apruebaCompras = false }) {
   const [lista, setLista] = useState([]);
   const [enlaces, setEnlaces] = useState({});
   const [avance, setAvance] = useState({});
@@ -160,9 +164,10 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   const [eligiendo, setEligiendo] = useState(null);
   // Lo que NOVA leyó, esperando que alguien mire los emparejamientos.
   const [revisando, setRevisando] = useState(null);
-  // Contra qué se compara: el contrato de la obra, o una segunda cotización.
+  // Contra qué se compara: el contrato de la obra, o dos o tres cotizaciones entre sí.
   const [modo, setModo] = useState("contrato");
-  const [segunda, setSegunda] = useState(null);
+  // Lo que se leyó de la primera cotización, para decirlo al abrir la comparación.
+  const [avisoDeLaComparacion, setAvisoDeLaComparacion] = useState("");
   // EL ALTO SE MIDE, NO SE ADIVINA.
   //
   // "100vh menos ciento cincuenta" es una cuenta que depende de cuánto hay
@@ -200,6 +205,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     // lista es cuál está esperando una decisión y cuál ya se puede cerrar.
     const m = {};
     for (const a of r.analisis) {
+      // La comparación de cotizaciones no tiene diferencias: dice cómo va con lo suyo.
+      if (a.modo === "proformas") continue;
       const l = await lineasDe(a.id);
       m[a.id] = comoVa(l.lineas || []);
     }
@@ -211,6 +218,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
 
   const abrir = useCallback(async a => {
     setAbierto(a); setAviso(""); setError("");
+    // Dos o tres cotizaciones lado a lado: no tiene diferencias contra el contrato, ni eficiencias.
+    if (a.modo === "proformas") { setLineas([]); return; }
     const r = await lineasDe(a.id);
     if (r.error) { setError(r.error); return; }
     setLineas(r.lineas);
@@ -252,10 +261,12 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     const r = await bajarCotizacion(c);
     if (r.error) { setLeyendo(""); setError(r.error); return; }
     setDeCompras(null);
-    await leerArchivo(r.file);
+    // Para comparar cotizaciones, de qué pedido vino: al mandar lo elegido, esa orden se usa.
+    await leerArchivo(r.file, modo, { adjunto_id: c.id, solicitud_id: c.pedidoId }, c.proveedor);
   }
 
-  async function leerArchivo(file) {
+  async function leerArchivo(file, comoModo = modo, origen = {}, nombreDeCompras = "") {
+    if (comoModo === "cotizaciones") { await empezarComparacion(file, origen, nombreDeCompras); return; }
     setLeyendo("leyendo"); setError(""); setAviso("");
     try {
       const r = await leerConNova(file, vivos, p => setLeyendo(p || "leyendo"));
@@ -277,15 +288,6 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // aceptan uno por uno. Es un minuto de trabajo contra una orden de
       // cambio mal cobrada.
       setLeyendo("");
-      if (modo === "cotizaciones") {
-        // La primera espera a la segunda: comparar dos papeles no pasa por el
-        // emparejamiento con rubros, son renglones contra renglones.
-        if (!segunda) { setSegunda({ ...r, file }); setAviso(
-          `Leída la cotización de ${r.proveedor || file.name}: ${r.items.length} renglones. `
-          + "Subí la segunda y las comparo."); return; }
-        await compararDosPapeles(segunda, { ...r, file });
-        return;
-      }
       setRevisando({ ...r, file, items: r.items.map(x => ({ ...x, visto: false })) });
       return;
     } catch (err) { setError(err.message); }
@@ -293,32 +295,33 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   }
 
   /**
-   * DOS COTIZACIONES, UNA CONTRA LA OTRA.
+   * DOS O TRES COTIZACIONES, LADO A LADO (Hernán, 11/12/2026: «Puedo comparar
+   * las dos… o tres, escoger ítems de cada una y enviar eso a orden de
+   * compra»).
    *
-   * No pasa por el emparejamiento con rubros —no hay contrato en el medio—:
-   * son renglones contra renglones, y lo que se busca es quién es más barato
-   * en qué y, sobre todo, qué cotiza uno que el otro no.
+   * La primera crea la comparación y queda guardada; la segunda y la tercera
+   * se agregan adentro, y NOVA pone cada renglón suyo en la fila de lo mismo.
+   * Lee el mismo lector de la matriz de Presupuestos: no pasa por el
+   * emparejamiento con rubros, son renglones contra renglones.
    */
-  async function compararDosPapeles(a, b) {
-    setLeyendo("comparando"); setError(""); setAviso("");
+  async function empezarComparacion(file, origen = {}, nombreDeCompras = "") {
+    setLeyendo("leyendo"); setError(""); setAviso("");
     try {
-      const g = await guardarAnalisis({
-        obraId: obra.id, modo: "cotizaciones",
-        titulo: `${a.proveedor || a.file?.name} vs ${b.proveedor || b.file?.name}`,
-        proveedor: a.proveedor || "", archivo: a.archivo || a.file,
-        items: a.items, iva: a.iva, descuento: a.descuento, fecha: a.fecha, totales: a.totales,
-        b: { items: b.items, proveedor: b.proveedor || "", descuento: b.descuento,
-          archivo: b.archivo || b.file, fecha: b.fecha, totales: b.totales },
-        lineas: [], quien: currentUser,
-      });
+      const leida = await leerParaComparar(file, { capitulos: [], filas: [] }, p => setLeyendo(String(p || "leyendo").replace(/…$/, "")));
+      if (leida.error) throw new Error(leida.error);
+      const papel = {
+        id: 1, proveedor: String(nombreDeCompras || "").trim() || leida.proveedor || file.name.replace(/\.[a-z0-9]+$/i, ""),
+        renglones: leida.renglones, totales: leida.totales, ...(leida.incompleta ? { incompleta: true } : {}), ...origen,
+      };
+      const g = await crearComparacion({ obraId: obra.id, papel, archivo: file, quien: currentUser });
       if (g.error) throw new Error(g.error);
-      setSegunda(null);
+      const n = papel.renglones.length;
+      const suma = papel.renglones.reduce((t, r) => t + (Number(r.total) || 0), 0);
+      setAvisoDeLaComparacion(`${papel.proveedor}: ${n} ${n === 1 ? "renglón leído" : "renglones leídos"}, ${plata(suma)}.`
+        + (leida.incompleta ? " OJO: la cotización es muy larga y NOVA no llegó al final: revisá el final contra el papel." : "")
+        + " Agregá abajo la segunda cotización.");
       await cargar();
       await abrir(g.analisis);
-      const c = compararCotizaciones(
-        { proveedor: a.proveedor, items: a.items, descuento: a.descuento },
-        { proveedor: b.proveedor, items: b.items, descuento: b.descuento });
-      setAviso(comoSeDiceLaComparacion(c) || "Quedó guardada la comparación.");
     } catch (err) { setError(err.message); }
     setLeyendo("");
   }
@@ -1001,7 +1004,28 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     );
   }
 
+  // ── DOS O TRES COTIZACIONES: ELEGIR DE CADA UNA Y A ÓRDENES DE COMPRA ────
+  //
+  // Lo elegido se compara con el presupuesto por el mismo camino que una
+  // propuesta: se arma como planilla y entra contra el contrato de la obra.
+  if (abierto && abierto.modo === "proformas") {
+    return (
+      <VariasCotizaciones analisis={abierto} obra={obra} currentUser={currentUser}
+        // Si la manda el Director con permiso de dar el visto, nace aprobada: es la regla de Compras.
+        nacenAprobadas={!!apruebaCompras && currentUser?.role === "owner"}
+        avisoInicial={avisoDeLaComparacion}
+        onCambio={cargar}
+        onVolver={() => { setAbierto(null); setAvisoDeLaComparacion(""); cargar(); }}
+        onCompararConPresupuesto={file => {
+          setAbierto(null); setAvisoDeLaComparacion(""); setModo("contrato");
+          leerArchivo(file, "contrato");
+        }} />
+    );
+  }
+
   // ── DOS COTIZACIONES, UNA AL LADO DE LA OTRA ─────────────────────────────
+  //
+  // Las comparaciones de dos papeles guardadas antes de las de dos o tres.
   //
   // Lado a lado y renglón por renglón: cantidad, precio unitario y total de
   // cada uno, con el mismo trabajo en la misma fila. Elegir por el total es
@@ -1998,11 +2022,11 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
 
       {/* CONTRA QUÉ SE COMPARA. Son dos preguntas distintas con la misma
           maquinaria: contra el contrato, para saber qué se le cobra al cliente;
-          entre dos cotizaciones, para decidir a quién contratar. */}
+          entre dos o tres cotizaciones, para decidir a quién se le compra qué. */}
       <div style={{ display: "flex", gap: 6, marginBottom: 8, flexWrap: "wrap", alignItems: "center" }}>
         {[["contrato", "Contra el contrato de la obra", "qué se le cobra al cliente y qué queda a favor"],
-          ["cotizaciones", "Entre dos cotizaciones", "a quién conviene contratar, renglón por renglón"]].map(([k, t, p]) => (
-          <button key={k} onClick={() => { setModo(k); setSegunda(null); }} title={p}
+          ["cotizaciones", "Entre cotizaciones", "dos o tres lado a lado: se elige de cada una y va a Órdenes de compra"]].map(([k, t, p]) => (
+          <button key={k} className={`modo-${k}`} onClick={() => setModo(k)} title={p}
             style={{ border: `1px solid ${modo === k ? colors.brand : colors.border}`,
               background: modo === k ? colors.brand : "#fff", color: modo === k ? "#fff" : colors.muted,
               borderRadius: 20, padding: "4px 13px", fontSize: 11.5, cursor: "pointer",
@@ -2013,21 +2037,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         <span style={{ fontSize: 10.5, color: colors.muted }}>
           {modo === "contrato"
             ? "qué se le cobra al cliente y qué queda a favor"
-            : "a quién conviene contratar: el total esconde al que no cotizó algo"}
+            : "dos o tres lado a lado: elegís qué le comprás a cada uno y va a Órdenes de compra"}
         </span>
       </div>
-
-      {modo === "cotizaciones" && segunda && (
-        <div style={{ ...caja, fontSize: 11.5, color: colors.inkSoft, borderLeft: `3px solid ${colors.brand}` }}>
-          Primera cotización: <strong>{segunda.proveedor || segunda.file?.name}</strong> ·{" "}
-          {segunda.items?.length} renglones. Ahora subí la segunda para compararlas.
-          <button onClick={() => setSegunda(null)}
-            style={{ background: "none", border: "none", cursor: "pointer", fontFamily: colors.font,
-              fontSize: 11, color: colors.brand, textDecoration: "underline", marginLeft: 6 }}>
-            empezar de nuevo
-          </button>
-        </div>
-      )}
 
       <label style={{ ...caja, display: "flex", alignItems: "center", justifyContent: "center", gap: 7,
         cursor: leyendo ? "wait" : "pointer", borderStyle: "dashed", color: colors.inkSoft, fontSize: 12.5 }}>
@@ -2036,8 +2048,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         <FileText size={14} />
         {leyendo ? `NOVA está leyendo… ${leyendo === "leyendo" ? "" : leyendo}`
           : modo === "cotizaciones"
-            ? (segunda ? "Subir la SEGUNDA cotización, para compararla con la primera"
-              : "Subir la PRIMERA cotización (PDF, foto o Excel)")
+            ? "Subir la PRIMERA cotización (PDF, foto o Excel): adentro se agregan la segunda y la tercera"
             : "Subir una propuesta nueva o una liquidación (PDF, foto o Excel)"}
       </label>
 
@@ -2081,20 +2092,30 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
           mientras tanto llega la propuesta del siguiente proveedor. Cada uno
           queda acá con lo que le falta decidir, para poder ir y venir. */}
       {lista.map(a => {
-        const v = avance[a.id];
+        // Las cotizaciones lado a lado dicen cuánto se eligió y cuánto ya está en Órdenes de compra.
+        const cot = a.modo === "proformas" ? comoVaLaComparacion(a) : null;
+        const v = cot ? null : avance[a.id];
         return (
-        <div key={a.id} style={{ ...caja, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap",
-          borderLeft: `3px solid ${a.estado === "resuelto" ? colors.success : v?.sinDecidir ? colors.warning : colors.border}` }}>
+        <div key={a.id} className={cot ? "comparacion-de-cotizaciones" : undefined} style={{ ...caja, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap",
+          borderLeft: `3px solid ${cot ? (cot.mandadas ? colors.success : cot.elegidas ? colors.brand : colors.border)
+            : a.estado === "resuelto" ? colors.success : v?.sinDecidir ? colors.warning : colors.border}` }}>
           <button onClick={() => abrir(a)}
             style={{ flex: 1, minWidth: 200, textAlign: "left", background: "none", border: "none", padding: 0,
               cursor: "pointer", fontFamily: colors.font }}>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.brand }}>
-              {a.titulo || "Propuesta"}{a.proveedor ? ` · ${a.proveedor}` : ""}
+              {a.titulo || "Propuesta"}{a.proveedor && !cot ? ` · ${a.proveedor}` : ""}
             </div>
             <div style={{ fontSize: 10.5, color: colors.muted }}>
               {String(a.created_at || "").slice(0, 10)} · {a.creado_nombre || ""}
               {v ? ` · ${v.total} ${v.total === 1 ? "diferencia" : "diferencias"}` : ""}
             </div>
+            {cot && (
+              <div style={{ fontSize: 10.5, marginTop: 2, color: cot.mandadas ? colors.success : colors.inkSoft }}>
+                {cot.cotizaciones === 1 ? "1 cotización: falta agregar la segunda" : `${cot.cotizaciones} cotizaciones lado a lado`}
+                {cot.filas ? ` · ${cot.elegidas} de ${cot.filas} filas elegidas` : ""}
+                {cot.mandadas ? ` · ${cot.mandadas === 1 ? "1 orden" : `${cot.mandadas} órdenes`} en Órdenes de compra` : ""}
+              </div>
+            )}
             {v && (
               <div style={{ fontSize: 10.5, marginTop: 2,
                 color: a.estado === "resuelto" ? colors.success : v.sinDecidir ? colors.warning : colors.inkSoft }}>
