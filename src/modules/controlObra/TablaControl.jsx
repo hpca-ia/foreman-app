@@ -159,7 +159,7 @@ function Pedidos({ pedidos, sangria }) {
         PEDIDO Y TODAVÍA SIN FACTURA · {pedidos.length}
       </div>
       {pedidos.map(d => (
-        <div key={d.id} style={{ display: "flex", gap: 8, alignItems: "baseline", fontSize: 11,
+        <div key={`${d.id}-${d.parte ?? ""}`} style={{ display: "flex", gap: 8, alignItems: "baseline", fontSize: 11,
           color: colors.inkSoft, lineHeight: 1.65 }}>
           <span style={{ flex: 1, minWidth: 120 }}>
             {d.descripcion || "(sin descripción)"}
@@ -543,7 +543,7 @@ export default function TablaControl({ grupos, porRubro, totales, modo = "capitu
                   {verDetalle ? "▾" : "▸"} De qué está hecho el comprometido
                 </span>
                 <span style={{ color: colors.muted }}>
-                  {detalle.length} {detalle.length === 1 ? "pedido vivo" : "pedidos vivos"} · ${fmt(comprometido.total)}
+                  {new Set(detalle.map(d => d.id)).size} {new Set(detalle.map(d => d.id)).size === 1 ? "pedido vivo" : "pedidos vivos"} · ${fmt(comprometido.total)}
                   {sinUbicar > 0.005 && ` · $${fmt(sinUbicar)} sin ubicar en ninguna fila`}
                 </span>
               </button>
@@ -556,7 +556,7 @@ export default function TablaControl({ grupos, porRubro, totales, modo = "capitu
                     <span style={{ textAlign: "right" }}>MONTO</span><span>CONTRA QUÉ</span>
                   </div>
                   {detalle.map(d => (
-                    <div key={d.id} style={{ display: "grid",
+                    <div key={`${d.id}-${d.parte ?? ""}`} style={{ display: "grid",
                       gridTemplateColumns: "minmax(140px,1fr) 100px 92px minmax(120px,1.2fr)", gap: 8,
                       fontSize: 11, padding: "5px 0", borderBottom: `1px solid ${colors.neutralSoft}`,
                       alignItems: "center" }}>

@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback, useMemo, Fragment } from "react";
-import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw, Ban } from "lucide-react";
+import { Check, X, Send, ShoppingCart, PackageCheck, Clock, Upload, FileText, Paperclip, Banknote, Sparkles, MessageSquare, RotateCcw, Ban, PanelRight } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
@@ -25,8 +25,8 @@ import { montoDelVisto } from "./montoDelVisto.js";
 import { faltaEnElControl, documentoSugerido } from "./alControl";
 import { soloLaEleccionFinal } from "./eleccionDeProforma.js";
 import { avisoDeSobra } from "../controlObra/repartoDeFactura.js";
-import { recibeGasto } from "../controlObra/calculos";
-import { presupuestoDelDestino, loDeCadaRubro } from "./presupuestoDelDestino";
+import { recibeGasto, montoDeSolicitud } from "../controlObra/calculos";
+import { presupuestoDelDestino, presupuestoPorPartes, loDeCadaRubro, loDeCadaAgrupacion } from "./presupuestoDelDestino";
 // El presupuesto completo al costado, el mismo de Beneficios y Diferencias.
 import Presupuesto from "../controlObra/PanelPresupuesto";
 import { supabase } from "../../lib/supabase";
@@ -34,9 +34,9 @@ import { registrarPago as registrarPagoDeFactura, CLASES_DOC, FORMAS_PAGO } from
 import PanelBodega from "./PanelBodega";
 import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
 import RepartoEntreRubros from "./RepartoEntreRubros";
-import { desdeLosRenglones, repartosParaElControl, renglonesLeidos, renglonesDeLaCotizacion, cotizacionRepartida } from "./repartoDeLaCompra.js";
+import { desdeLosRenglones, repartosParaElControl, renglonesLeidos, renglonesDeLaCotizacion, cotizacionRepartida, partesDeLaOrden, marcar } from "./repartoDeLaCompra.js";
 import { destinoDe, opcionesDeDestino, columnasDelDestino, plata as plataDelDestino } from "./destinoDelRenglon.js";
-import BuscadorDeDestino from "../../components/BuscadorDeDestino";
+import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
 import VisorAdjuntos from "./VisorAdjuntos";
 import { CLASES_PEDIDO, vaABodega } from "./bodega";
 import CampoProveedor from "../../components/CampoProveedor";
@@ -492,35 +492,31 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     datosDelControlPara(leadDelPedido).then(d => { if (vivo) setDelControlDeObra(d); }).catch(() => {});
     return () => { vivo = false; };
   }, [veElPresupuesto, leadDelPedido]);
-  const presupuestoDe = delControlDeObra && viva ? presupuestoDelDestino({
+  // LOS PAPELES DE ESTE PEDIDO SON LOS DE LA PANTALLA (Hernán, 12/12/2026).
+  // La N° 80 decía «Este pedido: sin monto» con su cotización de $882 recién
+  // subida: las filas del control se traen al abrir, y el papel llegó después.
+  const conEstaPantalla = delControlDeObra && viva ? {
     ...delControlDeObra,
-    destino: { obra_rubro_id: form.obra_rubro_id ? Number(form.obra_rubro_id) : null, obra_actividad_id: form.obra_actividad_id ? Number(form.obra_actividad_id) : null },
-    // Con el estimado que está escrito ahora, aunque todavía no se haya guardado.
-    // Y con lo que está marcado ahora, si se está aprobando una parte: es lo que va a salir del rubro.
-    solicitud: { ...viva, monto_estimado: form.monto_estimado === "" || form.monto_estimado == null ? null : Number(form.monto_estimado),
-      ...(cuenta?.parcial && cuenta.total > 0 ? { monto: cuenta.total } : {}) },
-  }) : null;
-
-  // EL PRESUPUESTO ENTERO, AL COSTADO DEL PEDIDO. Como en Beneficios: el
-  // contrato a la vista —cantidad × unitario = total— mientras se mira lo que
-  // se pide, y debajo de cada rubro cuánto lleva gastado y pedido. Lo ve el
-  // mismo que ve la cuenta del destino. Si puede corregir contra qué va, un
-  // clic en un rubro lo elige (y se guarda con «Guardar la asignación»).
-  const [verPresupuesto, setVerPresupuesto] = useState(false);
-  const [buscaRubro, setBuscaRubro] = useState("");
-  const rubrosDelContrato = (delControlDeObra?.rubros || [])
-    .filter(r => !r.oculto && recibeGasto(r));
-  const hayPresupuesto = veElPresupuesto && rubrosDelContrato.length > 0;
-  const alPresupuesto = hayPresupuesto && verPresupuesto;
-  const debajoDeCadaRubro = alPresupuesto && viva ? loDeCadaRubro({ ...delControlDeObra, solicitud: viva }) : {};
-  const marcasDelPedido = (() => {
-    if (!alPresupuesto) return {};
-    const m = {};
-    if (puedeEditarImputacion) rubrosDelContrato.filter(r => r.actividad_id == null).forEach(r => { m[r.id] = { texto: "sin agrupación", bloquea: true }; });
-    if (form.obra_rubro_id) m[form.obra_rubro_id] = { texto: "este pedido" };
-    else if (form.obra_actividad_id) rubrosDelContrato.filter(r => String(r.actividad_id) === String(form.obra_actividad_id)).forEach(r => { m[r.id] = { texto: "su agrupación" }; });
-    return m;
-  })();
+    adjuntos: [
+      ...(delControlDeObra.adjuntos || []).filter(a => Number(a.solicitud_id) !== Number(viva.id)),
+      ...[...proformas, ...papelesCierre].map(a => ({ id: a.id, solicitud_id: viva.id, monto: a.monto, proveedor: a.proveedor, tipo: a.tipo })),
+    ],
+  } : null;
+  const destinoAhora = { obra_rubro_id: form.obra_rubro_id ? Number(form.obra_rubro_id) : null, obra_actividad_id: form.obra_actividad_id ? Number(form.obra_actividad_id) : null };
+  // Con el estimado que está escrito ahora, aunque todavía no se haya guardado.
+  // Y con lo que está marcado ahora, si se está aprobando una parte: es lo que va a salir del rubro.
+  const solicitudAhora = viva ? { ...viva, monto_estimado: form.monto_estimado === "" || form.monto_estimado == null ? null : Number(form.monto_estimado),
+    ...(cuenta?.parcial && cuenta.total > 0 ? { monto: cuenta.total } : {}) } : null;
+  const presupuestoDe = conEstaPantalla ? presupuestoDelDestino({ ...conEstaPantalla, destino: destinoAhora, solicitud: solicitudAhora }) : null;
+  // LO QUE ESTE PEDIDO LE SACA A CADA RUBRO, cuando sus renglones dicen a cuál
+  // van: cada uno su parte, con IVA, como después entra la factura.
+  const montoAhora = conEstaPantalla ? montoDeSolicitud(solicitudAhora, conEstaPantalla.adjuntos).monto : 0;
+  const partesDeEsta = conEstaPantalla && montoAhora > 0
+    ? partesDeLaOrden(montoAhora, renglonesEnJuego.map(x => (decidePorRenglon && fuera.has(x.id) ? { ...x, aprobado: false } : x)), conEstaPantalla.rubros)
+    : [];
+  const porPartes = partesDeEsta.some(p => !p.resto)
+    ? presupuestoPorPartes({ ...conEstaPantalla, partes: partesDeEsta, destino: destinoAhora, solicitud: solicitudAhora })
+    : null;
 
   // ¿Es de una obra, ya se aprobó, y su documento todavía no está en el control?
   const sinControl = faltaEnElControl(viva);
@@ -654,11 +650,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   }, [form.lead_id]);
   // Contra qué se pide: la agrupación, que es cómo se ejecuta la obra. El
   // capítulo —cómo se contrató— sale solo del rubro, cuando se elige uno.
-  // Lo que una orden QUITA —su renglón en negativo— no es algo que se compre:
-  // está en la agrupación de la orden para que su total cuadre, pero no se
-  // ofrece como destino de un pedido.
-  const deLaAgrupacion = rubros.filter(r => String(r.actividad_id || "") === String(form.obra_actividad_id || "")
-    && recibeGasto(r));
+  // Lo que una orden QUITA —su renglón en negativo— no es algo que se compre
+  // (`recibeGasto`): no se ofrece en el presupuesto al costado.
   // Las agrupaciones de las órdenes de cambio aprobadas, aparte en la lista:
   // son adicionales al contrato y se buscan por su número.
   const agrupacionesDeOrdenes = actividades.filter(esDeOrden);
@@ -707,7 +700,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const r = await proponerRubros(renglones.items.filter(x => Number(x.adjunto_id) === Number(adjunto.id)), rubros);
     setProponiendo(null);
     if (r.error) setAvisoDestino(`NOVA no pudo proponer los rubros: ${r.error}`);
-    else if (!r.propuestos) setAvisoDestino("NOVA no se animó con ninguno: elegilos con el buscador.");
+    else if (!r.propuestos) setAvisoDestino("NOVA no se animó con ninguno: elegilos en el presupuesto, tocando cada renglón.");
     await cargarRenglones();
   };
   /**
@@ -732,6 +725,120 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     cambiarRenglones(renglonesDelPedido);
     // eslint-disable-next-line
   }, [renglonesDelPedido, compra.monto, llego?.datos?.total]);
+
+  // ── EL PRESUPUESTO ENTERO, AL COSTADO DEL PEDIDO ──────────────────────────
+  // Como en Diferencias y en Beneficios: el contrato a la vista mientras se
+  // mira lo que se pide, y debajo de cada rubro la plata que le queda.
+  //
+  // Y ES DONDE SE ELIGE (Hernán, 12/12/2026: «siempre que se debe escoger algo
+  // del presupuesto que aparezca de esa manera, es mejor que un drop-down»).
+  // Contra qué va la orden, a qué rubro va cada renglón de la cotización o de
+  // la factura, y entre qué rubros se reparte: se toca lo que hay que asignar y
+  // después el rubro. Lo ve también quien no ve la plata, sin los precios.
+  const [verPresupuesto, setVerPresupuesto] = useState(false);
+  const [buscaRubro, setBuscaRubro] = useState("");
+  // { tipo: "destino" } | { tipo: "renglon", id } | { tipo: "factura", k } | { tipo: "reparto" }
+  const [eligiendoEn, setEligiendoEn] = useState(null);
+  const rubrosDelContrato = (delControlDeObra?.rubros || rubros || []).filter(r => !r.oculto && recibeGasto(r));
+  const hayPresupuesto = veElPresupuesto && rubrosDelContrato.length > 0;
+  const alPresupuesto = rubrosDelContrato.length > 0 && ((hayPresupuesto && verPresupuesto) || !!eligiendoEn);
+  const abrirParaElegir = que => { setBuscaRubro(""); setEligiendoEn(que); };
+  // Lo que este pedido le saca a cada rubro, para decirlo debajo de cada uno.
+  const partesPorRubro = {}, partesPorAgrupacion = {};
+  if (porPartes) porPartes.forEach(f => {
+    if (f.tipo === "rubro") partesPorRubro[f.id] = f.estePedido;
+    if (f.tipo === "agrupacion") partesPorAgrupacion[f.id] = f.estePedido;
+  });
+  else if (presupuestoDe?.estePedido > 0) {
+    if (destinoAhora.obra_rubro_id) partesPorRubro[destinoAhora.obra_rubro_id] = presupuestoDe.estePedido;
+    else if (destinoAhora.obra_actividad_id) partesPorAgrupacion[destinoAhora.obra_actividad_id] = presupuestoDe.estePedido;
+  }
+  const debajoDeCadaRubro = alPresupuesto && veElPresupuesto && conEstaPantalla
+    ? loDeCadaRubro({ ...conEstaPantalla, solicitud: solicitudAhora, partes: partesPorRubro }) : {};
+  const debajoDeCadaAgrupacion = alPresupuesto && veElPresupuesto && conEstaPantalla && eligiendoEn?.tipo === "destino"
+    ? loDeCadaAgrupacion({ ...conEstaPantalla, solicitud: solicitudAhora, partes: partesPorAgrupacion }) : {};
+  // El renglón que se está eligiendo, de la cotización o de la factura.
+  const renglonEligiendo = eligiendoEn?.tipo === "renglon" ? renglones.items.find(x => x.id === eligiendoEn.id) || null
+    : eligiendoEn?.tipo === "factura" ? itemsFactura.find(x => x.k === eligiendoEn.k) || null : null;
+  const marcasDelPedido = (() => {
+    if (!alPresupuesto) return {};
+    const m = {};
+    if (eligiendoEn?.tipo === "destino" && puedeEditarImputacion) rubrosDelContrato.filter(r => r.actividad_id == null).forEach(r => { m[r.id] = { texto: "sin agrupación", bloquea: true }; });
+    if (eligiendoEn?.tipo === "reparto") (reparto || []).forEach(x => { if (x.tipo === "rubro" || x.tipo == null) m[x.id] = { texto: "en el reparto" }; });
+    // Al elegir un renglón, lo de la orden no dice nada de ese renglón.
+    else if (eligiendoEn?.tipo === "renglon" || eligiendoEn?.tipo === "factura") return m;
+    else if (form.obra_rubro_id) m[form.obra_rubro_id] = m[form.obra_rubro_id] || { texto: "esta orden" };
+    else if (form.obra_actividad_id) rubrosDelContrato.filter(r => String(r.actividad_id) === String(form.obra_actividad_id)).forEach(r => { m[r.id] = m[r.id] || { texto: "su agrupación" }; });
+    return m;
+  })();
+  const elegidoEnElPanel = eligiendoEn?.tipo === "destino"
+    ? (form.obra_rubro_id ? `rubro:${form.obra_rubro_id}` : form.obra_actividad_id ? `act:${form.obra_actividad_id}` : null)
+    : renglonEligiendo ? destinoDe(renglonEligiendo) : null;
+  const textoDelPanel = !eligiendoEn ? (puedeEditarImputacion ? { texto: "Tocá un rubro para que el pedido vaya contra él" } : null)
+    : eligiendoEn.tipo === "destino" ? { texto: "Tocá el rubro contra el que va la orden, o abajo una agrupación entera" }
+    : eligiendoEn.tipo === "reparto" ? { texto: "Tocá los rubros entre los que se reparte la factura; otro toque lo saca" }
+    : renglonEligiendo ? { texto: `¿A qué rubro va «${String(renglonEligiendo.descripcion || "este renglón").slice(0, 60)}»?` } : null;
+
+  /** Contra qué va la orden: se elige y, en una orden ya guardada, se guarda sola. */
+  const elegirDestino = async campos => {
+    const nuevo = { ...form, ...campos };
+    setForm(nuevo);
+    setEligiendoEn(null);
+    if (!editando || !viva?.id || !puedeEditarImputacion) return;
+    setGuardandoImp(true); setAvisoImp("");
+    const err = await guardarImputacion(viva.id, nuevo);
+    setGuardandoImp(false);
+    if (err) { setAvisoImp(err); return; }
+    setViva(v => ({ ...v,
+      obra_actividad_id: nuevo.obra_actividad_id ? Number(nuevo.obra_actividad_id) : null,
+      obra_rubro_id: nuevo.obra_rubro_id ? Number(nuevo.obra_rubro_id) : null,
+      capitulo: nuevo.capitulo || null,
+    }));
+    setAvisoImp("Guardado.");
+    onCambio?.();
+  };
+  /** El siguiente renglón sin rubro de la misma lista, o ninguno. */
+  const siguienteSinRubro = (lista, actual) => {
+    const i = lista.indexOf(actual);
+    const orden = [...lista.slice(i + 1), ...lista.slice(0, Math.max(0, i))];
+    return orden.find(x => !destinoDe(x)) || null;
+  };
+  /** Un renglón a su rubro o a su capítulo, y al siguiente que falte. */
+  const elegirParaElRenglon = destino => {
+    if (!eligiendoEn || !renglonEligiendo) return;
+    if (eligiendoEn.tipo === "renglon") {
+      const it = renglonEligiendo;
+      const lista = renglones.items.filter(x => Number(x.adjunto_id) === Number(it.adjunto_id) && x.aprobado !== false
+        && !(decidePorRenglon && Number(it.adjunto_id) === Number(enJuego?.id) && fuera.has(x.id)));
+      const conEste = lista.map(x => (x.id === it.id ? { ...x, ...columnasDelDestino(destino), destino } : x));
+      ponerDestino(it, destino);
+      const sigue = siguienteSinRubro(conEste, conEste.find(x => x.id === it.id));
+      setEligiendoEn(sigue ? { tipo: "renglon", id: sigue.id } : null);
+      return;
+    }
+    const nuevos = itemsFactura.map(x => (x.k === eligiendoEn.k
+      ? { ...x, destino, obra_rubro_id: destino?.startsWith("rubro:") ? Number(destino.slice(6)) : null } : x));
+    if (renglonEligiendo.deLaCotizacion && renglonEligiendo.id != null) ponerDestino(renglonEligiendo, destino);
+    else cambiarRenglones(nuevos);
+    const sigue = siguienteSinRubro(nuevos, nuevos.find(x => x.k === eligiendoEn.k));
+    setEligiendoEn(sigue ? { tipo: "factura", k: sigue.k } : null);
+  };
+  const alTocarRubro = rb => {
+    if (!eligiendoEn) {
+      if (puedeEditarImputacion) elegirDestino({ obra_actividad_id: String(rb.actividad_id), obra_rubro_id: String(rb.id), capitulo: rb.capitulo || "" });
+      return;
+    }
+    if (eligiendoEn.tipo === "destino") {
+      elegirDestino({ obra_actividad_id: String(rb.actividad_id), obra_rubro_id: String(rb.id), capitulo: rb.capitulo || "" });
+      return;
+    }
+    if (eligiendoEn.tipo === "reparto") { setReparto(r => marcar(r, rb.id)); return; }
+    elegirParaElRenglon(`rubro:${rb.id}`);
+  };
+  const agrupacionesDelPanel = eligiendoEn?.tipo === "destino" ? [
+    ...agrupacionesDelContrato.map(a => ({ ...a, grupo: "AGRUPACIONES ENTERAS" })),
+    ...agrupacionesDeOrdenes.map(a => ({ ...a, grupo: "ÓRDENES DE CAMBIO APROBADAS" })),
+  ] : [];
 
   /**
    * La solicitud existe en la base, cueste lo que cueste.
@@ -1687,7 +1794,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           onMarcar={marcarRenglon} onTodos={() => setMarcado({ firma: firmaDeLosRenglones, fuera: new Set() })}
           ocupado={ocupado}
           asignar={puedeAsignar ? { opciones: opcionesDeRubros, onDestino: ponerDestino, onProponer: () => pedirPropuesta(a),
-            proponiendo: proponiendo === a.id, aviso: avisoDestino } : null} />
+            proponiendo: proponiendo === a.id, aviso: avisoDestino,
+            eligiendoId: eligiendoEn?.tipo === "renglon" ? eligiendoEn.id : null,
+            onElegir: x => abrirParaElegir({ tipo: "renglon", id: x.id }) } : null} />
       )}
       </Fragment>
     );
@@ -1752,11 +1861,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               {/* EL BUSCADOR: todos los rubros, por capítulo, y el capítulo
                   entero a prorrata (Hernán, 11/12/2026). Lo de la cotización se
                   guarda en la cotización: es el reparto de la orden. */}
-              <BuscadorDeDestino value={destinoDe(it)} opciones={opcionesDeRubros} mini={mini}
-                onChange={d => {
-                  if (it.deLaCotizacion && it.id != null) { ponerDestino(it, d); return; }
-                  cambiarRenglones(itemsFactura.map((x, j) => j === i
-                    ? { ...x, destino: d, obra_rubro_id: d?.startsWith("rubro:") ? Number(d.slice(6)) : null } : x));
+              <DestinoEnElPresupuesto destino={destinoDe(it)} opciones={opcionesDeRubros} mini={mini}
+                eligiendo={eligiendoEn?.tipo === "factura" && eligiendoEn.k === it.k}
+                onElegir={() => abrirParaElegir({ tipo: "factura", k: it.k })}
+                onQuitar={() => {
+                  if (it.deLaCotizacion && it.id != null) { ponerDestino(it, null); return; }
+                  cambiarRenglones(itemsFactura.map((x, j) => (j === i ? { ...x, destino: null, obra_rubro_id: null } : x)));
                 }} />
             </div>
           ))}
@@ -1781,9 +1891,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       {/* REPARTIR ENTRE RUBROS DESDE LA ORDEN (Hernán, 4/12/2026), con
           las mismas maneras del control. */}
       {viva?.lead_id && rubros.length > 0 && (
-        <RepartoEntreRubros total={total} rubros={rubros} actividades={actividades}
+        <RepartoEntreRubros total={total} rubros={rubros}
           destino={{ obra_actividad_id: viva.obra_actividad_id, obra_rubro_id: viva.obra_rubro_id }}
           imputado={imputado} reparto={reparto} onReparto={setReparto} mini={mini}
+          eligiendo={eligiendoEn?.tipo === "reparto"}
+          onElegirEnPresupuesto={() => (eligiendoEn?.tipo === "reparto" ? setEligiendoEn(null) : abrirParaElegir({ tipo: "reparto" }))}
           desdeRenglones={deRenglones && itemsFactura.some(x => x.deLaCotizacion) ? "cotizacion" : deRenglones} />
       )}
     </>
@@ -1959,74 +2071,37 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 ? <>Va contra <strong>{imputado}</strong>.</>
                 : <>Sin asignar todavía: así, esta compra no va a descontar de ningún capítulo. Elegile la agrupación.</>}
             </div>
-            <div>
-              <label style={lbl}>AGRUPACIÓN</label>
-              {/* Se pide contra la agrupación y no contra el capítulo: el que
-                  pide piensa "esto es de instalaciones", no en cuál de los
-                  capítulos del contrato cae eso. Esa traducción la hacía a ojo
-                  y de ahí salían los pedidos cargados al capítulo equivocado.
-                  El capítulo lo pone el rubro, si se elige uno. */}
-              {!actividades.length && (
-                <div style={{ fontSize: 11, color: colors.warning, marginBottom: 4 }}>
-                  Esta obra todavía no tiene agrupaciones. Se arman en Control de Obra → Agrupaciones;
-                  mientras tanto el pedido sigue su camino sin apuntar a ninguna.
-                </div>
-              )}
-              <select value={form.obra_actividad_id || ""} disabled={!puedeEditarImputacion || !actividades.length}
-                onChange={ev => setForm(p => ({ ...p, obra_actividad_id: ev.target.value, obra_rubro_id: "", capitulo: "" }))} style={mini}>
-                <option value="">Elegí la agrupación…</option>
-                {agrupacionesDelContrato.map(a => <option key={a.id} value={a.id}>{a.codigo ? `${a.codigo} · ` : ""}{a.nombre}</option>)}
-                {agrupacionesDeOrdenes.length > 0 && (
-                  <optgroup label="Órdenes de cambio aprobadas">
-                    {agrupacionesDeOrdenes.map(a => <option key={a.id} value={a.id}>{a.codigo ? `${a.codigo} · ` : ""}{a.nombre}</option>)}
-                  </optgroup>
-                )}
-              </select>
-            </div>
-            {/* GUARDAR LA ASIGNACIÓN, acá mismo.
-                Es la corrección más común de la obra y la hace alguien que NO
-                pidió la compra: el residente apunta como puede y quien mira el
-                presupuesto entero corrige. Con el "Guardar" del final esa
-                corrección viajaba junto con la descripción y la justificación
-                —campos que el que corrige no tocó— y quedaba escondida abajo de
-                un formulario largo. Acá se ve, se guarda sola, y dice si
-                guardó: un update que no toca ninguna fila devuelve éxito
-                igual, y así la pantalla decía "listo" con la asignación vacía. */}
-            {editando && puedeEditarImputacion && (
+            {!actividades.length && (
+              <div style={{ fontSize: 11, color: colors.warning }}>
+                Esta obra todavía no tiene agrupaciones. Se arman en Control de Obra → Agrupaciones;
+                mientras tanto el pedido sigue su camino sin apuntar a ninguna.
+              </div>
+            )}
+            {/* CONTRA QUÉ VA, ELEGIDO EN EL PRESUPUESTO AL COSTADO (Hernán,
+                12/12/2026: «siempre que se debe escoger algo del presupuesto
+                que aparezca de esa manera, es mejor que un drop-down»). Un
+                rubro, o abajo una agrupación entera cuando no se sabe cuál.
+                Se pide contra la agrupación y no contra el capítulo: el que
+                pide piensa "esto es de instalaciones"; tocar el rubro trae su
+                agrupación y su capítulo.
+                Y SE GUARDA SOLA. Es la corrección más común de la obra y la
+                hace alguien que NO pidió la compra; antes pedía «Guardar la
+                asignación», y dice si guardó: un update que no toca ninguna
+                fila devuelve éxito igual. */}
+            {actividades.length > 0 && puedeEditarImputacion && (
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <Button variant="primary" size="sm" disabled={ocupado || guardandoImp}
-                  onClick={async () => {
-                    setGuardandoImp(true); setAvisoImp("");
-                    const err = await guardarImputacion(viva.id, form);
-                    setGuardandoImp(false);
-                    if (err) { setAvisoImp(err); return; }
-                    setViva(v => ({ ...v,
-                      obra_actividad_id: form.obra_actividad_id ? Number(form.obra_actividad_id) : null,
-                      obra_rubro_id: form.obra_rubro_id ? Number(form.obra_rubro_id) : null,
-                      capitulo: form.capitulo || null,
-                    }));
-                    setAvisoImp("Guardado.");
-                    onCambio?.();
-                  }}>
-                  {guardandoImp ? "Guardando…" : "Guardar la asignación"}
+                <Button variant={eligiendoEn?.tipo === "destino" ? "primary" : "outline"} size="sm" className="elegir-destino-de-la-orden"
+                  disabled={ocupado || guardandoImp}
+                  onClick={() => (eligiendoEn?.tipo === "destino" ? setEligiendoEn(null) : abrirParaElegir({ tipo: "destino" }))}>
+                  <PanelRight size={12} /> {eligiendoEn?.tipo === "destino" ? "Tocá el rubro en el presupuesto →"
+                    : imputado ? "Cambiar en el presupuesto" : "Elegir en el presupuesto"}
                 </Button>
-                {avisoImp && (
-                  <span style={{ fontSize: 11.5, color: avisoImp === "Guardado." ? colors.success : colors.danger }}>
+                {guardandoImp && <span style={{ fontSize: 11.5, color: colors.muted }}>Guardando…</span>}
+                {avisoImp && !guardandoImp && (
+                  <span className="aviso-de-la-asignacion" style={{ fontSize: 11.5, color: avisoImp === "Guardado." ? colors.success : colors.danger }}>
                     {avisoImp}
                   </span>
                 )}
-              </div>
-            )}
-
-            {form.obra_actividad_id && deLaAgrupacion.length > 0 && (
-              <div>
-                <label style={lbl}>RUBRO (SI SE SABE CUÁL)</label>
-                <select value={form.obra_rubro_id || ""} disabled={!puedeEditarImputacion}
-                  onChange={ev => setForm(p => ({ ...p, obra_rubro_id: ev.target.value,
-                    capitulo: deLaAgrupacion.find(r => String(r.id) === ev.target.value)?.capitulo || "" }))} style={mini}>
-                  <option value="">Toda la agrupación</option>
-                  {deLaAgrupacion.map(r => <option key={r.id} value={r.id}>{r.numero}. {r.descripcion}</option>)}
-                </select>
               </div>
             )}
           </div>
@@ -2052,7 +2127,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         {/* EL PRESUPUESTO DE AQUELLO CONTRA LO QUE SE PIDE. Para aprobar
             mirándolo, sin ir a Control de Obra con el pedido de memoria. Es
             la misma cuenta del control: no puede decir otro número. */}
-        {veElPresupuesto && presupuestoDe && [presupuestoDe.principal, presupuestoDe.agrupacion].filter(Boolean).map((c, k) => (
+        {veElPresupuesto && presupuestoDe && !porPartes && [presupuestoDe.principal, presupuestoDe.agrupacion].filter(Boolean).map((c, k) => (
           <div key={c.tipo} className={`presupuesto-del-destino presupuesto-de-${c.tipo}`}
             style={{ background: k ? "transparent" : colors.bg, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px" }}>
             <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>
@@ -2072,7 +2147,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 <span>Otros pedidos ya aprobados{c.cuantos ? ` (${c.cuantos})` : ""}</span><span style={{ textAlign: "right" }}>− {plata(c.comprometido)}</span>
                 <span style={{ borderTop: `1px solid ${colors.border}`, paddingTop: 3, fontWeight: 600, color: colors.ink }}>Queda disponible</span>
                 <strong style={{ borderTop: `1px solid ${colors.border}`, paddingTop: 3, textAlign: "right", color: c.disponible < 0 ? colors.danger : colors.ink }}>{plata(c.disponible)}</strong>
-                {!k && (<>
+                {/* También en la agrupación entera (Hernán, 12/12/2026: «solo
+                    sale el disponible, mas no lo que se restaría»). */}
+                {(<>
                   <span>Este pedido{presupuestoDe.deDonde && presupuestoDe.estePedido ? ` (${cuenta?.parcial && cuenta.total > 0 ? "lo marcado" : presupuestoDe.deDonde})` : ""}</span>
                   <span style={{ textAlign: "right" }}>{presupuestoDe.estePedido ? `− ${plata(presupuestoDe.estePedido)}` : "sin monto"}</span>
                   <span style={{ fontWeight: 700, color: colors.ink }}>Si se aprueba, quedaría</span>
@@ -2080,7 +2157,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 </>)}
               </div>
             )}
-            {!k && !c.sinPresupuesto && c.quedaria < 0 && (
+            {!c.sinPresupuesto && c.quedaria < 0 && (
               <div style={{ fontSize: 11, color: colors.danger, marginTop: 5, lineHeight: 1.45 }}>
                 Con este pedido {c.tipo === "rubro" ? "el rubro" : "la agrupación"} se pasa de lo presupuestado por {plata(-c.quedaria)}.
               </div>
@@ -2092,9 +2169,51 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             )}
           </div>
         ))}
-        {veElPresupuesto && delControlDeObra && !presupuestoDe && estado === "pendiente_aprobacion" && (
+        {/* LO QUE ESTE PEDIDO LE SACA A CADA RUBRO, cuando sus renglones van a
+            varios (Hernán, 12/12/2026: «hablemos en dinero»). Cada renglón su
+            parte, con IVA, como después entra la factura; lo que no tiene
+            rubro, al de la orden. */}
+        {veElPresupuesto && porPartes && (
+          <div className="presupuesto-por-rubros" style={{ background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px" }}>
+            <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>
+              LO QUE ESTE PEDIDO LE SACA A CADA RUBRO · CON IVA
+            </div>
+            <div style={{ fontSize: 10.5, color: colors.muted, margin: "2px 0 6px", lineHeight: 1.45 }}>
+              {cuenta?.parcial && cuenta.total > 0 ? "Lo marcado" : "El pedido"}, {plata(montoAhora)}, repartido por los renglones de la cotización.
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto auto auto", columnGap: 10, rowGap: 4, fontSize: 11.5, color: colors.inkSoft, alignItems: "baseline" }}>
+              <span style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted }}>RUBRO</span>
+              <span style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted, textAlign: "right" }}>DISPONIBLE</span>
+              <span style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted, textAlign: "right" }}>ESTE PEDIDO</span>
+              <span style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted, textAlign: "right" }}>QUEDARÍA</span>
+              {porPartes.map(f => f.tipo === "sin-destino" ? (
+                <Fragment key="sin-destino">
+                  <span style={{ color: colors.warning }}>Sin rubro y la orden sin destino: no descuenta de ningún lado</span>
+                  <span /><span style={{ textAlign: "right" }}>− {plata(f.estePedido)}</span><span />
+                </Fragment>
+              ) : (
+                <Fragment key={`${f.tipo}-${f.id}`}>
+                  <span className="rubro-del-pedido" style={{ color: colors.ink, overflowWrap: "anywhere" }}>
+                    {f.nombre}{f.delResto ? <span style={{ color: colors.muted }}> · lo que no tiene rubro</span> : null}
+                  </span>
+                  <span style={{ textAlign: "right", color: f.disponible < 0 ? colors.danger : colors.inkSoft }}>{f.sinPresupuesto ? "sin presupuesto" : plata(f.disponible)}</span>
+                  <span style={{ textAlign: "right" }}>− {plata(f.estePedido)}</span>
+                  <strong className="quedaria" style={{ textAlign: "right", color: f.sinPresupuesto ? colors.warning : f.quedaria < 0 ? colors.danger : colors.success }}>
+                    {f.sinPresupuesto ? "por fuera" : plata(f.quedaria)}
+                  </strong>
+                </Fragment>
+              ))}
+            </div>
+            {porPartes.filter(f => f.tipo !== "sin-destino" && !f.sinPresupuesto && f.quedaria < 0).map(f => (
+              <div key={`pasa-${f.tipo}-${f.id}`} style={{ fontSize: 11, color: colors.danger, marginTop: 5, lineHeight: 1.45 }}>
+                Con este pedido, {f.nombre} se pasa de lo presupuestado por {plata(-f.quedaria)}.
+              </div>
+            ))}
+          </div>
+        )}
+        {veElPresupuesto && delControlDeObra && !presupuestoDe && !porPartes && estado === "pendiente_aprobacion" && (
           <div className="presupuesto-del-destino" style={{ fontSize: 11.5, color: colors.warning, background: colors.warningSoft, borderRadius: 8, padding: "8px 10px", lineHeight: 1.5 }}>
-            Este pedido no dice contra qué del presupuesto va: elegile la agrupación arriba y acá aparece cuánto queda.
+            Este pedido no dice contra qué del presupuesto va: elegilo arriba, en el presupuesto, y acá aparece cuánto queda.
           </div>
         )}
 
@@ -2952,10 +3071,13 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         <div className="presupuesto-al-costado" style={{ position: "sticky", top: 0, display: "flex",
           height: "calc(90vh - 40px)", flex: "0 0 320px", maxWidth: "100%" }}>
           <Presupuesto rubros={rubrosDelContrato} busca={buscaRubro} onBusca={setBuscaRubro}
-            marcas={marcasDelPedido} debajo={debajoDeCadaRubro}
-            eligiendo={puedeEditarImputacion ? { texto: "Tocá un rubro para que el pedido vaya contra él" } : null}
-            onCerrar={() => setVerPresupuesto(false)}
-            onElegir={rb => setForm(p => ({ ...p, obra_actividad_id: String(rb.actividad_id), obra_rubro_id: String(rb.id), capitulo: rb.capitulo || "" }))} />
+            marcas={marcasDelPedido} debajo={debajoDeCadaRubro} sinPrecios={!veElPresupuesto}
+            eligiendo={textoDelPanel} elegido={elegidoEnElPanel}
+            onCerrar={() => { setVerPresupuesto(false); setEligiendoEn(null); }}
+            onElegir={alTocarRubro}
+            onElegirCapitulo={eligiendoEn?.tipo === "renglon" || eligiendoEn?.tipo === "factura" ? c => elegirParaElRenglon(`cap:${c}`) : null}
+            agrupaciones={agrupacionesDelPanel} debajoDeAgrupacion={debajoDeCadaAgrupacion}
+            onElegirAgrupacion={eligiendoEn?.tipo === "destino" ? a => elegirDestino({ obra_actividad_id: String(a.id), obra_rubro_id: "", capitulo: "" }) : null} />
         </div>
       )}
       </div>

@@ -3,7 +3,7 @@ import { Check, X, Sparkles, RotateCcw, AlertTriangle, ChevronDown, ChevronRight
 import { colors } from "../../theme/colors";
 import { comprobar, dichoDeLaComprobacion, comoSeDecidio, dichoDeLaCuenta, plata } from "./porRenglones.js";
 import { destinoDe } from "./destinoDelRenglon.js";
-import BuscadorDeDestino from "../../components/BuscadorDeDestino";
+import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
 
 // LOS RENGLONES DE UNA COTIZACIÓN, DEBAJO DE ELLA.
 //
@@ -44,7 +44,9 @@ const botonChico = {
  * @param fuera       Set con los id de los renglones sin marcar
  * @param cuenta      la cuenta de lo marcado (porRenglones.cuentaDeLoAprobado)
  * @param asignar     a qué rubro va cada renglón (migración 217), o null:
- *                    { opciones, onDestino(item, destino), onProponer(), proponiendo, aviso }
+ *                    { opciones, onDestino(item, destino), onProponer(), proponiendo, aviso,
+ *                      onElegir(item): abre el presupuesto al costado para ese renglón,
+ *                      eligiendoId: el renglón que se está eligiendo ahora }
  */
 export default function RenglonesDeCotizacion({
   cotizacion, items = [], leyendo = null, error = "", puedeLeer = false, onLeer,
@@ -91,7 +93,7 @@ export default function RenglonesDeCotizacion({
     );
   }
 
-  // Con el buscador de rubros, los renglones se ven: es ahí donde se reparte.
+  // Con rubros para elegir, los renglones se ven: es ahí donde se reparte.
   const ver = abierto ?? (marcando || decidida.porRenglones || n <= 8 || !!asignar);
   const vanAlControl = items.filter(x => x.aprobado !== false);
   const conRubro = vanAlControl.filter(x => destinoDe(x)).length;
@@ -117,7 +119,7 @@ export default function RenglonesDeCotizacion({
 
       {/* A QUÉ RUBRO VA CADA RENGLÓN (Hernán, 11/12/2026: «el camino de la
           asignación puede iniciar desde la proforma»). Se elige acá, con el
-          buscador, y se guarda solo. El anticipo y la factura de esta orden
+          presupuesto al costado, y se guarda solo. El anticipo y la factura de esta orden
           entran al control con este reparto. */}
       {ver && asignar && (
         <div className="reparto-de-la-cotizacion" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
@@ -162,11 +164,13 @@ export default function RenglonesDeCotizacion({
             <div style={{ fontSize: 12, fontWeight: 600, color: colors.ink, whiteSpace: "nowrap", opacity: noVa ? 0.55 : 1,
               textDecoration: noVa ? "line-through" : "none" }}>{plata(x.monto)}</div>
           </Fila>
-          {/* Afuera de la fila: con casillas la fila es un <label>, y tocar el buscador no tiene que desmarcar el renglón. */}
+          {/* Afuera de la fila: con casillas la fila es un <label>, y tocar el botón del rubro no tiene que desmarcar el renglón. */}
           {asignar && !noVa && (
             <div className="rubro-del-renglon" style={{ padding: "0 0 6px", marginLeft: marcando ? 26 : 0, maxWidth: 420 }}>
-              <BuscadorDeDestino value={destinoDe(x)} opciones={asignar.opciones} disabled={ocupado}
-                onChange={d => asignar.onDestino(x, d)} />
+              {/* En el presupuesto al costado, no en una lista (Hernán, 12/12/2026). */}
+              <DestinoEnElPresupuesto destino={destinoDe(x)} opciones={asignar.opciones} disabled={ocupado}
+                eligiendo={asignar.eligiendoId === x.id} onElegir={() => asignar.onElegir?.(x)}
+                onQuitar={() => asignar.onDestino(x, null)} />
             </div>
           )}
           </Fragment>

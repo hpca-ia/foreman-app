@@ -362,7 +362,9 @@ export function comprometidoPorGrupo(solicitudes = [], rubros = [], adjuntos = [
     if (!VIVAS.includes(s.estado) || s.factura_id) return;
     // EL DOCUMENTO LE GANA AL ESTIMADO. Si hay una proforma subida, la plata
     // es la del papel y no la que alguien calculó al pedir.
-    const { monto, de } = montoDeSolicitud(s, adjuntos);
+    // UNA PARTE DE UNA ORDEN (compras/repartoDeLaCompra.js, ordenesPorRenglones):
+    // la orden partida por los rubros de sus renglones trae su plata dicha.
+    const { monto, de } = s._parte ? { monto: Number(s._parte.monto) || 0, de: s._parte.de } : montoDeSolicitud(s, adjuntos);
     if (!monto) return;
     // DÓNDE CAE EN LA VISTA POR CAPÍTULOS.
     //
@@ -385,6 +387,9 @@ export function comprometidoPorGrupo(solicitudes = [], rubros = [], adjuntos = [
     if (s.obra_rubro_id) porRubro[s.obra_rubro_id] = (porRubro[s.obra_rubro_id] || 0) + monto;
     detalle.push({
       id: s.id, monto, estado: s.estado, firme: !BLANDAS.includes(s.estado),
+      // Qué parte de la orden es, si se partió por renglones: la misma orden
+      // aparece una vez por rubro, y la pantalla la cuenta una sola vez.
+      parte: s._parte ? s._parte.k : null,
       // Contra qué rubro va, por id: el texto de `destino` es para leer, no
       // para filtrar. Sin esto, mostrar el desglose de un rubro obligaba a
       // comparar descripciones, que es como se pierde un pedido.

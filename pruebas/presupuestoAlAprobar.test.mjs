@@ -41,10 +41,10 @@ const de = (destino, solicitud = ESTE, mas = {}) => presupuestoDelDestino({ ...t
 test("LO QUE PIDIÓ: al aprobar se ve cuánto tenía el rubro, cuánto va, cuánto está hablado y cuánto quedaría", () => {
   const p = de({ obra_rubro_id: 1311, obra_actividad_id: 169 });
   assert.deepEqual(p.principal, {
-    tipo: "rubro", nombre: "45. Piso laminado",
+    tipo: "rubro", id: 1311, nombre: "45. Piso laminado",
     presupuesto: 5000, invertido: 1200, saldo: 3800,
     comprometido: 400, cuantos: 1, porAprobar: 0, cuantosPorAprobar: 0,
-    disponible: 3400, quedaria: 2500, sinPresupuesto: false,
+    disponible: 3400, estePedido: 900, quedaria: 2500, sinPresupuesto: false,
   });
   assert.equal(p.estePedido, 900);
   assert.equal(p.deDonde, "estimado");
@@ -53,13 +53,14 @@ test("LO QUE PIDIÓ: al aprobar se ve cuánto tenía el rubro, cuánto va, cuán
 test("cuando apunta a un rubro, también dice cómo queda su agrupación entera", () => {
   const p = de({ obra_rubro_id: 1311, obra_actividad_id: 169 });
   assert.deepEqual(p.agrupacion, {
-    tipo: "agrupacion", nombre: "Pisos",
+    tipo: "agrupacion", id: 169, nombre: "Pisos",
     presupuesto: 8000, invertido: 1200, saldo: 6800,
     // El aprobado del rubro y lo ya comprado sin documento del otro rubro.
     comprometido: 1000, cuantos: 2,
     // El que espera el visto se dice aparte: no está descontado.
     porAprobar: 250, cuantosPorAprobar: 1,
-    disponible: 5800, quedaria: 4900, sinPresupuesto: false,
+    // La agrupación entera también dice cuánto le quedaría (Hernán, 12/12/2026).
+    disponible: 5800, estePedido: 900, quedaria: 4900, sinPresupuesto: false,
   });
 });
 
