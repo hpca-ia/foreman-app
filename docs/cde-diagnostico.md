@@ -508,6 +508,8 @@ Lo demás —la pestaña «Planos», los pines, el mark-up y los cambios al plan
 
 **Dónde está.** Hernán aprobó el diseño el 12/12/2026: a «¿Programo la entrega 1 de Consultas con estas propuestas?» contestó «Ok». La **entrega 1 está programada y mandada a PRUEBAS CDE** (foreman-cde.vercel.app) ese mismo día. **No está publicada: falta su «publicá».** La migración 516 está corrida solo en foreman-cde. La entrega 2 no está empezada.
 
+**Al publicar, primero la 516 y después el código.** La 516 solo agrega tablas y funciones: correrla antes no cambia nada de lo que ya anda. Al revés sí se nota: con el código publicado y sin la 516, cada vez que alguien con el CDE abre FOREMAN se pide el número del menú a una tabla que no existe, y en el FOREMAN de verdad eso es un aviso de error («falta una tabla») para Hernán. Por lo mismo, el número del menú se pide solo para quien tiene `cde.ver` (`conElCde` en `App.jsx`), no para todo el equipo.
+
 **Lo que dijo Hernán.** «Siguiente punto del prompt», el 12/12, con el módulo 2 recién publicado. El punto que sigue en su prompt: «3. Consultas al diseñador (RFIs): pregunta, documento o rubro, responsable (puede ser externo), plazo, respuesta oficial e impacto estimado en costo y plazo». En el encargo del 1/12 agregaba: «Más adelante podrá generar una orden de cambio con el flujo de ADMIN».
 
 **Para qué sirve.** Hoy la pregunta al diseñador sale por WhatsApp o por teléfono, y la respuesta se pierde. Con esto cada pregunta tiene número, a quién se le hizo, para cuándo, qué contestó y si cambia el costo o el plazo. Se le mostraron dos pantallas dibujadas, con datos de ejemplo: la lista y una consulta respondida.

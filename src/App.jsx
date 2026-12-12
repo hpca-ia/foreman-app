@@ -177,9 +177,18 @@ export default function App() {
   // Al volver al tablero se traen de nuevo: un lead que se movió en el
   // pipeline tiene que dejar de avisar acá sin recargar la página.
   useEffect(() => { if (usuario && vistaPedida === "tareas") cargarLeads(); }, [usuario, vistaPedida, cargarLeads]);
-  // El número de «Consultas» en el menú se vuelve a contar cuando algo cambia adentro.
+  // El número de «Consultas» en el menú. Se pide SOLO para quien tiene el CDE:
+  // a los demás la sección no les sale, y en una base que todavía no tiene la
+  // migración 516 cada pedido termina en un aviso de error. Se vuelve a contar
+  // cuando algo cambia adentro del módulo. Va acá, antes de la pantalla de
+  // ingreso: por eso el permiso se calcula aparte de `puede`.
   const miId = usuario?.id;
-  const refrescarConsultas = useCallback(() => { if (miId) misConsultas(miId).then(setMisCons).catch(() => {}); }, [miId]);
+  const conElCde = crearPuede(usuario, permisos, permisosUsuario)("cde.ver");
+  const refrescarConsultas = useCallback(() => {
+    if (miId && conElCde) misConsultas(miId).then(setMisCons).catch(() => {});
+    else setMisCons(antes => (antes.length ? [] : antes));
+  }, [miId, conElCde]);
+  useEffect(() => { refrescarConsultas(); }, [refrescarConsultas]);
   useEffect(() => {
     if (!usuario) return;
     // Quién entra a cada proyecto del pipeline: es lo que antes decían los
@@ -198,7 +207,6 @@ export default function App() {
       setAccesosLead(m);
     });
     misObservaciones(usuario.id).then(setMisObs).catch(() => {});
-    misConsultas(usuario.id).then(setMisCons).catch(() => {});
     // Lo que espera a esta persona en compras: lo que pidió y le devolvieron,
     // y lo que le toca aprobar o comprar. El módulo ya sabe decirlo; acá solo
     // hace falta el número para el menú y la línea del tablero.
@@ -685,7 +693,7 @@ export default function App() {
 
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
-          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length, consultas: puede("cde.ver") ? misCons.length : 0 }} />
+          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length, consultas: misCons.length }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
           {puede("tareas.ver") && vista === "tareas" && (

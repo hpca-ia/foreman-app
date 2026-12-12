@@ -760,7 +760,13 @@ test("Consultas va en Gestión técnica, detrás del permiso del CDE, y se carga
   const app = leer("../src/App.jsx");
   assert.match(app, /const ModuloConsultas = lazy\(\(\) => import\("\.\/modules\/consultas\/ModuloConsultas"\)\);/);
   assert.match(app, /\{puede\("cde\.ver"\) && vista === "consultas" && \(\s+<ModuloConsultas /);
-  assert.match(app, /consultas: puede\("cde\.ver"\) \? misCons\.length : 0/, "el número del menú, solo para quien tiene el CDE");
+  // El número del menú se pide solo para quien tiene el CDE: a los demás la sección no les
+  // sale, y en una base sin la 516 cada pedido sería un aviso de error para Hernán.
+  assert.match(app, /const conElCde = crearPuede\(usuario, permisos, permisosUsuario\)\("cde\.ver"\);/);
+  assert.match(app, /if \(miId && conElCde\) misConsultas\(miId\)\.then\(setMisCons\)\.catch\(\(\) => \{\}\);\s+else setMisCons\(antes => \(antes\.length \? \[\] : antes\)\);\s+\}, \[miId, conElCde\]\);/);
+  assert.equal((app.match(/misConsultas\(/g) || []).length, 1, "no se pide en ningún otro lado: tampoco al cargar la app para todos");
+  assert.ok(app.indexOf("const conElCde =") < app.indexOf("if (!usuario) return <LoginScreen"), "los hooks van antes de la pantalla de ingreso");
+  assert.match(app, /consultas: misCons\.length \}\}/);
   assert.match(app, /const conCde = users\.filter\(u => crearPuede\(u, permisos, permisosUsuario\)\("cde\.ver"\)\);/, "del equipo se le pregunta a quien puede entrar a responder");
   const menu = leer("../src/components/Sidebar.jsx");
   assert.match(menu, /puede\("cde\.ver"\) && item\("consultas", "Consultas", MessageCircleQuestion, "Consultas"\),\s+\]\],/);
