@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { Upload, Trash2, Plus, Sparkles, Check, Banknote } from "lucide-react";
+import { Upload, Trash2, Plus, Sparkles, Banknote, PanelRight } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { subirArchivo, enlaceArchivo, abrirArchivo, tipoDelPapel } from "../../lib/archivos";
 import { colors } from "../../theme/colors";
@@ -7,7 +7,9 @@ import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { fmt, TIPOS_GASTO, recibeGasto } from "./calculos";
-import BuscadorDeDestino from "../../components/BuscadorDeDestino";
+import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
+import Presupuesto from "./PanelPresupuesto";
+import { plata } from "../compras/presupuestoDelDestino.js";
 import { opcionesDeDestino } from "../compras/destinoDelRenglon.js";
 import { CLASES_DOC, esNotaDeCredito } from "./pagos";
 import { buscarDuplicados, hashArchivo } from "./duplicados";
@@ -40,6 +42,7 @@ import { sobraDelReparto, avisoDeSobra, quedaParaLosRubros, prorratearEntreRubro
 
 const hoy = () => new Date().toISOString().split("T")[0];
 const n = v => Number(v) || 0;
+const c2 = v => Math.round(n(v) * 100) / 100;
 
 const TIPO_PAPEL = { respaldo: "DOCUMENTO", cotizacion: "PROFORMA", pago: "COMPROBANTE DE PAGO" };
 
@@ -65,9 +68,16 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   // Una factura se reparte entre varias actividades, que pueden estar en
   // capítulos distintos. El rubro directo queda como salida para cuando sí se
   // sabe el rubro exacto y se quiere el monto sin prorratear.
-  // El capítulo elegido, para después elegir su rubro. Dos pasos, como se
-  // piensa una factura: "esto es de albañilería… del bloque de 15".
-  const [capElegido, setCapElegido] = useState("");
+  // EL PRESUPUESTO AL COSTADO, DONDE SE ELIGE (Hernán, 12/12/2026: «siempre
+  // que se debe escoger algo del presupuesto que aparezca de esa manera, es
+  // mejor que un drop-down»). Eran dos listas —capítulo, después rubro—, otra
+  // para la agrupación entera y un buscador escondido para el rubro exacto.
+  // Ahora se abre el presupuesto entero, con su buscador y la plata que le
+  // queda a cada rubro, y se toca: un rubro, un capítulo entero o una
+  // agrupación. Lo mismo para el rubro de cada renglón que leyó NOVA.
+  // { tipo: "renglon", k } | { tipo: "reparto" }
+  const [eligiendoEn, setEligiendoEn] = useState(null);
+  const [buscaRubro, setBuscaRubro] = useState("");
   // La revisión en el SRI: qué contestó y si está corriendo.
   const [sri, setSri] = useState(factura?.sri_hallazgos
     ? { estado: factura.sri_estado, hallazgos: factura.sri_hallazgos, revisado_at: factura.sri_revisado_at }
@@ -103,7 +113,6 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
         : { tipo: "rubro", id: a.obra_rubro_id, monto: a.monto }),
     rubros));
   const [nuevaActividad, setNuevaActividad] = useState("");
-  const [porRubro, setPorRubro] = useState(false);
   const [archivo, setArchivo] = useState(null);
   // Los papeles que esta factura tiene en Compras, si entró desde un pedido.
   const [papelesCompra, setPapelesCompra] = useState([]);
@@ -112,7 +121,6 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   const [leyendo, setLeyendo] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
-  const [busqueda, setBusqueda] = useState("");
   const [dups, setDups] = useState({ exactos: [], posibles: [] });
   const [justificacion, setJustificacion] = useState("");
   const [revisandoDups, setRevisandoDups] = useState(false);
@@ -514,7 +522,6 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
     const restante = Math.max(n(form.total) - repartos.reduce((s, r) => s + n(r.monto), 0), 0);
     // Una agrupación o un capítulo con rubros entra ya repartido entre ellos.
     setRepartos(sinTitulos([...repartos, { tipo, id, monto: restante }], rubros));
-    setBusqueda("");
   }
 
   // Crear la actividad sin salir de la factura: si el gasto no encaja en
@@ -812,34 +819,61 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   // escondidos —los que se sacaron del control por estar en $0— desaparecía de
   // la lista y no se le podía asignar nada, ni siquiera al capítulo entero. Lo
   // que se esconde son RENGLONES que estorban, no el capítulo.
-  //
-  // En el orden del control, que es el del contrato: una lista de diecinueve
-  // capítulos en orden alfabético obliga a buscar el que uno ya sabe dónde
-  // está.
-  const capitulosDeRubros = [...new Map(
-    rubros.slice()
-      .sort((a, b) => (n(a.capitulo_orden) - n(b.capitulo_orden)) || (n(a.orden) - n(b.orden)))
-      .filter(r => r.capitulo)
-      .map(r => [r.capitulo, r.capitulo])
-  ).keys()];
-
-  // EL DESTINO ELEGIDO ARRIBA puede ser un capítulo del contrato o una
-  // agrupación de las que no vienen del presupuesto. Las dos cosas pueden
-  // tener rubros adentro —a una agrupación extra se le pueden mover rubros
-  // desde la pestaña Agrupaciones— y en los dos casos hay que poder elegir a
-  // cuál de ellos va la factura. Tratarlas distinto era lo que hacía que los
-  // rubros de "Logística y transporte" no aparecieran para asignar.
-  const esAgrupacion = capElegido.startsWith("act:");
-  const actElegida = esAgrupacion ? actividades.find(a => a.id === Number(capElegido.slice(4))) : null;
-  const nombreDestino = esAgrupacion ? (actElegida?.nombre || "la agrupación") : capElegido;
-  const rubrosDelDestino = !capElegido ? []
-    : rubros.filter(r => !r.oculto && recibeGasto(r)
-        && (esAgrupacion ? Number(r.actividad_id) === Number(capElegido.slice(4))
-                         : r.capitulo === capElegido));
-
-  const coincidencias = busqueda.trim()
-    ? rubros.filter(r => recibeGasto(r) && (r.descripcion.toLowerCase().includes(busqueda.toLowerCase()) || String(r.numero) === busqueda.trim())).slice(0, 8)
-    : [];
+  // ── EL PRESUPUESTO AL COSTADO ──────────────────────────────────────────────
+  // Los rubros que reciben gasto, en el orden del contrato.
+  const rubrosDelPanel = rubros.slice()
+    .sort((a, b) => (n(a.capitulo_orden) - n(b.capitulo_orden)) || (n(a.orden) - n(b.orden)))
+    .filter(r => !r.oculto && recibeGasto(r));
+  const alPresupuesto = !!eligiendoEn && rubrosDelPanel.length > 0;
+  const abrirParaElegir = que => { setBuscaRubro(""); setEligiendoEn(que); };
+  const itemEligiendo = eligiendoEn?.tipo === "renglon" ? items.find(x => x.k === eligiendoEn.k) || null : null;
+  // Las agrupaciones van abajo del panel: las del control, que se reparten
+  // entre sus rubros, y las de afuera —vivienda, logística—, que van enteras.
+  const agrupacionesDelPanel = [
+    ...actividades.filter(a => !a.extra).map(a => ({ id: a.id, codigo: a.codigo, nombre: a.nombre, grupo: "AGRUPACIONES DEL CONTROL" })),
+    ...actividades.filter(a => a.extra).map(a => ({ id: a.id, codigo: a.codigo, nombre: a.nombre, grupo: "FUERA DEL PRESUPUESTO" })),
+  ];
+  // EN PLATA, DEBAJO DE CADA RUBRO: cuánto le queda y, si esta factura le
+  // pone algo, cuánto le quedaría. Con IVA, como entra la factura. Al editar,
+  // lo que le queda ya cuenta esta factura como estaba: no se resta otra vez.
+  const enEstaFactura = {};
+  repartos.forEach(r => { if (r.tipo === "rubro") enEstaFactura[r.id] = c2(n(enEstaFactura[r.id]) + n(r.monto)); });
+  const debajoDeCadaRubro = !alPresupuesto ? {} : Object.fromEntries(rubrosDelPanel.map(r => {
+    const queda = control[r.id] ? c2(n(control[r.id].saldo)) : c2(n(r.total_base));
+    const esta = n(enEstaFactura[r.id]);
+    if (!esta) return [r.id, { texto: `Con IVA: quedan ${plata(queda)}`, alerta: queda < 0 }];
+    if (editando) return [r.id, { texto: `Con IVA: quedan ${plata(queda)} · esta factura ${plata(esta)}`, alerta: queda < 0 }];
+    const quedaria = c2(queda - esta);
+    return [r.id, { texto: `Con IVA: quedan ${plata(queda)} · esta factura −${plata(esta)} → quedarían ${plata(quedaria)}`, alerta: quedaria < 0 }];
+  }));
+  const marcasDeLaFactura = {};
+  if (eligiendoEn?.tipo === "reparto") repartos.forEach(r => { if (r.tipo === "rubro") marcasDeLaFactura[r.id] = { texto: "en la factura" }; });
+  const textoDelPanel = eligiendoEn?.tipo === "reparto"
+    ? { texto: "Tocá los rubros a los que va la factura; otro toque lo saca. Un capítulo o una agrupación entera se reparte entre sus rubros." }
+    : itemEligiendo ? { texto: `¿A dónde va «${String(itemEligiendo.descripcion || "este renglón").slice(0, 60)}»?` } : null;
+  /** El renglón que se está eligiendo recibe su destino, y se pasa al siguiente sin destino. */
+  const elegirParaElRenglon = destino => {
+    const k = eligiendoEn?.k;
+    const i = items.findIndex(x => x.k === k);
+    setItems(xs => xs.map(x => (x.k === k ? { ...x, destino } : x)));
+    const siguiente = items.slice(i + 1).find(x => !x.destino) || items.slice(0, Math.max(i, 0)).find(x => !x.destino);
+    if (siguiente) abrirParaElegir({ tipo: "renglon", k: siguiente.k });
+    else setEligiendoEn(null);
+  };
+  const sacarDelReparto = (tipo, id) => setRepartos(rs => rs.filter(x => !(x.tipo === tipo && x.id === id)));
+  // Un rubro se lleva lo que falta; otro toque lo saca, como la lista de antes.
+  const alTocarRubro = r => {
+    if (eligiendoEn?.tipo === "renglon") { elegirParaElRenglon(`rubro:${r.id}`); return; }
+    if (repartos.some(x => x.tipo === "rubro" && x.id === r.id)) sacarDelReparto("rubro", r.id);
+    else agregar("rubro", r.id);
+  };
+  // El capítulo entero: lo que falta, repartido entre sus rubros por lo que presupuesta cada uno.
+  const alTocarCapitulo = c => (eligiendoEn?.tipo === "renglon" ? elegirParaElRenglon(`cap:${c}`) : agregar("capitulo", c));
+  const alTocarAgrupacion = a => {
+    if (eligiendoEn?.tipo === "renglon") { elegirParaElRenglon(`act:${a.id}`); return; }
+    if (repartos.some(x => x.tipo === "actividad" && x.id === a.id)) sacarDelReparto("actividad", a.id);
+    else agregar("actividad", a.id);
+  };
 
   const lbl = { fontSize: 10, color: colors.muted, fontWeight: 600, display: "block", marginBottom: 3 };
   const mini = { ...inputStyle, padding: "7px 9px", fontSize: 12 };
@@ -851,7 +885,9 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   });
 
   return (
-    <Modal onClose={onCerrar} maxWidth={640}>
+    <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 1000 : 640}>
+      <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+      <div style={{ flex: "1 1 420px", minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", marginBottom: 16 }}>
         <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink }}>{editando ? "Editar factura" : "Nueva factura"}</div>
         {/* De cuál se habla: su TR, de dónde vino y en qué planilla quedó. */}
@@ -1314,13 +1350,14 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
                   Y CADA RUBRO DICE CUÁNTO LE QUEDA. Asignar sin ver eso es
                   cómo un rubro se pasa de su presupuesto sin que nadie lo note
                   hasta el cierre del mes. */}
-              {/* CON BUSCADOR (Hernán, 11/12/2026): una lista de cien rubros
-                  no se recorre en el iPad. Se escribe parte del nombre y
-                  quedan los que son, por capítulo, con el capítulo entero
-                  arriba. Los mismos destinos que tenía la lista. */}
-              <BuscadorDeDestino value={it.destino ?? null} opciones={opcionesDeRubros} mini={mini}
-                placeholder="¿a dónde va?" sinDestino="Sin destino"
-                onChange={d => setItems(xs => xs.map((x, j) => j === i ? { ...x, destino: d || null } : x))} />
+              {/* EN EL PRESUPUESTO AL COSTADO (Hernán, 12/12/2026): se toca el
+                  renglón y después el rubro, el capítulo entero o la
+                  agrupación. Salta solo al siguiente renglón sin destino. */}
+              <DestinoEnElPresupuesto destino={it.destino ?? null} opciones={opcionesDeRubros} mini={mini}
+                placeholder="¿a dónde va? Elegilo en el presupuesto"
+                eligiendo={eligiendoEn?.tipo === "renglon" && eligiendoEn.k === it.k}
+                onElegir={() => abrirParaElegir({ tipo: "renglon", k: it.k })}
+                onQuitar={() => setItems(xs => xs.map((x, j) => j === i ? { ...x, destino: null } : x))} />
             </div>
           ))}
 
@@ -1380,7 +1417,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       {/* Reparto. Por actividad es el camino normal; el rubro es la excepción. */}
       <div style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: 12, marginBottom: 14 }}>
         <div style={{ display: "flex", alignItems: "center", marginBottom: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: colors.ink }}>¿A qué agrupación va?</div>
+          <div style={{ fontSize: 12, fontWeight: 600, color: colors.ink }}>¿A dónde va?</div>
           {/* SI SOBRA, SE DICE QUE SOBRA. Decía «Faltan $-590,73», que nadie
               lee como "asignaste el doble". */}
           <div style={{ marginLeft: "auto", fontSize: 11, fontWeight: 600,
@@ -1430,68 +1467,31 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
           );
         })}
 
-        {/* CAPÍTULO Y DESPUÉS RUBRO, que es como se piensa una factura.
-            Elegir el rubro exacto estaba escondido detrás de un enlace
-            subrayado y era una búsqueda por texto: había que acordarse del
-            nombre. Lo fácil era asignar a la agrupación, y eso PRORRATEA el
-            monto entre todos sus rubros —la factura de cemento suma un poco a
-            cada renglón y nada al que corresponde—. Lo exacto tiene que ser lo
-            cómodo. */}
-        {/* LA LISTA DEL CAPÍTULO, PARA MARCAR VARIOS.
-            Una factura de mano de obra cubre cuatro o cinco rubros del mismo
-            capítulo, y elegirlos de a uno en un desplegable es abrirlo cinco
-            veces. Acá se marcan los que entran y después se decide cuánto va a
-            cada uno: en partes iguales, por porcentaje, o escribiendo el monto.
-
-            Marcar NO reparte solo: el monto de cada uno arranca en cero y lo
-            pone quien sabe. Repartir automáticamente al marcar sería volver al
-            prorrateo por otra puerta. */}
-        {/* MARCAR TODO EL CAPÍTULO de un saque: con quince rubros, tocarlos
-            de a uno para después prorratear es trabajo que la pantalla puede
-            hacer sola. */}
-        {capElegido && rubrosDelDestino.length > 1 && (
-          <button onClick={() => setRepartos(rs => [
-            ...rs,
-            ...rubrosDelDestino
-              .filter(r => !rs.some(x => x.tipo === "rubro" && x.id === r.id))
-              .map(r => ({ tipo: "rubro", id: r.id, monto: 0 })),
-          ])}
-            style={{ background: "none", border: "none", color: colors.brand, fontSize: 11.5,
-              cursor: "pointer", fontFamily: colors.font, padding: "6px 0 2px" }}>
-            Marcar los {rubrosDelDestino.length} rubros de {nombreDestino}
+        {/* EN EL PRESUPUESTO AL COSTADO (Hernán, 12/12/2026). Antes eran
+            dos listas —capítulo, después rubro—, otra para la agrupación
+            entera, una lista del capítulo para marcar varios y un buscador
+            escondido. Ahora se abre el presupuesto y se toca: un rubro se lleva
+            lo que falta de la factura, otro toque lo saca; el capítulo entero
+            o una agrupación se reparten entre sus rubros por lo que presupuesta
+            cada uno, y una agrupación sin rubros —vivienda, logística— va
+            entera. Marcar varios y después «Repartir entre N» o «a prorrata»
+            sigue igual. */}
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "4px 0 8px" }}>
+          <button type="button" className="elegir-reparto-en-el-presupuesto" aria-pressed={eligiendoEn?.tipo === "reparto"}
+            disabled={!rubrosDelPanel.length && !actividades.length}
+            onClick={() => (eligiendoEn?.tipo === "reparto" ? setEligiendoEn(null) : abrirParaElegir({ tipo: "reparto" }))}
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 12px", borderRadius: 6,
+              fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font,
+              background: eligiendoEn?.tipo === "reparto" ? colors.brandSoft : "#fff",
+              border: `1px solid ${colors.brand}`, color: colors.brand }}>
+            <PanelRight size={13} />
+            {eligiendoEn?.tipo === "reparto" ? "Listo: cerrar el presupuesto"
+              : repartos.length ? "Agregar o sacar en el presupuesto" : "Elegir en el presupuesto"}
           </button>
-        )}
-
-        {capElegido && (
-          <div style={{ marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm,
-            maxHeight: 190, overflowY: "auto", background: "#fff" }}>
-            {rubrosDelDestino.map(r => {
-              const puesto = repartos.some(x => x.tipo === "rubro" && x.id === r.id);
-              return (
-                <div key={r.id}
-                  onClick={() => puesto
-                    ? setRepartos(rs => rs.filter(x => !(x.tipo === "rubro" && x.id === r.id)))
-                    : setRepartos(rs => [...rs, { tipo: "rubro", id: r.id, monto: 0 }])}
-                  style={{ display: "flex", alignItems: "center", gap: 9, padding: "6px 10px",
-                    borderBottom: `1px solid ${colors.neutralSoft}`, cursor: "pointer",
-                    background: puesto ? colors.brandSoft : "transparent" }}>
-                  <div style={{ width: 14, height: 14, borderRadius: 4, flexShrink: 0,
-                    border: `1.5px solid ${puesto ? colors.brand : colors.border}`,
-                    background: puesto ? colors.brand : "transparent",
-                    display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    {puesto && <Check size={9} color="#fff" />}
-                  </div>
-                  <span style={{ color: colors.muted, fontSize: 10.5, width: 26, flexShrink: 0 }}>{r.numero}</span>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: colors.ink,
-                    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.descripcion}</span>
-                  <span style={{ fontSize: 10.5, color: colors.muted, flexShrink: 0 }}>
-                    ${fmt(r.total_base)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
+          {eligiendoEn?.tipo === "reparto" && (
+            <span style={{ fontSize: 10.5, color: colors.muted }}>Tocá en el presupuesto: un rubro, un capítulo entero o una agrupación.</span>
+          )}
+        </div>
 
         {/* EN PARTES IGUALES. Una factura de mano de obra que cubre cuatro
             rubros se reparte en cuatro, y hacer esa división a mano termina en
@@ -1558,97 +1558,6 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
           </div>
         )}
 
-        {/* AL CAPÍTULO O A LA AGRUPACIÓN ENTERA: REPARTIDO ENTRE SUS RUBROS.
-            Antes el capítulo entero se guardaba «sin repartir» y la agrupación
-            entera quedaba en el título para que el control la repartiera
-            después, a ciegas. Hernán, el 15/11/2026: «el título no lleva el
-            peso, solo sus rubros». Ahora se reparte acá, por lo que presupuesta
-            cada rubro, y quien carga ve cuánto le toca a cada uno antes de
-            guardar. Solo una agrupación sin rubros se guarda entera. */}
-        {capElegido && !repartos.some(r =>
-            (esAgrupacion ? r.tipo === "actividad" && r.id === Number(capElegido.slice(4))
-                          : r.tipo === "capitulo" && r.id === capElegido)) && (diferencia > 0 || !rubrosDelDestino.length) && (
-          <button onClick={() => esAgrupacion
-              ? agregar("actividad", Number(capElegido.slice(4)))
-              : agregar("capitulo", capElegido)}
-            style={{ background: "none", border: `1px solid ${colors.border}`, borderRadius: 6,
-              padding: "5px 10px", fontSize: 11.5, color: colors.inkSoft, cursor: "pointer",
-              fontFamily: colors.font, marginTop: 6, marginBottom: 2, display: "block" }}>
-            {rubrosDelDestino.length
-              ? <>…o repartir {diferencia < n(form.total) ? "lo que falta" : "la factura"} entre los {rubrosDelDestino.length} rubros de <strong>{nombreDestino}</strong>, por lo que presupuesta cada uno</>
-              : <>…o cargarlo a <strong>{nombreDestino}</strong> entero</>}
-          </button>
-        )}
-
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 6, marginTop: 6 }}>
-          {/* LOS CAPÍTULOS DEL CONTRATO Y LAS AGRUPACIONES QUE NO LO SON,
-              en la misma lista.
-              Vivienda, logística y gastos de oficina no son capítulos del
-              presupuesto —no están contratados, no tienen rubros— y por eso no
-              salían acá: vivían solo en el desplegable de agrupaciones de más
-              abajo. Pero quien carga una factura de flete no está pensando "esto
-              es una agrupación extra", está buscando dónde va. Van juntas y
-              separadas por su título, que es lo que las distingue sin
-              esconderlas.
-
-              Al elegir una de ésas la plata va entera: no tienen rubros entre
-              los cuales repartir, así que no hay nada que prorratear. */}
-          <select value={capElegido}
-            onChange={e => { setCapElegido(e.target.value); setBusqueda(""); }}
-            style={mini}>
-            <option value="">Capítulo…</option>
-            {capitulosDeRubros.length > 0 && (
-              <optgroup label="Del presupuesto">
-                {capitulosDeRubros.map(c => <option key={c} value={c}>{c}</option>)}
-              </optgroup>
-            )}
-            {/* TODAS LAS AGRUPACIONES, no solo las que no vienen del
-                presupuesto. La obra está organizada por agrupaciones —son las
-                que mandan en el control, en el cronograma y en el valorado— así
-                que es lo primero que uno busca al asignar una factura. Tener
-                veintiuna en un desplegable distinto, más abajo, es esconderlas.
-                Las extras van aparte porque se gastan contra el margen y no
-                contra el contrato, y esa diferencia importa al elegir. */}
-            {actividades.filter(a => !a.extra).length > 0 && (
-              <optgroup label="Agrupaciones del control">
-                {actividades.filter(a => !a.extra).map(a => (
-                  <option key={a.id} value={`act:${a.id}`}>
-                    {a.codigo ? `${a.codigo} · ` : ""}{a.nombre}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {actividades.filter(a => a.extra).length > 0 && (
-              <optgroup label="Fuera del presupuesto">
-                {actividades.filter(a => a.extra).map(a => (
-                  <option key={a.id} value={`act:${a.id}`}>
-                    {a.codigo ? `${a.codigo} · ` : ""}{a.nombre}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-          <select value="" disabled={!capElegido}
-            onChange={e => { if (e.target.value) agregar("rubro", Number(e.target.value)); }}
-            style={mini}>
-            <option value="">{capElegido ? "Rubro…" : "elegí el capítulo primero"}</option>
-            {rubrosDelDestino.filter(r => !repartos.some(x => x.tipo === "rubro" && x.id === r.id))
-              .map(r => (
-                <option key={r.id} value={r.id}>
-                  {r.numero} · {r.descripcion}
-                </option>
-              ))}
-          </select>
-        </div>
-
-        <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-          <select value="" onChange={e => agregar("actividad", Number(e.target.value))} style={{ ...mini, flex: 1 }}>
-            <option value="">…o a una agrupación entera: se reparte entre sus rubros</option>
-            {actividades.filter(a => !repartos.some(r => r.tipo === "actividad" && r.id === a.id))
-              .map(a => <option key={a.id} value={a.id}>{a.codigo} · {a.nombre}</option>)}
-          </select>
-        </div>
-
         <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
           <input value={nuevaActividad} onChange={e => setNuevaActividad(e.target.value)}
             onKeyDown={e => { if (e.key === "Enter" && nuevaActividad.trim()) crearYAsignar(); }}
@@ -1664,32 +1573,6 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
           </div>
         )}
 
-        <button onClick={() => setPorRubro(v => !v)}
-          style={{ background: "none", border: "none", padding: "8px 0 0", color: colors.muted, fontSize: 11, cursor: "pointer", fontFamily: colors.font, textDecoration: "underline" }}>
-          {porRubro ? "Ocultar" : "Asignar a un rubro exacto"}
-        </button>
-
-        {porRubro && (
-          <>
-            <div style={{ fontSize: 10, color: colors.muted, margin: "4px 0 5px" }}>
-              Lo cargado a una agrupación se reparte entre sus rubros por lo que presupuesta cada uno. Si sabes el rubro exacto, asígnalo acá y el monto no se prorratea.
-            </div>
-            <input value={busqueda} onChange={e => setBusqueda(e.target.value)} placeholder="Buscar rubro..." style={mini} />
-            {coincidencias.length > 0 && (
-              <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm, marginTop: 4, maxHeight: 160, overflowY: "auto" }}>
-                {coincidencias.map(r => (
-                  <div key={r.id} onClick={() => agregar("rubro", r.id)}
-                    style={{ padding: "7px 10px", fontSize: 12, cursor: "pointer", borderBottom: `1px solid ${colors.neutralSoft}`, display: "flex", gap: 8 }}>
-                    <span style={{ color: colors.muted }}>{r.numero}</span>
-                    <span style={{ flex: 1, minWidth: 0, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.descripcion}</span>
-                    <span style={{ color: colors.muted, fontSize: 11 }}>{r.capitulo}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-
         {repartos.length === 0 && (
           <div style={{ fontSize: 11, color: colors.muted, marginTop: 6 }}>
             Si no asignas nada ahora, la factura queda en "por asignar" y no se cuenta en el control hasta que la asignes.
@@ -1702,6 +1585,22 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       <Button variant="primary" size="lg" style={{ width: "100%" }} onClick={guardar} disabled={guardando}>
         {guardando ? "Guardando..." : editando ? "Guardar cambios" : "Agregar factura"}
       </Button>
+      </div>
+      {alPresupuesto && (
+        // Pegado arriba: la que scrollea es la ventana de la factura, y el
+        // presupuesto se queda a la vista mientras se baja.
+        <div className="presupuesto-al-costado" style={{ position: "sticky", top: 0, display: "flex",
+          height: "calc(90vh - 40px)", flex: "0 0 320px", maxWidth: "100%" }}>
+          <Presupuesto rubros={rubrosDelPanel} busca={buscaRubro} onBusca={setBuscaRubro}
+            marcas={marcasDeLaFactura} debajo={debajoDeCadaRubro}
+            eligiendo={textoDelPanel}
+            elegido={itemEligiendo ? itemEligiendo.destino || null : null}
+            onCerrar={() => setEligiendoEn(null)}
+            onElegir={alTocarRubro} onElegirCapitulo={alTocarCapitulo}
+            agrupaciones={agrupacionesDelPanel} onElegirAgrupacion={alTocarAgrupacion} />
+        </div>
+      )}
+      </div>
     </Modal>
   );
 }

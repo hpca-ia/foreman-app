@@ -45,7 +45,8 @@ import { precioFirmado } from "./rubrosVigentes.js";
 const unitario = r => (r._contrato ? precioFirmado(r) || 0 : Number(r.cantidad) ? baseSinIva(r) / Number(r.cantidad) : 0);
 
 export default function Presupuesto({ rubros, busca, onBusca, eligiendo, onElegir, onCerrar, marcas = {}, debajo = {},
-  onElegirCapitulo = null, agrupaciones = [], onElegirAgrupacion = null, debajoDeAgrupacion = {}, elegido = null, sinPrecios = false }) {
+  onElegirCapitulo = null, agrupaciones = [], onElegirAgrupacion = null, debajoDeAgrupacion = {}, elegido = null, sinPrecios = false,
+  textoDelCapitulo = "todo el capítulo, a prorrata" }) {
   const texto = busca.trim().toLowerCase();
   const filtrados = texto
     ? rubros.filter(r => `${r.numero ?? ""} ${r.descripcion || ""} ${r.capitulo || ""}`.toLowerCase().includes(texto))
@@ -118,7 +119,7 @@ export default function Presupuesto({ rubros, busca, onBusca, eligiendo, onElegi
                 <button className="elegir-capitulo" onClick={() => onElegirCapitulo(c.capitulo)}
                   style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
                     fontSize: 10, fontWeight: 600, color: colors.brand, letterSpacing: 0 }}>
-                  todo el capítulo, a prorrata
+                  {textoDelCapitulo}
                 </button>
               )}
             </div>

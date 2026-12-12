@@ -120,7 +120,9 @@ test("el renglón quitado no se ofrece para asignar en caja chica, en la factura
   assert.match(leer("../src/modules/cajaChica/SelectorActividad.jsx"), /\.filter\(r => !r\.oculto && recibeGasto\(r\)\)/);
   assert.match(leer("../src/modules/ModuloCajaChica.jsx"), /setRubrosObra\(vivos\.filter\(r => !r\.oculto && recibeGasto\(r\)\)\)/);
   const modal = leer("../src/modules/controlObra/ModalFactura.jsx");
-  assert.equal((modal.match(/recibeGasto\(r\)/g) || []).length, 3);
+  // Dos listas: la del presupuesto al costado y la que nombra cada destino (12/12/2026).
+  assert.equal((modal.match(/recibeGasto\(r\)/g) || []).length, 2);
+  assert.match(modal, /\.filter\(r => !r\.oculto && recibeGasto\(r\)\);/);
   // En Compras, una sola lista: la del presupuesto al costado, donde se elige todo (12/12/2026).
   assert.equal((leer("../src/modules/compras/ModalSolicitud.jsx").match(/recibeGasto\(r\)/g) || []).length, 1);
   assert.match(leer("../src/modules/compras/ModalSolicitud.jsx"), /const rubrosDelContrato = \(delControlDeObra\?\.rubros \|\| rubros \|\| \[\]\)\.filter\(r => !r\.oculto && recibeGasto\(r\)\)/);

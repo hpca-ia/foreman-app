@@ -1,11 +1,12 @@
 import { useState, useEffect } from "react";
-import { X } from "lucide-react";
+import { X, PanelRight } from "lucide-react";
 import { recibeGasto } from "../controlObra/calculos";
 import { rubrosParaGastarDe } from "../controlObra/quitasDeOrdenes.js";
 import { rubrosDelTitulo, agrupacionesDeCaja } from "../controlObra/repartoDeFactura.js";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import { inputStyle } from "../../components/ui/Input";
+import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 
 // Contra qué va un gasto de caja chica.
 //
@@ -26,6 +27,12 @@ import { inputStyle } from "../../components/ui/Input";
 // que no se puede repartir por lo que pesa cada uno, y el gasto no se guarda
 // en el título. Las agrupaciones sin rubros —Oficina, Vivienda— siguen igual.
 //
+// EN EL PRESUPUESTO AL COSTADO (Hernán, 12/12/2026: «siempre que se debe
+// escoger algo del presupuesto que aparezca de esa manera, es mejor que un
+// drop-down»). Eran dos listas: el rubro exacto y la agrupación. Ahora se abre
+// el presupuesto, se busca y se toca el rubro; abajo, las agrupaciones sin
+// rubros, que van enteras. No hay «todo el capítulo»: acá no se reparte.
+//
 // No ve plata: ni el presupuesto de la actividad, ni su saldo, ni su avance.
 // Quien carga un gasto no tiene por qué ver el presupuesto de la obra. Y si se
 // eligió mal, se corrige después en el control —el gasto entra ahí como una
@@ -35,6 +42,8 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
   const [actividades, setActividades] = useState([]);
   const [rubros, setRubros] = useState([]);
   const [cargando, setCargando] = useState(true);
+  const [eligiendo, setEligiendo] = useState(false);
+  const [busca, setBusca] = useState("");
 
   useEffect(() => {
     if (!obraId) { setActividades([]); setCargando(false); return; }
@@ -74,8 +83,9 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
   const deLaPendiente = pendiente ? rubrosDe(pendiente.obra_actividad_id) : null;
   const nombrePendiente = pendiente ? (actividades.find(a => a.id === pendiente.obra_actividad_id)?.nombre || "la agrupación") : "";
 
-  const disponibles = actividades.filter(a => !seleccion.some(s => s.obra_actividad_id === a.id));
-  const rubrosLibres = (deLaPendiente || rubros).filter(r => !seleccion.some(s => s.obra_rubro_id === r.id));
+  // Abajo del panel, solo las agrupaciones sin rubros: las otras se eligen por su rubro.
+  const sinRubros = actividades.filter(a => !rubrosDe(a.id).length)
+    .map(a => ({ id: a.id, codigo: a.codigo, nombre: a.nombre, grupo: "SIN RUBROS: VAN ENTERAS" }));
 
   function agregarRubro(id) {
     const n = Number(id);
@@ -97,6 +107,21 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
     // Con un solo rubro, es ese rubro. Con varios, queda pidiendo cuál.
     onChange(agrupacionesDeCaja([...seleccion, { obra_actividad_id: id, monto }], rubros).seleccion);
   }
+
+  // Tocar un rubro lo pone; si ya estaba, lo saca. Y se cierra: casi todo
+  // gasto va a un solo rubro, y para otro se vuelve a abrir.
+  function alTocarRubro(r) {
+    const i = seleccion.findIndex(s => Number(s.obra_rubro_id) === Number(r.id));
+    if (i >= 0) onChange(seleccion.filter((_, j) => j !== i));
+    else agregarRubro(r.id);
+    setEligiendo(false);
+  }
+  function alTocarAgrupacion(a) {
+    if (!seleccion.some(s => s.obra_actividad_id === a.id)) agregar(a.id);
+    setEligiendo(false);
+  }
+  const marcas = {};
+  seleccion.forEach(s => { if (s.obra_rubro_id) marcas[s.obra_rubro_id] = { texto: "en el gasto" }; });
 
   const asignado = seleccion.reduce((s, x) => s + (Number(x.monto) || 0), 0);
   const diferencia = Math.round(((Number(montoTotal) || 0) - asignado) * 100) / 100;
@@ -148,33 +173,34 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
         </div>
       )}
 
-      {/* EL RUBRO EXACTO PRIMERO, la agrupación después.
+      {/* EL RUBRO EXACTO, tocándolo en el presupuesto.
           Quien acaba de comprar un galón de pintura sabe para qué era. Si lo
           único que se le ofrece es la agrupación, su gasto se reparte entre los
           quince rubros del capítulo y suma centavos en catorce renglones que no
           lo tuvieron. Lo exacto tiene que ser lo fácil. */}
-      <select value="" disabled={cargando || !rubrosLibres.length}
-        onChange={e => agregarRubro(e.target.value)} style={{ ...inputStyle, marginBottom: 6 }}>
-        <option value="">
-          {cargando ? "Cargando rubros..."
-            : !rubros.length ? "Esta obra todavía no tiene rubros"
-            : pendiente ? `¿A cuál rubro de «${nombrePendiente}» va?`
-            : "Elegir el rubro exacto…"}
-        </option>
-        {rubrosLibres.map(r => (
-          <option key={r.id} value={r.id}>{r.capitulo} · {r.numero} {r.descripcion}</option>
-        ))}
-      </select>
-
-      <select value="" disabled={cargando || !disponibles.length} onChange={e => agregar(Number(e.target.value))} style={inputStyle}>
-        <option value="">
-          {cargando ? "Cargando agrupaciones..."
-            : !actividades.length ? "Esta obra todavía no tiene agrupaciones"
-            : !disponibles.length ? "Ya asignaste todas las agrupaciones"
-            : "…o una agrupación (si tiene varios rubros, después elegís cuál)"}
-        </option>
-        {disponibles.map(a => <option key={a.id} value={a.id}>{a.codigo} · {a.nombre}</option>)}
-      </select>
+      <button type="button" className="elegir-gasto-en-el-presupuesto" aria-pressed={eligiendo}
+        disabled={cargando || (!rubros.length && !sinRubros.length)}
+        onClick={() => { setBusca(""); setEligiendo(v => !v); }}
+        style={{ ...inputStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", textAlign: "left",
+          color: pendiente ? colors.warning : colors.brand, fontWeight: 600,
+          background: eligiendo ? colors.brandSoft : "#fff", border: `1px solid ${pendiente ? colors.warning : colors.brand}` }}>
+        <PanelRight size={14} style={{ flexShrink: 0 }} />
+        <span style={{ flex: 1, minWidth: 0 }}>
+          {cargando ? "Cargando el presupuesto..."
+            : !rubros.length && !sinRubros.length ? "Esta obra todavía no tiene rubros ni agrupaciones"
+            : eligiendo ? "Tocá el rubro en el presupuesto →"
+            : pendiente ? `¿A cuál rubro de «${nombrePendiente}» va? Elegilo en el presupuesto`
+            : seleccion.length ? "Agregar otro rubro en el presupuesto"
+            : "Elegir el rubro en el presupuesto"}
+        </span>
+      </button>
+      {eligiendo && (
+        <PresupuestoFlotante rubros={deLaPendiente || rubros} busca={busca} onBusca={setBusca} sinPrecios
+          eligiendo={{ texto: pendiente ? `¿A cuál rubro de «${nombrePendiente}» va el gasto?`
+            : "Tocá el rubro contra el que va el gasto, o abajo una agrupación sin rubros" }}
+          marcas={marcas} onElegir={alTocarRubro} onCerrar={() => setEligiendo(false)}
+          agrupaciones={pendiente ? [] : sinRubros} onElegirAgrupacion={alTocarAgrupacion} />
+      )}
 
       {seleccion.length === 0 && (
         <div style={{ fontSize: 10, color: "var(--muted)", marginTop: 4 }}>

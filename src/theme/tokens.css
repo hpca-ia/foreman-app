@@ -307,6 +307,15 @@ input, select, textarea { outline: none; font-family: var(--font); }
 }
 .pie-sacar-la-orden > button:disabled { opacity: 0.5; cursor: default; }
 
+/* EL PRESUPUESTO FLOTANTE (components/PresupuestoFlotante.jsx): en las
+   pantallas sin lugar para una columna, a la derecha y encima. */
+.presupuesto-flotante {
+  position: fixed; top: 16px; right: 16px; bottom: 16px; width: 340px; max-width: calc(100vw - 32px);
+  z-index: 1001; display: flex; background: var(--bg); border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(17,24,39,0.22);
+}
+.presupuesto-flotante > div { width: 100% !important; }
+
 @media (max-width: 640px) {
   /* En el teléfono la ventana ocupa la pantalla entera y se desliza por
      dentro. Van con !important porque el estilo de la caja es inline, y el
@@ -327,6 +336,7 @@ input, select, textarea { outline: none; font-family: var(--font); }
     box-shadow: 0 -8px 24px rgba(17,24,39,0.18);
   }
   .presupuesto-al-costado > div { width: 100% !important; }
+  .presupuesto-al-costado.presupuesto-flotante { width: auto; left: 0; right: 0; bottom: 0; border-radius: 0; }
   /* Los botones del paso, uno debajo del otro y al ancho del dedo. */
   .pie-del-paso { display: grid; grid-template-columns: 1fr; }
   .pie-del-paso > button { width: 100%; padding: 11px 14px !important; font-size: 13.5px !important; white-space: normal !important; }

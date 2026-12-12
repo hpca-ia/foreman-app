@@ -137,8 +137,11 @@ test("EN LA PANTALLA: la 217, el buscador en la orden y en el control, y el repa
   assert.doesNotMatch(orden, /<select value=\{it\.obra_rubro_id/);
 
   const control = leer("src/modules/controlObra/ModalFactura.jsx");
-  assert.match(control, /<BuscadorDeDestino value=\{it\.destino \?\? null\} opciones=\{opcionesDeRubros\}/);
+  // La factura del control, también en el presupuesto al costado (12/12/2026).
+  assert.match(control, /<DestinoEnElPresupuesto destino=\{it\.destino \?\? null\} opciones=\{opcionesDeRubros\}/);
+  assert.doesNotMatch(control, /BuscadorDeDestino/);
   assert.doesNotMatch(control, /<select value=\{it\.destino/);
+  assert.doesNotMatch(control, /capElegido|Asignar a un rubro exacto|una agrupación entera: se reparte/);
 });
 
 test("LEER DE NUEVO no pierde lo repartido: el renglón que dice lo mismo conserva su destino", async () => {
