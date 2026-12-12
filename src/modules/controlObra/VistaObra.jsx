@@ -43,6 +43,8 @@ import SiSeRompe from "../../components/SiSeRompe";
 import ExportarPlanilla from "./ExportarPlanilla";
 import PanelOrdenesCambio from "./PanelOrdenesCambio";
 import { comprometidoPorGrupo } from "./calculos";
+import { renglonesConDestino } from "../compras/compras";
+import { ordenesPorRenglones } from "../compras/repartoDeLaCompra";
 import { rubrosParaGastar } from "./presupuestoParaGastar.js";
 import { quitasDeLaObra } from "./quitasDeOrdenes.js";
 import { beneficiosSobreLoQueQueda } from "./beneficiosConOrdenes.js";
@@ -72,6 +74,9 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
   const [solicitudes, setSolicitudes] = useState([]);
   const [solicitudesFuera, setSolicitudesFuera] = useState([]);
   const [adjuntos, setAdjuntos] = useState([]);
+  // Los renglones de esas cotizaciones con su rubro: una orden le resta a cada
+  // rubro su parte (Hernán, 12/12/2026).
+  const [renglonesDeCompras, setRenglonesDeCompras] = useState([]);
   // Se sube al enganchar un pedido desde Alertas: vuelve a leer los pedidos.
   const [releerPedidos, setReleerPedidos] = useState(0);
   useEffect(() => {
@@ -107,10 +112,12 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
       // nadie llegó a elegir una, que es casi siempre.
       const ids = r.dentro.map(x => x.id);
       if (ids.length) {
-        const { data: ad } = await supabase.from("compras_adjuntos")
-          .select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", ids);
-        if (vivo) setAdjuntos(ad || []);
-      } else if (vivo) setAdjuntos([]);
+        const [{ data: ad }, rg] = await Promise.all([
+          supabase.from("compras_adjuntos").select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", ids),
+          renglonesConDestino(ids),
+        ]);
+        if (vivo) { setAdjuntos(ad || []); setRenglonesDeCompras(rg); }
+      } else if (vivo) { setAdjuntos([]); setRenglonesDeCompras([]); }
       // Lo que quedó afuera, para poder decirlo en pantalla. Un pedido que no
       // entra al control es plata que alguien pidió y que no está en ningún
       // número: desaparecer en silencio no es una opción.
@@ -300,7 +307,7 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
   // El comprometido PRIMERO: los grupos lo necesitan para poder dibujar el
   // bloque de gasto fuera del presupuesto cuando lo único que hay ahí todavía
   // es una compra aprobada sin factura.
-  const comprometido = comprometidoPorGrupo(solicitudes, rubrosControl, adjuntos);
+  const comprometido = comprometidoPorGrupo(ordenesPorRenglones(solicitudes, adjuntos, renglonesDeCompras, rubrosControl), rubrosControl, adjuntos);
   const grupos = agrupar(rubrosControl, porRubro, agruparPor, actividades, comprometido);
   /**
    * Cuánto de un rubro está ejecutado en obra.

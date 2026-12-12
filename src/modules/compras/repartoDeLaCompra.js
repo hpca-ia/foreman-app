@@ -14,6 +14,7 @@
 
 import { destinoDe } from "./destinoDelRenglon.js";
 import { asignadoDe, sobraDelReparto, prorratearEntreRubros, repartoDeRenglones, sinTitulos } from "../controlObra/repartoDeFactura.js";
+import { montoDeSolicitud } from "../controlObra/calculos.js";
 
 const n = v => Number(v) || 0;
 const c2 = v => Math.round(n(v) * 100) / 100;
@@ -117,4 +118,77 @@ export function repartosParaElControl(reparto = [], total, destino = null) {
     : destino?.obra_actividad_id ? { obra_actividad_id: Number(destino.obra_actividad_id) } : null;
   if (falta >= 0.005 && alDestino) return { repartos: [...lineas, { ...alDestino, monto: falta }], sinAsignar: 0 };
   return { repartos: lineas, sinAsignar: falta >= 0.005 ? falta : 0 };
+}
+
+// ── UNA ORDEN VIVA, CONTADA EN LOS RUBROS DE SUS RENGLONES ──────────────────
+//
+// Hernán, 12/12/2026: «no está descontando el valor de la proforma… del
+// rubro». Una orden cuyos renglones van a cinco rubros se contaba entera en el
+// rubro de la orden: los cinco no la veían, y el de la orden la veía de más.
+// Ahora cada renglón le resta a su rubro su parte del monto de la orden, con
+// su IVA, con la misma cuenta con la que después entra la factura
+// (`desdeLosRenglones`). Lo que no tiene rubro sigue yendo al de la orden.
+
+const VIVAS = ["pendiente_aprobacion", "aprobada"];
+
+/**
+ * El papel del que sale el monto de la orden, con el mismo orden que
+ * `montoDeSolicitud`: la proforma elegida, la única, o la más barata.
+ * Un monto acordado sin proforma elegida es de la única, si hay una sola.
+ */
+export function papelDelMonto(s = {}, adjuntos = []) {
+  const mios = (adjuntos || []).filter(a => Number(a.solicitud_id) === Number(s.id) && n(a.monto) > 0);
+  const elegida = s.proforma_id != null ? mios.find(a => Number(a.id) === Number(s.proforma_id)) : null;
+  if (elegida) return elegida;
+  if (s.monto != null && n(s.monto) !== 0) return mios.length === 1 ? mios[0] : null;
+  if (mios.length === 1) return mios[0];
+  if (mios.length > 1) return mios.reduce((m, a) => (n(a.monto) < n(m.monto) ? a : m));
+  return null;
+}
+
+/**
+ * Las partes de una orden: { obra_rubro_id, monto } por rubro, y lo que no
+ * tiene rubro, { resto: true, monto }, que va al destino de la orden.
+ *
+ * @param monto     cuánto es la orden (con IVA, como el control)
+ * @param renglones los del papel del monto, con su destino; los que quien dio
+ *                  el visto dejó fuera no cuentan
+ * @returns [] si ningún renglón dice a qué rubro va
+ */
+export function partesDeLaOrden(monto, renglones = [], rubros = []) {
+  const vivos = (renglones || []).filter(x => x.aprobado !== false);
+  const reparto = vivos.length && n(monto) > 0 ? desdeLosRenglones(vivos, monto, rubros) : [];
+  if (!reparto.length) return [];
+  const partes = reparto.filter(p => n(p.monto) > 0).map(p => ({ obra_rubro_id: Number(p.id), monto: c2(p.monto) }));
+  const falta = c2(n(monto) - partes.reduce((t, p) => t + p.monto, 0));
+  return falta >= 0.005 ? [...partes, { resto: true, monto: falta }] : partes;
+}
+
+/**
+ * Las órdenes vivas partidas por los rubros de sus renglones, para
+ * `comprometidoPorGrupo`: cada parte es la misma orden apuntando a otro rubro
+ * y con su `_parte` ({ k, monto, de }), que es la plata que le toca.
+ * Las que no tienen renglones con rubro, las compradas y las devueltas pasan
+ * tal cual.
+ */
+export function ordenesPorRenglones(solicitudes = [], adjuntos = [], renglones = [], rubros = []) {
+  if (!(renglones || []).length) return solicitudes || [];
+  const rubroDe = new Map((rubros || []).map(r => [Number(r.id), r]));
+  const salida = [];
+  for (const s of solicitudes || []) {
+    if (!VIVAS.includes(s.estado) || s.factura_id) { salida.push(s); continue; }
+    const { monto, de } = montoDeSolicitud(s, adjuntos);
+    const papel = monto > 0 ? papelDelMonto(s, adjuntos) : null;
+    const suyos = papel ? renglones.filter(x => Number(x.adjunto_id) === Number(papel.id)) : [];
+    const partes = partesDeLaOrden(monto, suyos, rubros);
+    if (!partes.length) { salida.push(s); continue; }
+    partes.forEach((p, k) => {
+      const r = p.resto ? null : rubroDe.get(p.obra_rubro_id);
+      salida.push(p.resto
+        ? { ...s, _parte: { k, monto: p.monto, de } }
+        : { ...s, obra_rubro_id: p.obra_rubro_id, obra_actividad_id: r?.actividad_id ?? null,
+          capitulo: r?.capitulo ?? s.capitulo ?? null, _parte: { k, monto: p.monto, de } });
+    });
+  }
+  return salida;
 }

@@ -722,13 +722,34 @@ export async function datosDelControlPara(leadId) {
     asignaciones = data || [];
   }
   const solicitudes = repartirSolicitudes([...(a.data || []), ...(b.data || [])], { id: obra.id, lead_id: leadId }).dentro;
-  let adjuntos = [];
+  let adjuntos = [], renglones = [];
   if (solicitudes.length) {
-    const { data } = await supabase.from("compras_adjuntos").select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", solicitudes.map(x => x.id));
+    const ids = solicitudes.map(x => x.id);
+    const [{ data }, deRenglones] = await Promise.all([
+      supabase.from("compras_adjuntos").select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", ids),
+      renglonesConDestino(ids),
+    ]);
     adjuntos = data || [];
+    renglones = deRenglones;
   }
   // La misma cuenta que el control: lo que quitan las órdenes, cancelado.
-  return { obra, rubros: await rubrosParaGastarDe(obra.id, rubros || []), actividades: actividades || [], facturas: conNumero, asignaciones, pagos: pagos || [], solicitudes, adjuntos };
+  return { obra, rubros: await rubrosParaGastarDe(obra.id, rubros || []), actividades: actividades || [], facturas: conNumero, asignaciones, pagos: pagos || [], solicitudes, adjuntos, renglones };
+}
+
+/**
+ * Los renglones de las cotizaciones de esos pedidos, con a qué rubro va cada
+ * uno (migración 217): con ellos una orden le resta a cada rubro su parte
+ * (repartoDeLaCompra.js, ordenesPorRenglones). Si la base no los tiene, ninguno:
+ * cada orden se cuenta entera en su destino, como antes.
+ */
+export async function renglonesConDestino(solicitudIds = []) {
+  if (!solicitudIds.length) return [];
+  const { data, error } = await supabase.from("compras_items")
+    .select("id,solicitud_id,adjunto_id,monto,aprobado,obra_rubro_id,obra_actividad_id,capitulo")
+    .in("solicitud_id", solicitudIds);
+  if (error) return [];
+  return (data || []).filter(x => x.obra_rubro_id != null || x.obra_actividad_id != null || x.capitulo)
+    .length ? data || [] : [];
 }
 
 /** Cada paso queda escrito: sin esto el flujo es una conversación de WhatsApp. */

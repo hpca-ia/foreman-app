@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { Check, Trash2, Split } from "lucide-react";
+import { Trash2, Split, Search } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
-import { fmt, recibeGasto } from "../controlObra/calculos";
-import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
+import { fmt } from "../controlObra/calculos";
 import {
-  estadoDelReparto, enPartesIguales, aProrrata, porcentajeDe, montoDelPorcentaje, marcar, marcarTodos,
+  estadoDelReparto, enPartesIguales, aProrrata, porcentajeDe, montoDelPorcentaje,
 } from "./repartoDeLaCompra.js";
 
 // EN QUÉ RUBROS DEL CONTROL ENTRA LA FACTURA DE LA ORDEN.
@@ -14,21 +13,18 @@ import {
 // maneras que el control: partes iguales, a prorrata de lo que pesa cada
 // rubro, porcentaje o monto. Sin reparto, todo va al destino de la orden.
 
-export default function RepartoEntreRubros({ total, rubros = [], actividades = [], destino = {}, imputado = "",
-  reparto = [], onReparto, desdeRenglones = false, mini = {} }) {
+// LOS RUBROS SE ELIGEN EN EL PRESUPUESTO AL COSTADO, no en una lista desplegable
+// de agrupaciones (Hernán, 12/12/2026): `onElegirEnPresupuesto` lo abre, y cada
+// toque en un rubro lo suma o lo saca del reparto.
+export default function RepartoEntreRubros({ total, rubros = [], destino = {}, imputado = "",
+  reparto = [], onReparto, desdeRenglones = false, mini = {}, onElegirEnPresupuesto = null, eligiendo = false }) {
   const [abierto, setAbierto] = useState(reparto.length > 0);
-  const [agrupacion, setAgrupacion] = useState(String(destino.obra_actividad_id || actividades[0]?.id || ""));
 
   const T = Number(total) || 0;
   const { repartido, falta, sobra, cuadrado } = estadoDelReparto(reparto, T);
-  const deLaAgrupacion = rubros.filter(r => String(r.actividad_id || "") === agrupacion && !r.oculto && recibeGasto(r));
   const nombreDe = id => rubros.find(r => Number(r.id) === Number(id));
-  const delContrato = actividades.filter(a => !esDeOrden(a));
-  const deOrdenes = actividades.filter(esDeOrden);
-  const nombreAct = a => (a.codigo ? `${a.codigo} · ${a.nombre}` : a.nombre);
   const aDondeVaElResto = imputado || null;
   const esAgrupacion = !destino.obra_rubro_id && !!destino.obra_actividad_id;
-  const lbl = { fontSize: 10, color: colors.muted, fontWeight: 600, display: "block", marginBottom: 3 };
 
   // Con algo repartido —a mano o por los renglones de NOVA— se ve abierto.
   if (!abierto && !reparto.length) {
@@ -41,7 +37,7 @@ export default function RepartoEntreRubros({ total, rubros = [], actividades = [
                 {esAgrupacion ? ", repartido entre sus rubros por lo que pesa cada uno." : "."}</>
             : <>Esta orden no tiene a qué agrupación va: si no lo repartís, entra al control sin asignar.</>}
         </span>
-        <Button variant="outline" size="sm" onClick={() => setAbierto(true)}>
+        <Button variant="outline" size="sm" onClick={() => { setAbierto(true); onElegirEnPresupuesto?.(); }}>
           <Split size={12} /> Repartir entre rubros
         </Button>
       </div>
@@ -115,48 +111,11 @@ export default function RepartoEntreRubros({ total, rubros = [], actividades = [
         </div>
       )}
 
-      <div style={{ display: "grid", gap: 6 }}>
-        <div>
-          <label style={lbl}>RUBROS DE LA AGRUPACIÓN</label>
-          <select aria-label="Agrupación para elegir rubros" value={agrupacion} onChange={e => setAgrupacion(e.target.value)}
-            style={{ ...mini, padding: "5px 7px", fontSize: 11.5 }}>
-            {delContrato.map(a => <option key={a.id} value={String(a.id)}>{nombreAct(a)}</option>)}
-            {deOrdenes.length > 0 && (
-              <optgroup label="Órdenes de cambio">
-                {deOrdenes.map(a => <option key={a.id} value={String(a.id)}>{nombreAct(a)}</option>)}
-              </optgroup>
-            )}
-          </select>
-        </div>
-        {deLaAgrupacion.length > 1 && (
-          <button onClick={() => onReparto(marcarTodos(reparto, deLaAgrupacion.map(r => r.id)))}
-            style={{ justifySelf: "start", background: "none", border: "none", color: colors.brand, fontSize: 11.5,
-              cursor: "pointer", fontFamily: colors.font, padding: 0 }}>
-            Marcar los {deLaAgrupacion.length} rubros
-          </button>
-        )}
-        <div style={{ border: `1px solid ${colors.border}`, borderRadius: 6, maxHeight: 180, overflowY: "auto", background: "#fff" }}>
-          {!deLaAgrupacion.length && <div style={{ fontSize: 11, color: colors.muted, padding: "7px 10px" }}>Esta agrupación no tiene rubros.</div>}
-          {deLaAgrupacion.map(r => {
-            const puesto = reparto.some(x => Number(x.id) === Number(r.id));
-            return (
-              <div key={r.id} className="rubro-para-marcar" onClick={() => onReparto(marcar(reparto, r.id))}
-                style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 10px", cursor: "pointer",
-                  borderBottom: `1px solid ${colors.neutralSoft}`, background: puesto ? colors.brandSoft : "transparent" }}>
-                <span style={{ width: 13, height: 13, borderRadius: 4, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
-                  border: `1.5px solid ${puesto ? colors.brand : colors.border}`, background: puesto ? colors.brand : "transparent" }}>
-                  {puesto && <Check size={9} color="#fff" />}
-                </span>
-                <span style={{ color: colors.muted, fontSize: 10.5, width: 28, flexShrink: 0 }}>{r.numero}</span>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {r.descripcion}
-                </span>
-                <span style={{ fontSize: 10.5, color: colors.muted, flexShrink: 0 }}>${fmt(r.total_base)}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <Button variant={eligiendo ? "primary" : "outline"} size="sm" className="elegir-rubros-del-reparto"
+        onClick={() => onElegirEnPresupuesto?.()} style={{ justifySelf: "start" }}>
+        <Search size={12} /> {eligiendo ? "Tocá los rubros en el presupuesto"
+          : reparto.length ? "Sumar o sacar rubros en el presupuesto" : "Elegir los rubros en el presupuesto"}
+      </Button>
 
       <button onClick={() => { onReparto([]); setAbierto(false); }}
         style={{ justifySelf: "start", background: "none", border: "none", color: colors.muted, fontSize: 11,

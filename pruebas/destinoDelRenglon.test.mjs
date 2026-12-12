@@ -126,7 +126,12 @@ test("EN LA PANTALLA: la 217, el buscador en la orden y en el control, y el repa
   assert.match(renglones, /update\(columnasDelDestino\(destino\)\)/);
 
   const orden = leer("src/modules/compras/ModalSolicitud.jsx");
-  assert.match(orden, /<BuscadorDeDestino value=\{destinoDe\(it\)\}/);
+  // En el presupuesto al costado, no en una lista (Hernán, 12/12/2026).
+  assert.match(orden, /<DestinoEnElPresupuesto destino=\{destinoDe\(it\)\}/);
+  assert.doesNotMatch(orden, /BuscadorDeDestino/);
+  assert.doesNotMatch(orden, /<select value=\{form\.obra_(actividad|rubro)_id/);
+  assert.match(leer("src/modules/compras/RenglonesDeCotizacion.jsx"), /<DestinoEnElPresupuesto destino=\{destinoDe\(x\)\}/);
+  assert.doesNotMatch(leer("src/modules/compras/RepartoEntreRubros.jsx"), /<select/);
   assert.match(orden, /asignar=\{puedeAsignar \? \{ opciones: opcionesDeRubros, onDestino: ponerDestino/);
   assert.match(orden, /leidos\.length <= 1 && cotizacionRepartida\(renglonesDelPedido\)/);
   assert.doesNotMatch(orden, /<select value=\{it\.obra_rubro_id/);
