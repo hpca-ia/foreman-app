@@ -448,3 +448,11 @@ input[type="number"]::-webkit-inner-spin-button,
    texto de ayuda en claro y, en el iPad, letra de 16 para que no haga zoom. */
 .titulo-general::placeholder { color: rgba(255, 255, 255, .75); font-weight: 600; letter-spacing: 0; }
 @media (pointer: coarse) { .titulo-general { font-size: 16px !important; } }
+
+/* OFICINA: quién le debe a quién. En la computadora, la tabla; en el teléfono
+   no entra —lo de la derecha quedaba escondido— y va lo mismo en frases. */
+.saldos-en-frases { display: none; }
+@media (max-width: 640px) {
+  .saldos-en-frases { display: block; }
+  .saldos-en-tabla { display: none; }
+}

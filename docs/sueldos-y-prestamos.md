@@ -10,7 +10,10 @@ Este diseño sale de lo que pidió Hernán el 12/12/2026 («PRECISIONES IMPORTAN
 - Gastos fijos: **«Uno por uno»**.
 - Sueldos: **«Si debo aprobar y decir de qué cuenta pagarlos o de qué proyecto.»**
 
-Nada de esto está programado todavía: espera su aprobación.
+**Aprobado por Hernán el 13/12/2026 («Si»).** Va por tandas; cada una pasa por PRUEBAS y espera su «publicá».
+
+- Tanda 1 (Oficina, cuentas y préstamos): programada, con la migración 219.
+- Tanda 2 (gastos generales) y tanda 3 (sueldos): sin empezar.
 
 ## Lo que ya existe y se reusa
 

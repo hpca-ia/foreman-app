@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ListTodo, Wallet, HardHat, PiggyBank, Target, ShoppingCart, BookOpen, ClipboardList,
-  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown } from "lucide-react";
+  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2 } from "lucide-react";
 import { rolInfo } from "../lib/roles";
 import { colors } from "../theme/colors";
 import Avatar from "./ui/Avatar";
@@ -106,7 +106,14 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
   // Cada grupo con lo que de verdad tenga: un título sobre un hueco es peor
   // que no tener título.
   const grupos = [
-    [null, [puede("tareas.ver") && item("tareas", "Tablero", ListTodo)]],
+    // Oficina va acá arriba porque no es de ningún proyecto ni de ninguna obra
+    // (Hernán, 12/12/2026: «Es otro módulo. No se mezcla con órdenes de compra
+    // de proyectos»). Y en el cajón del teléfono queda al lado de Tablero, en la
+    // media fila que sobraba: un grupo nuevo no entraba en el más chico.
+    [null, [
+      puede("tareas.ver") && item("tareas", "Tablero", ListTodo),
+      puede("oficina.ver") && item("oficina", "Oficina", Building2),
+    ]],
     ["PROYECTOS", [
       verPipeline && item("leads", "Pipeline", Target),
       // Lo aprobado ya no está en el pipeline: tiene su lista, con la ficha de

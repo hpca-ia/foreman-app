@@ -31,6 +31,9 @@ export const GRUPOS_PERMISOS = [
       { id: "cajaChica.ver", label: "Caja Chica" },
       { id: "cajaChica.administrar", sangria: true, label: "…y corregirla o borrarla",
         nota: "Arreglar el proyecto de una caja mal creada, corregir un anticipo mal cargado, y borrar una caja entera. Es administración, no uso diario" },
+      // La base también lo comprueba (migración 219): apagado, las cuentas y los
+      // préstamos de la central no salen ni por fuera de la pantalla.
+      { id: "oficina.ver", label: "Oficina", nota: "La cuenta central de HCARQ y los préstamos con los proyectos, el director y los externos. De fábrica, solo el Director y Admin" },
       { id: "compras.ver", label: "Órdenes de compra", nota: "Pedir lo que hace falta en obra y seguir en qué va" },
       { id: "libro.ver", label: "Libro de Obra", nota: "El registro diario de la obra: quién estuvo, qué se hizo, qué llegó. Solo el de sus proyectos" },
       { id: "libro.reabrir", sangria: true, label: "…y volver a abrir un día cerrado",
@@ -123,6 +126,7 @@ export const POR_DEFECTO = {
     "manoObra.ver": true,
     "facturas.registrar": true, "planillas.cerrar": true,
     "cajaChica.ver": true, "cajaChica.administrar": true, "leads.ver": true, "leads.editar": false,
+    "oficina.ver": true,
     "pipeline.ver": true,
     "ajustes.ver": true,
     "borrar.definitivo": false,

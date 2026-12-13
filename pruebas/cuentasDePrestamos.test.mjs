@@ -111,7 +111,8 @@ test("EL FORMULARIO: qué falta, y la fila que se guarda desde cada lado", () =>
   assert.match(problemaDelPrestamo({ ...f, monto: "1000" }, 2, 2000), /Ya se devolvieron \$2\.000,00/);
 
   assert.deepEqual(filaDelPrestamo(f, 2), { fecha: "2026-11-05", monto: 5000, interes: 0, presta_lead_id: 1, recibe_lead_id: 2,
-    persona: null, concepto: null, forma_pago: "transferencia", documento: null });
+    presta_central: false, recibe_central: false, persona: null, concepto: null, forma_pago: "transferencia", documento: null,
+    archivo_url: null, archivo_nombre: null });
   const aPersona = filaDelPrestamo({ ...f, lado: "presta", con: "persona", persona: " Un socio ", interes: "150" }, 1);
   assert.equal(aPersona.presta_lead_id, 1); assert.equal(aPersona.recibe_lead_id, null);
   assert.equal(aPersona.persona, "Un socio"); assert.equal(aPersona.interes, 150);
@@ -138,4 +139,18 @@ test("UNA DEVOLUCIÓN no puede pasar de lo que falta; al corregirla, lo suyo cue
 test("LOS NOMBRES YA USADOS, sin repetir la misma persona escrita de dos maneras", () => {
   assert.deepEqual(personasConocidas([{ persona: "El director" }, { persona: "el  director" }, { persona: "Un socio" }, { persona: null }]),
     ["El director", "Un socio"]);
+});
+
+test("CON LA CUENTA CENTRAL no hace falta nombre, y al pasar a otro proyecto deja de ser con ella", () => {
+  const f = { ...PRESTAMO_VACIO, con: "central", monto: "800", fecha: "2026-12-10" };
+  assert.equal(problemaDelPrestamo(f, 2), null);
+  const recibe = filaDelPrestamo(f, 2);
+  assert.deepEqual([recibe.presta_central, recibe.recibe_central, recibe.presta_lead_id, recibe.recibe_lead_id, recibe.persona], [true, false, null, 2, null]);
+  const presta = filaDelPrestamo({ ...f, lado: "presta" }, 2);
+  assert.deepEqual([presta.presta_central, presta.recibe_central, presta.presta_lead_id, presta.recibe_lead_id], [false, true, 2, null]);
+  const [visto] = prestamosDelProyecto({ leadId: 2, prestamos: [{ id: 20, ...recibe }], devoluciones: [], nombreDe });
+  assert.equal(tituloDelPrestamo(visto), "Préstamo de la cuenta central de HCARQ");
+  assert.equal(alFormulario(visto).con, "central");
+  const aOtro = filaDelPrestamo({ ...alFormulario(visto), con: "proyecto", otro_lead_id: "3" }, 2);
+  assert.deepEqual([aOtro.presta_central, aOtro.presta_lead_id], [false, 3]);
 });
