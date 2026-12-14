@@ -4,7 +4,7 @@ import { sinRepetidas } from "./cuentaDiferencias.js";
 // Las cuentas viven aparte: son lo único de este archivo que se puede probar
 // sin un navegador, y son las que deciden qué se le cobra al cliente.
 export { DECISIONES, decisionesPara, comoVa, recalcularContra, queSaleDe,
-  queNoSePaga, respaldoDeLoQueNoSePaga, sinRepetidas } from "./cuentaDiferencias.js";
+  queNoSePaga, respaldoDeLoQueNoSePaga, sinRepetidas, fueraDelEmparejamiento } from "./cuentaDiferencias.js";
 
 // EL ANÁLISIS DE DIFERENCIAS, GUARDADO.
 //
@@ -128,6 +128,17 @@ export async function guardarAnalisis({ obraId, titulo, proveedor, archivo, item
 
 /** La decisión de una diferencia, con quién la tomó: eso es lo que vale después. */
 export async function decidir(lineaId, decision, nota, quien) {
+  return decidirVarias([lineaId], decision, nota, quien);
+}
+
+/**
+ * LA MISMA DECISIÓN PARA VARIAS, DE UN SOLO VIAJE. Marcar un grupo entero iba
+ * renglón por renglón, uno detrás de otro: treinta renglones eran treinta
+ * viajes a la base con la pantalla trabada.
+ */
+export async function decidirVarias(lineaIds, decision, nota, quien) {
+  const ids = (lineaIds || []).filter(x => x != null);
+  if (!ids.length) return null;
   const campos = {
     decision,
     decidido_por: quien?.id ?? null, decidido_nombre: quien?.name || null,
@@ -142,10 +153,10 @@ export async function decidir(lineaId, decision, nota, quien) {
   // La nota solo se pisa cuando viene una: decidir no puede borrar lo que
   // alguien escribió sobre ese renglón.
   if (nota !== undefined && nota !== null) campos.nota = nota || null;
-  let { error } = await supabase.from("obra_analisis_lineas").update(campos).eq("id", lineaId);
+  let { error } = await supabase.from("obra_analisis_lineas").update(campos).in("id", ids);
   if (error && /revisado|column|schema cache/i.test(error.message)) {
     const { revisado_at, revisado_por, revisado_nombre, ...viejos } = campos;
-    ({ error } = await supabase.from("obra_analisis_lineas").update(viejos).eq("id", lineaId));
+    ({ error } = await supabase.from("obra_analisis_lineas").update(viejos).in("id", ids));
   }
   return error ? error.message : null;
 }
@@ -202,6 +213,40 @@ export async function reEmparejar(lineaId, rubroId, recalculado = null) {
     ({ error } = await supabase.from("obra_analisis_lineas").update(campos).eq("id", lineaId));
   }
   return error ? error.message : null;
+}
+
+/**
+ * SACAR EL RENGLÓN DEL RUBRO: vuelve a ser lo que dice el papel, entero, y
+ * queda como trabajo que no está en el contrato. `como` es lo que devuelve
+ * fueraDelEmparejamiento(): acá no se calcula nada.
+ */
+export async function sacarDelRubro(lineaId, como) {
+  const { rubros, ...campos } = como || {};
+  let { error } = await supabase.from("obra_analisis_lineas").update({ ...campos, rubros: null }).eq("id", lineaId);
+  // Sin la 190 no existe la lista de varios rubros: no hay nada que vaciar.
+  if (error && /\brubros\b/.test(error.message) && falta(error)) {
+    ({ error } = await supabase.from("obra_analisis_lineas").update(campos).eq("id", lineaId));
+  }
+  return error ? error.message : null;
+}
+
+/**
+ * LAS LÍNEAS DE VARIOS ANÁLISIS, DE UN SOLO VIAJE. La lista de análisis las
+ * pedía de a uno —una consulta por análisis, en fila— solo para decir cómo va
+ * cada uno: con veinte análisis eran veinte viajes antes de mostrar nada.
+ * @returns { porAnalisis: { [id]: lineas } }
+ */
+export async function lineasDeVarios(analisisIds = []) {
+  const ids = [...new Set((analisisIds || []).filter(x => x != null))];
+  if (!ids.length) return { porAnalisis: {} };
+  const { data, error } = await supabase.from("obra_analisis_lineas")
+    .select("*").in("analisis_id", ids).order("orden");
+  if (error) return { porAnalisis: {}, error: falta(error) ? SIN_145 : error.message };
+  const porAnalisis = Object.fromEntries(ids.map(id => [id, []]));
+  for (const l of data || []) (porAnalisis[l.analisis_id] = porAnalisis[l.analisis_id] || []).push(l);
+  // El mismo filtro que lineasDe: un renglón del papel, una sola vez.
+  for (const id of Object.keys(porAnalisis)) porAnalisis[id] = sinRepetidas(porAnalisis[id]).lineas || [];
+  return { porAnalisis };
 }
 
 /**

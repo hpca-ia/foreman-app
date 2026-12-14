@@ -27,8 +27,15 @@ export const SIN_125 = "Falta correr la migración 125 en Supabase para guardar 
  *
  * Es el MISMO lector que compara proformas en Beneficios. Si fueran dos, el
  * mismo papel daría dos resultados según por dónde entre.
+ *
+ * @param pedirPaso  quién le pide a NOVA cada paso: (cuerpo, paso) => { res, data }.
+ *                   Sin él se pide como siempre, con el modelo de CONTRATO. Lo
+ *                   pasa Diferencias, que lee con Fable (lib/modelos.js): un
+ *                   modelo nuevo entra de a una pantalla, y las demás que leen
+ *                   por acá —la orden de cambio, la liquidación, Compras— no
+ *                   cambian.
  */
-export async function leerConNova(original, rubros = [], onPaso) {
+export async function leerConNova(original, rubros = [], onPaso, { pedirPaso = null } = {}) {
   let file = original;
   if (/^image\//.test(file.type || "")) file = await comprimirImagen(file);
   const pesa = noEntraElArchivo(
@@ -56,11 +63,11 @@ export async function leerConNova(original, rubros = [], onPaso) {
     // Se reintenta una sola vez y solo cuando el corte fue por tiempo. Un error
     // de verdad —un archivo ilegible, una clave vencida— se dice enseguida, sin
     // hacer esperar otro minuto para repetir la misma mala noticia.
-    pedir: async cuerpo => {
+    pedir: async (cuerpo, paso) => {
       let ultimo = null;
       for (let intento = 0; intento < 2; intento++) {
         if (intento) onPaso?.("el servidor cortó la primera lectura · probando otra vez");
-        const { res, data } = await pedirANova(cuerpo);
+        const { res, data } = await (pedirPaso ? pedirPaso(cuerpo, paso) : pedirANova(cuerpo));
         if (res.ok && !data?.error) {
           return { texto: textoDeNova(data) || "", cortado: data?.stop_reason === "max_tokens" };
         }

@@ -34,9 +34,17 @@
 //     comparación con el presupuesto— va con la cantidad corregida, al precio
 //     unitario de ese proveedor.
 //
+//   · UN RENGLÓN SE SEPARA DE SU FILA. Hernán, 13/12/2026: «emparejás rubros
+//     y puede que no estén bien, por lo que quiero poder sacar del
+//     emparejamiento y que vayan por sí solos». NOVA pone en la misma fila lo
+//     que le parece el mismo trabajo, y cuando no lo es la fila deja elegir a
+//     uno solo: lo del otro no llega a ninguna orden. Separado, cada renglón
+//     tiene su fila y se elige —o no— por su cuenta. Y se puede volver a
+//     juntar donde NOVA lo había puesto.
+//
 // Sin base ni pantalla: se puede probar (pruebas/cotizacionesLadoALado.test.mjs).
 
-import { matrizDeCotizaciones, elegir, totalDelRenglon, filasParaUbicar } from "../presupuestos/matrizDeCotizaciones.js";
+import { matrizDeCotizaciones, elegir, totalDelRenglon, filasParaUbicar, filaPropia } from "../presupuestos/matrizDeCotizaciones.js";
 import { cuentaDeLoAprobado, plata } from "../compras/porRenglones.js";
 
 /** Hasta cuántas cotizaciones se comparan a la vez. */
@@ -87,6 +95,90 @@ export const filasDe = matriz => (matriz?.grupos || []).flatMap(g => g.filas);
 
 /** Lo que se le dice a NOVA para que ubique los renglones de la cotización que entra. */
 export const dondeUbicar = matriz => ({ capitulos: [], filas: filasParaUbicar(matriz) });
+
+/**
+ * SEPARAR UN RENGLÓN DE LA FILA DONDE NOVA LO PUSO: no es lo mismo que lo de
+ * la otra cotización, así que va en su fila, solo.
+ *
+ * Los demás de esa fila siguen juntos. Si el que se separa es el que le daba
+ * su clave a la fila, los otros pasan a la fila de uno de ellos: una fila se
+ * llama como el primer renglón que la abrió, y ese ya no está.
+ *
+ * Lo elegido sigue al renglón: si en esa fila estaba elegido el que cambia de
+ * fila, queda elegido en la nueva. Cada renglón que se movió guarda de dónde
+ * salió (`fila_antes`), para poder volver.
+ *
+ * @returns { papeles, elegidos }, o null si ese renglón ya está solo en su fila
+ */
+export function separarDeLaFila(papeles = [], elegidos = {}, papelId, k) {
+  const matriz = matrizDe(papeles);
+  const de = id => (matriz.empresas || []).find(e => String(e.id) === String(id));
+  const suyo = de(papelId)?.renglones.find(r => r.k === k);
+  const clave = suyo?.vivas?.[0];
+  if (!clave) return null;
+  // Quiénes más están en esa fila, en el orden de las columnas.
+  const otros = (matriz.empresas || []).flatMap(e => e.renglones
+    .filter(r => r.vivas?.[0] === clave && !(String(e.id) === String(papelId) && r.k === k))
+    .map(r => ({ papelId: e.id, k: r.k })));
+  if (!otros.length) return null;
+
+  // A qué fila va cada uno de los que se mueven: { "papel|k": clave nueva }.
+  const mudanza = new Map();
+  const propia = filaPropia({ id: papelId }, k);
+  if (clave !== propia) mudanza.set(`${papelId}|${k}`, propia);
+  else {
+    const nueva = filaPropia({ id: otros[0].papelId }, otros[0].k);
+    otros.forEach(o => mudanza.set(`${o.papelId}|${o.k}`, nueva));
+  }
+  const nuevos = (papeles || []).map(p => ({
+    ...p, renglones: (p.renglones || []).map((r, i) => {
+      const va = mudanza.get(`${p.id}|${i}`);
+      if (!va) return r;
+      // El que va a su fila propia no nombra ninguna; el que sigue a otro, la de ese otro.
+      return { ...r, filas: va === filaPropia(p, i) ? [] : [va], fila_antes: r.fila_antes || clave };
+    }),
+  }));
+  const sigue = { ...(elegidos || {}) };
+  const elegido = sigue[clave];
+  if (elegido != null) {
+    const suK = String(elegido) === String(papelId) ? k : otros.find(o => String(o.papelId) === String(elegido))?.k;
+    const va = mudanza.get(`${elegido}|${suK}`);
+    if (va) { delete sigue[clave]; sigue[va] = Number(elegido); }
+  }
+  return { papeles: nuevos, elegidos: sigue };
+}
+
+/**
+ * VOLVER A JUNTARLO donde NOVA lo había puesto. Lo elegido de él se suelta:
+ * la fila a la que vuelve es de un solo proveedor, y puede tener ya el suyo.
+ * @returns { papeles, elegidos }, o null si ese renglón no se había separado
+ */
+export function volverAJuntar(papeles = [], elegidos = {}, papelId, k) {
+  const papel = (papeles || []).find(p => String(p.id) === String(papelId));
+  const antes = texto(papel?.renglones?.[k]?.fila_antes);
+  if (!antes) return null;
+  const suya = matrizDe(papeles).empresas.find(e => String(e.id) === String(papelId))?.renglones.find(r => r.k === k)?.vivas?.[0];
+  const nuevos = (papeles || []).map(p => (String(p.id) !== String(papelId) ? p : {
+    ...p, renglones: (p.renglones || []).map((r, i) => {
+      if (i !== k) return r;
+      const { fila_antes, ...resto } = r;
+      return { ...resto, filas: antes === filaPropia(p, i) ? [] : [antes] };
+    }),
+  }));
+  const sigue = { ...(elegidos || {}) };
+  if (suya && String(sigue[suya]) === String(papelId)) delete sigue[suya];
+  return { papeles: nuevos, elegidos: sigue };
+}
+
+/** ¿Se puede volver a juntar? Solo si la fila de la que salió sigue existiendo con alguien adentro. */
+export function dondeEstaba(matriz, papeles = [], papelId, k) {
+  const papel = (papeles || []).find(p => String(p.id) === String(papelId));
+  const antes = texto(papel?.renglones?.[k]?.fila_antes);
+  if (!antes) return null;
+  const fila = filasDe(matriz).find(f => f.clave === antes);
+  // Vuelve solo a una fila donde él no tiene ya otro renglón: una celda, un renglón.
+  return fila && !fila.celdas[papelId] ? fila : null;
+}
 
 /**
  * Elegir —o soltar— una fila para un proveedor, o todo lo que cotizó.

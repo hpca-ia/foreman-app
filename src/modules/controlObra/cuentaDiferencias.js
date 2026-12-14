@@ -301,3 +301,37 @@ export function recalcularContra(linea, rubro, unitarioSinIva) {
     por: `${puCosto != null ? "costaba" : "el cliente lo vio a"} $${c2(vara)} y ahora lo cotizan a $${c2(puPapel)}`,
   };
 }
+
+/**
+ * EL RENGLÓN, FUERA DEL RUBRO CON EL QUE SE LO EMPAREJÓ.
+ *
+ * Hernán, 13/12/2026: «emparejás rubros y puede que no estén bien, por lo que
+ * quiero poder sacar del emparejamiento y que vayan por sí solos a la orden de
+ * cambio».
+ *
+ * Emparejado, el renglón guarda solo la DIFERENCIA con su rubro: «3 u de más»,
+ * o cuánto subió el precio. Si ese rubro no era, esa diferencia no es nada: lo
+ * que vale es lo que cotiza el papel, entero. Así que vuelve a ser lo que el
+ * proveedor escribió —su texto, su unidad, su cantidad y su monto— y queda
+ * como trabajo que no está en el contrato.
+ *
+ * Solo con lo que dice el papel a la vista. Un análisis leído antes de que se
+ * guardara el renglón del papel no lo tiene, y desde la diferencia sola no se
+ * puede reconstruir sin inventar un número: ahí devuelve null.
+ *
+ * @returns { obra_rubro_id, rubros, hallazgo, descripcion, unidad, cantidad, monto } o null
+ */
+export function fueraDelEmparejamiento(linea) {
+  const n = v => Number(v) || 0;
+  const texto = String(linea?.texto_papel || "").trim();
+  if (!linea || !texto || linea.monto_papel == null || !(n(linea.monto_papel) > 0)) return null;
+  const varios = Array.isArray(linea.rubros) && linea.rubros.length > 0;
+  if (!linea.obra_rubro_id && !varios) return null;   // ya está sola
+  return {
+    obra_rubro_id: null, rubros: null, hallazgo: "nuevo",
+    descripcion: texto.slice(0, 400),
+    unidad: String(linea.unidad_papel || "").trim() || linea.unidad || "u",
+    cantidad: n(linea.cantidad_papel) || 1,
+    monto: Math.round(n(linea.monto_papel) * 100) / 100,
+  };
+}

@@ -1,7 +1,7 @@
 import { supabase } from "../../lib/supabase";
 import { CONTRATO } from "../../lib/modelos";
 import { PEDIDO_DE_LECTURA, pedidoDeUbicar, cotizacionDeLaLectura } from "./emparejarCotizacion.js";
-import { libroComoTexto, noEntraElTexto, NO_SON_RUBROS, leerEnPartes } from "./leerCotizacionEntera.js";
+import { libroComoTexto, noEntraElTexto, NO_SON_RUBROS, leerEnPartes, pedirLectura } from "./leerCotizacionEntera.js";
 
 // LAS COTIZACIONES DE UN PRESUPUESTO, GUARDADAS PARA COMPARARLAS.
 //
@@ -108,15 +108,20 @@ async function papelDe(file) {
  *
  * @param donde   { capitulos: capitulosParaUbicar(), filas: filasParaUbicar() }
  * @param onPaso  (texto) => void: por dónde va la lectura
+ * @param pedirPaso  quién le pide a NOVA: (cuerpo, paso) => { res, data }. Sin
+ *                   él, como siempre. Lo pasa Diferencias, que lee con Fable
+ *                   (lib/modelos.js); la matriz de Presupuestos no cambia.
  * @returns { proveedor, renglones, totales, incompleta? } o { error }
  */
-export async function leerCotizacionDeArchivo(file, donde = {}, onPaso) {
+export async function leerCotizacionDeArchivo(file, donde = {}, onPaso, { pedirPaso = null } = {}) {
   try {
     const { papel, error } = await papelDe(file);
     if (error) return { error };
     const pedido = PEDIDO_DE_LECTURA + NO_SON_RUBROS + pedidoDeUbicar(donde);
     const r = await leerEnPartes({
       modelo: CONTRATO, maxTokens: 16000, onPaso,
+      // Leer el papel y decir en qué fila va cada renglón es un solo pedido: el paso «ubicar».
+      ...(pedirPaso ? { pedir: cuerpo => pedirLectura(cuerpo, c => pedirPaso(c, "ubicar")) } : {}),
       contenidoPara: sigue => [papel, { type: "text", text: pedido + sigue }],
       // Una FILA de la comparación no se repite en dos renglones.
       usados: rs => ({ de: "de FILA", numeros: rs.flatMap(x => (Array.isArray(x.filas) ? x.filas : x.filas == null ? [] : [x.filas])) }),

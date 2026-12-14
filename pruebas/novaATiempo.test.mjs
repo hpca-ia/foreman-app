@@ -139,12 +139,15 @@ test("el papel se marca para que Anthropic lo guarde entre las partes", () => {
   assert.deepEqual(conElPapelGuardado([texto]), [texto]);
 });
 
-test("api/nova.js: solo la lectura por partes se corta a tiempo, y la marca no llega a Anthropic", () => {
+test("api/nova.js: solo la lectura por partes se corta a tiempo, y las marcas no llegan a Anthropic", () => {
   const n = readFileSync(new URL("../api/nova.js", import.meta.url), "utf8");
   assert.match(n, /const llego = Date\.now\(\);/);
-  assert.match(n, /const \{ porPartes, \.\.\.body \} = req\.body;/);
-  assert.match(n, /await claude\(body, porPartes \? llego \+ CORTE_MS : null\)/);
-  assert.match(n, /if \(hasta\) return pedirATiempo\(\{ headers, cuerpo: \{ \.\.\.body, model \}, hasta \}\);/);
+  // `porPartes` y `respaldo` son para el servidor: se sacan del pedido antes de mandarlo.
+  assert.match(n, /const \{ porPartes, respaldo, \.\.\.body \} = req\.body;/);
+  assert.match(n, /await claude\(body, porPartes \? llego \+ CORTE_MS : null, respaldo\)/);
+  // Cada modelo de la fila (pruebas/fableEnDiferencias.test.mjs) se pide con el mismo corte.
+  assert.match(n, /if \(hasta\) return pedirATiempo\(\{ headers, cuerpo: pedido, hasta \}\);/);
+  assert.match(n, /r = await llamar\(fila\[i\]\.cuerpo\);/);
   // El corte, antes del techo del servidor (60) y con margen.
   assert.match(n, /maxDuration: 60,/);
   assert.ok(CORTE_MS <= 50000 && CORTE_MS >= 30000);

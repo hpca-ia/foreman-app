@@ -25,7 +25,7 @@ import { calcular } from "../presupuestos/calculadora.js";
 import {
   MAXIMO, papelesDe, siguienteId, matrizDe, filasDe, dondeUbicar, elegirEn, elegidosVigentes, loElegido,
   dichoDelMonto, porMandar, ordenViva, planillaDeLoElegido, nombreDeLaPlanilla,
-  seAjusta, cantidadCorregida, comoSePide, ponerCantidad,
+  seAjusta, cantidadCorregida, comoSePide, ponerCantidad, separarDeLaFila, volverAJuntar, dondeEstaba,
 } from "./cotizacionesLadoALado.js";
 import {
   leerParaComparar, agregarPapel, borrarPapel, guardarComparacion, enlacesDePapeles, estadosDeOrdenes, mandarAOrden,
@@ -157,6 +157,20 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
     guardar({ elegidos: nuevo });
   }
 
+  // SEPARAR DOS RENGLONES QUE NOVA PUSO EN LA MISMA FILA, o volver a juntarlos.
+  // Hernán, 13/12/2026: «puede que no estén bien, por lo que quiero poder sacar
+  // del emparejamiento y que vayan por sí solos».
+  function moverDeFila(cambio, dicho) {
+    if (mandando || leyendo || !cambio) return;
+    setError(""); setAviso(dicho);
+    setA(x => ({ ...x, papeles: cambio.papeles, elegidos: cambio.elegidos }));
+    guardar({ papeles: cambio.papeles, elegidos: cambio.elegidos });
+  }
+  const separar = (papelId, c) => moverDeFila(separarDeLaFila(papeles, elegidos, papelId, c.renglon),
+    `«${c.descripcion}» quedó en su propia fila: ya no se compara con lo de la otra cotización, y se elige por su cuenta.`);
+  const juntar = (papelId, c, fila) => moverDeFila(volverAJuntar(papeles, elegidos, papelId, c.renglon),
+    `«${c.descripcion}» volvió a la fila de «${fila.descripcion}», donde la había puesto NOVA.`);
+
   async function renombrar(papel, nombre) {
     const limpio = String(nombre || "").trim();
     if (!limpio || limpio === papel.proveedor || cerrado(papel)) return;
@@ -189,7 +203,10 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
     setAviso(`${papel.proveedor}: ${total} ${total === 1 ? "renglón leído" : "renglones leídos"}, ${plata(suya?.cotizado)}. `
       + (juntos ? `NOVA puso ${juntos} en la fila de lo mismo que cotizaron las otras` : "NOVA no encontró nada igual a lo que cotizaron las otras")
       + (total - juntos > 0 ? `; ${total - juntos} ${total - juntos === 1 ? "quedó en su propia fila" : "quedaron en filas propias"}.` : ".")
-      + (leida.incompleta ? " OJO: la cotización es muy larga y NOVA no llegó al final: revisá el final contra el papel." : ""));
+      + (leida.incompleta ? " OJO: la cotización es muy larga y NOVA no llegó al final: revisá el final contra el papel." : "")
+      // Si dos renglones quedaron juntos y no son lo mismo, se separan en su celda.
+      + (juntos ? " Si alguno no es lo mismo, tocá «separar» en su celda." : "")
+      + (leida.quienLeyo ? ` ${leida.quienLeyo}` : ""));
   }
 
   // BORRAR UNA COTIZACIÓN. Las otras, y lo elegido de ellas, quedan como están.
@@ -375,6 +392,10 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
                   const corregida = elegida ? cantidadCorregida(r) : null;
                   const pide = corregida == null ? null : comoSePide(r);
                   const trabada = cerrado(papelDe(emp.id));
+                  // Con una orden ya salida de esta fila, la fila no se desarma.
+                  const filaTrabada = Object.keys(f.celdas).some(id => cerrado(papelDe(id)));
+                  const acompañada = c.tipo === "rubro" && Object.keys(f.celdas).length > 1;
+                  const estaba = filaTrabada ? null : dondeEstaba(matriz, papeles, emp.id, c.renglon);
                   return (
                     <td key={emp.id} style={td}>
                       <button className="celda" data-fila={f.clave} data-papel={emp.id} aria-pressed={elegida} onClick={() => tocar(emp.id, { fila: f.clave })}
@@ -402,6 +423,17 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
                             tocar(emp.id, { fila: f.clave });
                             setAviso(`Con cantidad 0 no se le pide: «${c.descripcion}» quedó sin elegir.`);
                           }} />
+                      )}
+                      {/* NO ES LO MISMO QUE LO DE AL LADO: a su propia fila. Y de vuelta. */}
+                      {acompañada && !filaTrabada && (
+                        <button className="separar-de-la-fila" disabled={ocupado} onClick={() => separar(emp.id, c)}
+                          title="No es lo mismo que cotizó la otra: va en su propia fila y se elige por su cuenta"
+                          style={{ ...enlace, fontSize: 10, display: "block", marginLeft: "auto", padding: "2px 6px 0" }}>separar: no es lo mismo</button>
+                      )}
+                      {estaba && (
+                        <button className="volver-a-juntar" disabled={ocupado} onClick={() => juntar(emp.id, c, estaba)}
+                          title={`NOVA la había puesto en la fila de «${estaba.descripcion}»`}
+                          style={{ ...enlace, fontSize: 10, display: "block", marginLeft: "auto", padding: "2px 6px 0" }}>volver a juntar</button>
                       )}
                       {pide && (
                         <div className="lo-del-papel" style={{ textAlign: "right", fontSize: 10, color: colors.warning, padding: "2px 6px 0", lineHeight: 1.4 }}>

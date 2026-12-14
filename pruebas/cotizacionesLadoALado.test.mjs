@@ -4,7 +4,7 @@ import {
   matrizDe, filasDe, elegirEn, elegidosVigentes, loElegido, dichoDelMonto, descripcionDeLaOrden, notaDeLaOrden,
   porMandar, ordenViva, comoVaLaComparacion, planillaDeLoElegido, nombreDeLaPlanilla, siguienteId, pieDelPapel,
   totalDelPapel, dondeUbicar, ponerCantidad, cantidadCorregida, comoSePide, seAjusta, renglonesQueSePiden, cantidadesDelPapel,
-  sacarPapel,
+  sacarPapel, separarDeLaFila, volverAJuntar, dondeEstaba,
 } from "../src/modules/controlObra/cotizacionesLadoALado.js";
 import { cuentaDeLoAprobado, comprobar, faltaParaAprobar, notaDeLaAprobacion, dichoDeLaCuenta } from "../src/modules/compras/porRenglones.js";
 
@@ -306,4 +306,99 @@ test("borrar la única deja la comparación vacía, lista para otra", () => {
   assert.deepEqual(filasDe(matrizDe(r.papeles)), []);
   assert.equal(comoVaLaComparacion({ papeles: [], elegidos: {} }).cotizaciones, 0);
   assert.equal(siguienteId([]), 1);
+});
+
+// ── SEPARAR UN RENGLÓN DE SU FILA ──────────────────────────────────────────
+//
+// Hernán, 13/12/2026: «emparejás rubros y puede que no estén bien, por lo que
+// quiero poder sacar del emparejamiento y que vayan por sí solos». NOVA puso la
+// puerta de ingreso de Beta en la fila de la puerta principal de Alfa; si no
+// son lo mismo, cada una va en su fila.
+
+test("separar: el renglón sale de la fila y queda en la suya, con su papel sin tocar", () => {
+  const r = separarDeLaFila([alfa, beta, gama], {}, 2, 0);
+  const m = matrizDe(r.papeles);
+  assert.equal(filasDe(m).length, 6, "una fila más: la de la puerta de Beta");
+  assert.equal(m.celdaDe("c1-0", 2), null, "ya no está en la fila de Alfa");
+  assert.equal(m.celdaDe("c1-0", 1).total, 800, "la de Alfa sigue en su fila");
+  assert.equal(m.celdaDe("c2-0", 2).total, 700, "la de Beta está en la suya, con su precio");
+  assert.equal(filasDe(m).find(f => f.clave === "c1-0").menor, null, "una fila con uno solo no tiene «el menor»");
+  // Lo demás de Beta sigue donde estaba.
+  assert.equal(m.celdaDe("c1-1", 2).total, 1020);
+  // Lo que dice el papel no cambia: mismo texto, misma cantidad, mismo total.
+  const { filas, fila_antes, ...suyo } = r.papeles[1].renglones[0];
+  const { filas: _f, ...original } = beta.renglones[0];
+  assert.deepEqual(suyo, original);
+  assert.equal(fila_antes, "c1-0", "guarda de dónde salió, para poder volver");
+  assert.deepEqual(filas, []);
+  // Y no toca los papeles que le dieron.
+  assert.deepEqual(beta.renglones[0].filas, ["c1-0"]);
+});
+
+test("separar: lo elegido sigue al renglón que cambia de fila", () => {
+  // Estaba elegida la de Beta en la fila compartida: sigue elegida, en su fila.
+  const r = separarDeLaFila([alfa, beta], { "c1-0": 2, "c1-1": 1 }, 2, 0);
+  assert.deepEqual(r.elegidos, { "c2-0": 2, "c1-1": 1 });
+  const lo = loElegido({ matriz: matrizDe(r.papeles), elegidos: r.elegidos, papeles: r.papeles });
+  assert.deepEqual(lo.find(x => x.papel.id === 2).ks, [0]);
+  assert.deepEqual(lo.find(x => x.papel.id === 1).ks, [1]);
+  // Estaba elegida la de Alfa: Alfa no se mueve, y la de Beta queda sin elegir.
+  const r2 = separarDeLaFila([alfa, beta], { "c1-0": 1 }, 2, 0);
+  assert.deepEqual(r2.elegidos, { "c1-0": 1 });
+  // Y ahora se pueden elegir las dos, que es para lo que se separó.
+  const m = matrizDe(r2.papeles);
+  const las2 = elegirEn(m, r2.elegidos, 2, { fila: "c2-0" });
+  assert.deepEqual(elegidosVigentes(m, las2), { "c1-0": 1, "c2-0": 2 });
+});
+
+test("separar al dueño de la fila: los otros siguen juntos, en la fila de uno de ellos", () => {
+  // Tres que cotizaron lo mismo; la de Alfa es la que no era.
+  const delta = { id: 3, proveedor: "Delta", renglones: [
+    { descripcion: "Puerta de entrada", unidad: "u", cantidad: 1, precio_unitario: 750, total: 750, filas: ["c1-0"] },
+  ], totales: {} };
+  const r = separarDeLaFila([alfa, beta, delta], { "c1-0": 3 }, 1, 0);
+  const m = matrizDe(r.papeles);
+  assert.deepEqual(Object.keys(filasDe(m).find(f => f.clave === "c1-0").celdas), ["1"], "Alfa quedó sola en la suya");
+  const juntas = filasDe(m).find(f => f.clave === "c2-0");
+  assert.deepEqual(Object.keys(juntas.celdas).sort(), ["2", "3"], "Beta y Delta siguen comparándose");
+  assert.equal(juntas.menor, "2");
+  assert.deepEqual(r.elegidos, { "c2-0": 3 }, "lo elegido de Delta se fue con Delta");
+  // Cada una vuelve, por separado, a donde la había puesto NOVA.
+  const v = volverAJuntar(r.papeles, r.elegidos, 2, 0);
+  assert.deepEqual(Object.keys(filasDe(matrizDe(v.papeles)).find(f => f.clave === "c1-0").celdas).sort(), ["1", "2"]);
+});
+
+test("separar: el que ya está solo en su fila no se separa de nadie", () => {
+  assert.equal(separarDeLaFila([alfa, beta], {}, 2, 2), null, "la instalación de Beta ya está sola");
+  assert.equal(separarDeLaFila([alfa, beta], {}, 1, 2), null, "las cerraduras de Alfa también");
+  assert.equal(separarDeLaFila([alfa, beta], {}, 9, 0), null, "un papel que no existe");
+});
+
+test("volver a juntar: el renglón vuelve a la fila donde lo puso NOVA y suelta lo elegido", () => {
+  const sep = separarDeLaFila([alfa, beta], { "c1-0": 2 }, 2, 0);
+  const antes = dondeEstaba(matrizDe(sep.papeles), sep.papeles, 2, 0);
+  assert.equal(antes.clave, "c1-0");
+  assert.equal(antes.descripcion, "Puerta principal de madera");
+  const r = volverAJuntar(sep.papeles, sep.elegidos, 2, 0);
+  assert.deepEqual(r.papeles[1].renglones[0], beta.renglones[0], "queda igual que antes de separar");
+  assert.deepEqual(r.elegidos, {}, "la fila a la que vuelve es de uno solo: se elige de nuevo");
+  assert.equal(matrizDe(r.papeles).celdaDe("c1-0", 2).total, 700);
+  // Uno que nunca se separó no tiene a dónde volver.
+  assert.equal(volverAJuntar([alfa, beta], {}, 2, 1), null);
+  assert.equal(dondeEstaba(matrizDe([alfa, beta]), [alfa, beta], 2, 1), null);
+});
+
+test("volver a juntar no se ofrece si la fila de antes ya no existe", () => {
+  const sep = separarDeLaFila([alfa, beta], {}, 2, 0);
+  // Se saca la cotización de Alfa: la fila c1-0 desaparece.
+  const sinAlfa = sacarPapel(sep.papeles, sep.elegidos, 1);
+  assert.equal(dondeEstaba(matrizDe(sinAlfa.papeles), sinAlfa.papeles, 2, 0), null);
+});
+
+test("la cantidad corregida viaja con el renglón que se separa", () => {
+  const conCantidad = ponerCantidad([alfa, beta], 2, 1, 4);
+  const r = separarDeLaFila(conCantidad, { "c1-1": 2 }, 2, 1);
+  assert.equal(r.papeles[1].renglones[1].pedir, 4);
+  const lo = loElegido({ matriz: matrizDe(r.papeles), elegidos: r.elegidos, papeles: r.papeles });
+  assert.deepEqual(lo[0].ajustados.map(a => a.pide), [4]);
 });

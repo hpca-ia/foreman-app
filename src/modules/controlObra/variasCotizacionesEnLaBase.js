@@ -17,6 +17,7 @@
 // no queda pedido dos veces. Si esa orden ya se aprobó con esa cotización, no
 // se manda de nuevo: se maneja desde ella.
 
+import { pedidorDeDiferencias, quienLeyo } from "../../lib/modelos.js";
 import { supabase } from "../../lib/supabase";
 import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { codigoODC } from "../../lib/trazabilidad.js";
@@ -45,7 +46,11 @@ export const tituloDe = papeles => (papeles || []).map(p => texto(p.proveedor) |
  */
 export async function leerParaComparar(file, donde, onPaso) {
   const { leerCotizacionDeArchivo } = await import("../presupuestos/cotizacionesDelPresupuesto.js");
-  return leerCotizacionDeArchivo(file, donde, onPaso);
+  // DIFERENCIAS LEE CON FABLE (Hernán, 13/12/2026), y si Fable no puede, con
+  // el de siempre: ver lib/modelos.js. Quién leyó vuelve en `quienLeyo`.
+  const pedirPaso = pedidorDeDiferencias();
+  const leida = await leerCotizacionDeArchivo(file, donde, onPaso, { pedirPaso });
+  return { ...leida, quienLeyo: quienLeyo(pedirPaso.estado) };
 }
 
 /** Subir el papel tal como llegó, junto a los demás papeles de Diferencias de la obra. */

@@ -436,7 +436,7 @@ export function continuacion(items = []) {
 }
 
 /**
- * @param pedir       (cuerpo) => { texto, cortado }
+ * @param pedir       (cuerpo, paso) => { texto, cortado }. `paso` es "leer".
  * @param cuerpoPara  (sigue) => cuerpo. `sigue` es null en la primera parte y
  *                    el texto de continuación en las que vienen después.
  * @returns { items, proveedor, iva, totales, descuento, cortado, partes }.
@@ -448,7 +448,9 @@ export async function leerSinCortes({ pedir, cuerpoPara, onPaso, partes = 8 }) {
   let cortado = false, sigue = null, hechas = 0;
   for (let parte = 1; parte <= partes; parte++) {
     if (parte > 1) onPaso?.(`el papel sigue · leyendo desde el renglón ${junto.items.length + 1}`);
-    const { texto, cortado: seCorto } = await pedir(cuerpoPara(sigue));
+    // El segundo dato es QUÉ PASO es este pedido: el que pide con un modelo que
+    // piensa antes de escribir lo usa para decirle cuánto. Los demás lo ignoran.
+    const { texto, cortado: seCorto } = await pedir(cuerpoPara(sigue), "leer");
     hechas = parte;
     if (!junto.crudo) junto.crudo = String(texto || "").slice(0, 600);
     const leido = interpretarRespuesta(texto);
@@ -535,7 +537,8 @@ lectura. Acá solo se transcribe el papel.`;
 /**
  * Un archivo de cotización —PDF, foto o Excel— leído a renglones.
  *
- * @param pedir  función que habla con NOVA: (cuerpo) => { texto, cortado }
+ * @param pedir  función que habla con NOVA: (cuerpo, paso) => { texto, cortado }.
+ *               `paso` dice qué se está pidiendo: "leer", "pie" o "emparejar".
  * @returns { proveedor, items, cortado }
  */
 export async function leerCotizacion(file, { pedir, lista = "", rubros = [], modelo, onPaso, hojaComoTexto, vueltas = VUELTAS, formatos = [] } = {}) {
@@ -669,7 +672,7 @@ export async function leerCotizacion(file, { pedir, lista = "", rubros = [], mod
               : { type: "image", source: { type: "base64", media_type: file.type || "image/jpeg", data: b64 } },
             { type: "text", text: "El pie de esta proforma." },
           ] }],
-        });
+        }, "pie");
         const pie = pieDeTexto(texto);
         if (pie.fecha) fecha = pie.fecha;
         if (pie.descuento && !descuento) descuento = Math.abs(pie.descuento);
@@ -753,7 +756,7 @@ export async function leerCotizacion(file, { pedir, lista = "", rubros = [], mod
         const { texto } = await pedir({
           model: modelo, max_tokens: 1500, system: PROMPT_RUBROS,
           messages: [{ role: "user", content: [{ type: "text", text: pedido.texto }] }],
-        });
+        }, "emparejar");
         const mapa = asignacionDeTexto(texto);
         const validos = new Set(rubros.map(r => Number(r.id)));
         pedido.indices.forEach((indice, k) => {

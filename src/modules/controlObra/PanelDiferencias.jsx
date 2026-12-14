@@ -14,6 +14,7 @@ import {
   enlacesDeAnalisis, DECISIONES, decisionesPara, comoVa, marcarRevisada, anotar, reEmparejar,
   queNoSePaga,
   recalcularContra, ponerPrecio, marcarEnOrden, queSaleDe,
+  fueraDelEmparejamiento, sacarDelRubro, lineasDeVarios, decidirVarias,
 } from "./analisisDeDiferencias";
 import { sincronizarEficiencias, eficienciaContraVarios, loQuePagamosNosotros, deDondeSaleLoNuestro, cargarCostosDeRubros } from "./beneficios";
 // Un renglón del papel puede ir contra varios rubros: el total contra la suma.
@@ -23,7 +24,7 @@ import { comoQuedo, DICHO } from "../lectura/aritmetica.js";
 // NOVA redacta la orden —justificación, soportes, una especificación por
 // partida— con los hechos ya decididos. Los números los pone el código.
 import { insumosDeOrden, redactarOrden } from "./redactarOrden.js";
-import { pedirANova, CONTRATO, textoDeNova } from "../../lib/modelos";
+import { textoDeNova, pedidorDeDiferencias, quienLeyo } from "../../lib/modelos";
 import { candidatosPara } from "./emparejarRubros.js";
 import { compararCotizaciones, comoSeDice as comoSeDiceLaComparacion } from "./compararCotizaciones.js";
 import { baseSinIva } from "./contratoDeLaObra";
@@ -203,13 +204,13 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     setEnlaces(await enlacesDeAnalisis(r.analisis));
     // Cómo va cada uno: con varios abiertos a la vez, lo que importa de la
     // lista es cuál está esperando una decisión y cuál ya se puede cerrar.
+    // La comparación de cotizaciones no tiene diferencias: dice cómo va con lo suyo.
+    // Las líneas de todos los demás, de un solo viaje: antes era una consulta
+    // por análisis, una detrás de otra, antes de poder mostrar la lista.
+    const contraContrato = r.analisis.filter(a => a.modo !== "proformas");
+    const todas = await lineasDeVarios(contraContrato.map(a => a.id));
     const m = {};
-    for (const a of r.analisis) {
-      // La comparación de cotizaciones no tiene diferencias: dice cómo va con lo suyo.
-      if (a.modo === "proformas") continue;
-      const l = await lineasDe(a.id);
-      m[a.id] = comoVa(l.lineas || []);
-    }
+    for (const a of contraContrato) m[a.id] = comoVa(todas.porAnalisis[a.id] || []);
     setAvance(m);
   }, [obra?.id]);
   useEffect(() => { cargar(); }, [cargar]);
@@ -269,7 +270,11 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     if (comoModo === "cotizaciones") { await empezarComparacion(file, origen, nombreDeCompras); return; }
     setLeyendo("leyendo"); setError(""); setAviso("");
     try {
-      const r = await leerConNova(file, vivos, p => setLeyendo(p || "leyendo"));
+      // DIFERENCIAS LEE CON FABLE (Hernán, 13/12/2026: «que use Fable para su
+      // proceso»), y si Fable no puede, con el que leía hasta ahora. Quién leyó
+      // se dice arriba de los emparejamientos. Ver lib/modelos.js.
+      const pedirPaso = pedidorDeDiferencias();
+      const r = await leerConNova(file, vivos, p => setLeyendo(p || "leyendo"), { pedirPaso });
       // UN VACÍO TIENE QUE DECIR QUÉ PASÓ. "No encontró renglones" de un papel
       // que tiene sesenta no se arregla sin saber qué contestó el modelo.
       if (!r.items?.length) {
@@ -288,7 +293,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // aceptan uno por uno. Es un minuto de trabajo contra una orden de
       // cambio mal cobrada.
       setLeyendo("");
-      setRevisando({ ...r, file, items: r.items.map(x => ({ ...x, visto: false })) });
+      setRevisando({ ...r, file, quienLeyo: quienLeyo(pedirPaso.estado), items: r.items.map(x => ({ ...x, visto: false })) });
       return;
     } catch (err) { setError(err.message); }
     setLeyendo("");
@@ -319,7 +324,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       const suma = papel.renglones.reduce((t, r) => t + (Number(r.total) || 0), 0);
       setAvisoDeLaComparacion(`${papel.proveedor}: ${n} ${n === 1 ? "renglón leído" : "renglones leídos"}, ${plata(suma)}.`
         + (leida.incompleta ? " OJO: la cotización es muy larga y NOVA no llegó al final: revisá el final contra el papel." : "")
-        + " Agregá abajo la segunda cotización.");
+        + " Agregá abajo la segunda cotización."
+        + (leida.quienLeyo ? ` ${leida.quienLeyo}` : ""));
       await cargar();
       await abrir(g.analisis);
     } catch (err) { setError(err.message); }
@@ -458,6 +464,41 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       setAviso(`Contra el rubro ${rubro.numero ?? ""} ese renglón calza: misma cantidad y mismo precio. `
         + "No es una diferencia.");
     }
+    await pasarLasEficiencias(frescas);
+  }
+
+  /**
+   * ESE RUBRO NO ERA: el renglón sale del emparejamiento y va solo a la orden
+   * de cambio (Hernán, 13/12/2026).
+   *
+   * Vuelve a ser lo que cotiza el papel, entero, como trabajo que no está en
+   * el contrato, y queda marcado «se le cobra al cliente»: es lo que pidió
+   * —«que vayan por sí solos a la orden de cambio»—, y es una decisión como
+   * cualquier otra, que se cambia ahí mismo.
+   */
+  async function sacarDelEmparejamiento(linea) {
+    const como = fueraDelEmparejamiento(linea);
+    if (!como) return;
+    const rubro = vivos.find(r => r.id === linea.obra_rubro_id);
+    setOcupado(true); setError(""); setAviso("");
+    let err = await sacarDelRubro(linea.id, como);
+    if (!err) err = await decidir(linea.id, "cobrar", undefined, currentUser);
+    setOcupado(false);
+    // Si falló a mitad de camino, se vuelve a traer lo que quedó en la base
+    // antes de decirlo: abrir limpia el cartel, así que el error va después.
+    if (err) { await abrir(abierto); setError(err); return; }
+    const ahora = new Date().toISOString();
+    const frescas = lineas.map(x => (x.id === linea.id
+      ? { ...x, ...como, decision: "cobrar", decidido_nombre: currentUser?.name || null, decidido_at: ahora,
+        revisado_at: x.revisado_at || ahora }
+      : x));
+    setLineas(frescas);
+    setEligiendo(null);
+    setAviso(`«${como.descripcion.slice(0, 60)}» salió del emparejamiento`
+      + (rubro ? ` con el rubro ${rubro.numero ?? ""} ${String(rubro.descripcion || "").slice(0, 40)}`.trimEnd() : "")
+      + `: ahora es trabajo que no está en el contrato, por $${fmt(como.monto)}, y va sola a la orden de cambio. `
+      + "Si no hay que cobrarla, cambiale la decisión ahí mismo.");
+    // Lo que ese rubro había dejado en Beneficios por este renglón ya no va.
     await pasarLasEficiencias(frescas);
   }
 
@@ -630,11 +671,10 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         : "")
       + "Cada una se puede cambiar después, una por una.")) return;
     setOcupado(true);
-    for (const l of cuales) {
-      const err = await decidir(l.id, decision, null, currentUser);
-      if (err) { setOcupado(false); setError(err); return; }
-    }
+    // Todas de un solo viaje: o quedan todas marcadas, o ninguna.
+    const err = await decidirVarias(cuales.map(l => l.id), decision, null, currentUser);
     setOcupado(false);
+    if (err) { setError(err); return; }
     const ids = new Set(cuales.map(x => x.id));
     const frescas = lineas.map(x => (ids.has(x.id)
       ? { ...x, decision, decidido_nombre: currentUser?.name || null,
@@ -664,11 +704,13 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     // contesta, la orden sale igual con el borrador de siempre: redactar es
     // una ayuda, no una condición.
     const insumos = insumosDeOrden({ analisis: abierto, lineas: van, rubros: vivos, obra, pct: Number(pct) || 0 });
+    // También redacta Fable, con el mismo respaldo que la lectura.
+    const pedirPaso = pedidorDeDiferencias();
     const { borrador, avisos: avisosDeNova } = await redactarOrden({
       insumos, onPaso: setAviso,
       pedir: async (system, usuario) => {
-        const { res, data } = await pedirANova({ model: CONTRATO, max_tokens: 2500, system,
-          messages: [{ role: "user", content: usuario }] });
+        const { res, data } = await pedirPaso({ max_tokens: 2500, system,
+          messages: [{ role: "user", content: usuario }] }, "redactar");
         if (!res.ok || data?.error) throw new Error(data?.error?.message || "NOVA no contestó");
         return textoDeNova(data) || "";
       },
@@ -703,6 +745,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     setAviso(`Quedó armada la ${r.orden.codigo || `OC-${r.orden.numero}`} con ${puestas.length} `
       + `${puestas.length === 1 ? "partida" : "partidas"}, en borrador${borrador.deRespaldo ? "" : ", redactada por NOVA"}. `
       + "Revisá los precios y el texto antes de mandarla."
+      + (borrador.deRespaldo ? "" : ` ${quienLeyo(pedirPaso.estado, { hecho: "Redactada", seHizo: "se redactó" })}`.trimEnd())
       + (avisosDeNova.length ? ` ${avisosDeNova.join(" ")}` : "")
       + (quedan ? ` El análisis sigue abierto: quedan ${quedan} renglones por decidir, y con esos se arma `
         + "la orden siguiente." : ""));
@@ -770,6 +813,13 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
           <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>
             Qué está emparejando NOVA{revisando.proveedor ? ` · ${revisando.proveedor}` : ""}
           </div>
+          {/* QUIÉN LEYÓ: Fable, o el de antes si Fable no pudo. Sin esto, que
+              el modelo nuevo no esté trabajando no se notaría nunca. */}
+          {revisando.quienLeyo && (
+            <div className="quien-leyo" style={{ fontSize: 11, color: /no pudo/.test(revisando.quienLeyo) ? colors.warning : colors.muted, marginBottom: 2 }}>
+              {revisando.quienLeyo}
+            </div>
+          )}
           <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 10, lineHeight: 1.5, maxWidth: 760 }}>
             {items.length} renglones leídos del papel ·{" "}
             {items.filter(x => x.porTexto).length > 0 && (
@@ -1766,6 +1816,22 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
                               fontWeight: eligiendo?.id === l.id ? 700 : 400, textDecoration: "underline" }}>
                             {eligiendo?.id === l.id ? "elegí el rubro en el presupuesto →"
                               : rubro ? "comparar contra otro rubro" : "buscarle un rubro en el presupuesto"}
+                          </button>
+                        )}
+                        {/* Y SI NO ES DE NINGÚN RUBRO, SE SACA. Emparejada, la
+                            tarjeta solo cuenta la diferencia con ese rubro; si
+                            el rubro no era, lo que vale es lo que cotiza el
+                            papel entero, como trabajo nuevo. Solo donde está
+                            guardado lo que dice el papel: sin eso no hay de
+                            dónde sacar el número. */}
+                        {!l.orden_cambio_id && fueraDelEmparejamiento(l) && (
+                          <button className="sacar-del-emparejamiento" onClick={() => sacarDelEmparejamiento(l)} disabled={ocupado}
+                            title={`Ese rubro no es: queda como trabajo que no está en el contrato, con lo que cotiza el papel `
+                              + `(${fmt(l.cantidad_papel ?? 1)} ${l.unidad_papel || ""} · $${fmt(l.monto_papel)}), y va sola a la orden de cambio`}
+                            style={{ background: "none", border: "none", padding: 0, marginTop: 2, marginLeft: 12,
+                              cursor: ocupado ? "wait" : "pointer", fontFamily: colors.font, fontSize: 10.5,
+                              color: colors.muted, textDecoration: "underline" }}>
+                            sacar del emparejamiento: va sola a la orden de cambio
                           </button>
                         )}
                         {/* ANOTAR, EN CUALQUIER MOMENTO Y CON CUALQUIER
