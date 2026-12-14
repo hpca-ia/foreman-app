@@ -117,11 +117,18 @@ export function montoDelQueLlegaDespues({ historial = [], pagadoMonto = null }) 
  * @returns { tono: "bien" | "ojo" | "mal", texto } | null si no había a quién mandarlo
  */
 export function loQuePaso(r) {
+  // «Mandárselo» lo toca alguien: si no salió, se le dice siempre.
+  if (r?.despacho) {
+    if (r.ok) return { tono: "bien", texto: `La orden se le mandó a ${r.correo}.` };
+    if (r.vistaPrevia) return { tono: "ojo", texto: `En PRUEBAS no sale ningún correo. En el FOREMAN de verdad, esta orden le llega a ${r.correo}.` };
+    return { tono: "mal", texto: `No se le mandó: ${String(r.error || (r.sinCorreo ? "falta el correo del proveedor" : "el correo no salió")).replace(/\.$/, "")}.` };
+  }
   if (!r || r.sinOrden || r.sinCorreo || r.sinPermiso) return null;
   if (r.ok) {
     return { tono: "bien", texto: r.yaEnviado
       ? `Este comprobante ya se le había mandado a ${r.correo}.`
-      : `El comprobante se le mandó a ${r.correo}.` };
+      : r.conExpediente ? `El comprobante se le mandó a ${r.correo}, con su cotización y lo aprobado.`
+        : `El comprobante se le mandó a ${r.correo}.` };
   }
   if (r.vistaPrevia) return { tono: "ojo", texto: `En PRUEBAS no sale ningún correo. En el FOREMAN de verdad, este comprobante le llega a ${r.correo}.` };
   return { tono: "mal", texto: `El pago quedó registrado, pero el correo al proveedor no salió${r.error ? `: ${String(r.error).replace(/\.$/, "")}` : ""}. Se puede mandar de nuevo desde su comprobante.` };

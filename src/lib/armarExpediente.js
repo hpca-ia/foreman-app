@@ -11,13 +11,12 @@
 // con su fecha, su forma y su referencia, y sin papel.
 
 import { codigoTR, codigoODC, codigoCC, codigoPL, codigoROL, PUERTAS } from "./trazabilidad.js";
-import { compraDeLaOrden, dichoDeLoQueSeCompra, dichoDeLoQueNoSeCompra, tituloDeLaCotizacion } from "../modules/compras/porRenglones.js";
+import { compraDeLaOrden, cuadroDeLaCompra, dichoDeLoQueSeCompra, dichoDeLoQueNoSeCompra, tituloDeLaCotizacion } from "../modules/compras/porRenglones.js";
 import { montoDelVisto } from "../modules/compras/montoDelVisto.js";
 
 const n = v => Number(v) || 0;
 const plata = v => `$${n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const limpio = v => String(v ?? "").trim();
-const cantidad = v => Number(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });
 
 /** Una fecha como se lee: «12/11/2026». Acepta el día solo o el instante. */
 export function dia(v) {
@@ -181,17 +180,9 @@ export function armarExpediente(h = {}) {
   }
   // QUÉ SE COMPRA CON CADA ORDEN, renglón por renglón, con su cantidad.
   compras.forEach(({ o, compra }) => {
-    const filas = compra.renglones.map((r, i) => [String(i + 1),
-      r.delPapel ? `${r.descripcion}\nCantidad corregida: su cotización dice ${cantidad(r.delPapel.cantidad)}${r.unidad ? ` ${r.unidad}` : ""}, ${plata(r.delPapel.monto)}` : r.descripcion,
-      r.cantidad != null ? `${cantidad(r.cantidad)}${r.unidad ? ` ${r.unidad}` : ""}` : "—",
-      r.unitario ? plata(r.unitario) : "—", plata(r.monto)]);
-    const totales = compra.totales.map(([rotulo, monto]) => ["", "", "", rotulo, plata(monto)]);
     bloques.push({
       titulo: `${autorizada(o) ? "Qué se compra" : "Qué se pide comprar"} · ${codigoODC(o.id)}`,
-      columnas: ["N°", "Qué", "Cantidad", "P. unitario", "Total"],
-      filas: [...filas, ...totales],
-      anchos: { 0: { cellWidth: 26 }, 2: { cellWidth: 80, halign: "right" }, 3: { cellWidth: 120, halign: "right" }, 4: { cellWidth: 80, halign: "right" } },
-      filasDestacadas: [filas.length + totales.length - 1],
+      ...cuadroDeLaCompra(compra),
       nota: [`${compra.proveedor || limpio(o.proveedor) ? `A ${compra.proveedor || limpio(o.proveedor)}. ` : ""}${dichoDeLoQueSeCompra(compra)} Sin IVA en cada renglón.`,
         compra.nota, dichoDeLoQueNoSeCompra(compra)].filter(Boolean).join(" "),
     });

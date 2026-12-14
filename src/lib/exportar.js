@@ -66,7 +66,7 @@ export async function exportarExcel(nombreArchivo, hojas) {
  * @param adjuntos    [{titulo, url}] los sustentos: fotos o PDF (adjuntosDelPdf.js)
  * @param indiceAdjuntos  agrega un índice de los anexos antes de las imágenes
  */
-export async function construirPDF({ titulo, subtitulo, resumen = [], bloques = [], adjuntos = [], indiceAdjuntos = false, onProgreso, tono, pie }) {
+export async function construirPDF({ titulo, subtitulo, resumen = [], bloques = [], adjuntos = [], indiceAdjuntos = false, onProgreso, onFalta, tono, pie }) {
   const FUERTE = tono?.fuerte || MARCA, SUAVE = tono?.suave || [231, 241, 239];
   await cargarPDF();
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
@@ -177,7 +177,7 @@ export async function construirPDF({ titulo, subtitulo, resumen = [], bloques = 
 
   // LOS SUSTENTOS, en el orden de la lista: cada foto en su hoja, y cada hoja
   // de un sustento en PDF en la suya.
-  const porIncrustar = await pegarSustentos(doc, adjuntos, { onProgreso });
+  const porIncrustar = await pegarSustentos(doc, adjuntos, { onProgreso, onFalta });
 
   // Qué es, de qué proyecto y cuándo se emitió, en cada hoja.
   pieDePdf(doc, { elemento: pie?.elemento ?? titulo, proyecto: pie?.proyecto, margen: 14, abajo: 7 });
@@ -197,7 +197,7 @@ export async function construirPDF({ titulo, subtitulo, resumen = [], bloques = 
  * @param adjuntos  [{ titulo, url }]
  * @returns lo que queda por incrustar al cerrar: se le pasa a `cerrarConSustentos`
  */
-export async function pegarSustentos(doc, adjuntos = [], { onProgreso } = {}) {
+export async function pegarSustentos(doc, adjuntos = [], { onProgreso, onFalta } = {}) {
   const k = doc.internal.scaleFactor || 1;   // cuántos puntos es una unidad del documento
   const u = puntos => puntos / k;
   const titular = texto => {
@@ -216,7 +216,8 @@ export async function pegarSustentos(doc, adjuntos = [], { onProgreso } = {}) {
     const nombre = adj.titulo || `Factura ${n}`;
     const a = adj.url ? await cargarAdjunto(adj.url) : null;
     if (!a) {
-      // No se pudo bajar o no es ni foto ni PDF: se dice, en su lugar.
+      // No se pudo bajar o no es ni foto ni PDF: se dice, en su lugar, y a quien lo pidió.
+      onFalta?.(adj);
       doc.addPage(); titular(nombre);
       doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...GRIS);
       doc.text(adj.siFalta || "Este sustento no se pudo incluir: no se pudo abrir el archivo. Está cargado en FOREMAN, en el gasto.", u(40), u(62));

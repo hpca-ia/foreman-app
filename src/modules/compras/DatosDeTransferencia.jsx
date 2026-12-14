@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Banknote, Check, Copy } from "lucide-react";
 import { colors } from "../../theme/colors";
 import { CAMPOS, VACIA, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso } from "./transferencia.js";
+import { esExpediente } from "./expedienteDelProveedor.js";
 import { hayTransferencias, transferenciaDe, guardarTransferencia, buscarLosDelProveedor, avisarAlProveedor } from "./transferenciaEnLaBase.js";
 
 // LOS DATOS PARA LA TRANSFERENCIA, en la orden de compra (Hernán, 13/12/2026).
@@ -101,8 +102,11 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", quien })
     return loQuePaso(r);
   };
 
+  /** Volver a leer lo que ya se le mandó. */
+  const releer = async () => { if (id) await transferenciaDe(id).then(x => { if (!x.error) setAvisos(x.avisos); }, () => {}); };
+
   return {
-    hay: hay === true, form, fila, avisos, sugerida, estado, correo: hay ? correoDelProveedor(form) : "",
+    releer, hay: hay === true, form, fila, avisos, sugerida, estado, correo: hay ? correoDelProveedor(form) : "",
     cambiar: (k, v) => setForm(f => ({ ...f, [k]: v })), guardar, usar, avisar,
     avisoDe: papel => avisos.find(a => a.papel === papel) || null,
   };
@@ -126,7 +130,7 @@ export default function DatosDeTransferencia({ t, edita, papeles = [], lbl, mini
     try { await navigator.clipboard.writeText(valor); setCopiado(k); setTimeout(() => setCopiado(""), 2000); } catch { /* sin portapapeles se lee de la pantalla */ }
   };
   const malCorreo = !!String(t.form.correo || "").trim() && !esCorreo(t.form.correo);
-  const deOtroLado = t.avisos.filter(a => a.estado === "enviado" && !papeles.includes(a.papel));
+  const deOtroLado = t.avisos.filter(a => a.estado === "enviado" && !papeles.includes(a.papel) && !esExpediente(a.papel));
   const ofrece = edita && !tiene && t.sugerida;
 
   return (

@@ -60,9 +60,27 @@ export async function buscarLosDelProveedor({ proveedor, ruc, excepto }) {
  * Que FOREMAN le mande este comprobante al proveedor. A qué correo va y qué
  * papel lleva lo resuelve el servidor leyendo la base: de acá sale solo cuál.
  *
+ * Va adentro de su expediente —su cotización, lo aprobado y el comprobante
+ * (Hernán, 14/12/2026)—. Si no se puede armar, va el comprobante solo.
+ *
  * @param cual { adjuntoId } un comprobante de la orden · { pagoId } uno del control
  */
 export async function avisarAlProveedor(cual) {
+  const { expedienteDelPago } = await import("./expedienteDelProveedorEnLaBase.js");
+  const expediente = await expedienteDelPago(cual);
+  return pedirElCorreo({ ...cual, ...(expediente ? { expediente } : {}) });
+}
+
+/** Mandarle la orden aprobada para que despache, con lo que ya se le haya pagado. */
+export async function mandarParaDespacho(solicitudId) {
+  const { prepararExpedienteDelProveedor } = await import("./expedienteDelProveedorEnLaBase.js");
+  const r = await prepararExpedienteDelProveedor(solicitudId);
+  if (r.error) return { ok: false, despacho: true, error: r.error };
+  const enviado = await pedirElCorreo({ solicitudId, expediente: r.ruta });
+  return { ...enviado, despacho: true };
+}
+
+async function pedirElCorreo(cual) {
   try {
     const r = await fetch("/api/aviso?de=pago", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cual),

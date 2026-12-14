@@ -53,6 +53,8 @@ import AnexosDelGasto from "../../components/AnexosDelGasto";
 import Traza from "../../components/Traza";
 import BotonExpediente from "../../components/BotonExpediente";
 import BotonPdfDeLaOrden from "./BotonPdfDeLaOrden";
+import BotonDelProveedor from "./BotonDelProveedor";
+import { estaAutorizada } from "./expedienteDelProveedor.js";
 import { trazasDeCompras } from "../../lib/origenes";
 import RenglonesDeCotizacion from "./RenglonesDeCotizacion";
 import QueSeCompra from "./QueSeCompra";
@@ -2057,7 +2059,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               <BotonPdfDeLaOrden solicitud={viva} obra={proyectos.find(p => p.id === viva.lead_id)?.nombre || null}
                 historial={historial} adjuntos={papelesEnOrden} items={renglones.items} />
               {/* Toda su historia en un PDF: el pedido, quién lo aprobó, la factura, los pagos y los papeles. */}
-              {laTraza && <BotonExpediente tr={viva.tr} />}
+              {laTraza && <BotonExpediente tr={viva.tr} texto="Nuestro expediente" />}
+              {/* El que se le manda a él: solo su cotización, lo aprobado y los comprobantes. */}
+              {estaAutorizada(viva) && (
+                <BotonDelProveedor ordenId={viva.id} correo={transferencia.correo} manda={registraPagos} avisos={transferencia.avisos}
+                  antes={() => transferencia.guardar()} despues={transferencia.releer} />
+              )}
             </div>
           )}
         </div>

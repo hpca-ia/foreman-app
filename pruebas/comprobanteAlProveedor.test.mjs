@@ -12,7 +12,7 @@ process.env.SUPABASE_SECRET_KEY = "sb_secret_de_prueba";
 process.env.RESEND_API_KEY = "re_de_prueba";
 delete process.env.VERCEL_ENV;
 delete process.env.SUPABASE_URL;
-const { default: avisoDePago, puedePagar, correoDelPago } = await import("../api/_aviso-pago.js");
+const { default: avisoDePago, puedePagar, correoDelPago, expedienteDeLaOrden } = await import("../api/_aviso-pago.js");
 
 // ── Las reglas ──
 
@@ -148,7 +148,11 @@ globalThis.fetch = async (url, op = {}) => {
     return resend.ok ? contesta(200, { id: "re_1" }) : contesta(422, { message: "dirección rechazada", name: "validation_error" });
   }
   if (u.pathname === "/auth/v1/user") return quienEntra ? contesta(200, { app_metadata: { usuario_id: quienEntra, rol: "lo que sea" } }) : contesta(401, {});
-  if (u.pathname.startsWith("/storage/")) return sinArchivo ? contesta(404, {}) : contesta(200, {});
+  if (u.pathname.startsWith("/storage/")) {
+    const ruta = decodeURIComponent(u.pathname);
+    return sinArchivo === true || (sinArchivo && ruta.endsWith(sinArchivo)) ? contesta(404, {})
+      : { ...contesta(200, {}), arrayBuffer: async () => new TextEncoder().encode(ruta.includes("expediente-proveedor") ? "expediente de prueba" : "papel de prueba").buffer };
+  }
   const tabla = u.pathname.replace("/rest/v1/", "");
   const metodo = op.method || "GET";
   const cuerpo = op.body ? JSON.parse(op.body) : null;
@@ -271,4 +275,74 @@ test("en una vista previa no sale nada, y se dice", async () => {
     assert.equal(r.cuerpo.vistaPrevia, true); assert.equal(r.cuerpo.ok, false);
     assert.equal(correos.length, 0);
   } finally { delete process.env.VERCEL_ENV; }
+});
+
+// ── Su expediente, en vez del comprobante suelto (Hernán, 14/12/2026) ──
+
+const EXPEDIENTE = "compra-60/expediente-proveedor-1765731600000.pdf";
+const contenido = n => Buffer.from(correos[n].attachments[0].content, "base64").toString();
+
+test("con un pago le llega su expediente, y sigue siendo un correo por comprobante", async () => {
+  base();
+  const r = await pedir({ adjuntoId: 500, expediente: EXPEDIENTE });
+  assert.deepEqual(r.cuerpo, { ok: true, correo: "ventas@proveedor.invalid", conExpediente: true });
+  assert.equal(correos[0].attachments.length, 1);
+  assert.equal(correos[0].attachments[0].filename, "Orden de compra 60.pdf");
+  assert.equal(contenido(0), "expediente de prueba");
+  assert.match(correos[0].html, /con lo aprobado y el comprobante/);
+  assert.equal(tablas.compras_avisos_de_pago[0].papel, "compra-60/1-transferencia.pdf");
+  assert.equal((await pedir({ adjuntoId: 500, expediente: EXPEDIENTE.replace("600000", "600001") })).cuerpo.yaEnviado, true);
+  assert.equal(correos.length, 1);
+  assert.match(loQuePaso(r.cuerpo).texto, /con su cotización y lo aprobado/);
+});
+
+test("si el expediente no abre, el comprobante le llega igual", async () => {
+  base(); sinArchivo = EXPEDIENTE;
+  const r = await pedir({ adjuntoId: 500, expediente: EXPEDIENTE });
+  sinArchivo = false;
+  assert.deepEqual(r.cuerpo, { ok: true, correo: "ventas@proveedor.invalid" });
+  assert.equal(contenido(0), "papel de prueba");
+  assert.match(correos[0].html, /El comprobante va adjunto/);
+});
+
+test("la pantalla no puede hacer salir cualquier archivo: solo el expediente de ESA orden", async () => {
+  assert.equal(expedienteDeLaOrden(EXPEDIENTE, 60), EXPEDIENTE);
+  for (const ruta of ["compra-61/expediente-proveedor-1.pdf", "compra-60/2-cotizacion.pdf", "compra-60/../compra-61/expediente-proveedor-1.pdf",
+    "compra-60/expediente-proveedor-1.pdf/../2-cotizacion.pdf", "x/compra-60/expediente-proveedor-1.pdf", "", null]) {
+    assert.equal(expedienteDeLaOrden(ruta, 60), null, String(ruta));
+    base();
+    assert.equal((await pedir({ solicitudId: 60, expediente: ruta })).codigo, 400);
+    assert.equal(correos.length, 0);
+    // En un pago va el comprobante, y no ese archivo.
+    await pedir({ adjuntoId: 500, expediente: ruta });
+    assert.equal(contenido(0), "papel de prueba");
+  }
+});
+
+test("para despacho: la orden aprobada le llega sin montos en el texto, y queda anotado", async () => {
+  base();
+  const r = await pedir({ solicitudId: 60, expediente: EXPEDIENTE });
+  assert.deepEqual(r.cuerpo, { ok: true, correo: "ventas@proveedor.invalid" });
+  assert.equal(correos[0].subject, "Orden de compra N° 60");
+  assert.equal(contenido(0), "expediente de prueba");
+  assert.ok(!correos[0].html.includes("$") && !correos[0].html.includes("2200123456"));
+  const [a] = tablas.compras_avisos_de_pago;
+  assert.deepEqual([a.papel, a.monto, a.estado], [EXPEDIENTE, null, "enviado"]);
+  // Y no gasta el turno del comprobante, que le llega cuando se paga.
+  assert.equal((await pedir({ adjuntoId: 500 })).cuerpo.ok, true);
+  assert.equal(correos.length, 2);
+});
+
+test("para despacho no sale si no está aprobada, si no abre el documento o si lo pide un residente", async () => {
+  base(); tablas.compras_solicitudes[0].estado = "pendiente_aprobacion";
+  assert.match((await pedir({ solicitudId: 60, expediente: EXPEDIENTE })).cuerpo.error, /no está aprobada/);
+  base(); sinArchivo = true;
+  assert.equal((await pedir({ solicitudId: 60, expediente: EXPEDIENTE })).cuerpo.ok, false);
+  sinArchivo = false; base();
+  assert.equal((await pedir({ solicitudId: 60, expediente: EXPEDIENTE }, 7)).codigo, 403);
+  assert.equal(correos.length, 0);
+  // Lo tocó alguien: si no salió, siempre se le dice por qué.
+  assert.match(loQuePaso({ ok: false, sinCorreo: true, despacho: true }).texto, /falta el correo/);
+  assert.match(loQuePaso({ ok: false, vistaPrevia: true, correo: "a@b.ec", despacho: true }).texto, /En PRUEBAS no sale ningún correo.*esta orden/);
+  assert.equal(loQuePaso({ ok: true, correo: "a@b.ec", despacho: true }).tono, "bien");
 });

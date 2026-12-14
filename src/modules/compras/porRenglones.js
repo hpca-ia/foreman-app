@@ -383,6 +383,27 @@ export function compraDeLaOrden(solicitud, adjuntos = [], items = []) {
   };
 }
 
+/**
+ * EL CUADRO DE LO QUE SE COMPRA, para un documento: el mismo en nuestro
+ * expediente y en el que se le manda al proveedor.
+ *
+ * @param compra  lo de `compraDeLaOrden`
+ * @returns { columnas, filas, anchos, filasDestacadas }
+ */
+export function cuadroDeLaCompra(compra) {
+  const cuanto = v => Number(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });
+  const filas = compra.renglones.map((r, i) => [String(i + 1),
+    r.delPapel ? `${r.descripcion}\nCantidad corregida: su cotización dice ${cuanto(r.delPapel.cantidad)}${r.unidad ? ` ${r.unidad}` : ""}, ${plata(r.delPapel.monto)}` : r.descripcion,
+    r.cantidad != null ? `${cuanto(r.cantidad)}${r.unidad ? ` ${r.unidad}` : ""}` : "—",
+    r.unitario ? plata(r.unitario) : "—", plata(r.monto)]);
+  const totales = compra.totales.map(([rotulo, monto]) => ["", "", "", rotulo, plata(monto)]);
+  return {
+    columnas: ["N°", "Qué", "Cantidad", "P. unitario", "Total"], filas: [...filas, ...totales],
+    anchos: { 0: { cellWidth: 26 }, 2: { cellWidth: 80, halign: "right" }, 3: { cellWidth: 120, halign: "right" }, 4: { cellWidth: 80, halign: "right" } },
+    filasDestacadas: [filas.length + totales.length - 1],
+  };
+}
+
 // ── LA COTIZACIÓN ORIGINAL, DETRÁS DEL PAPEL DE LA ORDEN ─────────────────────
 //
 // Hernán, 14/12/2026: «el PDF que genera la ODC debe tener itemizado lo que se
