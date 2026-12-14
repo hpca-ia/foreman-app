@@ -105,6 +105,8 @@ export async function construirPDF({ titulo, subtitulo, resumen = [], bloques = 
       doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...GRIS);
       doc.text(r.label.toUpperCase(), x + 9, y + 14);
       doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(...(r.color || TINTA));
+      // Un valor largo no se escribe encima de la tarjeta de al lado: se achica.
+      for (let letra = 11; letra > 6.5 && doc.getTextWidth(String(r.valor)) > anchoTarjeta - 22; letra -= 0.5) doc.setFontSize(letra - 0.5);
       doc.text(String(r.valor), x + 9, y + 30);
     });
     y += 54;
@@ -174,11 +176,37 @@ export async function construirPDF({ titulo, subtitulo, resumen = [], bloques = 
   }
 
   // LOS SUSTENTOS, en el orden de la lista: cada foto en su hoja, y cada hoja
-  // de un sustento en PDF en la suya. Antes solo entraban las fotos y un PDF
-  // se salteaba sin decir nada (adjuntosDelPdf.js).
+  // de un sustento en PDF en la suya.
+  const porIncrustar = await pegarSustentos(doc, adjuntos, { onProgreso });
+
+  // Qué es, de qué proyecto y cuándo se emitió, en cada hoja.
+  pieDePdf(doc, { elemento: pie?.elemento ?? titulo, proyecto: pie?.proyecto, margen: 14, abajo: 7 });
+  return cerrarConSustentos(doc, porIncrustar);
+}
+
+/**
+ * Pega los sustentos detrás de un documento ya dibujado: cada foto en su
+ * hoja, y cada hoja de un sustento en PDF en la suya, con su título arriba.
+ * Antes solo entraban las fotos y un PDF se salteaba sin decir nada
+ * (adjuntosDelPdf.js).
+ *
+ * Lo usan el reporte con anexos y el papel de la orden de compra, que lleva
+ * detrás la cotización original. Las medidas están en puntos y se pasan a la
+ * unidad del documento, que en uno es puntos y en el otro milímetros.
+ *
+ * @param adjuntos  [{ titulo, url }]
+ * @returns lo que queda por incrustar al cerrar: se le pasa a `cerrarConSustentos`
+ */
+export async function pegarSustentos(doc, adjuntos = [], { onProgreso } = {}) {
+  const k = doc.internal.scaleFactor || 1;   // cuántos puntos es una unidad del documento
+  const u = puntos => puntos / k;
   const titular = texto => {
     doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(...TINTA);
-    doc.text(texto, 40, 42);
+    // Un título largo se achica y, si ni así entra, baja de renglón: no se sale de la hoja.
+    const lugar = doc.internal.pageSize.getWidth() - u(80);
+    for (let letra = 10; letra > 8 && doc.getTextWidth(texto) > lugar; letra -= 0.5) doc.setFontSize(letra - 0.5);
+    const lineas = doc.splitTextToSize(texto, lugar).slice(0, 2);
+    doc.text(lineas, u(40), u(lineas.length > 1 ? 36 : 42));
   };
   const porIncrustar = [];
   let n = 0;
@@ -186,20 +214,20 @@ export async function construirPDF({ titulo, subtitulo, resumen = [], bloques = 
     n++;
     onProgreso?.(n, adjuntos.length);
     const nombre = adj.titulo || `Factura ${n}`;
-    const a = await cargarAdjunto(adj.url);
+    const a = adj.url ? await cargarAdjunto(adj.url) : null;
     if (!a) {
       // No se pudo bajar o no es ni foto ni PDF: se dice, en su lugar.
       doc.addPage(); titular(nombre);
       doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...GRIS);
-      doc.text("Este sustento no se pudo incluir: no se pudo abrir el archivo. Está cargado en FOREMAN, en el gasto.", 40, 62);
+      doc.text(adj.siFalta || "Este sustento no se pudo incluir: no se pudo abrir el archivo. Está cargado en FOREMAN, en el gasto.", u(40), u(62));
       continue;
     }
     if (a.tipo === "imagen") {
       doc.addPage();
       titular(nombre);
-      const maxW = ancho - 80, maxH = doc.internal.pageSize.getHeight() - 100;
+      const maxW = doc.internal.pageSize.getWidth() * k - 80, maxH = doc.internal.pageSize.getHeight() * k - 100;
       const escala = Math.min(maxW / a.width, maxH / a.height, 1);
-      doc.addImage(a.dataUrl, "JPEG", 40, 56, a.width * escala, a.height * escala);
+      doc.addImage(a.dataUrl, "JPEG", u(40), u(56), u(a.width * escala), u(a.height * escala));
       continue;
     }
     // UN PDF: una hoja del reporte por cada hoja suya, parada o acostada como
@@ -207,19 +235,22 @@ export async function construirPDF({ titulo, subtitulo, resumen = [], bloques = 
     a.paginas.forEach((hoja, i) => {
       doc.addPage("a4", hoja.ancho > hoja.alto ? "landscape" : "portrait");
       titular(a.paginas.length > 1 ? `${nombre} · hoja ${i + 1} de ${a.paginas.length}` : nombre);
-      const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+      const W = doc.internal.pageSize.getWidth() * k, H = doc.internal.pageSize.getHeight() * k;
       porIncrustar.push({
         pagina: doc.getNumberOfPages(), origen: a.origen, indice: i, hoja,
         hueco: { x: 40, arriba: 56, ancho: W - 80, alto: H - 100 },
       });
     });
   }
+  return porIncrustar;
+}
 
-  // Qué es, de qué proyecto y cuándo se emitió, en cada hoja.
-  pieDePdf(doc, { elemento: pie?.elemento ?? titulo, proyecto: pie?.proyecto, margen: 14, abajo: 7 });
+/**
+ * Cierra el documento. Con sustentos en PDF lo termina pdf-lib, y se devuelve
+ * con las mismas salidas que el de jsPDF: guardar, blob y base64.
+ */
+export async function cerrarConSustentos(doc, porIncrustar = []) {
   if (!porIncrustar.length) return doc;
-  // Con sustentos en PDF, el documento final lo cierra pdf-lib. Se devuelve
-  // con las mismas salidas que el de jsPDF: guardar, blob y base64.
   const paginas = doc.getNumberOfPages();
   return comoDocumento(await incrustarPdfs(doc.output("arraybuffer"), porIncrustar), paginas);
 }

@@ -145,3 +145,51 @@ test("el comprobante subido al registrar el pago va detrás, y el cuadro lo dice
   assert.equal(papel.titulo, "Comprobante del pago del 20/10/2026 — $100,00 — ref. 4521");
   assert.equal(e.papeles.length, 5);
 });
+
+// «El expediente PDF también listar el valor autorizado más los ítems»
+// (Hernán, 14/12/2026). Datos inventados.
+const deUnaParte = {
+  tr: 900, proyecto: { id: 15, nombre: "Proyecto de prueba" },
+  ordenes: [{ id: 90, tr: 900, lead_id: 15, descripcion: "Puertas y 1 cosa más", estado: "aprobada", aprobado_at: "2026-12-14T15:00:00Z",
+    aprobador_nombre: "Director", monto: 1265, monto_estimado: 1265, proforma_id: 7, proveedor: "Alfa", created_at: "2026-12-14T14:00:00Z" }],
+  adjuntos: [{ id: 7, solicitud_id: 90, tipo: "cotizacion", storage_path: "compra-90/alfa.pdf", nombre: "alfa.pdf", proveedor: "Alfa", monto: 2277,
+    lectura: { subtotal: 1980, iva: 297, total: 2277, cantidades: { 3: { cantidad: 7, monto: 280 } } }, created_at: "2026-12-14T14:01:00Z" }],
+  renglones: [
+    { id: 1, solicitud_id: 90, adjunto_id: 7, orden: 1, descripcion: "Puerta principal", cantidad: 1, unidad: "u", unitario: 800, monto: 800, aprobado: false },
+    { id: 2, solicitud_id: 90, adjunto_id: 7, orden: 2, descripcion: "Puertas interiores", cantidad: 6, unidad: "u", unitario: 150, monto: 900, aprobado: true },
+    { id: 3, solicitud_id: 90, adjunto_id: 7, orden: 3, descripcion: "Cerraduras", cantidad: 5, unidad: "u", unitario: 40, monto: 200, aprobado: true },
+  ],
+};
+
+test("el expediente dice el valor autorizado y qué se compra, con la cantidad de cada cosa", () => {
+  const e = armarExpediente(deUnaParte);
+  assert.equal(e.resumen[0].label, "Valor autorizado");
+  assert.equal(e.resumen[0].valor, "$1.265,00");
+  assert.equal(e.resumen.some(r => r.label === "Monto"), false);
+  const orden_ = bloque(e, "Orden de compra");
+  assert.equal(orden_.columnas.at(-1), "Valor autorizado");
+  assert.equal(orden_.filas[0].at(-1), "$1.265,00");
+  const lista = bloque(e, "Qué se compra · ODC90");
+  assert.deepEqual(lista.filas, [
+    ["1", "Puertas interiores", "6 u", "$150,00", "$900,00"],
+    ["2", "Cerraduras\nCantidad corregida: su cotización dice 7 u, $280,00", "5 u", "$40,00", "$200,00"],
+    ["", "", "", "Subtotal", "$1.100,00"], ["", "", "", "IVA 15 %", "$165,00"], ["", "", "", "Total", "$1.265,00"],
+  ]);
+  assert.match(lista.nota, /^A Alfa\. 2 de 3 renglones .*De su cotización no se compra: «Puerta principal» \(\$800,00\)\.$/);
+});
+
+test("el monto de la cotización entera se nombra como tal, no como lo que se compra", () => {
+  const e = armarExpediente(deUnaParte);
+  assert.equal(e.papeles[0].titulo, "Cotización original — Alfa — entera $2.277,00; de ahí se compran $1.265,00");
+  assert.equal(bloque(e, "Papeles de la orden").filas[0][0], "Cotización entera: de ahí se compran $1.265,00");
+  assert.match(bloque(e, "La historia").filas.find(f => f[1] === "Se subió: cotización")[3], /\$2\.277,00 la cotización entera/);
+});
+
+test("sin el visto no hay valor autorizado; con factura se ven los dos", () => {
+  const pedida = armarExpediente({ ...deUnaParte, ordenes: [{ ...deUnaParte.ordenes[0], estado: "pendiente_aprobacion", aprobado_at: null }] });
+  assert.equal(pedida.resumen.some(r => r.label === "Valor autorizado"), false);
+  assert.equal(pedida.resumen[0].label, "Monto");
+  assert.ok(bloque(pedida, "Qué se pide comprar · ODC90"));
+  const conFactura = armarExpediente(completa);
+  assert.deepEqual(conFactura.resumen.slice(0, 2).map(r => [r.label, r.valor]), [["Valor autorizado", "$161,00"], ["Monto", "$161,00"]]);
+});

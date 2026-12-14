@@ -50,10 +50,11 @@ import PendientesDeCompra from "./PendientesDeCompra";
 import AnexosDelGasto from "../../components/AnexosDelGasto";
 import Traza from "../../components/Traza";
 import BotonExpediente from "../../components/BotonExpediente";
+import BotonPdfDeLaOrden from "./BotonPdfDeLaOrden";
 import { trazasDeCompras } from "../../lib/origenes";
 import RenglonesDeCotizacion from "./RenglonesDeCotizacion";
 import QueSeCompra from "./QueSeCompra";
-import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego, montoAlAprobarEntera, loQueSeCompra, plata as plataDeRenglon } from "./porRenglones.js";
+import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego, montoAlAprobarEntera, loQueSeCompra, dichoDeLoQueSeCompra, plata as plataDeRenglon } from "./porRenglones.js";
 import { renglonesDe, leerYGuardar, guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER,
   guardarDestino, proponerRubros } from "./renglones";
 
@@ -485,7 +486,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     && renglones.sinTabla === false && renglonesEnJuego.length > 0
     ? loQueSeCompra({ items: renglonesEnJuego, fuera, pie: enJuego.lectura || null, montoDelPapel: enJuego.monto })
     : null;
-  const tituloDeLoQueSeCompra = SE_PUEDE_LEER.includes(estado) ? "Qué se pide comprar" : "Qué se compra";
+  // ¿La orden le compra a ese proveedor menos que su papel entero, o con otra
+  // cantidad? Entonces el monto del papel no es el de la orden, y donde se
+  // muestra se dice cuál es cuál.
+  const soloParte = !!(seCompra?.cuenta.parcial && seCompra.cuenta.total > 0);
+  const enMinuscula = t => (t ? t.charAt(0).toLowerCase() + t.slice(1) : "");
 
   // EL PRESUPUESTO, PARA APROBAR MIRÁNDOLO. Lo ve quien da el visto: cuánto
   // tenía ese rubro o esa agrupación, cuánto se lleva gastado, cuánto ya está
@@ -1774,6 +1779,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               </button>
             )}
           </div>
+          {/* El monto de arriba es el del papel entero. Si la orden le compra una
+              parte, acá se dice cuánto es lo de la orden: lo ve también quien
+              compra, que no tiene la línea «Se compra con». */}
+          {elegida && soloParte && !conCualSeCompra && Number(enJuego?.id) === Number(a.id) && (
+            <div className="lo-escogido-de-la-cotizacion" style={{ fontSize: 11, color: colors.ink, marginTop: 3, lineHeight: 1.4 }}>
+              De esta cotización se compran <strong>{plataDeRenglon(seCompra.cuenta.total)}</strong>: {enMinuscula(dichoDeLoQueSeCompra(seCompra))}
+              {Number(a.monto) > 0 ? ` ${plataDeRenglon(a.monto)} es la cotización entera.` : ""}
+            </div>
+          )}
         </div>
         {enlaces[a.id] && (
           <a href={enlaces[a.id]} target="_blank" rel="noreferrer" title="Abrir la proforma"
@@ -1923,11 +1937,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink, flex: 1, minWidth: 140 }}>
           {editando ? <>Solicitud de compra <span className="numero-de-compra" style={{ color: colors.muted, fontWeight: 600 }}>{numeroDeCompra(viva)}</span></> : "Pedir algo para la obra"}
           {/* Su código: la misma TR que va a llevar su factura en el control. */}
-          {editando && laTraza && (
+          {editando && (
             <div style={{ fontWeight: 400, marginTop: 2, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-              <Traza t={laTraza} estilo={{ fontSize: 11.5 }} />
+              {laTraza && <Traza t={laTraza} estilo={{ fontSize: 11.5 }} />}
+              {/* El papel de la orden: qué se compra, cuánto de cada cosa y por cuánto, con la cotización original detrás. */}
+              <BotonPdfDeLaOrden solicitud={viva} obra={proyectos.find(p => p.id === viva.lead_id)?.nombre || null}
+                historial={historial} adjuntos={papelesEnOrden} items={renglones.items} />
               {/* Toda su historia en un PDF: el pedido, quién lo aprobó, la factura, los pagos y los papeles. */}
-              <BotonExpediente tr={viva.tr} />
+              {laTraza && <BotonExpediente tr={viva.tr} />}
             </div>
           )}
         </div>
@@ -2280,7 +2297,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               comparar cotizaciones, no a buscarlas. */}
           {editando && (
             <div style={{ marginBottom: 12 }}>
-              <VisorAdjuntos solicitudId={viva.id} proformas={papelesEnOrden} />
+              <VisorAdjuntos solicitudId={viva.id} proformas={papelesEnOrden}
+                escogido={soloParte ? { [enJuego.id]: seCompra.cuenta.total } : null} />
             </div>
           )}
 
@@ -2307,10 +2325,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           {conCualSeCompra && (
             <div className="que-se-eligio" role="status" style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45, margin: "2px 0 6px" }}>
               <Check size={12} color={colors.brand} style={{ verticalAlign: "-2px", marginRight: 4 }} />
-              Se compra con <strong style={{ color: colors.ink }}>{conCualSeCompra.proveedor || conCualSeCompra.nombre}{conCualSeCompra.monto ? ` · $${Number(conCualSeCompra.monto).toFixed(2)}` : ""}</strong>.
-              {/* Ese es el total de su papel. Si no se le compra todo, o se corrigió una cantidad, se dice cuánto es lo de esta orden. */}
-              {seCompra?.cuenta.parcial && seCompra.cuenta.total > 0
-                && ` De eso, esta orden le compra ${plataDeRenglon(seCompra.cuenta.total)}: la lista está arriba, en «${tituloDeLoQueSeCompra}».`}
+              {/* EL VALOR DE LO ESCOGIDO (Hernán, 14/12/2026: «está mostrando un valor
+                  por comprar erróneo, debería decir el valor de lo escogido»). Acá
+                  iba el total del papel: en una orden que le compra 3 de sus 12
+                  renglones decía casi el doble de lo que hay que comprar. */}
+              Se compra con <strong className="valor-de-lo-escogido" style={{ color: colors.ink }}>{conCualSeCompra.proveedor || conCualSeCompra.nombre}{
+                soloParte ? ` · ${plataDeRenglon(seCompra.cuenta.total)}`
+                  : conCualSeCompra.monto ? ` · $${Number(conCualSeCompra.monto).toFixed(2)}` : ""}</strong>.
+              {soloParte && ` Es lo escogido: ${enMinuscula(dichoDeLoQueSeCompra(seCompra))}${
+                Number(conCualSeCompra.monto) > 0 ? ` La cotización entera es de ${plataDeRenglon(conCualSeCompra.monto)}.` : ""}`}
               {estado === "pendiente_aprobacion" && " Falta tu visto: tocá «Aprobar», más abajo."}
             </div>
           )}

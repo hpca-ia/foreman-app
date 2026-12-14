@@ -37,8 +37,12 @@ const esPDF = p => tipoDelPapel(p?.nombre, p?.ruta) === "pdf";
 export const queEsElPapel = p => (p?.tipo === "pago" ? "Comprobante de pago"
   : p?.es_factura ? "Factura" : p?.tipo === "respaldo" ? "Documento de la compra" : "Cotización");
 
-export default function VisorAdjuntos({ solicitudId, proformas = [], lista = null, titulo = "" }) {
+// `escogido`: { [id del adjunto]: lo que esta orden le compra }, solo cuando no
+// es la cotización entera. El monto del papel, suelto debajo de la miniatura,
+// se leía como lo que había que comprar (Hernán, 14/12/2026).
+export default function VisorAdjuntos({ solicitudId, proformas = [], lista = null, titulo = "", escogido = null }) {
   const [papeles, setPapeles] = useState([]);
+  const deEste = p => (p?.adjuntoId != null && escogido?.[p.adjuntoId] != null ? Number(escogido[p.adjuntoId]) : null);
   const [i, setI] = useState(0);
   // A pantalla completa: es donde se lee. Adentro de la ventana una proforma
   // no se lee —hay que acercarse a la pantalla a mirar números de cuatro
@@ -70,7 +74,7 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
       return {
         clave: `p${p.id}`, ruta: p.storage_path, nombre: p.nombre || p.proveedor || que,
         etiqueta: p.proveedor ? `${que} · ${p.proveedor}` : que,
-        monto: p.monto,
+        monto: p.monto, adjuntoId: p.id,
       };
     });
     const { data: sueltos } = await supabase.storage.from("task-files")
@@ -128,7 +132,12 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
                 marginTop: 3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {p.etiqueta}
               </div>
-              {p.monto ? <div style={{ fontSize: 9.5, color: colors.ink, fontWeight: 700 }}>${Number(p.monto).toFixed(2)}</div> : null}
+              {deEste(p) != null
+                ? <>
+                    <div className="escogido-del-papel" style={{ fontSize: 9.5, color: colors.ink, fontWeight: 700 }}>se compra ${deEste(p).toFixed(2)}</div>
+                    {p.monto ? <div style={{ fontSize: 9, color: colors.muted }}>entera ${Number(p.monto).toFixed(2)}</div> : null}
+                  </>
+                : p.monto ? <div style={{ fontSize: 9.5, color: colors.ink, fontWeight: 700 }}>${Number(p.monto).toFixed(2)}</div> : null}
             </button>
           );
         })}
@@ -162,7 +171,8 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
             <button onClick={() => mover(-1)} style={botonOscuro}><ChevronLeft size={20} /></button>
             <div style={{ flex: 1, minWidth: 0, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
               <strong>{actual.etiqueta}</strong>
-              {actual.monto ? ` · $${Number(actual.monto).toFixed(2)}` : ""}
+              {deEste(actual) != null ? ` · se compra $${deEste(actual).toFixed(2)}${actual.monto ? ` de $${Number(actual.monto).toFixed(2)}` : ""}`
+                : actual.monto ? ` · $${Number(actual.monto).toFixed(2)}` : ""}
               <span style={{ opacity: .6 }}> · {actual.nombre} · {i + 1} de {papeles.length}</span>
             </div>
             <button onClick={() => mover(1)} style={botonOscuro}><ChevronRight size={20} /></button>

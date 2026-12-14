@@ -62,7 +62,7 @@ test("el botón del correo dice lo que queda comprometido, no el estimado de qui
   assert.match(p, /seAprueba\.de === "estimado" \? `Apruebo esta compra · estimado \$\{plata\(seAprueba\.monto\)\}`/);
   assert.doesNotMatch(p, /Apruebo esta compra · \$\{plata\(compra\.monto_estimado\)\}/);
   const pdf = codigoDe("../src/modules/compras/pdfSolicitud.js");
-  assert.match(pdf, /seAprueba\.de === "estimado" \? "ESTIMADO DE QUIEN PIDE" : "LO QUE SE APRUEBA"/);
+  assert.match(pdf, /seAprueba\.de === "estimado" \? "ESTIMADO DE QUIEN PIDE" : autorizada \? "VALOR AUTORIZADO" : "LO QUE SE APRUEBA"/);
 });
 
 // ── La copia de la ventana ──────────────────────────────────────────────

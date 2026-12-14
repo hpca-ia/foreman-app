@@ -1,4 +1,4 @@
-import { cargarPDF } from "../../lib/exportar";
+import { cargarPDF, pegarSustentos, cerrarConSustentos } from "../../lib/exportar";
 import { pieDePdf } from "../../lib/piePdf";
 import { mostrarPdf } from "../../lib/abrirPdf";
 import { logoParaPDF } from "../../lib/logos";
@@ -6,7 +6,7 @@ import { logoEmpresa } from "../../lib/marca";
 import { medible, partirTexto, tandasDeRenglones } from "../../lib/textoDelPdf.js";
 import { montoDelVisto } from "./montoDelVisto.js";
 import { anticipoDe, anticipoEnPalabras } from "./anticipo.js";
-import { compraDeLaOrden, dichoDeLoQueSeCompra } from "./porRenglones.js";
+import { compraDeLaOrden, dichoDeLoQueSeCompra, dichoDeLoQueNoSeCompra } from "./porRenglones.js";
 
 // La solicitud de compra en una hoja: lo que se lee para decidir.
 //
@@ -25,6 +25,12 @@ import { compraDeLaOrden, dichoDeLoQueSeCompra } from "./porRenglones.js";
 // papel decía «… y 7 cosas más» y mandaba a leer la cotización adjunta, que
 // trae todo lo que el proveedor ofreció y con las cantidades de él. La lista
 // va entera aunque pase de hoja: es lo que se aprueba y lo que se compra.
+//
+// Y DETRÁS, LA COTIZACIÓN ORIGINAL (Hernán, 14/12/2026: «el PDF que genera la
+// ODC debe tener itemizado lo que se va a comprar más la proforma original»).
+// Abierto desde la orden es un solo documento: adelante qué se compra y por
+// cuánto, y detrás el papel del proveedor tal como llegó. En el correo del
+// visto la cotización ya viaja como adjunto aparte, y no se repite.
 
 const TINTA = [15, 61, 62];
 const NEGRO = [17, 24, 39];
@@ -38,17 +44,21 @@ const plata = v => `$${(Number(v) || 0).toLocaleString("es-EC", { minimumFractio
 const cant = v => Number(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });
 
 /**
- * @param items  los renglones de sus cotizaciones (compras_items), si se leyeron
- * @param modo   "base64" para adjuntarlo al correo, "abrir" para mirarlo,
+ * @param items   los renglones de sus cotizaciones (compras_items), si se leyeron
+ * @param detras  [{ titulo, url }] los papeles que van detrás, en el mismo documento
+ * @param modo    "base64" para adjuntarlo al correo, "abrir" para mirarlo,
  *   "bajar" para guardarlo.
  */
-export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adjuntos = [], items = [] }, modo = "base64") {
+export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adjuntos = [], items = [], detras = [] }, modo = "base64") {
   const { jsPDF } = await cargarPDF();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const ANCHO = doc.internal.pageSize.getWidth();
   const ALTO = doc.internal.pageSize.getHeight();
   const M = 16;
   let y = 14;
+  // Con el visto dado ya no es una solicitud: es la orden de compra.
+  const autorizada = !["anulada", "rechazada"].includes(solicitud.estado)
+    && (!!solicitud.aprobado_at || ["aprobada", "comprada", "recibida"].includes(solicitud.estado));
 
   try {
     const url = logoEmpresa();
@@ -59,7 +69,7 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
   } catch { /* sin logo se sigue: lo que importa es el pedido */ }
 
   doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(...TINTA);
-  doc.text("SOLICITUD DE COMPRA", ANCHO - M, y + 6, { align: "right" });
+  doc.text(autorizada ? "ORDEN DE COMPRA" : "SOLICITUD DE COMPRA", ANCHO - M, y + 6, { align: "right" });
   doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(...NEGRO);
   doc.text(obra || "Gasto de oficina", ANCHO - M, y + 12, { align: "right" });
   doc.setFontSize(8.5); doc.setTextColor(...GRIS);
@@ -103,7 +113,8 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
     y += 1.5;
   };
 
-  dato("Monto estimado", solicitud.monto_estimado ? plata(solicitud.monto_estimado) : "sin estimar");
+  // Autorizada, el número es uno solo y va en su recuadro.
+  if (!autorizada) dato("Monto estimado", solicitud.monto_estimado ? plata(solicitud.monto_estimado) : "sin estimar");
   dato("Para qué", solicitud.justificacion);
   dato("Dónde va", [solicitud.destino, solicitud.capitulo].filter(Boolean).join("  ·  "));
   dato("Clase", solicitud.clase);
@@ -118,7 +129,13 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
     doc.setFillColor(244, 247, 246); doc.setDrawColor(207, 224, 220);
     doc.roundedRect(M, y, ANCHO - M * 2, 14, 2, 2, "FD");
     doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...GRIS);
-    doc.text(seAprueba.de === "estimado" ? "ESTIMADO DE QUIEN PIDE" : "LO QUE SE APRUEBA", M + 5, y + 6);
+    // YA APROBADA, ES EL VALOR AUTORIZADO (Hernán, 14/12/2026), con quién lo
+    // autorizó y cuándo. Antes de eso es lo que se pide aprobar.
+    doc.text(seAprueba.de === "estimado" ? "ESTIMADO DE QUIEN PIDE" : autorizada ? "VALOR AUTORIZADO" : "LO QUE SE APRUEBA", M + 5, y + 6);
+    if (autorizada && seAprueba.de !== "estimado" && solicitud.aprobador_nombre) {
+      doc.setFontSize(8);
+      doc.text(`por ${solicitud.aprobador_nombre}${solicitud.aprobado_at ? `  ·  ${dia(solicitud.aprobado_at)}` : ""}`, M + 5, y + 10.5);
+    }
     doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(...TINTA);
     doc.text(plata(seAprueba.monto), ANCHO - M - 5, y + 9.5, { align: "right" });
     y += 20;
@@ -199,8 +216,7 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
       notas.forEach(l => { doc.text(l, M, y); y += 4.2; });
     }
     if (compra.noVan.length) {
-      const fuera = `De su cotización no ${compra.noVan.length === 1 ? "se compra" : "se compran"}: `
-        + `${compra.noVan.map(r => `«${r.descripcion.length > 70 ? `${r.descripcion.slice(0, 69).trimEnd()}…` : r.descripcion}» (${plata(r.monto)})`).join("; ")}.`;
+      const fuera = dichoDeLoQueNoSeCompra(compra);
       const lineas = partirTexto(doc, fuera, ANCHO - M * 2, "normal", 8.5, medible);
       doc.setTextColor(...GRIS);
       tandasDeRenglones({ cuantos: lineas.length, y, paso: 4.2, techo: 18, piso: ALTO - 15 }).forEach(t => {
@@ -221,7 +237,9 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
       doc.text(`·  ${a.nombre || a.tipo || "respaldo"}`, M, y); y += 5;
     });
     doc.setFontSize(8.5); doc.setTextColor(...GRIS);
-    doc.text("Van adjuntos en el mismo correo.", M, y); y += 7;
+    doc.text(modo === "base64" ? "Van adjuntos en el mismo correo."
+      : detras.length ? `${detras.length === 1 ? "La cotización original va" : "Las cotizaciones originales van"} detrás, en este mismo documento.`
+        : "Están en FOREMAN, en la orden.", M, y); y += 7;
   }
 
   // LO QUE SE DIJO ANTES. Una compra que ya volvió una vez se aprueba distinto
@@ -258,13 +276,16 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
     if (nombre) { doc.setFontSize(9.5); doc.setTextColor(...NEGRO); doc.text(String(nombre), x, y + 20); }
   });
 
+  // LA COTIZACIÓN ORIGINAL, DETRÁS: cada hoja suya en una hoja de este papel.
+  const porIncrustar = modo !== "base64" && detras.length ? await pegarSustentos(doc, detras) : [];
+
   pieDePdf(doc, {
-    elemento: `Solicitud de compra N° ${solicitud.id}${solicitud.tr ? ` · ${solicitud.lead_id ? `PR${solicitud.lead_id}-` : ""}TR${solicitud.tr}` : ""}`,
+    elemento: `${autorizada ? "Orden" : "Solicitud"} de compra N° ${solicitud.id}${solicitud.tr ? ` · ${solicitud.lead_id ? `PR${solicitud.lead_id}-` : ""}TR${solicitud.tr}` : ""}`,
     proyecto: obra, margen: M, abajo: 9,
   });
 
   const nombre = `Compra ${solicitud.id} - ${String(solicitud.descripcion || "pedido")
     .replace(/[^\w\sáéíóúñÁÉÍÓÚÑ-]/g, "").trim().slice(0, 40)}.pdf`;
   if (modo === "base64") return { nombre, contenido: doc.output("datauristring").split(",")[1] };
-  return mostrarPdf(doc, nombre, modo);
+  return mostrarPdf(await cerrarConSustentos(doc, porIncrustar), nombre, modo);
 }

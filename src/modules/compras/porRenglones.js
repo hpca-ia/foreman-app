@@ -382,3 +382,44 @@ export function compraDeLaOrden(solicitud, adjuntos = [], items = []) {
     proveedor: String(elegida.proveedor || solicitud.proveedor || "").trim(),
   };
 }
+
+// ── LA COTIZACIÓN ORIGINAL, DETRÁS DEL PAPEL DE LA ORDEN ─────────────────────
+//
+// Hernán, 14/12/2026: «el PDF que genera la ODC debe tener itemizado lo que se
+// va a comprar más la proforma original». Y el monto de esa cotización es el
+// del papel ENTERO: en una orden que le compra 3 de sus 12 renglones se leía
+// como si fuera lo que hay que comprar. Donde se nombra el papel se dice que
+// es la cotización entera, y cuánto de eso se compra.
+
+/**
+ * Qué cotizaciones van detrás del papel de la orden: la que se eligió para
+ * comprar o, si todavía no se eligió ninguna, todas.
+ */
+export function cotizacionesOriginales(solicitud, adjuntos = []) {
+  const todas = (adjuntos || []).filter(a => (a.tipo || "cotizacion") === "cotizacion" && !a.es_factura);
+  const elegida = solicitud?.proforma_id != null
+    ? todas.find(a => Number(a.id) === Number(solicitud.proforma_id)) : null;
+  return elegida ? [elegida] : todas;
+}
+
+/**
+ * Cómo se nombra una cotización donde aparece con su monto.
+ *
+ * @param compra  lo de `compraDeLaOrden`, si esa es la cotización con la que se compra
+ * @returns «Cotización original — PROVEEDOR — entera $3.048,70; de ahí se compran $1.588,75»
+ */
+export function tituloDeLaCotizacion(adjunto, compra = null) {
+  const partes = [`Cotización original${adjunto?.proveedor ? ` — ${adjunto.proveedor}` : ""}`];
+  const monto = c2(adjunto?.monto);
+  const parte = compra?.cuenta?.parcial && compra.cuenta.total > 0 ? compra.cuenta.total : null;
+  if (monto > 0) partes.push(parte != null ? `entera ${plata(monto)}; de ahí se compran ${plata(parte)}` : plata(monto));
+  return partes.join(" — ");
+}
+
+/** «De su cotización no se compran: «…» ($x); «…» ($y).» Vacío si se le compra todo. */
+export function dichoDeLoQueNoSeCompra(compra) {
+  if (!compra?.noVan?.length) return "";
+  const corto = t => (t.length > 70 ? t.slice(0, 69).trimEnd() + "…" : t);
+  return (compra.noVan.length === 1 ? "De su cotización no se compra: " : "De su cotización no se compran: ")
+    + compra.noVan.map(r => "«" + corto(r.descripcion) + "» (" + plata(r.monto) + ")").join("; ") + ".";
+}
