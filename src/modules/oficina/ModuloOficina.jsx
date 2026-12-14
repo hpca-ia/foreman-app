@@ -9,12 +9,14 @@ import GastosDeOficina from "./GastosDeOficina";
 import SueldosDeOficina from "./SueldosDeOficina";
 import PrestamosDeOficina from "./PrestamosDeOficina";
 import CuentasDeOficina from "./CuentasDeOficina";
+import CuentasPorPagar from "./CuentasPorPagar";
 
 // LA OFICINA: lo de HCARQ que no es de ninguna obra.
 //
 // Hernán, 12/12/2026: «Es otro módulo. No se mezcla con órdenes de compra de
 // proyectos». El diseño está en docs/sueldos-y-prestamos.md: los gastos generales,
-// los sueldos, los préstamos y la cuenta central.
+// los sueldos, lo que quedó debiéndose de proyectos cerrados, los préstamos y la
+// cuenta central.
 
 export default function ModuloOficina({ currentUser, onCambio }) {
   const [datos, setDatos] = useState(null);
@@ -35,8 +37,12 @@ export default function ModuloOficina({ currentUser, onCambio }) {
     [datos, nombreDe, hoy]);
   const cuentas = useMemo(() => (datos?.cuentas || []).map(c => ({ ...c, activa: c.activa !== false, texto: nombreDeLaCuenta(c) })), [datos]);
   // Lo que espera a quien mira: al Director, lo que aprueba; a la administración, lo que paga.
+  // Un abono de una cuenta por pagar también es un gasto, pero se ve en su solapa.
+  const generales = useMemo(() => (datos ? { ...datos, gastos: datos.gastos.filter(g => g.deuda_id == null) } : null), [datos]);
+  const queEsperan = gastos => gastos.filter(g => (aprueba ? g.estado === "pedido" : ["aprobado", "devuelto"].includes(g.estado))).length;
   const esperan = {
-    gastos: (datos?.gastos || []).filter(g => (aprueba ? g.estado === "pedido" : ["aprobado", "devuelto"].includes(g.estado))).length,
+    gastos: queEsperan(generales?.gastos || []),
+    porPagar: queEsperan((datos?.gastos || []).filter(g => g.deuda_id != null)),
     sueldos: (datos?.roles || []).filter(r => {
       const estado = estadoDelRol(r, (datos?.lineas || []).filter(l => Number(l.rol_id) === Number(r.id)));
       return aprueba ? estado === "pedido" : estado === "aprobado" || (estado === "borrador" && r.nota);
@@ -55,13 +61,14 @@ export default function ModuloOficina({ currentUser, onCambio }) {
   }
 
   const comun = { currentUser, onCambio: cargar, cuentas, hoy };
+  const faltaLa224 = solapa === "porPagar" && (datos.sinGastos || datos.sinDeudas);
   const faltaLa223 = datos.sinGastos && ["gastos", "sueldos"].includes(solapa);
   return (
     <div className="modulo-oficina" style={{ fontFamily: colors.font }}>
       <div style={{ fontSize: 16, fontWeight: 700, color: colors.ink, marginBottom: 2 }}>Oficina</div>
-      <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 12 }}>Lo de HCARQ que no es de una obra: sus gastos, sus sueldos, sus cuentas y los préstamos con los proyectos</div>
+      <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 12 }}>Lo de HCARQ que no es de una obra: sus gastos, sus sueldos, lo que quedó por pagar de proyectos cerrados, sus cuentas y los préstamos</div>
       <div style={{ display: "flex", gap: 4, marginBottom: 14, overflowX: "auto", borderBottom: `1px solid ${colors.border}` }}>
-        {[["gastos", "Gastos"], ["sueldos", "Sueldos"], ["prestamos", "Préstamos"], ["cuentas", "Cuentas"]].map(([id, label]) => (
+        {[["gastos", "Gastos"], ["sueldos", "Sueldos"], ["porPagar", "Cuentas por pagar"], ["prestamos", "Préstamos"], ["cuentas", "Cuentas"]].map(([id, label]) => (
           <button key={id} onClick={() => setSolapa(id)}
             style={{ padding: "9px 13px", border: "none", background: "transparent",
               borderBottom: solapa === id ? `2px solid ${colors.brand}` : "2px solid transparent",
@@ -79,7 +86,13 @@ export default function ModuloOficina({ currentUser, onCambio }) {
           Falta correr la migración 223 para usar los gastos y los sueldos.
         </div>
       )}
-      {!faltaLa223 && solapa === "gastos" && <GastosDeOficina datos={datos} nombreDe={nombreDe} {...comun} />}
+      {faltaLa224 && (
+        <div style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: 14 }}>
+          Falta correr la migración 224 para usar las cuentas por pagar.
+        </div>
+      )}
+      {!faltaLa224 && solapa === "porPagar" && <CuentasPorPagar datos={datos} nombreDe={nombreDe} {...comun} />}
+      {!faltaLa223 && solapa === "gastos" && <GastosDeOficina datos={generales} nombreDe={nombreDe} {...comun} />}
       {!faltaLa223 && solapa === "sueldos" && <SueldosDeOficina datos={datos} nombreDe={nombreDe} {...comun} />}
       {solapa === "prestamos" && <PrestamosDeOficina vistos={vistos} proyectos={datos.proyectos} personas={datos.personas} {...comun} />}
       {solapa === "cuentas" && <CuentasDeOficina datos={datos} nombreDe={nombreDe} {...comun} />}

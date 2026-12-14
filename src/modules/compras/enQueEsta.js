@@ -30,7 +30,8 @@ export const CON_VISTO = ["aprobada", "comprada", "recibida"];
  * @param solicitudes  los pedidos
  * @param documentos   los del control que esos pedidos tienen enganchados: [{ id, facturada_con_id }]
  * @param pagos        los pagos del control de esos documentos y de la factura que los liquidó: [{ factura_id, monto }]
- * @returns { [idDelPedido]: { pagado, segun: "control" | "pedido" } }
+ * @returns { [idDelPedido]: { pagado, segun: "control" | "pedido", aOficina? } }
+ *   · aOficina  lo que faltaba pagar y pasó a Oficina (migración 224), si pasó algo
  */
 export function pagadoDeLasOrdenes(solicitudes, documentos = [], pagos = []) {
   const doc = new Map((documentos || []).map(f => [Number(f.id), f]));
@@ -45,8 +46,9 @@ export function pagadoDeLasOrdenes(solicitudes, documentos = [], pagos = []) {
     const f = s.factura_id != null ? doc.get(Number(s.factura_id)) : null;
     // Sin documento, o con uno que ya no está en el control: lo que dice el pedido.
     if (!f) { res[s.id] = { pagado: s.pagado_at ? c2(s.pagado_monto) : 0, segun: "pedido" }; continue; }
-    const deLosDos = [f.id, f.facturada_con_id].filter(x => x != null).map(Number);
-    res[s.id] = { pagado: c2([...new Set(deLosDos)].reduce((t, id) => t + (suma.get(id) || 0), 0)), segun: "control" };
+    const deLosDos = [...new Set([f.id, f.facturada_con_id].filter(x => x != null).map(Number))];
+    const aOficina = c2(deLosDos.reduce((t, id) => t + (Number(doc.get(id)?.a_oficina) || 0), 0));
+    res[s.id] = { pagado: c2(deLosDos.reduce((t, id) => t + (suma.get(id) || 0), 0)), segun: "control", ...(aOficina > 0.005 ? { aOficina } : {}) };
   }
   return res;
 }
@@ -58,10 +60,12 @@ export function pagadoDeLasOrdenes(solicitudes, documentos = [], pagos = []) {
  * @param pagado   lo que ya se pagó
  * @param marcada  el pedido tiene la marca de pagado
  * @param segun    "control" si `pagado` son los pagos del control de obra; "pedido" si es lo que dice el pedido
- * @returns "entero" | "parte" | "nada"
+ * @param aOficina  lo que faltaba y pasó a Oficina: ya no lo paga el proyecto
+ * @returns "entero" | "parte" | "nada" | "oficina"
  */
-export function pagoDe({ base = null, pagado = 0, marcada = false, segun = "pedido" } = {}) {
+export function pagoDe({ base = null, pagado = 0, marcada = false, segun = "pedido", aOficina = 0 } = {}) {
   const p = c2(pagado), b = num(base) > 0 ? c2(base) : null;
+  if (c2(aOficina) > 0.005 && (b == null || p + c2(aOficina) >= b - 0.005)) return "oficina";
   // Sin un monto cierto contra qué comparar no se puede decir «una parte».
   if (p > 0.005) return b != null && p < b - 0.005 ? "parte" : "entero";
   // Alguien dijo «se pagó» sin decir cuánto, y no hay control que diga otra cosa.
@@ -92,21 +96,22 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  *   · completa comprada, pagada entera y recibida, sin nada pendiente
  */
 export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, segun = "pedido", conPendiente = false, anticipoPorPagar = null,
-  autorizadoPorPagar = 0, conFactura = false } = {}) {
+  autorizadoPorPagar = 0, conFactura = false, aOficina = 0 } = {}) {
   if (!CON_VISTO.includes(estado)) return null;
-  const pago = pagoDe({ base, pagado, marcada, segun });
-  const parte = pago === "parte" ? " · pagó una parte" : "";
+  const pago = pagoDe({ base, pagado, marcada, segun, aOficina });
+  const parte = pago === "parte" ? " · pagó una parte" : pago === "oficina" ? " · lo que faltaba pagar pasó a Oficina" : "";
+  const cerrado = pago === "entero" || pago === "oficina";
 
   if (estado === "aprobada") {
-    const conAnticipo = anticipoPorPagar?.numero != null && pago !== "entero" ? ` y pagar el anticipo N° ${anticipoPorPagar.numero}` : "";
+    const conAnticipo = anticipoPorPagar?.numero != null && !cerrado ? ` y pagar el anticipo N° ${anticipoPorPagar.numero}` : "";
     return { titulo: `Por comprar${conAnticipo}`, hecho: (pago === "entero" ? "aprobada y pagada" : "aprobada") + parte, toca: "compras", completa: false, pago };
   }
 
   const llego = estado === "recibida";
   const falta = [];
-  const delAnticipo = anticipoPorPagar?.numero != null && pago !== "entero"
+  const delAnticipo = anticipoPorPagar?.numero != null && !cerrado
     ? `pagar el ${conFactura && Number(anticipoPorPagar.numero) > 1 ? "abono" : "anticipo"} N° ${anticipoPorPagar.numero}`
-    : c2(autorizadoPorPagar) > 0.005 && pago !== "entero" ? `pagar los ${plata(autorizadoPorPagar)} autorizados` : "";
+    : c2(autorizadoPorPagar) > 0.005 && !cerrado ? `pagar los ${plata(autorizadoPorPagar)} autorizados` : "";
   if (delAnticipo) falta.push(delAnticipo);
   else if (pago === "nada") falta.push("pagar");
   else if (pago === "parte") falta.push("pagar el saldo");

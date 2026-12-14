@@ -1,4 +1,4 @@
-# La oficina: gastos generales, sueldos y préstamos. Diseño
+# La oficina: gastos generales, sueldos, cuentas por pagar y préstamos. Diseño
 
 Este diseño sale de lo que pidió Hernán el 12/12/2026 («PRECISIONES IMPORTANTES») y de sus respuestas de ese día:
 
@@ -13,7 +13,8 @@ Este diseño sale de lo que pidió Hernán el 12/12/2026 («PRECISIONES IMPORTAN
 **Aprobado por Hernán el 13/12/2026 («Si»).** Va por tandas; cada una pasa por PRUEBAS y espera su «publicá».
 
 - Tanda 1 (Oficina, cuentas y préstamos): publicada el 14/12/2026, con la migración 219.
-- Tandas 2 (gastos generales) y 3 (sueldos): programadas juntas («haz las dos», 14/12/2026), con la migración 223.
+- Tandas 2 (gastos generales) y 3 (sueldos): publicadas juntas el 14/12/2026 («haz las dos»), con la migración 223.
+- Cuentas por pagar: pedido el 14/12/2026, con la migración 224. Es la parte 5.
 
 ## Lo que ya existe y se reusa
 
@@ -25,7 +26,7 @@ Este diseño sale de lo que pidió Hernán el 12/12/2026 («PRECISIONES IMPORTAN
 
 ## 1 · Un módulo nuevo: Oficina
 
-Lo ven solo el director y la administración, con un permiso nuevo. Tiene cuatro partes: **Gastos**, **Sueldos**, **Préstamos** y **Cuentas**.
+Lo ven solo el director y la administración, con un permiso nuevo. Tiene cinco partes: **Gastos**, **Sueldos**, **Cuentas por pagar**, **Préstamos** y **Cuentas**.
 
 **La cuenta central es HCARQ**, y es «la oficina». Sus cuentas bancarias se cargan en **Cuentas**: banco, un nombre corto («Pichincha corriente») y solo los últimos 4 dígitos. El número entero no se guarda.
 
@@ -88,7 +89,22 @@ Cada proyecto se queda con el gasto de su parte, y la diferencia con lo que pag�
   - alerta cuando pasan **más de 90 días sin abono**.
 - **En la caja de cada proyecto**, el disponible muestra por separado **lo prestado a otros** y **lo recibido en préstamo**.
 
-## 5 · Por tandas, cada una por PRUEBAS
+## 5 · Cuentas por pagar
+
+Hernán, 14/12/2026: «Hay pagos pendientes de proyectos antiguos que se quedan rezagados o a crédito… se deben llenar y poder saber esos saldos, ingresados manualmente o trasladados de proyectos activos ya cerrando. Son gastos que poco a poco se van pagando». Y sobre quién la paga: **la asume HCARQ**.
+
+- **Dos maneras de que entre una deuda** (`oficina_deudas`):
+  - **A mano**, para los proyectos antiguos que no están en FOREMAN: a quién se le debe, cuánto se debe hoy y de qué proyecto quedó. NOVA lee la factura, si la hay, pero no llena cuánto se debe: el papel dice cuánto fue, no cuánto falta.
+  - **Traída de un proyecto que cierra:** se eligen sus documentos con saldo. Pasa el saldo entero de cada uno, todas las elegidas o ninguna.
+- **Al pasar, el proyecto deja de deberla.** El documento sigue en el control, como costo de la obra, y su saldo figura como «pasó a Oficina» (`obra_facturas.a_oficina`), nunca como pagado. No se anota ningún pago ni ningún préstamo: de la caja del proyecto no salió plata.
+- **Lo que estaba autorizado pagar desde la obra** queda sin efecto, y sus tareas se cierran. Si la deuda vuelve al proyecto, revive.
+- **Una orden de compra sin su factura en el control no puede pasar:** se avisa cuál es, se carga la factura y después se pasa.
+- **Cada abono es un gasto de la oficina** (`oficina_gastos.deuda_id`): se pide, el Director lo aprueba y dice de dónde se paga, y se marca pagado. Si lo paga un proyecto, queda el préstamo de siempre. No se ve en Gastos, sino en su solapa.
+- **El saldo no se guarda:** es el monto menos los abonos pagados. Un abono no puede pasar de lo que falta, contando lo que ya está pedido o aprobado.
+- **Se puede devolver al proyecto** mientras no tenga abonos. Lo cargado a mano se anula, y queda en «las que se sacaron».
+- **Lo que pasó lo cuida la base:** un documento con saldo en Oficina no se borra, ni se anula, ni se le baja el total por debajo de eso.
+
+## 6 · Por tandas, cada una por PRUEBAS
 
 1. **Oficina, cuentas y préstamos:** el módulo, las cuentas de HCARQ, el préstamo ampliado, el panel y la caja del proyecto con lo prestado y lo recibido.
 2. **Gastos generales:** las órdenes de oficina, con aprobación y de dónde se paga.

@@ -48,6 +48,8 @@ export const momentoDe = ({ que, fila }) => (
 /** Lo que dice el correo. Sin red, para poder probarlo y mirarlo. */
 export function correoDeOficina({ que, momento, fila, lineas = [], deDonde = "" }) {
   const gasto = que === "gasto";
+  // Un abono de una cuenta por pagar también es un gasto: solo cambia dónde se lo busca.
+  const solapa = !gasto ? "Sueldos" : fila.deuda_id ? "Cuentas por pagar" : "Gastos";
   const cosa = gasto ? String(fila.concepto || "Gasto de oficina").trim() : `Sueldos de ${mesLargo(fila.mes)}`;
   const monto = gasto ? Number(fila.monto) || 0 : lineas.reduce((s, l) => s + (Number(l.monto) || 0), 0);
   const titulo = { pedido: "Para aprobar", aprobado: "Aprobado, para pagar", devuelto: "Hay que revisarlo" }[momento];
@@ -64,7 +66,7 @@ export function correoDeOficina({ que, momento, fila, lineas = [], deDonde = "" 
   return {
     asunto: `${titulo}: ${cosa} · ${plata(monto)}`,
     html: plantilla({
-      titulo, subtitulo: `Oficina · ${gasto ? "Gastos" : "Sueldos"}`,
+      titulo, subtitulo: `Oficina · ${solapa}`,
       cuerpo: `
         <p style="margin:0 0 14px">${dice}</p>
         <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:13.5px">
@@ -116,7 +118,7 @@ export default async function handler(req, res) {
   if (!entraAOficina({ usuario: quien, delRol, propios })) return res.status(403).json({ error: "Esto es de Oficina." });
 
   const [fila] = await json(await rest(que === "gasto"
-    ? `oficina_gastos?id=eq.${id}&select=id,concepto,proveedor,monto,estado,origen,devuelto_nota,pedido_por,pedido_nombre,aprobado_nombre`
+    ? `oficina_gastos?id=eq.${id}&select=*`
     : `oficina_roles?id=eq.${id}&select=id,mes,estado,nota,pedido_por,pedido_nombre,aprobado_nombre`));
   const momento = momentoDe({ que, fila });
   if (!momento) return res.status(200).json({ ok: false, nada: true });

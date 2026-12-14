@@ -104,7 +104,8 @@ export function notaDelAnticipo(a) {
  * @param anticipo   lo de anticipoDe, o null
  * @param pagado     lo que ya se pagó
  * @param segun      "control" si son los pagos del control de obra; "pedido" si es lo que dice el pedido
- * @param documento  el del control, si lo hay: { clase, total }
+ * @param documento  el del control, si lo hay: { clase, total, aOficina }
+ *                   · aOficina  lo que faltaba de él y pasó a Oficina: se le debe al proveedor, pero no desde la obra
  * @param listados   los anticipos van en su lista, al lado, cada uno con lo que
  *                   le falta: acá no se repiten
  * @returns { filas: [{ k, etiqueta, valor?, texto?, nota? }], avisos: [texto] }
@@ -128,10 +129,11 @@ export function plataDeLaCompra({ estado, base = null, de = null, anticipo = nul
     filas.push({ k: "pagado", etiqueta: "Pagado", valor: p, nota: segun === "control" ? "según el control de obra" : "según este pedido" });
   }
   if (b != null && (hecha || p > 0.005)) {
-    const debe = c2(Math.max(0, b - p));
-    filas.push(debe > 0.005
-      ? { k: "debe", etiqueta: "Se le debe al proveedor", valor: debe }
-      : { k: "debe", etiqueta: "Se le debe al proveedor", texto: "Nada: está pagada entera" });
+    const pasado = c2(num(documento?.aOficina) || 0);
+    const debe = c2(Math.max(0, b - p - pasado));
+    if (pasado > 0.005) filas.push({ k: "oficina", etiqueta: "Pasó a Oficina", valor: pasado, nota: "se paga desde «Cuentas por pagar»" });
+    if (debe > 0.005) filas.push({ k: "debe", etiqueta: "Se le debe al proveedor", valor: debe });
+    else if (!(pasado > 0.005)) filas.push({ k: "debe", etiqueta: "Se le debe al proveedor", texto: "Nada: está pagada entera" });
   }
 
   if (anticipo && anticipo.monto == null) {

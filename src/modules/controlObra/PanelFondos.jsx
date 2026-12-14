@@ -136,6 +136,7 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
         {caja.porPagar > 0 && (
           <Tarjeta label="Por pagar a proveedores" valor={caja.porPagar} color={colors.warning} />
         )}
+        {caja.aOficina > 0.005 && <Tarjeta label="Pasó a Oficina" valor={caja.aOficina} color={colors.inkSoft} />}
         {/* LOS PRÉSTAMOS, COMO LA DEUDA CON LOS PROVEEDORES: aparte y a la
             vista. Lo que el proyecto debe ya tiene dueño; lo que le deben
             todavía está en otra caja. */}
@@ -177,6 +178,7 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
           anticipo sacó el anticipo, y el resto es deuda. El costo documentado de la obra
           es <strong>${fmt(caja.facturado)}</strong>
           {caja.anticipado > 0.005 && <>, de los cuales <strong>${fmt(caja.anticipado)}</strong> son anticipos todavía sin factura</>}.
+          {caja.aOficina > 0.005 && <> De eso, <strong>${fmt(caja.aOficina)}</strong> pasaron a Oficina: los paga HCARQ y no salen de esta caja.</>}
           {caja.credito > 0.005 && <> Las notas de crédito no son deuda ni gasto: son <strong>${fmt(caja.credito)}</strong> a favor, y se usan en una compra.</>}
         </div>
       )}

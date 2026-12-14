@@ -43,6 +43,8 @@ const esVale = f => f?.clase === "nota_credito" || n(f?.total) < 0;
  *     otra, y una nota de crédito no es una deuda al revés.
  *   · facturado — el costo documentado: las facturas, los recibos y los
  *     anticipos. Las notas de crédito no van acá.
+ *   · aOficina — lo que faltaba pagar y pasó a Oficina (migración 224): lo asume
+ *     HCARQ. No es deuda del proyecto ni salió de su caja.
  *   · credito — los vales sin usar: plata nuestra en la casa del proveedor.
  *   · anticipado — plata que salió por algo que todavía no está facturado.
  *
@@ -65,7 +67,8 @@ export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [], pr
 
   const gasto = facturas.filter(f => f.clase !== "proforma" && !esVale(f));
   const facturado = r2(gasto.reduce((t, f) => t + n(f.total), 0));
-  const porPagar = r2(gasto.reduce((t, f) => t + Math.max(0, n(f.total) - (pagadoDe[f.id] || 0)), 0));
+  const porPagar = r2(gasto.reduce((t, f) => t + Math.max(0, n(f.total) - n(f.a_oficina) - (pagadoDe[f.id] || 0)), 0));
+  const aOficina = r2(gasto.reduce((t, f) => t + n(f.a_oficina), 0));
   // EL VALE VALE LO QUE LE QUEDA. Lo usado sale de los pagos hechos con él:
   // contarlo entero decía que el proveedor todavía nos debe una plata que ya
   // gastamos en la compra siguiente.
@@ -83,13 +86,13 @@ export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [], pr
 
   const pagado = r2(pagos.reduce((t, p) => t + n(p.monto), 0));
   const seLlevanPagos = pagos.length > 0;
-  const gastado = seLlevanPagos ? pagado : facturado;
+  const gastado = seLlevanPagos ? pagado : r2(facturado - aOficina);
   // LOS PRÉSTAMOS (cuentasDePrestamos.js, cuentaDePrestamos): la plata que
   // entró y salió por ellos mueve el saldo como cualquier otra.
   const pr = { entra: 0, sale: 0, debe: 0, leDeben: 0, ...(prestamos || {}) };
   const saldo = r2(entrado - salido - gastado + n(pr.entra) - n(pr.sale));
   return {
-    entrado, salido, gastado, facturado, pagado, credito, anticipado,
+    entrado, salido, gastado, facturado, pagado, credito, anticipado, aOficina,
     porPagar, seLlevanPagos, saldo,
     prestamosEntra: r2(pr.entra), prestamosSale: r2(pr.sale), debe: r2(pr.debe), leDeben: r2(pr.leDeben),
     // LO QUE QUEDA DE VERDAD PARA COMPROMETER.
@@ -125,7 +128,7 @@ export function porPlanilla({ planillas = [], facturas = [], fondos = [], pagos:
   const seLlevanPagos = pagos.length > 0;
   facturas.forEach(f => {
     if (f.clase === "proforma") return;
-    const plata = seLlevanPagos ? (pagadoDe.get(Number(f.id)) || 0) : n(f.total);
+    const plata = seLlevanPagos ? (pagadoDe.get(Number(f.id)) || 0) : n(f.total) - n(f.a_oficina);
     if (!plata) return;
     if (!f.planilla_id) { huerfanas += plata; return; }
     gastoDe.set(f.planilla_id, (gastoDe.get(f.planilla_id) || 0) + plata);

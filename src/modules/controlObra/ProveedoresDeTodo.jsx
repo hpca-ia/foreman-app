@@ -78,7 +78,7 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
   const sinDocumento = ordenesSinDocumento.reduce((t, o) => t + o.monto, 0);
   const cuentas = useMemo(
     () => conOrdenesPorPagar(proveedoresDeTodo(facturas, pagos, nombreDeObra), ordenesSinDocumento,
-      (clave, o) => ({ clave, ruc: o.ruc || "", nombre: o.proveedor || "Sin proveedor", comprado: 0, pagado: 0, saldo: 0, credito: 0, documentos: 0, obras: [] })),
+      (clave, o) => ({ clave, ruc: o.ruc || "", nombre: o.proveedor || "Sin proveedor", comprado: 0, pagado: 0, saldo: 0, credito: 0, aOficina: 0, documentos: 0, obras: [] })),
     [facturas, pagos, nombreDeObra, ordenesSinDocumento]);
   const obraDeLaOrden = o => nombreDeObra(o.obraId ?? obras.find(x => x.lead_id === o.leadId)?.id) || "Obra";
   const vistas = buscar(cuentas, texto);
@@ -101,6 +101,7 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
         <Dato titulo="COMPRADO" valor={totales.comprado} />
         <Dato titulo="PAGADO" valor={totales.pagado} color={colors.success} />
         <Dato titulo="POR PAGAR" valor={totales.saldo} color={totales.saldo > 0.005 ? colors.danger : colors.muted} />
+        {totales.aOficina > 0.005 && <Dato titulo="PASÓ A OFICINA" valor={totales.aOficina} color={colors.inkSoft} />}
         {totales.credito > 0.005 && <Dato titulo="CRÉDITO A FAVOR" valor={totales.credito} color={colors.success} />}
       </div>
       {ordenesSinDocumento.length > 0 && (
@@ -139,8 +140,9 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
               </div>
               <div style={{ textAlign: "right" }}>
                 <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink }}>${fmt(c.comprado)}</div>
-                <div style={{ fontSize: 10.5, color: c.saldo > 0.005 ? colors.danger : colors.success }}>
-                  {c.saldo > 0.005 ? `debemos $${fmt(c.saldo)}` : "al día"}
+                <div style={{ fontSize: 10.5, color: c.saldo > 0.005 ? colors.danger : c.aOficina > 0.005 ? colors.inkSoft : colors.success }}>
+                  {c.saldo > 0.005 ? `debemos $${fmt(c.saldo)}` : c.aOficina > 0.005 ? "" : "al día"}
+                  {c.aOficina > 0.005 && <span style={{ color: colors.inkSoft }}>{c.saldo > 0.005 ? " · " : ""}${fmt(c.aOficina)} pasaron a Oficina</span>}
                   {c.credito > 0.005 && <span style={{ color: colors.success }}> · ${fmt(c.credito)} a favor</span>}
                 </div>
               </div>
@@ -185,6 +187,7 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
                           {!d.esCredito && d.saldo > 0.005 && (
                             <span style={{ fontSize: 10.5, color: colors.danger }}>falta ${fmt(d.saldo)}</span>
                           )}
+                          {d.aOficina > 0.005 && <span style={{ fontSize: 10.5, color: colors.inkSoft }}>${fmt(d.aOficina)} pasaron a Oficina</span>}
                         </div>
                       ))}
                     </div>

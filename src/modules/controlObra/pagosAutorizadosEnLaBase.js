@@ -1,6 +1,8 @@
 import { supabase } from "../../lib/supabase";
 import { anotarCambio } from "../../lib/cambiosDeTR";
 import { anotar, cerrarElAvisoDePagoDeLaFactura } from "../compras/compras";
+import { pasoEnteroAOficina } from "./cuentasProveedor.js";
+import { loQuePasoAOficina } from "./pasoAOficina";
 import {
   APROBADO, NO_APROBADO, POR_APROBAR, autorizadosDeLaFactura, tareasCumplidas,
   tituloDeLaTarea, notaAlPedir, notaAlResolver, plata,
@@ -23,6 +25,7 @@ import {
 export const SIN_216 = "Falta correr la migración 216 en Supabase para autorizar pagos de una factura.";
 
 const falta = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");
+const sumaDe = pagos => (pagos || []).reduce((t, p) => t + (Number(p.monto) || 0), 0);
 // Sin la 216 se pregunta UNA vez por sesión: cada error de la base manda un
 // aviso, y no puede salir uno por cada obra que se abre.
 let _sin216 = false;
@@ -191,15 +194,17 @@ export async function resolverPagoAutorizado(factura, fila, { aprobar, motivo = 
 }
 
 /**
- * Después de un pago: las tareas de «Pagar…» que ya se cumplieron se cierran
- * solas. Si no, a compras le queda en el tablero algo que ya hizo.
+ * Después de un pago, o de pasar la deuda a Oficina: las tareas de «Pagar…» que
+ * ya se cumplieron se cierran solas. Si no, a compras le queda en el tablero algo que ya hizo.
  */
 export async function cerrarAutorizadosPagados(facturaId) {
   // El aviso de pago de su orden de compra, si la tiene (compras/avisoDePago.js).
   await cerrarElAvisoDePagoDeLaFactura(facturaId);
   const { filas, pagos, sinTabla } = await autorizadosDeUnaFactura(facturaId);
-  if (sinTabla || !filas.some(f => f.tarea_id != null && f.estado === APROBADO)) return;
-  for (const t of tareasCumplidas(autorizadosDeLaFactura({ filas, pagos }))) {
+  if (sinTabla || !filas.some(f => f.tarea_id != null && [POR_APROBAR, APROBADO].includes(f.estado))) return;
+  const { data: factura } = await supabase.from("obra_facturas").select("id,total").eq("id", facturaId).maybeSingle();
+  const enOficina = !!factura && pasoEnteroAOficina({ ...factura, a_oficina: (await loQuePasoAOficina([facturaId])).get(Number(facturaId)) || 0 }, sumaDe(pagos));
+  for (const t of tareasCumplidas(autorizadosDeLaFactura({ filas, pagos, enOficina }))) {
     await cerrarTarea(t.tarea_id);
     await supabase.from("obra_pagos_autorizados").update({ tarea_id: null }).eq("id", t.id);
   }
@@ -216,8 +221,8 @@ export async function facturaParaAutorizar(facturaId) {
   const { data: factura, error } = await supabase.from("obra_facturas")
     .select("id,obra_id,tr,razon_social,numero_factura,detalle,total,clase,anulada_at").eq("id", facturaId).maybeSingle();
   if (error || !factura || factura.anulada_at) return null;
-  const { filas, pagos, sinTabla } = await autorizadosDeUnaFactura(facturaId);
-  return { factura, filas, pagos, sinTabla };
+  const [{ filas, pagos, sinTabla }, alla] = await Promise.all([autorizadosDeUnaFactura(facturaId), loQuePasoAOficina([facturaId])]);
+  return { factura: { ...factura, a_oficina: alla.get(Number(facturaId)) || 0 }, filas, pagos, sinTabla };
 }
 
 const enTandas = async (ids, leer) => {
@@ -247,11 +252,12 @@ export async function pagosAutorizadosParaCompras() {
   if (error) { _sin216 = falta(error); return nada; }
   if (!filas?.length) return nada;
   const ids = [...new Set(filas.map(f => Number(f.factura_id)))];
-  const [docs, papeles, pagos] = await Promise.all([
+  const [docs, papeles, pagos, alla] = await Promise.all([
     enTandas(ids, t => supabase.from("obra_facturas")
       .select("id,obra_id,tr,razon_social,numero_factura,detalle,total,clase,anulada_at").in("id", t)),
     enTandas(ids, t => supabase.from("obra_facturas").select("id,facturada_con_id").in("facturada_con_id", t)),
     enTandas(ids, t => supabase.from("obra_pagos").select("id,factura_id,monto,fecha,created_at").in("factura_id", t)),
+    loQuePasoAOficina(ids),
   ]);
   // La factura de cada orden: la que tiene enganchada, o la que reemplazó a su anticipo o proforma.
   const facturaDe = new Map(ids.map(id => [id, id]));
@@ -264,17 +270,20 @@ export async function pagosAutorizadosParaCompras() {
     if (f != null && !ordenDe.has(f)) ordenDe.set(f, Number(o.id));
   });
 
-  const deLa = id => ({ filas: filas.filter(f => Number(f.factura_id) === id), pagos: (pagos.data || []).filter(p => Number(p.factura_id) === id) });
+  const docDe = new Map((docs.data || []).map(d => [Number(d.id), { ...d, a_oficina: alla.get(Number(d.id)) || 0 }]));
+  const deLa = id => {
+    const suyos = (pagos.data || []).filter(p => Number(p.factura_id) === id);
+    return { filas: filas.filter(f => Number(f.factura_id) === id), pagos: suyos, enOficina: pasoEnteroAOficina(docDe.get(id), sumaDe(suyos)) };
+  };
   const porOrden = {}, sueltas = [];
   ids.forEach(id => {
     const orden = ordenDe.get(id);
     if (orden == null) { sueltas.push(id); return; }
     const suyo = deLa(id);
     porOrden[orden] = porOrden[orden]
-      ? { filas: [...porOrden[orden].filas, ...suyo.filas], pagos: [...porOrden[orden].pagos, ...suyo.pagos] }
+      ? { filas: [...porOrden[orden].filas, ...suyo.filas], pagos: [...porOrden[orden].pagos, ...suyo.pagos], enOficina: porOrden[orden].enOficina && suyo.enOficina }
       : suyo;
   });
-  const docDe = new Map((docs.data || []).map(d => [Number(d.id), d]));
   const obraIds = [...new Set(sueltas.map(id => docDe.get(id)?.obra_id).filter(x => x != null).map(Number))];
   const obras = obraIds.length ? await enTandas(obraIds, t => supabase.from("obras").select("id,nombre,lead_id").in("id", t)) : { data: [] };
   const obraDe = new Map((obras.data || []).map(o => [Number(o.id), o]));

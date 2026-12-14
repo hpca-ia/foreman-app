@@ -81,7 +81,7 @@ export default function PagosAutorizados({ res, saldo = 0, apruebo = false, pued
                 ].filter(Boolean).join(" · ")}
               </div>
             )}
-            {a.estado === POR_APROBAR && apruebo && (negando === a.id ? (
+            {a.estado === POR_APROBAR && !a.enOficina && apruebo && (negando === a.id ? (
               <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                 <input value={motivo} onChange={ev => setMotivo(ev.target.value)} placeholder="¿Por qué no?" style={{ ...mini, flex: 1, minWidth: 150 }} />
                 <Button variant="danger" size="sm" disabled={ocupado} onClick={() => decirQueNo(a)}>No aprobar</Button>

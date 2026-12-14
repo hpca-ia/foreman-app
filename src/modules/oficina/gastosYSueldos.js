@@ -38,8 +38,8 @@ export function problemaDelGasto(g) {
 /** Lo que falta para aprobarlo, o null. */
 export const problemaParaAprobar = (g, origen = g?.origen) => problemaDelGasto(g) || problemaDelOrigen(origen, g?.monto);
 
-/** Cómo se nombra un gasto en la caja de un proyecto y en la central. */
-export const conceptoDelGasto = g => `Gasto de oficina: ${limpio(g?.concepto) || "sin nombre"}`;
+/** Cómo se nombra un gasto en la caja de un proyecto y en la central. Un abono de Cuentas por pagar ya dice qué es. */
+export const conceptoDelGasto = g => (g?.deuda_id ? limpio(g.concepto) || "Abono de una deuda" : `Gasto de oficina: ${limpio(g?.concepto) || "sin nombre"}`);
 
 /**
  * Lo que NOVA leyó del papel, solo para los casilleros que están en blanco: lo

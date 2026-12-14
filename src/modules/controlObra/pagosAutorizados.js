@@ -16,7 +16,13 @@
 // plata que todavía no salió, y si no, un pago viejo dejaría «pagado» lo que
 // recién se autorizó.
 //
+// SI LO QUE FALTABA PASÓ A OFICINA (migración 224), lo autorizado que no se pagó
+// queda sin efecto: el proyecto ya no lo debe, y allá se aprueba cada abono. No se
+// borra ni se cambia: si la deuda vuelve al proyecto, sigue como estaba.
+//
 // Sin base ni pantalla, para poder probarlo.
+
+import { estadoDe, pasoEnteroAOficina } from "./cuentasProveedor.js";
 
 export const POR_APROBAR = "por_aprobar";
 export const APROBADO = "aprobado";
@@ -32,14 +38,15 @@ const cuando = v => { const t = Date.parse(v || ""); return Number.isFinite(t) ?
  *
  * @param filas  las de `obra_pagos_autorizados` de esa factura
  * @param pagos  los de `obra_pagos` de esa factura: { monto, created_at }
+ * @param enOficina  lo que faltaba de esa factura pasó a Oficina
  * @returns {
- *   lista        [{ id, monto, nota, estado, pidio, quien, cuando, motivo, tarea_id, pagado, falta }]
+ *   lista        [{ id, monto, nota, estado, pidio, quien, cuando, motivo, tarea_id, pagado, falta, enOficina }]
  *   esperan      los que esperan el visto
  *   porPagar     lo que falta pagar de los autorizados
  *   comprometido lo autorizado sin pagar más lo que espera el visto: lo que ya no se puede volver a pedir
  * }
  */
-export function autorizadosDeLaFactura({ filas = [], pagos = [] } = {}) {
+export function autorizadosDeLaFactura({ filas = [], pagos = [], enOficina = false } = {}) {
   const lista = (filas || []).filter(Boolean)
     .map(f => ({
       id: f.id, monto: c2(f.monto), nota: f.nota || "", estado: f.estado || POR_APROBAR,
@@ -73,7 +80,10 @@ export function autorizadosDeLaFactura({ filas = [], pagos = [] } = {}) {
     }
   }
 
-  const esperan = lista.filter(a => a.estado === POR_APROBAR);
+  if (enOficina) {
+    lista.filter(a => a.estado === POR_APROBAR || (a.estado === APROBADO && a.falta > 0.005)).forEach(a => { a.enOficina = true; a.falta = 0; });
+  }
+  const esperan = lista.filter(a => a.estado === POR_APROBAR && !a.enOficina);
   const porPagar = c2(conVisto.reduce((t, a) => t + a.falta, 0));
   return {
     lista: lista.map(({ creado, desde, ...a }) => a),
@@ -114,6 +124,7 @@ export function autorizacionNueva({ escrito, saldo = 0, comprometido = 0 } = {})
 
 /** En qué anda, para el renglón. */
 export function enQueAnda(a) {
+  if (a.enOficina) return { texto: a.pagado > 0.005 ? `se pagaron ${plata(a.pagado)}; el resto pasó a Oficina` : "sin efecto: la deuda pasó a Oficina", tono: "muted" };
   if (a.estado === POR_APROBAR) return { texto: "espera el visto", tono: "warning" };
   if (a.estado === NO_APROBADO) return { texto: "no se aprobó", tono: "muted" };
   if (a.falta <= 0.005) return { texto: "pagado", tono: "success" };
@@ -170,9 +181,9 @@ export function notaAlResolver(a, { aprobado, motivo = "" } = {}) {
   return aprobado ? `Se aprueba pagar ${que}.` : `No se aprueba pagar ${que}.${motivo ? ` ${motivo}` : ""}`;
 }
 
-/** Las tareas de «Pagar…» que ya se cumplieron: autorizados pagados enteros con su tarea abierta. */
+/** Las tareas que ya no esperan a nadie: las de autorizados pagados enteros, y las de una deuda que pasó a Oficina. */
 export const tareasCumplidas = (res = {}) => (res.lista || [])
-  .filter(a => a.id != null && a.tarea_id != null && a.estado === APROBADO && a.falta <= 0.005)
+  .filter(a => a.id != null && a.tarea_id != null && (a.enOficina || (a.estado === APROBADO && a.falta <= 0.005)))
   .map(a => ({ id: a.id, tarea_id: a.tarea_id }));
 
 /** Las filas de una obra, por factura: { [facturaId]: [filas] }. */
@@ -203,14 +214,16 @@ const sinTildes = s => String(s || "").toLowerCase().normalize("NFD").replace(/[
  */
 export function pagoSinOrden({ factura, obra = null, filas = [], pagos = [] } = {}) {
   if (!factura || factura.anulada_at) return null;
-  const res = autorizadosDeLaFactura({ filas, pagos });
+  const yaPagado = (pagos || []).reduce((t, p) => t + n(p?.monto), 0);
+  const enOficina = pasoEnteroAOficina(factura, yaPagado);
+  const res = autorizadosDeLaFactura({ filas, pagos, enOficina });
   const espera = c2(res.esperan.reduce((t, a) => t + a.monto, 0));
   const conVisto = res.lista.filter(a => a.estado === APROBADO);
   // Lo pagado de lo autorizado, y el día del último de esos pagos.
   const pagado = c2(conVisto.reduce((t, a) => t + a.pagado, 0));
   const pagadoEl = conVisto.map(a => a.pagadoEl).filter(Boolean).sort().at(-1) || null;
   if (!res.esperan.length && !(res.porPagar > 0.005) && !(pagado > 0.005)) return null;
-  const saldo = c2(Math.max(0, n(factura.total) - (pagos || []).reduce((t, p) => t + n(p?.monto), 0)));
+  const saldo = c2(Math.max(0, estadoDe(factura, yaPagado).saldo));
   return {
     clave: `pago-${factura.id}`, facturaId: Number(factura.id),
     leadId: Number(obra?.lead_id) > 0 ? Number(obra.lead_id) : null,
@@ -218,7 +231,7 @@ export function pagoSinOrden({ factura, obra = null, filas = [], pagos = [] } = 
     factura, obra, res,
     esperaVisto: paraLaListaDeOrdenes(res).esperaVisto,
     porPagar: res.porPagar > 0.005 ? res.porPagar : 0,
-    pagado, pagadoEl, saldo,
+    pagado, pagadoEl, saldo, enOficina,
     // Lo que se muestra: lo que falta pagar, lo que espera el visto o lo que ya se pagó.
     monto: res.porPagar > 0.005 ? res.porPagar : espera > 0.005 ? espera : pagado,
     tareas: filas.map(f => f.tarea_id).filter(x => x != null).map(Number),
@@ -255,7 +268,7 @@ export function comoVaElPago(p) {
   const dia = elDia(p.pagadoEl);
   return {
     titulo: `Pagado ${plata(p.pagado)}${dia ? ` el ${dia}` : ""}`,
-    detalle: p.saldo > 0.005 ? `a la factura le quedan ${plata(p.saldo)}` : "la factura está pagada entera",
+    detalle: p.saldo > 0.005 ? `a la factura le quedan ${plata(p.saldo)}` : p.enOficina ? "el resto de la factura pasó a Oficina" : "la factura está pagada entera",
   };
 }
 
