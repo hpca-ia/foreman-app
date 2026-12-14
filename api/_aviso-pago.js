@@ -66,7 +66,8 @@ export function puedePagar({ usuario, delRol = [], propios = [] }) {
 /** Lo que le llega al proveedor. Sin red, para poder probarlo y mirarlo. */
 export function correoDelPago({ orden, datos, monto = null, fecha = null, factura = "", quien = null, conExpediente = false }) {
   const digitos = String(datos?.cuenta || "").replace(/\D/g, "");
-  const cuenta = [String(datos?.banco || "").trim(), digitos.length >= 6 ? `cuenta terminada en ${digitos.slice(-4)}` : ""].filter(Boolean).join(", ");
+  const cuenta = [String(datos?.banco || "").trim(), digitos.length >= 6
+    ? `${{ ahorros: "cuenta de ahorros", corriente: "cuenta corriente" }[datos?.tipo_cuenta] || "cuenta"} terminada en ${digitos.slice(-4)}` : ""].filter(Boolean).join(", ");
   const hayMonto = Number(monto) > 0;
   const dia = /^\d{4}-\d{2}-\d{2}/.test(String(fecha || ""))
     ? new Date(`${String(fecha).slice(0, 10)}T12:00:00Z`).toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "";

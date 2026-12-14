@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { colors } from "../../theme/colors";
-import { CAMPOS, ENTREGA, VACIA, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta } from "./transferencia.js";
+import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta } from "./transferencia.js";
+import { BANCOS, estaEnLaLista } from "./bancos.js";
 import { esExpediente } from "./expedienteDelProveedor.js";
 import { hayTransferencias, transferenciaDe, guardarTransferencia, buscarLosDelProveedor, buscarElLugarDelProyecto, avisarAlProveedor } from "./transferenciaEnLaBase.js";
 
@@ -26,7 +27,7 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   const id = solicitud?.id ?? null;
   // null: todavía no se sabe. false: la base no tiene la migración 220 y no se muestra nada.
   const [hay, setHay] = useState(null);
-  // La base ya tiene el lugar de entrega (221).
+  // La base ya tiene lo de la 221: el lugar de entrega y de qué son la cuenta y el número del titular.
   const [conEntrega, setConEntrega] = useState(false);
   const [lugar, setLugar] = useState(null);
   const [form, setForm] = useState(VACIA);
@@ -105,12 +106,14 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
     setForm(datos);
     await guardar(null, datos);
   };
-  const usarElLugar = async () => {
-    if (!lugar) return;
-    const datos = { ...ahora.current.form, entrega: lugar.entrega };
+  /** Lo que se elige tocando —el banco, el tipo, un lugar ofrecido— se guarda en el momento. */
+  const poner = async (k, v) => {
+    const datos = { ...ahora.current.form, [k]: v };
+    ahora.current.form = datos;
     setForm(datos);
     await guardar(null, datos);
   };
+  const usarElLugar = async () => { if (lugar) await poner("entrega", lugar.entrega); };
 
   /**
    * Mandarle al proveedor este comprobante. Guarda antes lo que esté escrito:
@@ -132,7 +135,7 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
 
   return {
     releer, hay: hay === true, conEntrega, lugar, usarElLugar, form, fila, avisos, sugerida, estado, correo: hay ? correoDelProveedor(form) : "",
-    cambiar: (k, v) => setForm(f => ({ ...f, [k]: v })), guardar, usar, avisar,
+    cambiar: (k, v) => setForm(f => ({ ...f, [k]: v })), poner, guardar, usar, avisar,
     avisoDe: papel => avisos.find(a => a.papel === papel) || null,
   };
 }
@@ -151,6 +154,40 @@ function Ofrecido({ clase, boton, onUsar, children }) {
         {clase === "el-lugar-de-antes" ? "Usar este" : "Usar estos"}
       </button>
     </div>
+  );
+}
+
+/** Dos botones, uno solo puesto: «Ahorros | Corriente», «RUC | Cédula». */
+function DeQueEs({ clase, rotulo, opciones, puesto, onElegir }) {
+  return (
+    <span className={clase} role="group" aria-label={rotulo} style={{ display: "inline-flex", gap: 4 }}>
+      {opciones.map(([id, dice]) => {
+        const si = puesto === id;
+        return (
+          <button key={id} type="button" className={`${clase}-${id}`} aria-pressed={si} onClick={() => onElegir(id)}
+            style={{ border: `1px solid ${si ? colors.brand : colors.border}`, background: si ? colors.brandSoft : "#fff", color: si ? colors.brand : colors.inkSoft,
+              borderRadius: 999, padding: "5px 12px", fontSize: 11.5, fontWeight: si ? 700 : 500, cursor: "pointer", fontFamily: colors.font }}>{dice}</button>
+        );
+      })}
+    </span>
+  );
+}
+
+/** El banco, de la lista. «Otro» deja escribirlo: hay cientos de cooperativas chicas. */
+function ElegirBanco({ valor, onPoner, onEscribir, onSalir, estilo }) {
+  const [otro, setOtro] = useState(false);
+  const aMano = otro || (!!valor.trim() && !estaEnLaLista(valor));
+  return (
+    <span style={{ flex: 1, minWidth: 0, display: "grid", gap: 5 }}>
+      <select className="transferencia-banco" aria-label="BANCO" value={aMano ? "otro" : valor} style={estilo}
+        onChange={e => { const v = e.target.value; setOtro(v === "otro"); onPoner(v === "otro" ? "" : v); }}>
+        <option value="">Elegí el banco…</option>
+        {BANCOS.map(g => <optgroup key={g.grupo} label={g.grupo}>{g.nombres.map(n => <option key={n} value={n}>{n}</option>)}</optgroup>)}
+        <option value="otro">Otro: escribirlo</option>
+      </select>
+      {aMano && <input className="transferencia-otro-banco" value={valor} autoFocus={otro && !valor} placeholder="El nombre del banco o la cooperativa" aria-label="El nombre del banco"
+        autoComplete="off" onChange={e => onEscribir(e.target.value)} onBlur={onSalir} style={estilo} />}
+    </span>
   );
 }
 
@@ -177,12 +214,21 @@ export default function DatosDeTransferencia({ t, edita, papeles = [], expedient
 
   const campo = c => {
     const valor = t.form[c.k] || "";
+    // De qué es ese número: la cuenta, y el del titular.
+    const tipo = t.conEntrega ? TIPOS[c.k] : null;
+    const puesto = tipo ? (c.k === "cuenta" ? tipoDeCuenta(t.form) : tipoDeIdentificacion(t.form)) : "";
+    const enPalabras = tipo?.opciones.find(([id]) => id === puesto)?.[1] || "";
     return (
-      <div key={c.k} style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, marginBottom: 2 }}>{c.etiqueta}</div>
+      <div key={c.k} style={{ minWidth: 0, alignSelf: "end" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, marginBottom: tipo && edita ? 4 : 2 }}>
+          {c.etiqueta}{!edita && enPalabras ? ` · ${enPalabras.toUpperCase()}` : ""}
+          {tipo && edita && <DeQueEs clase={tipo.k.replace("_", "-")} rotulo={c.k === "cuenta" ? "Ahorros o corriente" : "RUC o cédula"} opciones={tipo.opciones} puesto={puesto} onElegir={v => t.poner(tipo.k, v)} />}
+        </div>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          {edita ? (
-            <input className={`transferencia-${c.k}`} type={c.tipo || "text"} value={valor} placeholder={c.ejemplo} aria-label={c.etiqueta}
+          {edita && c.k === "banco" ? (
+            <ElegirBanco valor={valor} onPoner={v => t.poner("banco", v)} onEscribir={v => t.cambiar("banco", v)} onSalir={() => t.guardar()} estilo={{ ...mini, width: "100%", minWidth: 0 }} />
+          ) : edita ? (
+            <input className={`transferencia-${c.k}`} type={c.tipo || "text"} inputMode={c.numeros ? "numeric" : undefined} value={valor} placeholder={c.ejemplo} aria-label={c.etiqueta}
               autoComplete="off" autoCapitalize={c.tipo === "email" ? "none" : undefined}
               onChange={e => t.cambiar(c.k, e.target.value)} onBlur={() => t.guardar()} style={{ ...mini, flex: 1, minWidth: 0 }} />
           ) : (
@@ -220,6 +266,9 @@ export default function DatosDeTransferencia({ t, edita, papeles = [], expedient
           {["correo", "contacto", "banco", "cuenta", "identificacion"].map(k => CAMPOS.find(c => c.k === k))
             .filter(c => edita || String(t.form[c.k] || "").trim()).map(campo)}
         </div>
+        {edita && avisoDeIdentificacion(t.form) && (
+          <div className="identificacion-rara" style={{ fontSize: 11, color: colors.warning }}>{avisoDeIdentificacion(t.form)}</div>
+        )}
         {malCorreo && <div className="correo-incompleto" style={{ fontSize: 11, color: colors.warning }}>Ese correo está incompleto: así no le llega nada.</div>}
         {t.estado.error && <div className="transferencia-sin-guardar" style={{ fontSize: 11, color: colors.danger }}>No se guardó: {t.estado.error}</div>}
         <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.5 }}>

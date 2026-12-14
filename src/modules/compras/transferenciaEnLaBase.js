@@ -12,11 +12,11 @@ export const SIN_MIGRACION_220 = "Falta correr la migración 220 en Supabase par
 
 /**
  * ¿La base ya los tiene? Sin la 220 la orden se ve como siempre; sin la 221,
- * sin el lugar de entrega.
+ * sin el lugar de entrega ni de qué son la cuenta y el número del titular.
  * @returns { hay, entrega }
  */
 export async function hayTransferencias() {
-  const con = await supabase.from("compras_transferencias").select("solicitud_id,entrega").limit(1);
+  const con = await supabase.from("compras_transferencias").select("solicitud_id,entrega,tipo_cuenta,tipo_identificacion").limit(1);
   if (!con.error) return { hay: true, entrega: true };
   const { error } = await supabase.from("compras_transferencias").select("solicitud_id").limit(1);
   return { hay: !error, entrega: false };
@@ -36,7 +36,7 @@ export async function transferenciaDe(solicitudId) {
  * cuenta a un proveedor es justo lo que después se pregunta—, sin escribir los
  * números: el historial lo lee todo el equipo.
  *
- * @param conEntrega  la base tiene la columna del lugar de entrega (221)
+ * @param conEntrega  la base tiene las columnas de la 221
  */
 export async function guardarTransferencia(solicitud, datos, antes, quien, { conEntrega = true } = {}) {
   if (sonIguales(datos, antes)) return { fila: antes || null };
@@ -44,7 +44,7 @@ export async function guardarTransferencia(solicitud, datos, antes, quien, { con
     solicitud_id: solicitud.id, ...paraGuardar(datos),
     actualizado_por: quien?.id ?? null, actualizado_nombre: quien?.name || null, updated_at: new Date().toISOString(),
   };
-  if (!conEntrega) delete fila.entrega;
+  if (!conEntrega) ["entrega", "tipo_cuenta", "tipo_identificacion"].forEach(k => delete fila[k]);
   const { data, error } = await supabase.from("compras_transferencias").upsert(fila, { onConflict: "solicitud_id" }).select().single();
   if (error) return { error: falta(error) ? SIN_MIGRACION_220 : error.message };
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, dichoDelCambio(antes, datos));

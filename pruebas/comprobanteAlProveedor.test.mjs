@@ -5,7 +5,9 @@
 // base, un depósito y un correo de mentira. Todos los datos son inventados.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paraGuardar, sonIguales, hayDatos, esCorreo, correoDelProveedor, cuentaEnCorto, delMismoProveedor, enUnaLinea, montoDeEstePago, montoDelQueLlegaDespues, loQuePaso, estadoDelComprobante, delMismoProyecto, dichoDelCambio, loQueFalta } from "../src/modules/compras/transferencia.js";
+import { readFileSync } from "node:fs";
+import { BANCOS, estaEnLaLista } from "../src/modules/compras/bancos.js";
+import { paraGuardar, sonIguales, hayDatos, esCorreo, correoDelProveedor, cuentaEnCorto, delMismoProveedor, enUnaLinea, montoDeEstePago, montoDelQueLlegaDespues, loQuePaso, estadoDelComprobante, delMismoProyecto, dichoDelCambio, loQueFalta, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, paraElFormulario } from "../src/modules/compras/transferencia.js";
 
 process.env.SUPABASE_SECRET_KEY = "sb_secret_de_prueba";
 process.env.RESEND_API_KEY = "re_de_prueba";
@@ -17,7 +19,7 @@ const { default: avisoDePago, puedePagar, correoDelPago, expedienteDeLaOrden } =
 
 test("se guarda lo escrito sin espacios de más, y lo vacío como vacío", () => {
   assert.deepEqual(paraGuardar({ banco: " Banco de Prueba ", cuenta: "", correo: " Ventas@Proveedor.Invalid " }),
-    { entrega: null, banco: "Banco de Prueba", cuenta: null, identificacion: null, contacto: null, correo: "ventas@proveedor.invalid" });
+    { entrega: null, banco: "Banco de Prueba", cuenta: null, identificacion: null, contacto: null, correo: "ventas@proveedor.invalid", tipo_cuenta: null, tipo_identificacion: null });
   assert.equal(sonIguales({ banco: "A " }, { banco: "A", cuenta: null }), true);
   assert.equal(sonIguales({ banco: "A" }, null), false);
   assert.equal(hayDatos({ banco: "  " }), false);
@@ -32,7 +34,7 @@ test("solo un correo entero recibe comprobantes", () => {
 test("una cuenta se nombra por sus últimos cuatro números, nunca entera", () => {
   assert.equal(cuentaEnCorto("Ahorros 2200-123-4567"), "terminada en 4567");
   assert.equal(cuentaEnCorto("1234"), "");
-  assert.equal(enUnaLinea({ banco: "Banco de Prueba", cuenta: "Corriente 0001234567", correo: "" }), "Banco de Prueba · cuenta terminada en 4567");
+  assert.equal(enUnaLinea({ banco: "Banco de Prueba", cuenta: "Corriente 0001234567", correo: "" }), "Banco de Prueba · cuenta corriente terminada en 4567");
 });
 
 test("los de la orden anterior se ofrecen solo si es el MISMO proveedor", () => {
@@ -383,10 +385,47 @@ test("el historial dice qué cambió, sin escribir la cuenta", () => {
 });
 
 test("lo que falta para mandársela se dice, y a un servicio no se le pide lugar", () => {
-  const correo = "ventas@proveedor.invalid";
-  assert.match(loQueFalta({}), /^Faltan su correo y el lugar/);
-  assert.match(loQueFalta({ entrega: "Calle" }), /^Falta su correo/);
-  assert.match(loQueFalta({ correo }), /^Falta el lugar de entrega/);
-  assert.equal(loQueFalta({ correo }, { pideEntrega: false }), "");
-  assert.equal(loQueFalta({ correo, entrega: "Calle" }), "");
+  const suyo = { correo: "ventas@proveedor.invalid", banco: "Banco de Prueba", cuenta: "2200123456" };
+  assert.match(loQueFalta({ ...suyo, correo: "", entrega: "Calle" }), /^Falta su correo/);
+  assert.equal(loQueFalta(suyo), "Falta el lugar de entrega.");
+  assert.equal(loQueFalta(suyo, { pideEntrega: false }), "");
+  assert.equal(loQueFalta({ ...suyo, entrega: "Calle" }), "");
+});
+
+test("AHORROS O CORRIENTE, RUC O CÉDULA: lo elegido, y lo que ya dice el número (Hernán, 14/12/2026)", () => {
+  // Escrito junto, como se hacía hasta la 221: se separa y el número queda solo, para copiarlo.
+  const d = paraGuardar({ banco: "Banco de Prueba", cuenta: "Ahorros 2200-123456", identificacion: "1790000000001" });
+  assert.deepEqual([d.tipo_cuenta, d.cuenta, d.tipo_identificacion], ["ahorros", "2200-123456", "ruc"]);
+  assert.equal(paraGuardar({ cuenta: "Cta. corriente 0001234567" }).tipo_cuenta, "corriente");
+  // Lo elegido manda sobre lo que se deduce, y sin elegir no se inventa nada.
+  assert.equal(tipoDeCuenta({ tipo_cuenta: "corriente", cuenta: "2200123456" }), "corriente");
+  assert.equal(tipoDeCuenta({ cuenta: "2200123456" }), "");
+  assert.equal(tipoDeIdentificacion({ identificacion: "0100000000" }), "cedula");
+  assert.equal(tipoDeIdentificacion({ identificacion: "01000" }), "");
+  // El largo que no corresponde se avisa, no traba.
+  assert.equal(avisoDeIdentificacion({ tipo_identificacion: "ruc", identificacion: "1790000000001" }), "");
+  assert.match(avisoDeIdentificacion({ tipo_identificacion: "ruc", identificacion: "0100000000" }), /Un RUC lleva 13 números: este tiene 10/);
+  assert.match(avisoDeIdentificacion({ identificacion: "12345" }), /un RUC lleva 13 y una cédula 10/);
+  assert.equal(avisoDeIdentificacion({}), "");
+  // Lo viejo, leído de la base, no se toma por un cambio.
+  const fila = { cuenta: "Ahorros 2200123456", identificacion: "1790000000001" };
+  assert.equal(sonIguales(paraElFormulario(fila), fila), true);
+  // Cambiar de ahorros a corriente es cambiar la cuenta, y así queda en el historial.
+  assert.equal(dichoDelCambio({ ...fila }, { ...fila, cuenta: "2200123456", tipo_cuenta: "corriente" }), "Cambió la cuenta para la transferencia");
+  assert.match(correoDelPago({ orden: { id: 1 }, datos: { banco: "Banco de Prueba", cuenta: "2200123456", tipo_cuenta: "ahorros" }, monto: 10 }).html, /Banco de Prueba, cuenta de ahorros terminada en 3456/);
+});
+
+test("lo que falta para poder pagarle y mandarle la orden, en una línea", () => {
+  assert.equal(loQueFalta({}), "Faltan su correo, su cuenta del banco y el lugar de entrega. Sin el correo no le llegan ni la orden ni los comprobantes de pago.");
+  assert.equal(loQueFalta({ correo: "a@proveedor.invalid" }, { pideEntrega: false }), "Falta su cuenta del banco.");
+});
+
+test("LA LISTA DE BANCOS: sin repetidos, con los del Ecuador, y lo que no está se puede escribir", () => {
+  const todos = BANCOS.flatMap(g => g.nombres);
+  assert.equal(new Set(todos).size, todos.length);
+  assert.deepEqual(BANCOS.map(g => g.nombres.length), [7, 17, 44, 4]);
+  ["Banco Pichincha", "Produbanco", "BanEcuador", "Cooperativa 29 de Octubre", "Mutualista Pichincha"].forEach(b => assert.ok(estaEnLaLista(b), b));
+  assert.equal(estaEnLaLista("Cooperativa chica de prueba"), false);
+  const d = readFileSync(new URL("../src/modules/compras/DatosDeTransferencia.jsx", import.meta.url), "utf8");
+  assert.match(d, /<option value="otro">Otro: escribirlo<\/option>/);
 });

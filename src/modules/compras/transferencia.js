@@ -7,9 +7,9 @@
 // FOREMAN envía un correo con el comprobante al proveedor».
 
 export const CAMPOS = [
-  { k: "banco", etiqueta: "BANCO", ejemplo: "Ej.: Pichincha" },
-  { k: "cuenta", etiqueta: "CUENTA", ejemplo: "Ahorros o corriente, y el número", seCopia: true },
-  { k: "identificacion", etiqueta: "RUC O CÉDULA", ejemplo: "Del titular de la cuenta", seCopia: true },
+  { k: "banco", etiqueta: "BANCO", ejemplo: "Qué banco es" },
+  { k: "cuenta", etiqueta: "CUENTA", ejemplo: "El número de la cuenta", seCopia: true, numeros: true },
+  { k: "identificacion", etiqueta: "TITULAR", ejemplo: "El número del titular", seCopia: true, numeros: true },
   { k: "contacto", etiqueta: "CONTACTO", ejemplo: "Con quién se habla" },
   { k: "correo", etiqueta: "CORREO", ejemplo: "A dónde va el comprobante", tipo: "email", seCopia: true },
 ];
@@ -18,22 +18,60 @@ export const CAMPOS = [
 // dónde»). Se escribe y se guarda con los demás, pero es de la obra y no del
 // proveedor: «usar los de su última orden» no lo trae.
 export const ENTREGA = { k: "entrega", etiqueta: "LUGAR DE ENTREGA", ejemplo: "Dirección y quién recibe, o «se retira en el local»" };
-const TODOS = [ENTREGA, ...CAMPOS];
+
+// DE QUÉ ES LA CUENTA Y DE QUÉ ES EL NÚMERO DEL TITULAR, con botones (Hernán,
+// 14/12/2026: «escoger si es cuenta de ahorros o corriente», «escoger si es RUC
+// o cédula, con su número»). El banco los pide los dos para transferir.
+export const TIPOS = {
+  cuenta: { k: "tipo_cuenta", opciones: [["ahorros", "Ahorros"], ["corriente", "Corriente"]] },
+  identificacion: { k: "tipo_identificacion", opciones: [["ruc", "RUC"], ["cedula", "Cédula"]] },
+};
+const TODOS = [ENTREGA, ...CAMPOS, TIPOS.cuenta, TIPOS.identificacion];
 
 export const VACIA = Object.fromEntries(TODOS.map(c => [c.k, ""]));
 
 const texto = v => String(v ?? "").trim();
+const soloDigitos = v => String(v ?? "").replace(/\D/g, "");
+
+/** Ahorros o corriente: lo elegido o, si se escribió con el número («Ahorros 2200…»), eso. "" si no se sabe. */
+export function tipoDeCuenta(datos) {
+  const elegido = texto(datos?.tipo_cuenta);
+  if (elegido) return elegido;
+  return /ahorro/i.test(texto(datos?.cuenta)) ? "ahorros" : /corriente/i.test(texto(datos?.cuenta)) ? "corriente" : "";
+}
+
+/** RUC o cédula: lo elegido o, si no se eligió, lo que dice el largo: 13 números es un RUC y 10 una cédula. */
+export function tipoDeIdentificacion(datos) {
+  const elegido = texto(datos?.tipo_identificacion), n = soloDigitos(datos?.identificacion).length;
+  return elegido || (n === 13 ? "ruc" : n === 10 ? "cedula" : "");
+}
+
+/** El número no tiene el largo de lo que dice ser: en una línea, o "". No traba: se avisa. */
+export function avisoDeIdentificacion(datos) {
+  const n = soloDigitos(datos?.identificacion).length;
+  if (!n) return "";
+  const tipo = tipoDeIdentificacion(datos), largo = { ruc: 13, cedula: 10 }[tipo];
+  if (!largo) return `Tiene ${n} números: un RUC lleva 13 y una cédula 10.`;
+  return n === largo ? "" : `${tipo === "ruc" ? "Un RUC" : "Una cédula"} lleva ${largo} números: este tiene ${n}.`;
+}
+
+/** El número solo: «Ahorros 2200-123» ya dice aparte que es de ahorros. */
+const numeroDeCuenta = v => (/ahorro|corriente/i.test(texto(v)) ? texto((texto(v).match(/\d[\d\s-]*/) || [""])[0]) : texto(v));
 
 /** Lo escrito, listo para guardar: sin espacios de más, y lo vacío como vacío. */
 export function paraGuardar(datos = {}) {
   return Object.fromEntries(TODOS.map(({ k }) => {
-    const v = texto(datos?.[k]);
+    const v = k === "cuenta" ? numeroDeCuenta(datos?.cuenta) : k === "tipo_cuenta" ? tipoDeCuenta(datos)
+      : k === "tipo_identificacion" ? tipoDeIdentificacion(datos) : texto(datos?.[k]);
     return [k, v ? (k === "correo" ? v.toLowerCase() : v) : null];
   }));
 }
 
 /** La fila de la base, para el formulario. */
-export const paraElFormulario = fila => Object.fromEntries(TODOS.map(({ k }) => [k, texto(fila?.[k])]));
+export const paraElFormulario = fila => {
+  const d = paraGuardar(fila || {});
+  return Object.fromEntries(TODOS.map(({ k }) => [k, d[k] ?? ""]));
+};
 
 /** ¿Hay algo del proveedor? El lugar de entrega no cuenta: es de la obra. */
 export const hayDatos = datos => CAMPOS.some(({ k }) => !!texto(datos?.[k]));
@@ -47,10 +85,10 @@ export const sonIguales = (a, b) => {
 export function dichoDelCambio(antes, datos) {
   const a = paraGuardar(antes || {}), b = paraGuardar(datos || {});
   const partes = [];
-  if (CAMPOS.some(({ k }) => a[k] !== b[k])) {
+  if ([...CAMPOS, TIPOS.cuenta, TIPOS.identificacion].some(({ k }) => a[k] !== b[k])) {
     partes.push(!hayDatos(a) ? "Cargó los datos para la transferencia"
       : !hayDatos(b) ? "Borró los datos para la transferencia"
-      : a.cuenta !== b.cuenta || a.banco !== b.banco || a.identificacion !== b.identificacion ? "Cambió la cuenta para la transferencia"
+      : ["cuenta", "banco", "identificacion", "tipo_cuenta", "tipo_identificacion"].some(k => a[k] !== b[k]) ? "Cambió la cuenta para la transferencia"
       : "Cambió el contacto o el correo del proveedor");
   }
   if (a.entrega !== b.entrega) partes.push(!a.entrega ? `Puso el lugar de entrega: ${b.entrega}` : !b.entrega ? "Borró el lugar de entrega" : `Cambió el lugar de entrega: ${b.entrega}`);
@@ -59,11 +97,12 @@ export function dichoDelCambio(antes, datos) {
 
 /** Lo que falta para poder mandarle la orden, en una línea; "" si está todo. */
 export function loQueFalta(datos, { pideEntrega = true } = {}) {
-  const sinCorreo = !correoDelProveedor(datos), sinLugar = pideEntrega && !texto(datos?.entrega);
-  if (sinCorreo && sinLugar) return "Faltan su correo y el lugar de entrega: sin el correo no le llega nada, y el expediente no dice a dónde despachar.";
-  if (sinCorreo) return "Falta su correo: sin él no le llegan ni la orden ni los comprobantes de pago.";
-  if (sinLugar) return "Falta el lugar de entrega: el expediente no dice a dónde despachar.";
-  return "";
+  const sinCorreo = !correoDelProveedor(datos);
+  const faltan = [sinCorreo && "su correo", (!texto(datos?.banco) || !texto(datos?.cuenta)) && "su cuenta del banco",
+    pideEntrega && !texto(datos?.entrega) && "el lugar de entrega"].filter(Boolean);
+  if (!faltan.length) return "";
+  const lista = faltan.length === 1 ? faltan[0] : `${faltan.slice(0, -1).join(", ")} y ${faltan[faltan.length - 1]}`;
+  return `Falta${faltan.length > 1 ? "n" : ""} ${lista}.${sinCorreo ? " Sin el correo no le llegan ni la orden ni los comprobantes de pago." : ""}`;
 }
 
 /** Un correo entero: uno a medio escribir no recibe ningún comprobante. */
@@ -77,8 +116,6 @@ export function cuentaEnCorto(cuenta) {
   const digitos = String(cuenta ?? "").replace(/\D/g, "");
   return digitos.length >= 6 ? `terminada en ${digitos.slice(-4)}` : "";
 }
-
-const soloDigitos = v => String(v ?? "").replace(/\D/g, "");
 
 /**
  * LOS DE LA ÚLTIMA ORDEN DE ESE MISMO PROVEEDOR, para ofrecerlos.
@@ -124,10 +161,11 @@ export function delMismoProyecto({ filas = [], ordenes = [], leadId = null, exce
   return f ? { entrega: texto(f.entrega), solicitudId: f.solicitud_id } : null;
 }
 
-/** Cómo se nombra lo que se ofrece: «Pichincha, cuenta terminada en 4321». */
+/** Cómo se nombra lo que se ofrece: «Pichincha · cuenta de ahorros terminada en 4321». */
 export function enUnaLinea(datos) {
   const corta = cuentaEnCorto(datos?.cuenta);
-  return [texto(datos?.banco), corta ? `cuenta ${corta}` : "", texto(datos?.correo)].filter(Boolean).join(" · ");
+  const tipo = { ahorros: "cuenta de ahorros", corriente: "cuenta corriente" }[tipoDeCuenta(datos)] || "cuenta";
+  return [texto(datos?.banco), corta ? `${tipo} ${corta}` : "", texto(datos?.correo)].filter(Boolean).join(" · ");
 }
 
 const c2 = v => Math.round((Number(v) || 0) * 100) / 100;
