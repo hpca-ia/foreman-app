@@ -5,10 +5,14 @@
 // resta el del contrato; puede ser un rubro completamente nuevo para ODC; solo
 // actualizar cantidades».
 //
-// Son cuatro y se llaman igual en las dos pantallas: cuando se mira qué
-// emparejó NOVA y en cada diferencia guardada. Cada una va con su plata, porque
-// el mismo renglón —30 luces a $25 contra 10 contratadas a $40— le cobra al
-// cliente $800 más, $500 más o nada según cuál se elija.
+// Son cuatro y SE ELIGEN UNA SOLA VEZ, al mirar lo que leyó NOVA. La pantalla
+// que sigue es la orden ya armada, y para cambiar un renglón abre la misma
+// tarjeta con las mismas cuatro. Antes volvía a preguntar lo mismo con otros
+// nombres y siete botones: «primero sale un cuadro entendible y luego pasa a
+// otro donde hay más opciones, que complica más» (Hernán, 14/12/2026).
+//
+// Cada una va con su plata, porque el mismo renglón —30 luces a $25 contra 10
+// contratadas a $40— le cobra al cliente $800 más, $500 más o nada según cuál.
 //
 // Y ACÁ SE ARMA LA ORDEN. La tabla que se mira antes de apretar el botón y las
 // partidas que se guardan salen de la misma función: no pueden decir distinto.
@@ -43,7 +47,8 @@ function aPrecioDeVenta(monto, cantidad, pct) {
 /**
  * Las opciones de un renglón, cada una con lo que le cambia al cliente.
  *
- * @param papel   { cantidad, unidad, monto } de la cotización, sin IVA
+ * @param papel   { cantidad, unidad, monto, precio } de la cotización, sin IVA.
+ *                `precio`: el unitario al cliente puesto a mano, si lo hay
  * @param rubros  contra los que se comparó, con lo vigente (contratoVigente)
  * @param pct     lo que se le suma al costo de lo que no tiene precio firmado
  * @returns [{ id, label, alCliente, ... }] — sin IVA. `alCliente` en positivo
@@ -52,7 +57,8 @@ function aPrecioDeVenta(monto, cantidad, pct) {
  */
 export function opcionesPara(papel, rubros = [], { pct = 0 } = {}) {
   const cantidad = n(papel?.cantidad) || 1, cuesta = c2(papel?.monto);
-  const venta = aPrecioDeVenta(cuesta, cantidad, pct);
+  const venta = n(papel?.precio) > 0 ? { unitario: n(papel.precio), total: c2(n(papel.precio) * cantidad) }
+    : aPrecioDeVenta(cuesta, cantidad, pct);
   const suyos = (rubros || []).filter(Boolean);
   const aprobados = suyos.map(loAprobado);
   const opcion = (id, resto) => ({ id, label: OPCIONES[id], cuesta, ...resto });
@@ -86,6 +92,33 @@ export function opcionesPara(papel, rubros = [], { pct = 0 } = {}) {
       // Lo de más se cobra al precio firmado: si cuesta más que eso, se pierde.
       pierde: cambio > 0 && cuesta / cantidad > uno.unitario + 0.01 ? c2((cuesta / cantidad - uno.unitario) * cambio) : 0 })] : []),
   ];
+}
+
+/** Misma cantidad y mismo precio que lo aprobado: ahí no hay nada que decidir. */
+export function noHayDiferencia(papel, rubros = []) {
+  const suyos = (rubros || []).filter(Boolean);
+  if (!suyos.length) return false;
+  if (suyos.length > 1) return Math.abs(n(papel?.monto) - suyos.reduce((t, r) => t + n(loAprobado(r)?.total), 0)) <= 0.01;
+  return !midenDistinto(papel, suyos[0])
+    && !recalcularContra({ cantidad_papel: papel?.cantidad, monto_papel: papel?.monto }, suyos[0], precioFirmado(suyos[0]));
+}
+
+/** El renglón del papel de una diferencia guardada, como lo espera la tarjeta. null si no se guardó. */
+export function papelDeLaLinea(l) {
+  if (!l || (l.monto_papel == null && l.hallazgo !== "nuevo")) return null;
+  return {
+    descripcion: String(l.texto_papel || l.descripcion || "").trim(), unidad: String(l.unidad_papel || "").trim() || l.unidad || "",
+    cantidad: n(l.cantidad_papel ?? l.cantidad) || 1, monto: c2(l.monto_papel ?? l.monto),
+    precio: n(l.precio_unitario) > 0 ? n(l.precio_unitario) : null, opcion: opcionDeLaLinea(l),
+  };
+}
+
+/** Cuál de las cuatro es lo que quedó guardado. null: sin decidir, o una respuesta al proveedor. */
+export function opcionDeLaLinea(l) {
+  if (l?.decision === "reemplaza") return "reemplaza";
+  if (l?.decision === "nuestro" || l?.decision === "eficiencia") return "mantiene";
+  if (l?.decision !== "cobrar") return null;
+  return l.hallazgo === "nuevo" ? "nuevo" : l.hallazgo === "mas_cantidad" || l.hallazgo === "menos_cantidad" ? "cantidad" : null;
 }
 
 /** La decisión que se guarda al elegir una opción, o null si con ese hallazgo no tiene sentido. */
@@ -148,6 +181,7 @@ function comoPartida(l, rubros) {
  *   `filas`: una por partida, en el mismo orden: { partida, antes, cambio,
  *   queda } con { cantidad, unitario, total }. Lo nuevo no tiene `antes`. En
  *   un reemplazo, la que entra dice `enLugarDe` qué y la que sale `loReemplaza`.
+ *   `deLinea` es el renglón del análisis del que salió: ahí se cambia.
  */
 export function laProximaOrden(lineas = [], { rubros = [], pct = 0 } = {}) {
   const elegidas = lineas.filter(l => vaALaOrden(l) && !l.orden_cambio_id);
@@ -160,7 +194,7 @@ export function laProximaOrden(lineas = [], { rubros = [], pct = 0 } = {}) {
   const deDonde = [...suman, ...restan];
   const reemplazo = i => {
     const l = deDonde.length === partidas.length ? deDonde[i] : null;
-    return { ...(l?.enLugarDe ? { enLugarDe: l.enLugarDe } : {}), ...(l?.loReemplaza ? { loReemplaza: l.loReemplaza } : {}) };
+    return { deLinea: l?.deLinea ?? l?.id ?? null, ...(l?.enLugarDe ? { enLugarDe: l.enLugarDe } : {}), ...(l?.loReemplaza ? { loReemplaza: l.loReemplaza } : {}) };
   };
   // Dos partidas sobre el mismo rubro parten una de donde lo dejó la otra.
   const quedo = new Map();

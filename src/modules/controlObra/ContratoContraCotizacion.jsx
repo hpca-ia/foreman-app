@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { colors } from "../../theme/colors";
 import { fmt } from "./calculos";
-import { recalcularContra } from "./cuentaDiferencias.js";
-import { opcionesPara, midenDistinto } from "./opcionesDeLaOrden.js";
-import { loAprobado, precioFirmado, porQueEsaCantidad } from "./rubrosVigentes.js";
+import { opcionesPara, noHayDiferencia } from "./opcionesDeLaOrden.js";
+import { loAprobado, porQueEsaCantidad } from "./rubrosVigentes.js";
 
 // UN RENGLÓN DE LA COTIZACIÓN, AL LADO DE LO APROBADO, Y QUÉ SE HACE CON ÉL.
 //
@@ -14,6 +13,9 @@ import { loAprobado, precioFirmado, porQueEsaCantidad } from "./rubrosVigentes.j
 // opciones con su nombre y con lo que le cambia al cliente cada una. Elegir acá
 // es decidir: el análisis se guarda con esa decisión puesta. Lo que no se elige
 // se compara igual y queda por decidir.
+//
+// Es la única tarjeta para decidir: la usan la lectura y, después, el «cambiar»
+// de cada renglón de la orden (RenglonParaDecidir).
 
 const num = { textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", padding: "1px 0 1px 10px", verticalAlign: "top" };
 
@@ -32,7 +34,7 @@ function Fila({ que, pista, cantidad, unidad, unitario, total, color, fuerte }) 
 }
 
 /** Por qué da ese número, en una línea. */
-function porQue(o, { rubros, unidad }) {
+export function porQue(o, { rubros, unidad }) {
   const u = unidad ? ` ${unidad}` : "";
   const cual = rubros.length > 1 ? "Los rubros quedan" : `El rubro ${rubros[0]?.numero ?? ""} queda`;
   if (o.id === "nuevo") {
@@ -59,7 +61,7 @@ function alCliente(v) {
 }
 
 /**
- * @param papel    el renglón leído: { cantidad, unidad, monto, opcion }
+ * @param papel    el renglón leído: { cantidad, unidad, monto, opcion, precio }
  * @param rubros   contra los que se compara, con lo vigente
  * @param pct      lo que se le suma al costo de lo nuevo
  * @param onElegir (id de la opción, o null para dejarlo por decidir) => void
@@ -69,12 +71,10 @@ export default function ContratoContraCotizacion({ papel, rubros = [], pct = 0, 
   const suyos = rubros.filter(Boolean);
   const uno = suyos.length === 1 ? suyos[0] : null;
   const cantidad = Number(papel.cantidad) || 0;
-  const distinto = !!uno && midenDistinto(papel, uno);
   const opciones = opcionesPara(papel, suyos, { pct });
   const cambio = opciones.find(o => o.id === "cantidad")?.cambio || 0;
   // Misma cantidad y mismo precio: no hay nada que decidir, salvo que sea otro trabajo.
-  const calza = !!uno && !distinto && !papel.opcion
-    && !recalcularContra({ cantidad_papel: papel.cantidad, monto_papel: papel.monto }, uno, precioFirmado(uno));
+  const calza = !papel.opcion && noHayDiferencia(papel, suyos);
   return (
     <div className="contrato-contra-cotizacion" style={{ marginTop: 6 }}>
       <table style={{ borderCollapse: "collapse", fontSize: 11.5, width: "100%", maxWidth: 560 }}>
@@ -93,6 +93,7 @@ export default function ContratoContraCotizacion({ papel, rubros = [], pct = 0, 
                 cantidad={fmt(a?.cantidad ?? r.cantidad)} unidad={r.unidad} unitario={a?.unitario} total={a?.total} />
             );
           })}
+          {suyos.length > 1 && <Fila fuerte que={`Los ${suyos.length} rubros suman`} total={suyos.reduce((t, r) => t + (loAprobado(r)?.total || 0), 0)} />}
           {!suyos.length && <Fila que={<span style={{ color: colors.muted }}>No está en el contrato</span>} />}
           <Fila que="En la cotización" pista="lo que nos cuesta" cantidad={fmt(cantidad)} unidad={papel.unidad}
             unitario={cantidad ? Number(papel.monto) / cantidad : null} total={papel.monto} />
@@ -104,7 +105,7 @@ export default function ContratoContraCotizacion({ papel, rubros = [], pct = 0, 
       </table>
       {calza && !abierto ? (
         <div className="calza" style={{ fontSize: 11, color: colors.success, marginTop: 4 }}>
-          Misma cantidad y mismo precio: no es una diferencia.{" "}
+          {uno ? "Misma cantidad y mismo precio: no es una diferencia." : "Cuesta lo mismo que lo que suman: no es una diferencia."}{" "}
           <button onClick={() => setAbierto(true)} style={{ background: "none", border: "none", padding: 0, cursor: "pointer",
             fontFamily: colors.font, fontSize: 11, color: colors.muted, textDecoration: "underline" }}>es otro trabajo</button>
         </div>

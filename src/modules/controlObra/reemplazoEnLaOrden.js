@@ -127,7 +127,7 @@ export function abrirReemplazos(van = [], { rubros = [] } = {}) {
         descripcion: String(s.rubro.descripcion || "").trim().slice(0, 400), unidad: s.rubro.unidad || "u", cantidad: s.cantidad,
         // Una reducción no lleva costo: es trabajo que no se hace.
         monto: null, nota: null, orden_cambio_id: null, texto_papel: null, cantidad_papel: null, monto_papel: null,
-        loReemplaza: r.entra.descripcion,
+        loReemplaza: r.entra.descripcion, deLinea: l.id,
         quePaso: "sale del contrato: lo reemplaza otra partida de esta misma orden",
       });
     }

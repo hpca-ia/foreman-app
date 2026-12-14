@@ -114,11 +114,10 @@ test("lo que queda a favor llega a Beneficios como un solo beneficio, con todos 
 
 test("la pantalla: se le suman rubros al renglón, se guardan con la diferencia, y señalarle uno la deja contra ese solo", () => {
   const panel = codigoDe("../src/modules/controlObra/PanelDiferencias.jsx");
-  // «+ sumar otro rubro» agrega; «otro rubro» lo cambia por ese solo; «quitar» los saca todos.
-  assert.match(panel, /\? \{ \.\.\.paraGuardar\(\[\.\.\.rubrosDe\(suyo\), rb\.id\], "rubro_id"\), visto: true \}\s+: \{ rubro_id: rb\.id, rubros: null, visto: true \}\);/);
-  assert.match(panel, /cambiar\(i, \{ rubro_id: null, rubros: null, visto: false \}\)/);
+  // «+ sumar otro rubro» agrega; «otro rubro» lo cambia por ese solo.
+  assert.match(panel, /\? paraGuardar\(\[\.\.\.rubrosDe\(suyo\), rb\.id\], "rubro_id"\)\s+: \{ rubro_id: rb\.id, rubros: null \}\);/);
   // Contra varios no se duda de la unidad ni del precio de un rubro.
-  assert.match(panel, /const raro = r && !sonVarios && x\.opcion !== "reemplaza" && x\.opcion !== "nuevo" && \(unidadesDistintas\(x, r\)/);
+  assert.match(panel, /const duda = suyos\.length === 1 && x\.opcion !== "reemplaza" && x\.opcion !== "nuevo"\s+\? porQueNoEsEseRubro\(x, r,/);
   // La diferencia se guarda con sus rubros.
   assert.match(panel, /obra_rubro_id: x\.rubro_id \|\| null, rubros: x\.rubros \|\| null, hallazgo: x\.hallazgo,/);
   // Y si no se pudo comparar o guardar, ahora se dice en esa pantalla.

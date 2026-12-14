@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs";
 import {
   loQuePagamosNosotros, deDondeSaleLoNuestro, conciliarEficiencias, eficienciaContraVarios,
 } from "../src/modules/controlObra/cuentaBeneficios.js";
+import { opcionesPara, papelDeLaLinea } from "../src/modules/controlObra/opcionesDeLaOrden.js";
 import { decisionesPara } from "../src/modules/controlObra/cuentaDiferencias.js";
 import { compararContraPresupuesto } from "../src/modules/controlObra/compararProforma.js";
 import { loQueNoEstaPresupuestado, partidasParaOrden } from "../src/modules/controlObra/extraParaCobrar.js";
@@ -75,9 +76,9 @@ test("si cuesta más de lo que se vendió, queda EN CONTRA: no se dice «quedan 
   const enContra = DRYWALL(6000, 6000 - SUMA);
   const s = deDondeSaleLoNuestro(enContra, RUBROS);
   assert.deepEqual(s, { varios: true, deDonde: "de los rubros 28, 34 y 35", vendido: SUMA, cuesta: 6000, queda: -1279.77 });
-  const panel = codigoDe("../src/modules/controlObra/PanelDiferencias.jsx");
-  assert.match(panel, /: sale\.queda < 0\s+\? <>Se hace con la plata \{sale\.deDonde\}/);
-  assert.match(panel, /más de lo que se vendió, que salen del\s+margen del proyecto y ya están en Beneficios, en contra\./);
+  // Y en la tarjeta el signo va en la palabra, no en el número.
+  const tarjeta = codigoDe("../src/modules/controlObra/ContratoContraCotizacion.jsx");
+  assert.match(tarjeta, /o\.queda < 0 \? `\$\$\{fmt\(-o\.queda\)\} en contra nuestro\.` : `quedan \$\$\{fmt\(o\.queda\)\}\.`/);
 });
 
 test("sin rubro, o con un rubro que ya no está, no hay contra qué medir", () => {
@@ -93,12 +94,14 @@ test("sin rubro, o con un rubro que ya no está, no hay contra qué medir", () =
 test("la tarjeta y Beneficios salen de la misma cuenta", () => {
   const panel = codigoDe("../src/modules/controlObra/PanelDiferencias.jsx");
   assert.match(panel, /\.\.\.frescas\.filter\(x => x\.decision === "nuestro" && x\.obra_rubro_id\)\s+\.map\(x => loQuePagamosNosotros\(x, paraBeneficios, an\)\)\s+\.filter\(x => x && x\.presupuestado > 0\),/);
-  assert.match(panel, /const sale = deDondeSaleLoNuestro\(l, paraBeneficios\);/);
-  // La frase ya no se arma con el monto de la diferencia.
-  assert.doesNotMatch(panel, /y cuesta \$\{fmt\(l\.monto\)\}: quedan/);
-  assert.doesNotMatch(panel, /fmt\(puRubro \* Number\(l\.cantidad\) - Number\(l\.monto\)\)/);
-  // Contra varios, alcanza con que uno haya venido de una orden de cambio.
-  assert.match(panel, /const deOrden = \(deVarios \? grupo\.rubros : rubro \? \[rubro\] : \[\]\)\.some\(r => r\.origen === "orden_cambio"\);/);
+  // Lo que la tarjeta dice en «Se mantiene el rubro del contrato» es lo que Beneficios guarda.
+  const casos = [[TABLERO, [ACOMETIDA]], [DRYWALL(4312, 4312 - SUMA), [TUMBADO, PARED_1, PARED_2]], [DRYWALL(6000, 6000 - SUMA), [TUMBADO, PARED_1, PARED_2]]];
+  for (const [l, suyos] of casos) {
+    const o = opcionesPara(papelDeLaLinea(l), suyos).find(x => x.id === "mantiene");
+    const s = deDondeSaleLoNuestro(l, RUBROS), fila = loQuePagamosNosotros(l, RUBROS, null);
+    assert.deepEqual([o.vendido, o.cuesta, o.queda], [s.vendido, s.cuesta, s.queda]);
+    assert.deepEqual([fila.presupuestado, fila.real], [o.vendido, o.cuesta]);
+  }
 });
 
 test("EL PDF: contra varios rubros los nombra a todos, y el precio del contrato va sin IVA", () => {

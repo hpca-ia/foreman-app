@@ -7,7 +7,8 @@
 // Nombres y montos inventados.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { opcionesPara, decisionDe, segunLaOpcion, cambioDesdeQueSeLeyo, laProximaOrden } from "../src/modules/controlObra/opcionesDeLaOrden.js";
+import { opcionesPara, decisionDe, segunLaOpcion, cambioDesdeQueSeLeyo, laProximaOrden,
+  noHayDiferencia, papelDeLaLinea, opcionDeLaLinea } from "../src/modules/controlObra/opcionesDeLaOrden.js";
 import { contratoVigente, loAprobado, porQueEsaCantidad, paraMedirBeneficios, yaSalio } from "../src/modules/controlObra/rubrosVigentes.js";
 import { comoSeLlama } from "../src/modules/controlObra/cuentaDiferencias.js";
 import { compararContraPresupuesto } from "../src/modules/controlObra/compararProforma.js";
@@ -161,6 +162,11 @@ test("cada partida con lo aprobado al lado, en cuánto queda, y el neto", () => 
   assert.equal(o.filas.length, o.partidas.length, "la tabla es la orden, renglón por renglón");
 });
 
+test("cada renglón de la orden sabe de qué diferencia salió: ahí se cambia", () => {
+  const o = laProximaOrden(DECIDIDAS, { rubros: RUBROS, pct: 20 });
+  assert.deepEqual(o.filas.map(f => f.deLinea), [1, 4, 2, 3, 2], "lo que reemplaza y lo que sale son la misma decisión");
+});
+
 test("un rubro que ya movió otra orden parte de lo que queda, y vuelve al precio firmado", () => {
   const hoy = contratoVigente(RUBROS, QUITAS);
   const o = laProximaOrden([DECIDIDAS[0], linea(7, { hallazgo: "mas_cantidad", obra_rubro_id: 2, descripcion: "Lámpara", cantidad: 2, monto: 50 })], { rubros: hoy });
@@ -217,4 +223,39 @@ test("reemplazar por algo más barato también va a la orden, y el cliente paga 
   const o = laProximaOrden([l], { rubros: RUBROS, pct: 20 });
   assert.deepEqual(o.filas.map(f => [f.partida.descripcion, f.partida.tipo, f.cambio.total]), [["Luz sencilla", "aumenta", 300], ["Luz empotrada", "quita", -400]]);
   assert.equal(o.neto, -100);
+});
+
+// ── Se decide una sola vez: lo guardado abre la misma tarjeta ────────────────
+test("lo que se eligió al leer vuelve marcado al abrir «cambiar», en las cuatro", () => {
+  const papel = { cantidad: 30, unidad: "u", monto: 750 };
+  const guardadaCon = (opcion, hallazgo) => ({ decision: decisionDe(opcion, hallazgo), hallazgo });
+  for (const { id } of opcionesPara(papel, [LUZ])) {
+    // «Es un rubro nuevo» lo separa del contrato: queda sin rubro y como trabajo nuevo.
+    assert.equal(opcionDeLaLinea(guardadaCon(id, id === "nuevo" ? "nuevo" : "mas_cantidad")), id);
+  }
+  assert.equal(opcionDeLaLinea({ decision: "reemplaza", hallazgo: "nuevo" }), "reemplaza");
+  assert.equal(opcionDeLaLinea({ decision: "eficiencia", hallazgo: "bajo_precio" }), "mantiene");
+  for (const decision of ["pendiente", "no_se_paga", "incluido"]) assert.equal(opcionDeLaLinea({ decision, hallazgo: "nuevo" }), null);
+});
+
+test("la tarjeta guardada muestra el papel entero, no solo la diferencia", () => {
+  const l = DECIDIDAS[0];
+  const p = papelDeLaLinea(l);
+  assert.deepEqual([p.descripcion, p.cantidad, p.monto, p.precio, p.opcion], ["Luz", 30, 750, null, "cantidad"]);
+  assert.deepEqual(opcionesPara(p, [LUZ], { pct: 20 }).map(o => o.alCliente), [0, 500, 900, 800], "las mismas cuentas que al leer");
+  assert.equal(papelDeLaLinea({ ...l, monto_papel: null }), null, "una lectura vieja no inventa el papel");
+  assert.equal(papelDeLaLinea(DECIDIDAS[3]).monto, 10, "lo nuevo es todo diferencia: el papel es eso mismo");
+});
+
+test("con un precio al cliente puesto a mano, las opciones salen a ese precio", () => {
+  const o = por(opcionesPara({ cantidad: 30, unidad: "u", monto: 750, precio: 35 }, [LUZ], { pct: 20 }));
+  assert.deepEqual([o.nuevo.alCliente, o.reemplaza.alCliente, o.cantidad.alCliente], [1050, 650, 800], "la cantidad sigue al precio firmado");
+});
+
+test("lo que calza no cuenta como «falta elegir»", () => {
+  assert.equal(noHayDiferencia({ cantidad: 10, unidad: "u", monto: 400 }, [LUZ]), true);
+  assert.equal(noHayDiferencia({ cantidad: 10, unidad: "u", monto: 300 }, [LUZ]), false, "a otro precio hay algo que mirar");
+  assert.equal(noHayDiferencia({ cantidad: 12, unidad: "u", monto: 480 }, [LUZ]), false);
+  assert.equal(noHayDiferencia({ cantidad: 1, unidad: "glb", monto: 1000 }, [LUZ, LAMPARA]), true, "contra varios, el total contra la suma");
+  assert.equal(noHayDiferencia({ cantidad: 1, unidad: "u", monto: 10 }, []), false, "sin rubro es trabajo nuevo");
 });
