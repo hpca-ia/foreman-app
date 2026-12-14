@@ -54,6 +54,22 @@ export const papelesDe = analisis => (Array.isArray(analisis?.papeles) ? analisi
 export const siguienteId = papeles => (papeles || []).reduce((m, p) => Math.max(m, n(p.id)), 0) + 1;
 
 /**
+ * SACAR UNA COTIZACIÓN DE LA COMPARACIÓN (Hernán, 13/12/2026: «borrar
+ * cotización subida para comparar»). Se va con lo que se había elegido de
+ * ella; lo elegido de las otras queda. Las filas que compartía siguen, con las
+ * que también las cotizaron, y las que eran solo suyas desaparecen.
+ *
+ * Lo elegido de ella se borra de verdad, y no solo deja de contar: la próxima
+ * cotización que entre puede llevar su mismo número, y nacería ya elegida.
+ */
+export function sacarPapel(papeles = [], elegidos = {}, papelId) {
+  return {
+    papeles: (papeles || []).filter(p => String(p.id) !== String(papelId)),
+    elegidos: Object.fromEntries(Object.entries(elegidos || {}).filter(([, id]) => String(id) !== String(papelId))),
+  };
+}
+
+/**
  * La matriz de las cotizaciones del análisis: una sola tanda de filas, sin
  * capítulos. @returns lo de matrizDeCotizaciones: { empresas, grupos, celdaDe }
  */

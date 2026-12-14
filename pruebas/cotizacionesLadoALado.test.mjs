@@ -4,6 +4,7 @@ import {
   matrizDe, filasDe, elegirEn, elegidosVigentes, loElegido, dichoDelMonto, descripcionDeLaOrden, notaDeLaOrden,
   porMandar, ordenViva, comoVaLaComparacion, planillaDeLoElegido, nombreDeLaPlanilla, siguienteId, pieDelPapel,
   totalDelPapel, dondeUbicar, ponerCantidad, cantidadCorregida, comoSePide, seAjusta, renglonesQueSePiden, cantidadesDelPapel,
+  sacarPapel,
 } from "../src/modules/controlObra/cotizacionesLadoALado.js";
 import { cuentaDeLoAprobado, comprobar, faltaParaAprobar, notaDeLaAprobacion, dichoDeLaCuenta } from "../src/modules/compras/porRenglones.js";
 
@@ -275,4 +276,34 @@ test("en la orden: vale lo corregido, la lectura se comprueba contra el papel, y
   assert.match(faltaParaAprobar(cuentaDeLoAprobado({ items, fuera: new Set([102]), pie, montoDelPapel: 2277 }), ""), /por qué no se aprueba/);
   // Sin ninguna corrección, entera sigue siendo el total del papel.
   assert.equal(cuentaDeLoAprobado({ items, fuera: new Set(), pie: pieDelPapel(alfa), montoDelPapel: 2277 }).total, 2277);
+});
+
+// ── BORRAR UNA COTIZACIÓN DE LA COMPARACIÓN ────────────────────────────────
+
+test("borrar una cotización deja las otras y lo elegido de ellas, aunque fuera la primera", () => {
+  // Beta tiene dos renglones en filas que abrió Alfa: al irse Alfa, esas filas siguen con Beta.
+  const r = sacarPapel([alfa, beta, gama], { "c1-0": 2, "c1-1": 1, "c1-2": 1 }, 1);
+  assert.deepEqual(r.papeles.map(p => p.id), [2, 3]);
+  assert.deepEqual(r.elegidos, { "c1-0": 2 });
+  const m = matrizDe(r.papeles);
+  assert.deepEqual(filasDe(m).map(f => f.clave), ["c1-0", "c1-1", "c2-2", "c3-0"]);
+  assert.equal(filasDe(m)[0].descripcion, "Puerta de ingreso madera");
+  const lo = loElegido({ matriz: m, elegidos: r.elegidos, papeles: r.papeles });
+  assert.equal(lo.length, 1);
+  assert.equal(lo[0].cuenta.total, 805);
+});
+
+test("la cotización que entra con el número de una borrada no nace elegida", () => {
+  const r = sacarPapel([alfa, beta], { "c1-0": 2, "c2-2": 2, "c1-1": 1 }, 2);
+  assert.equal(siguienteId(r.papeles), 2, "el número se vuelve a usar");
+  const m = matrizDe([...r.papeles, beta]);
+  assert.deepEqual(elegidosVigentes(m, r.elegidos), { "c1-1": 1 });
+});
+
+test("borrar la única deja la comparación vacía, lista para otra", () => {
+  const r = sacarPapel([alfa], { "c1-0": 1 }, 1);
+  assert.deepEqual(r, { papeles: [], elegidos: {} });
+  assert.deepEqual(filasDe(matrizDe(r.papeles)), []);
+  assert.equal(comoVaLaComparacion({ papeles: [], elegidos: {} }).cotizaciones, 0);
+  assert.equal(siguienteId([]), 1);
 });

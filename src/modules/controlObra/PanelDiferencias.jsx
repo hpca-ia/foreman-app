@@ -2111,7 +2111,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
             </div>
             {cot && (
               <div style={{ fontSize: 10.5, marginTop: 2, color: cot.mandadas ? colors.success : colors.inkSoft }}>
-                {cot.cotizaciones === 1 ? "1 cotización: falta agregar la segunda" : `${cot.cotizaciones} cotizaciones lado a lado`}
+                {cot.cotizaciones === 0 ? "Sin cotizaciones: falta agregar la primera" : cot.cotizaciones === 1 ? "1 cotización: falta agregar la segunda" : `${cot.cotizaciones} cotizaciones lado a lado`}
                 {cot.filas ? ` · ${cot.elegidas} de ${cot.filas} filas elegidas` : ""}
                 {cot.mandadas ? ` · ${cot.mandadas === 1 ? "1 orden" : `${cot.mandadas} órdenes`} en Órdenes de compra` : ""}
               </div>

@@ -17,7 +17,7 @@
 // de cada uno va debajo de su nombre y, con su IVA, al pie de su columna.
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { ArrowLeft, Check, FileText, Send } from "lucide-react";
+import { ArrowLeft, Check, FileText, Send, Trash2 } from "lucide-react";
 import { colors } from "../../theme/colors";
 import { plata } from "../compras/porRenglones.js";
 import { nombreParaOtra } from "../presupuestos/matrizDeCotizaciones.js";
@@ -28,7 +28,7 @@ import {
   seAjusta, cantidadCorregida, comoSePide, ponerCantidad,
 } from "./cotizacionesLadoALado.js";
 import {
-  leerParaComparar, agregarPapel, guardarComparacion, enlacesDePapeles, estadosDeOrdenes, mandarAOrden,
+  leerParaComparar, agregarPapel, borrarPapel, guardarComparacion, enlacesDePapeles, estadosDeOrdenes, mandarAOrden,
   nombreDelEstado, codigoODC,
 } from "./variasCotizacionesEnLaBase.js";
 import { cotizacionesDeCompras, bajarCotizacion } from "./cotizacionesDeCompras.js";
@@ -81,6 +81,8 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState(avisoInicial || "");
   const [deCompras, setDeCompras] = useState(null);
+  // Borrar una cotización: { id, borrando }. Se pregunta en su misma columna.
+  const [porBorrar, setPorBorrar] = useState(null);
   // Los guardados van en fila: dos toques seguidos no se pisan al llegar.
   const cola = useRef(Promise.resolve());
   // Una cantidad recién escrita, por guardar: { id, papeles, reloj }.
@@ -190,6 +192,20 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
       + (leida.incompleta ? " OJO: la cotización es muy larga y NOVA no llegó al final: revisá el final contra el papel." : ""));
   }
 
+  // BORRAR UNA COTIZACIÓN. Las otras, y lo elegido de ellas, quedan como están.
+  async function borrar(papel) {
+    if (ocupado) return;
+    setPorBorrar({ id: papel.id, borrando: true }); setError(""); setAviso("");
+    await guardarLoEscrito();
+    const tenia = Object.values(elegidos).some(id => String(id) === String(papel.id));
+    const r = await borrarPapel({ analisis: a, papelId: papel.id });
+    setPorBorrar(null);
+    if (r.error) { setError(r.error); return; }
+    setA(x => ({ ...x, papeles: r.analisis.papeles, elegidos: r.analisis.elegidos, titulo: r.analisis.titulo }));
+    setAviso(`Se borró la cotización de ${papel.proveedor}${tenia ? ", con lo que habías elegido de ella" : ""}.`);
+    onCambio?.();
+  }
+
   async function verLasDeCompras() {
     if (deCompras) { setDeCompras(null); return; }
     setError("");
@@ -266,7 +282,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
     padding: "8px 13px", lineHeight: 1.5, fontVariantNumeric: "tabular-nums" };
   const sinElegir = filas.filter(f => elegidos[f.clave] == null).length;
   const totalDeTodo = lo.reduce((t, e) => t + (Number(e.cuenta.total) || 0), 0);
-  const ocupado = mandando || !!leyendo;
+  const ocupado = mandando || !!leyendo || !!porBorrar?.borrando;
 
   return (
     <div className="varias-cotizaciones" style={{ fontFamily: colors.font }}>
@@ -280,7 +296,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
         Lo elegido de cada proveedor sale como una orden de compra.
       </div>
 
-      <div style={{ overflowX: "auto", border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, marginBottom: 10, background: colors.surface }}>
+      {papeles.length > 0 && <div style={{ overflowX: "auto", border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, marginBottom: 10, background: colors.surface }}>
         <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 240 + 160 * papeles.length, fontSize: 11.5 }}>
           <thead>
             <tr>
@@ -317,6 +333,24 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
                           {todo ? "Soltar todo" : "Elegir todo"}
                         </button>
                       )}
+                    {!cerrado(papel) && (String(porBorrar?.id) !== String(papel.id) ? (
+                      <button className="borrar-cotizacion" onClick={() => setPorBorrar({ id: papel.id })} disabled={ocupado}
+                        style={{ ...enlace, fontSize: 10.5, marginTop: 5, color: colors.muted, textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        <Trash2 size={11} /> Borrar
+                      </button>
+                    ) : (
+                      <div className="confirmar-borrar" role="alert" style={{ marginTop: 6, padding: "6px 8px", border: `1px solid ${colors.danger}`, borderRadius: colors.radiusSm,
+                        background: "#fff", fontSize: 10.5, fontWeight: 400, color: colors.ink, lineHeight: 1.45 }}>
+                        ¿Borrar esta cotización? Se va con su archivo{suyo ? " y con lo que elegiste de ella" : ""}, y no se puede deshacer.
+                        {papel.adjunto_id != null ? " La que está en Órdenes de compra queda." : ""}
+                        <div style={{ display: "flex", gap: 12, marginTop: 5 }}>
+                          <button className="si-borrar" onClick={() => borrar(papel)} disabled={ocupado} style={{ ...enlace, fontSize: 11.5, fontWeight: 700, color: colors.danger }}>
+                            {porBorrar.borrando ? "Borrando…" : "Sí, borrar"}
+                          </button>
+                          <button className="no-borrar" onClick={() => setPorBorrar(null)} disabled={ocupado} style={{ ...enlace, fontSize: 11.5 }}>No</button>
+                        </div>
+                      </div>
+                    ))}
                   </th>
                 );
               })}
@@ -413,7 +447,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
             </tfoot>
           )}
         </table>
-      </div>
+      </div>}
 
       {papeles.length < MAXIMO && (
         <div style={{ marginBottom: 10 }}>
@@ -423,7 +457,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
               onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) agregar(file); }} />
             <FileText size={14} />
             {leyendo ? `NOVA está leyendo… ${leyendo === "leyendo" ? "" : leyendo}`
-              : `Agregar ${papeles.length === 1 ? "la segunda" : "la tercera"} cotización (PDF, foto o Excel)`}
+              : `Agregar ${["la primera", "la segunda", "la tercera"][papeles.length]} cotización (PDF, foto o Excel)`}
           </label>
           <button onClick={verLasDeCompras} disabled={ocupado} style={enlace}>
             {deCompras ? "ocultar las cotizaciones de Órdenes de compra" : "o traerla de un pedido de Órdenes de compra"}

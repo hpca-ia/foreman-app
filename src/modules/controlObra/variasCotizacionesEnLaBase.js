@@ -26,7 +26,8 @@ import { guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_P
 import { renglonesParaGuardar, pieParaGuardar } from "../compras/porRenglones.js";
 import { conservarDestinos } from "../compras/destinoDelRenglon.js";
 import { equipoParaPagos } from "./pagosAutorizadosEnLaBase.js";
-import { descripcionDeLaOrden, notaDeLaOrden, totalDelPapel, pieDelPapel, renglonesQueSePiden, cantidadesDelPapel } from "./cotizacionesLadoALado.js";
+import { descripcionDeLaOrden, notaDeLaOrden, totalDelPapel, pieDelPapel, renglonesQueSePiden, cantidadesDelPapel,
+  papelesDe, sacarPapel, ordenViva } from "./cotizacionesLadoALado.js";
 
 const BUCKET = "task-files";
 const falta = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");
@@ -34,7 +35,7 @@ export const SIN_218 = "Para comparar varias cotizaciones falta correr la migrac
 const texto = v => String(v ?? "").trim();
 
 /** El título del análisis: los proveedores, uno contra otro. */
-export const tituloDe = papeles => (papeles || []).map(p => texto(p.proveedor) || `Cotización ${p.id}`).join(" vs ");
+export const tituloDe = papeles => (papeles || []).map(p => texto(p.proveedor) || `Cotización ${p.id}`).join(" vs ") || "Cotizaciones por comparar";
 
 /**
  * NOVA LEE LA COTIZACIÓN con el mismo lector de la matriz de Presupuestos, y
@@ -95,6 +96,32 @@ export async function guardarComparacion(id, campos = {}) {
   const { data, error } = await supabase.from("obra_analisis").update(fila).eq("id", id).select().single();
   if (error) return { error: falta(error) ? SIN_218 : error.message };
   return { analisis: data };
+}
+
+/**
+ * BORRAR UNA COTIZACIÓN DE LA COMPARACIÓN, con su archivo y lo elegido de ella.
+ *
+ * Se parte de la comparación como está en la base, no como la tiene la
+ * pantalla: si en otra ventana entró una cotización, no se va con esta. La que
+ * ya tiene su orden de compra no se borra: la orden dice que sale de acá.
+ *
+ * El archivo se saca al final, cuando ya no hay nada que lo nombre. Es la copia
+ * de esta comparación: la que está en una orden de compra es otra, y queda.
+ *
+ * @returns { analisis } o { error }
+ */
+export async function borrarPapel({ analisis, papelId }) {
+  const { data: hoy, error } = await supabase.from("obra_analisis").select("id,papeles,elegidos").eq("id", analisis.id).maybeSingle();
+  if (error) return { error: falta(error) ? SIN_218 : error.message };
+  if (!hoy) return { error: "Esta comparación ya no está: se borró desde otra ventana." };
+  const papel = papelesDe(hoy).find(p => String(p.id) === String(papelId));
+  if (papel && ordenViva(papel, await estadosDeOrdenes([papel]))) {
+    return { error: `Lo de ${texto(papel.proveedor)} ya está en la orden ${codigoODC(papel.orden.solicitud_id)}: para borrar su cotización de acá, anulá antes esa orden.` };
+  }
+  const r = await guardarComparacion(hoy.id, sacarPapel(hoy.papeles, hoy.elegidos, papelId));
+  if (r.error) return r;
+  if (papel?.archivo_path) await supabase.storage.from(BUCKET).remove([papel.archivo_path]).catch(() => {});
+  return r;
 }
 
 /** Los enlaces para ver el papel de cada cotización. @returns { [papelId]: url } */
