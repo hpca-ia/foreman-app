@@ -3,7 +3,7 @@ import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { sinRepetidas } from "./cuentaDiferencias.js";
 // Las cuentas viven aparte: son lo único de este archivo que se puede probar
 // sin un navegador, y son las que deciden qué se le cobra al cliente.
-export { DECISIONES, decisionesPara, comoVa, vaALaOrden, recalcularContra, queSaleDe,
+export { DECISIONES, decisionesPara, comoSeLlama, comoVa, vaALaOrden, recalcularContra, queSaleDe,
   queNoSePaga, respaldoDeLoQueNoSePaga, sinRepetidas, fueraDelEmparejamiento } from "./cuentaDiferencias.js";
 
 // EL ANÁLISIS DE DIFERENCIAS, GUARDADO.
@@ -86,6 +86,19 @@ export async function guardarAnalisis({ obraId, titulo, proveedor, archivo, item
     return { error: falta(error) ? SIN_145 : error.message };
   }
 
+  // LO QUE SE ELIGIÓ AL MIRAR LOS EMPAREJAMIENTOS YA ES UNA DECISIÓN, con su
+  // nombre y su hora. Las columnas van en todas las filas: en un guardado de
+  // varias a la vez, la que falta en una entra vacía y no con su valor por defecto.
+  const ahora = new Date().toISOString();
+  const decidida = l => ({
+    decision: l.decision || "pendiente",
+    decidido_por: l.decision ? quien?.id ?? null : null,
+    decidido_nombre: l.decision ? quien?.name || null : null,
+    decidido_at: l.decision ? ahora : null,
+    revisado_at: l.decision ? ahora : null,
+    revisado_por: l.decision ? quien?.id ?? null : null,
+    revisado_nombre: l.decision ? quien?.name || null : null,
+  });
   const filas = (lineas || []).map((l, i) => ({
     analisis_id: data.id,
     descripcion: String(l.descripcion || ""),
@@ -103,6 +116,7 @@ export async function guardarAnalisis({ obraId, titulo, proveedor, archivo, item
     // Los rubros, cuando la diferencia salió de un renglón que va contra
     // varios (migración 190). Con uno solo no viaja: manda `obra_rubro_id`.
     ...(Array.isArray(l.rubros) && l.rubros.length > 1 ? { rubros: l.rubros } : {}),
+    ...((lineas || []).some(x => x.decision) ? decidida(l) : {}),
     orden: i,
   }));
   if (filas.length) {

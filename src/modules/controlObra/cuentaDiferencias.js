@@ -10,12 +10,11 @@ export const DECISIONES = {
     label: "Se le cobra al cliente",
     pista: "Entra en la orden de cambio que el cliente firma y paga",
   },
-  // EL MISMO RUBRO CUESTA MÁS: el segundo camino (Hernán, 14/12/2026). El
-  // primero, que lo pague el contrato, es «Lo pagamos nosotros», más abajo. La
-  // cuenta vive en reemplazoEnLaOrden.js.
+  // UN RUBRO NUEVO EN LUGAR DE OTRO (Hernán, 14/12/2026): «se suma y la ODC
+  // resta el del contrato». La cuenta vive en reemplazoEnLaOrden.js.
   reemplaza: {
-    label: "Va entero a la orden de cambio",
-    pista: "Entra por su valor total y sale el rubro del contrato contra el que se comparó: el cliente paga la diferencia",
+    label: "Reemplaza al rubro del contrato",
+    pista: "Entra por su valor total y sale el rubro del contrato contra el que se comparó: el cliente paga la diferencia, o se le descuenta",
   },
   // LAS DOS QUE NO SE LE COBRAN AL CLIENTE, Y QUE NO SON LO MISMO.
   //
@@ -71,6 +70,20 @@ export const DECISIONES = {
 };
 
 /**
+ * CÓMO SE LLAMA LA DECISIÓN EN ESE RENGLÓN. «Se le cobra al cliente» en un
+ * rubro que vino de menos decía lo contrario de lo que hace, que es
+ * descontárselo. Los nombres son los mismos que se eligen al mirar los
+ * emparejamientos (opcionesDeLaOrden.js).
+ */
+export function comoSeLlama(decision, hallazgo) {
+  const deCantidad = hallazgo === "mas_cantidad" || hallazgo === "menos_cantidad";
+  if (decision === "cobrar" && deCantidad) return "Solo actualizar la cantidad";
+  if (decision === "cobrar" && hallazgo === "nuevo") return "Es un rubro nuevo: se le cobra al cliente";
+  if (decision === "nuestro" && (deCantidad || hallazgo === "subio_precio")) return "Se mantiene el rubro del contrato";
+  return DECISIONES[decision]?.label || "";
+}
+
+/**
  * QUÉ SE PUEDE DECIDIR CON CADA HALLAZGO.
  *
  * Ofrecer las cuatro siempre deja elegir las dos que no son: cobrarle al
@@ -79,9 +92,9 @@ export const DECISIONES = {
  * opción de más: es la respuesta equivocada al alcance de un clic.
  */
 export function decisionesPara(hallazgo) {
-  // REEMPLAZAR ES PARA LO QUE YA ESTÁ EN EL CONTRATO Y CUESTA MÁS. Lo nuevo no
-  // tiene qué sacar, y por lo que vino de menos o más barato no hay qué cobrar.
-  const reemplazable = hallazgo === "subio_precio" || hallazgo === "mas_cantidad";
+  // REEMPLAZAR ES PARA LO QUE TIENE RUBRO, cueste más o cueste menos: lo nuevo
+  // no tiene qué sacar hasta que alguien señale cuál.
+  const reemplazable = !!hallazgo && hallazgo !== "nuevo";
   const todas = Object.keys(DECISIONES).filter(k => k !== "pendiente" && (k !== "reemplaza" || reemplazable));
   // "NO SE PAGA" ES UN NO A PLATA QUE EL PROVEEDOR PIDE DE MÁS. Donde la
   // diferencia ya es a favor —lo cotiza más barato, o trae menos cantidad— no
@@ -297,6 +310,10 @@ export function recalcularContra(linea, rubro, unitarioSinIva) {
   const puCosto = n(rubro.costo_unitario) > 0 ? n(rubro.costo_unitario) : null;
   const vara = puCosto != null ? puCosto : puRubro;
 
+  // Otra orden ya lo sacó entero: todo lo que trae el papel es de más.
+  if (!cantRubro && rubro._movido && cantPapel) {
+    return { hallazgo: "mas_cantidad", cantidad: c2(cantPapel), monto: c2(montoPapel), por: "otra orden de cambio ya sacó ese rubro" };
+  }
   if (cantRubro && cantPapel > cantRubro * 1.001) {
     const extra = c2(cantPapel - cantRubro);
     return { hallazgo: "mas_cantidad", cantidad: extra, monto: c2(extra * puPapel),

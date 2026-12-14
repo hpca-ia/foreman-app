@@ -131,7 +131,7 @@ export async function pdfDiferencias({ analisis, lineas = [], rubros = [], obra,
           // ciento veinte es media razón.
           String(l.nota || "").trim(),
           // La decisión tomada, o el espacio para escribirla a mano.
-          DICE[l.decision] || "",
+          l.decision === "cobrar" && l.hallazgo === "menos_cantidad" ? "SE DESCUENTA" : DICE[l.decision] || "",
         ];
       }),
       theme: "grid",

@@ -5,7 +5,8 @@
 // eliminando contra el que se comparó». Nombres y montos inventados.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reemplazoDe, reemplazosPendientes, abrirReemplazos, yaQuitado } from "../src/modules/controlObra/reemplazoEnLaOrden.js";
+import { reemplazoDe, reemplazosPendientes, abrirReemplazos } from "../src/modules/controlObra/reemplazoEnLaOrden.js";
+import { contratoVigente } from "../src/modules/controlObra/rubrosVigentes.js";
 import { decisionesPara, comoVa, vaALaOrden, DECISIONES } from "../src/modules/controlObra/cuentaDiferencias.js";
 import { partidasParaOrden } from "../src/modules/controlObra/extraParaCobrar.js";
 import { insumosDeOrden } from "../src/modules/controlObra/redactarOrden.js";
@@ -86,21 +87,21 @@ const ordenes = [{ id: 1, codigo: "OC-01", estado: "aprobada" }, { id: 2, codigo
 const quita = (cantidad, obra_rubro_id) => [{ tipo: "quita", obra_rubro_id, cantidad }];
 
 test("lo que ya quitó otra orden, aprobada o en borrador, no se quita de nuevo", () => {
-  const quitado = yaQuitado({ ordenes, lineas: { 1: quita(4, 8), 2: quita(1, 8), 3: quita(5, 8), 4: quita(5, 8) } });
-  assert.deepEqual(quitado, { 8: { cantidad: 5, codigos: ["OC-01", "OC-02"] } }, "ni la anulada ni la rechazada cuentan");
+  // Ni la anulada ni la rechazada cuentan.
+  const hoy = contratoVigente(RUBROS, { ordenes, lineas: { 1: quita(4, 8), 2: quita(1, 8), 3: quita(5, 8), 4: quita(5, 8) } });
   const l = puertaCara({ obra_rubro_id: 8, texto_papel: "Vidrio doble", monto_papel: 900 });
-  const r = reemplazoDe(l, RUBROS, { quitado });
+  const r = reemplazoDe(l, hoy);
   assert.equal(r.sale[0].cantidad, 5);
   assert.equal(r.totalQueSale, 250);
-  assert.match(r.sale[0].porque, /OC-01 y OC-02 ya quitaron 5 m2/);
+  assert.equal(r.sale[0].porque, "10 en el contrato · OC-01 le quitó 4 · OC-02 le quitó 1 (sin aprobar todavía)");
 });
 
 test("si otra orden ya lo sacó entero, solo entra lo nuevo y se dice quién lo sacó", () => {
-  const quitado = yaQuitado({ ordenes, lineas: { 1: quita(1, 7) } });
+  const hoy = contratoVigente(RUBROS, { ordenes, lineas: { 1: quita(1, 7) } });
   const l = puertaCara();
-  assert.equal(reemplazoDe(l, RUBROS, { quitado }).totalQueSale, 0);
-  assert.match(reemplazoDe(l, RUBROS, { quitado }).sale[0].porque, /OC-01 ya quitó 1 u/);
-  assert.deepEqual(abrirReemplazos([l], { rubros: RUBROS, quitado }).lineas.map(x => x.hallazgo), ["nuevo"]);
+  assert.equal(reemplazoDe(l, hoy).totalQueSale, 0);
+  assert.match(reemplazoDe(l, hoy).sale[0].porque, /OC-01 le quitó 1$/);
+  assert.deepEqual(abrirReemplazos([l], { rubros: hoy }).lineas.map(x => x.hallazgo), ["nuevo"]);
 });
 
 test("la pantalla dice lo mismo que la orden cuando dos renglones sacan el mismo rubro", () => {
@@ -136,13 +137,13 @@ test("sin el papel, o sin el rubro en el contrato, no se arma nada a ojo", () =>
   assert.equal(abrirReemplazos([l], { rubros: RUBROS }).sinArmar.length, 1);
 });
 
-test("se ofrece donde el rubro existe y cuesta más, y en ningún otro lado", () => {
+test("se ofrece en todo lo que tiene rubro, cueste más o cueste menos; en lo nuevo no hay qué sacar", () => {
   assert.ok(decisionesPara("subio_precio").includes("reemplaza"));
   assert.ok(decisionesPara("subio_precio").includes("nuestro"), "el otro camino: que pague el contrato");
   assert.ok(!decisionesPara("subio_precio").includes("cobrar"), "la diferencia suelta no es un trabajo");
-  assert.ok(decisionesPara("mas_cantidad").includes("reemplaza"));
-  for (const h of ["nuevo", "menos_cantidad", "bajo_precio"]) assert.ok(!decisionesPara(h).includes("reemplaza"), h);
-  assert.equal(DECISIONES.reemplaza.label, "Va entero a la orden de cambio");
+  for (const h of ["mas_cantidad", "menos_cantidad", "bajo_precio"]) assert.ok(decisionesPara(h).includes("reemplaza"), h);
+  assert.ok(!decisionesPara("nuevo").includes("reemplaza"));
+  assert.equal(DECISIONES.reemplaza.label, "Reemplaza al rubro del contrato");
 });
 
 test("cómo va el análisis lo cuenta con lo que va a la orden, por su valor total", () => {

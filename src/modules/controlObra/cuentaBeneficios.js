@@ -1,5 +1,6 @@
 import { baseSinIva } from "./contratoDeLaObra.js";
 import { rubrosDe, grupoDe } from "./variosRubros.js";
+import { unidadesDistintas, globalMultiplicado } from "./desconfiarDeNova.js";
 
 // Las cuentas de los beneficios de la obra.
 //
@@ -287,6 +288,35 @@ export function conciliarEficiencias(viejas = [], filas = []) {
 }
 
 /**
+ * SE MANTIENE EL RUBRO Y EL PAPEL TRAE OTRA CANTIDAD: el contrato entero contra
+ * el papel entero.
+ *
+ * Se medía solo la diferencia: 20 luces de más, a $40 de venta y $25 de costo,
+ * dejaban «$300 a favor». Pero esas 20 no se las paga nadie: el cliente sigue
+ * pagando 10 (son $400) y hay que comprar 30 (son $750). Son $350 en contra.
+ *
+ * Si trae MENOS, este papel cubre una parte y el resto se compra aparte: la
+ * parte contra la parte. Si miden cosas distintas, total contra total.
+ *
+ * @returns { cantidad, presupuestado, real }, o null si se mide como siempre
+ */
+function elRubroEnteroContraElPapel(linea, rubro) {
+  const deCantidad = linea.hallazgo === "mas_cantidad" || linea.hallazgo === "menos_cantidad";
+  const firmadas = n(rubro?.cantidad), enElPapel = n(linea.cantidad_papel), aumento = n(rubro?._aumento);
+  if ((!deCantidad && !aumento) || !(firmadas > 0) || !(enElPapel > 0) || linea.monto_papel == null) return null;
+  const papel = { unidad: linea.unidad_papel, cantidad: enElPapel };
+  // Lo que sigue aprobado: lo firmado menos lo que ya quitaron otras órdenes.
+  const enPie = rubro._queda ?? firmadas, precio = baseSinIva(rubro) / firmadas;
+  if (unidadesDistintas(papel, rubro) || globalMultiplicado(papel, rubro)) {
+    return { cantidad: enPie, presupuestado: c2(precio * enPie), real: c2(linea.monto_papel) };
+  }
+  const cubre = Math.min(enElPapel, enPie);
+  // Lo que otra orden le suma al rubro deja su margen por su lado: ni se vende ni se cuesta acá.
+  const compradas = Math.max(cubre, enElPapel - aumento);
+  return { cantidad: cubre, presupuestado: c2(precio * cubre), real: c2((n(linea.monto_papel) / enElPapel) * compradas) };
+}
+
+/**
  * LO QUE SE DECIDIÓ «LO PAGAMOS NOSOTROS», vuelto fila de Beneficios: de qué
  * rubro —o de qué rubros— sale la plata, en cuánto se vendieron y cuánto
  * cuesta.
@@ -309,7 +339,8 @@ export function loQuePagamosNosotros(linea, rubros = [], analisis = null) {
   const dePrecio = linea.hallazgo === "bajo_precio" || linea.hallazgo === "subio_precio";
   const conSuCosto = dePrecio && linea.monto_papel != null ? { ...linea, monto: linea.monto_papel } : linea;
   const rubro = (rubros || []).find(r => Number(r.id) === Number(linea.obra_rubro_id));
-  return eficienciaDeLaDiferencia(conSuCosto, rubro, analisis, "precio");
+  const fila = eficienciaDeLaDiferencia(conSuCosto, rubro, analisis, "precio");
+  return { ...fila, ...(elRubroEnteroContraElPapel(linea, rubro) || {}) };
 }
 
 /**

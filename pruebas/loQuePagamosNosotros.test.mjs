@@ -92,8 +92,8 @@ test("sin rubro, o con un rubro que ya no está, no hay contra qué medir", () =
 
 test("la tarjeta y Beneficios salen de la misma cuenta", () => {
   const panel = codigoDe("../src/modules/controlObra/PanelDiferencias.jsx");
-  assert.match(panel, /\.\.\.frescas\.filter\(x => x\.decision === "nuestro" && x\.obra_rubro_id\)\s+\.map\(x => loQuePagamosNosotros\(x, vivos, an\)\)\s+\.filter\(x => x && x\.presupuestado > 0\),/);
-  assert.match(panel, /const sale = deDondeSaleLoNuestro\(l, vivos\);/);
+  assert.match(panel, /\.\.\.frescas\.filter\(x => x\.decision === "nuestro" && x\.obra_rubro_id\)\s+\.map\(x => loQuePagamosNosotros\(x, paraBeneficios, an\)\)\s+\.filter\(x => x && x\.presupuestado > 0\),/);
+  assert.match(panel, /const sale = deDondeSaleLoNuestro\(l, paraBeneficios\);/);
   // La frase ya no se arma con el monto de la diferencia.
   assert.doesNotMatch(panel, /y cuesta \$\{fmt\(l\.monto\)\}: quedan/);
   assert.doesNotMatch(panel, /fmt\(puRubro \* Number\(l\.cantidad\) - Number\(l\.monto\)\)/);
