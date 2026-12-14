@@ -916,8 +916,11 @@ test("Consultas va adentro de Observaciones, detrás del permiso del CDE, y se c
   // En cada observación: «Consultar al diseñador», con la observación y su plano.
   assert.match(obs, /setPedidoDeConsulta\(\{ nueva: pedidoDesdeObservacion\(o, documentoId\) \}\);\s+setSolapa\("consultas"\);/);
   assert.match(obs, /onAbrir=\{abrirConsulta\} onConsultar=\{puedeAnotar \? \(\) => consultarAlDisenador\(o\) : undefined\}/);
-  // Al cambiar de proyecto no queda la recorrida elegida en el anterior: era de aquella obra.
-  assert.match(obs, /const entrarA = useCallback\(proyecto => \{\s+setObservaciones\(\[\]\); setEnSuPlano\(\[\]\); setAbierta\(null\); setRecorridaSel\(null\); setNueva\(null\); setNuevaRec\(null\);/);
+  // Al entrar a OTRO proyecto no queda la recorrida elegida en el anterior ni lo que se estaba por anotar: eran de
+  // aquella obra. Al volver al mismo —salir sin querer— lo escrito sigue ahí, como antes de este cambio.
+  assert.match(obs, /const entrarA = useCallback\(proyecto => \{\s+setObservaciones\(\[\]\); setEnSuPlano\(\[\]\); setAbierta\(null\);/);
+  assert.match(obs, /if \(proyecto && String\(proyecto\.id\) !== String\(ultimoProyecto\.current\)\) \{ setRecorridaSel\(null\); setNueva\(null\); setNuevaRec\(null\); \}\s+if \(proyecto\) ultimoProyecto\.current = proyecto\.id;\s+setLead\(proyecto\);/);
+  assert.equal(obs.split("setLead(").length, 2, "al proyecto se entra y se sale por un solo lugar");
   assert.equal((obs.match(/setLead\(/g) || []).length, 1, "se entra y se sale de un proyecto por un solo lugar");
 
   // La lista, adentro de un proyecto: no pide la lista de proyectos, y trae solo las de ese.

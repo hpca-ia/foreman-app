@@ -651,7 +651,7 @@ Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta 
 - **Las fotos de la observación no se copian a la consulta:** la consulta muestra las de «cómo estaba», como estén hoy. Un externo todavía no las ve (su entrada es de la entrega 2).
 - **Si se borra la observación,** la consulta queda y dice «esa observación ya no está en la lista».
 - **El correo de aviso** dice que está en Observaciones, en la pestaña «Consultas» de su proyecto o, si ese proyecto no le aparece, en «Consultas de todos los proyectos».
-- **De paso se corrigió un error que ya estaba:** la recorrida elegida en un proyecto seguía elegida al entrar a otro, y «+ Observación» podía anotar la observación de un proyecto en la recorrida de otro. Ahora al cambiar de proyecto no queda nada del anterior.
+- **De paso se corrigió un error que ya estaba:** la recorrida elegida en un proyecto seguía elegida al entrar a otro, y «+ Observación» podía anotar la observación de un proyecto en la recorrida de otro. Ahora, al entrar a otro proyecto no queda nada del anterior; al volver al mismo —si se salió sin querer— lo que se estaba anotando sigue ahí, como antes.
 
 **Lo que la A todavía no hace.** «Consultar al diseñador» está en la observación de la lista, no en la ficha que se abre sobre el plano: una observación sin pin que vive solo en la lista de su plano todavía no se puede consultar desde ahí. Y salir de la pestaña «Consultas» cierra el formulario o la ficha abierta: lo escrito queda guardado en el aparato, pero los archivos elegidos hay que volver a elegirlos.
 

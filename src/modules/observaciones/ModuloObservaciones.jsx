@@ -197,12 +197,16 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   }, [leadId, conConsultas]);
   useEffect(() => { cargarConsultasDe(); }, [cargarConsultasDe]);
 
-  // Entrar a un proyecto y salir de él. Al cambiar de proyecto no queda nada del anterior: ni la
-  // recorrida elegida —es de aquella obra— ni lo que se estaba por anotar.
+  // Entrar a un proyecto y salir de él. Al entrar a OTRO proyecto no queda nada del anterior: ni la
+  // recorrida elegida —es de aquella obra— ni lo que se estaba por anotar, que se guardaría en la
+  // obra equivocada. Al volver al MISMO sigue como estaba: salir sin querer no borra lo escrito.
+  const ultimoProyecto = useRef(null);
   const entrarA = useCallback(proyecto => {
-    setObservaciones([]); setEnSuPlano([]); setAbierta(null); setRecorridaSel(null); setNueva(null); setNuevaRec(null);
+    setObservaciones([]); setEnSuPlano([]); setAbierta(null);
     setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso("");
     setConsultasDeTodos(false);
+    if (proyecto && String(proyecto.id) !== String(ultimoProyecto.current)) { setRecorridaSel(null); setNueva(null); setNuevaRec(null); }
+    if (proyecto) ultimoProyecto.current = proyecto.id;
     setLead(proyecto);
   }, []);
   const salir = () => entrarA(null);
