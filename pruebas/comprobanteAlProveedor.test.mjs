@@ -1,0 +1,274 @@
+// Los datos de transferencia de la orden de compra, y el comprobante que le
+// llega al proveedor cuando se registra un pago (Hernán, 13/12/2026).
+//
+// La segunda mitad corre el servidor de verdad (api/_aviso-pago.js) contra una
+// base, un depósito y un correo de mentira. Todos los datos son inventados.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { paraGuardar, sonIguales, hayDatos, esCorreo, correoDelProveedor, cuentaEnCorto, delMismoProveedor, enUnaLinea,
+  montoDeEstePago, montoDelQueLlegaDespues, loQuePaso, estadoDelComprobante } from "../src/modules/compras/transferencia.js";
+
+process.env.SUPABASE_SECRET_KEY = "sb_secret_de_prueba";
+process.env.RESEND_API_KEY = "re_de_prueba";
+delete process.env.VERCEL_ENV;
+delete process.env.SUPABASE_URL;
+const { default: avisoDePago, puedePagar, correoDelPago } = await import("../api/_aviso-pago.js");
+
+// ── Las reglas ──
+
+test("se guarda lo escrito sin espacios de más, y lo vacío como vacío", () => {
+  assert.deepEqual(paraGuardar({ banco: " Banco de Prueba ", cuenta: "", correo: " Ventas@Proveedor.Invalid " }),
+    { banco: "Banco de Prueba", cuenta: null, identificacion: null, contacto: null, correo: "ventas@proveedor.invalid" });
+  assert.equal(sonIguales({ banco: "A " }, { banco: "A", cuenta: null }), true);
+  assert.equal(sonIguales({ banco: "A" }, null), false);
+  assert.equal(hayDatos({ banco: "  " }), false);
+});
+
+test("solo un correo entero recibe comprobantes", () => {
+  for (const c of ["ventas@proveedor.ec", " Ventas@Proveedor.EC "]) assert.equal(esCorreo(c), true, c);
+  for (const c of ["", "ventas", "ventas@", "ventas@proveedor", "a@b.ec, c@d.ec", "dos palabras@x.ec"]) assert.equal(esCorreo(c), false, c);
+  assert.equal(correoDelProveedor({ correo: "ventas@prov" }), "");
+});
+
+test("una cuenta se nombra por sus últimos cuatro números, nunca entera", () => {
+  assert.equal(cuentaEnCorto("Ahorros 2200-123-4567"), "terminada en 4567");
+  assert.equal(cuentaEnCorto("1234"), "");
+  assert.equal(enUnaLinea({ banco: "Banco de Prueba", cuenta: "Corriente 0001234567", correo: "" }), "Banco de Prueba · cuenta terminada en 4567");
+});
+
+test("los de la orden anterior se ofrecen solo si es el MISMO proveedor", () => {
+  const nucleo = n => String(n).toLowerCase().replace(/ferretería|s\.a\.|\s+/g, "");
+  const filas = [
+    { solicitud_id: 10, cuenta: "111111", identificacion: "0100000000001", updated_at: "2026-11-01" },
+    { solicitud_id: 11, cuenta: "222222", identificacion: "0200000000001", updated_at: "2026-12-01" },
+    { solicitud_id: 12, cuenta: "333333", identificacion: "0100000000001", updated_at: "2026-12-05" },
+    { solicitud_id: 13, contacto: "Sin cuenta ni correo", updated_at: "2026-12-09" },
+  ];
+  const ordenes = [{ id: 10, proveedor: "Ferretería Alfa" }, { id: 11, proveedor: "Alfa Norte" }, { id: 12, proveedor: "Alfa S.A." }, { id: 13, proveedor: "Alfa" }];
+  // «Alfa Norte» se parece y no es: ahí iría la plata de otro.
+  assert.equal(delMismoProveedor({ filas, ordenes, proveedor: "Alfa", nucleo }).solicitudId, 12);
+  assert.equal(delMismoProveedor({ filas, ordenes, proveedor: "Alfa", nucleo, excepto: 12 }).solicitudId, 10);
+  assert.equal(delMismoProveedor({ filas, ordenes, proveedor: "Alf", nucleo }), null);
+  // El RUC manda: mismo nombre con otro RUC es otro negocio.
+  assert.equal(delMismoProveedor({ filas, ordenes, proveedor: "Alfa", ruc: "0900000000001", nucleo }), null);
+  assert.equal(delMismoProveedor({ filas, ordenes, proveedor: "Otro nombre", ruc: "0200000000001", nucleo }).solicitudId, 11);
+  assert.equal(delMismoProveedor({ filas, ordenes, proveedor: "", nucleo }), null);
+});
+
+test("cuánto es este pago: lo escrito, o lo que registra el pago en blanco", () => {
+  assert.equal(montoDeEstePago({ escrito: "500", conDocumento: true, falta: 1000 }), 500);
+  assert.equal(montoDeEstePago({ escrito: "", conDocumento: true, falta: 350.5 }), 350.5);
+  assert.equal(montoDeEstePago({ escrito: "", conDocumento: false, montoDeLaOrden: 80 }), 80);
+  assert.equal(montoDeEstePago({ escrito: "", conDocumento: true, falta: 0, montoDeLaOrden: 80 }), null);
+});
+
+test("el comprobante que llega después lleva monto solo si hubo un único pago", () => {
+  const uno = [{ comentario: "Pagado · $500.00" }, { comentario: "Cargó los datos para la transferencia" }];
+  assert.equal(montoDelQueLlegaDespues({ historial: uno, pagadoMonto: 500 }), 500);
+  assert.equal(montoDelQueLlegaDespues({ historial: [...uno, { comentario: "Pagado · $200.00" }], pagadoMonto: 700 }), null);
+  assert.equal(montoDelQueLlegaDespues({ historial: [], pagadoMonto: 500 }), null);
+});
+
+test("lo que pasó con el correo se dice en una línea", () => {
+  assert.equal(loQuePaso({ ok: false, sinCorreo: true }), null);
+  assert.equal(loQuePaso({ ok: false, sinOrden: true }), null);
+  assert.equal(loQuePaso({ sinPermiso: true, error: "x" }), null);
+  assert.equal(loQuePaso({ ok: true, correo: "a@b.ec" }).tono, "bien");
+  assert.match(loQuePaso({ ok: false, vistaPrevia: true, correo: "a@b.ec" }).texto, /En PRUEBAS no sale ningún correo/);
+  const mal = loQuePaso({ ok: false, correo: "a@b.ec", error: "no se pudo abrir el comprobante" });
+  assert.equal(mal.tono, "mal");
+  assert.match(mal.texto, /El pago quedó registrado/);
+});
+
+test("cada comprobante dice si le llegó, y solo quien paga lo puede mandar", () => {
+  assert.equal(estadoDelComprobante({ correo: "a@b.ec", paga: true }).boton, "Mandárselo al proveedor");
+  assert.equal(estadoDelComprobante({ correo: "a@b.ec", paga: false }).boton, "");
+  assert.equal(estadoDelComprobante({ correo: "", paga: true }).boton, "");
+  const ya = estadoDelComprobante({ aviso: { estado: "enviado", correo: "a@b.ec", enviado_at: "2026-12-13T15:00:00Z" }, correo: "a@b.ec", paga: true });
+  assert.equal(ya.boton, "", "el que ya le llegó no se manda otra vez");
+  assert.match(ya.texto, /^Se le mandó a a@b\.ec el 13/);
+  assert.equal(estadoDelComprobante({ aviso: { estado: "fallo", motivo: "rebotó." }, correo: "a@b.ec", paga: true }).boton, "Mandar de nuevo");
+});
+
+test("quién registra pagos: la persona manda sobre su cargo, y el Director siempre", () => {
+  assert.equal(puedePagar({ usuario: { rol: "owner" } }), true);
+  assert.equal(puedePagar({ usuario: { rol: "assistant" } }), true);
+  assert.equal(puedePagar({ usuario: { rol: "gerente" } }), true);
+  assert.equal(puedePagar({ usuario: { rol: "residente" } }), false);
+  assert.equal(puedePagar({ usuario: { rol: "residente" }, propios: [{ permiso: "compras.gestionar", activo: true }] }), true);
+  assert.equal(puedePagar({ usuario: { rol: "assistant" }, delRol: [{ permiso: "compras.gestionar", activo: false }] }), false);
+  assert.equal(puedePagar({ usuario: { rol: "assistant", activo: false } }), false);
+  assert.equal(puedePagar({ usuario: null }), false);
+});
+
+test("el correo no lleva la cuenta entera, y lo escrito por alguien no entra como código", () => {
+  const { asunto, html } = correoDelPago({
+    orden: { id: 60, proveedor: "PROVEEDOR DE PRUEBA", descripcion: "Puertas <b>x</b>" },
+    datos: { banco: "Banco de Prueba", cuenta: "Ahorros 2200123456", contacto: "Persona de Prueba" }, monto: 500, factura: "001-001-000000123",
+    quien: { nombre: "Compras de prueba" },
+  });
+  assert.match(asunto, /Comprobante de pago por \$500,00 · Orden de compra N° 60/);
+  assert.ok(!html.includes("2200123456"));
+  assert.match(html, /cuenta terminada en 3456/);
+  assert.match(html, /Puertas &lt;b&gt;x&lt;\/b&gt;/);
+  assert.match(html, /001-001-000000123/);
+  // Sin monto no se inventa ninguno.
+  const sin = correoDelPago({ orden: { id: 60, descripcion: "Puertas" }, datos: {}, monto: null });
+  assert.ok(!sin.html.includes("$") && !sin.asunto.includes("$"));
+});
+
+// ── El servidor, de punta a punta ──
+
+let tablas, correos, resend;
+function base(cambios = {}) {
+  correos = []; resend = { ok: true };
+  tablas = {
+    usuarios: [{ id: 1, nombre: "Director de prueba", rol: "owner", email: "director@pruebas.invalid", activo: true },
+      { id: 3, nombre: "Compras de prueba", rol: "assistant", email: "compras@pruebas.invalid", activo: true },
+      { id: 7, nombre: "Residente de prueba", rol: "residente", email: "residente@pruebas.invalid", activo: true }],
+    permisos_rol: [], usuario_permisos: [],
+    compras_solicitudes: [{ id: 60, descripcion: "Puertas de prueba", proveedor: "PROVEEDOR DE PRUEBA", factura_id: 400, estado: "comprada" }],
+    compras_adjuntos: [{ id: 500, solicitud_id: 60, tipo: "pago", storage_path: "compra-60/1-transferencia.pdf", nombre: "transferencia.pdf", monto: 500 },
+      { id: 501, solicitud_id: 60, tipo: "cotizacion", storage_path: "compra-60/2-cotizacion.pdf", nombre: "cotizacion.pdf", monto: 900 }],
+    compras_transferencias: [{ solicitud_id: 60, banco: "Banco de Prueba", cuenta: "Ahorros 2200123456", contacto: "Persona de Prueba", correo: "ventas@proveedor.invalid" }],
+    compras_avisos_de_pago: [],
+    obra_facturas: [{ id: 400, clase: "factura", numero_factura: "001-001-000000123", facturada_con_id: null }],
+    obra_pagos: [{ id: 800, factura_id: 400, monto: 250, fecha: "2026-12-12", archivo_url: "obra-14/pago-1.pdf", archivo_nombre: "pago.pdf" },
+      { id: 801, factura_id: 999, monto: 10, fecha: "2026-12-12", archivo_url: "obra-14/pago-2.pdf", archivo_nombre: "otro.pdf" }],
+    ...cambios,
+  };
+}
+const contesta = (status, cuerpo) => ({ ok: status < 400, status, json: async () => cuerpo, text: async () => JSON.stringify(cuerpo),
+  arrayBuffer: async () => new TextEncoder().encode("papel de prueba").buffer });
+let quienEntra = 3, sinArchivo = false;
+globalThis.fetch = async (url, op = {}) => {
+  const u = new URL(url);
+  if (u.hostname === "api.resend.com") {
+    correos.push(JSON.parse(op.body));
+    return resend.ok ? contesta(200, { id: "re_1" }) : contesta(422, { message: "dirección rechazada", name: "validation_error" });
+  }
+  if (u.pathname === "/auth/v1/user") return quienEntra ? contesta(200, { app_metadata: { usuario_id: quienEntra, rol: "lo que sea" } }) : contesta(401, {});
+  if (u.pathname.startsWith("/storage/")) return sinArchivo ? contesta(404, {}) : contesta(200, {});
+  const tabla = u.pathname.replace("/rest/v1/", "");
+  const metodo = op.method || "GET";
+  const cuerpo = op.body ? JSON.parse(op.body) : null;
+  if (metodo === "POST") {
+    if (tablas[tabla].some(f => f.papel === cuerpo.papel)) return contesta(200, []);
+    const fila = { id: tablas[tabla].length + 1, ...cuerpo };
+    tablas[tabla].push(fila);
+    return contesta(201, [{ ...fila }]);
+  }
+  let filas = tablas[tabla] || [];
+  for (const [k, v] of u.searchParams) {
+    if (["select", "order", "limit", "on_conflict"].includes(k)) continue;
+    if (k === "or") {
+      const [, hasta] = v.match(/intento_at\.lt\.([^)]+)\)/);
+      filas = filas.filter(f => f.estado === "fallo" || (f.estado === "enviando" && f.intento_at < hasta));
+    } else if (v.startsWith("eq.")) filas = filas.filter(f => String(f[k]) === v.slice(3));
+    else if (v.startsWith("neq.")) filas = filas.filter(f => String(f[k]) !== v.slice(4));
+    else if (v.startsWith("in.(")) { const s = v.slice(4, -1).split(","); filas = filas.filter(f => s.includes(String(f[k]))); }
+  }
+  if (metodo === "PATCH") filas.forEach(f => Object.assign(f, cuerpo));
+  return contesta(200, filas.map(f => ({ ...f })));
+};
+async function pedir(body, quien = 3) {
+  quienEntra = quien;
+  const res = { status(c) { this.codigo = c; return this; }, json(d) { this.cuerpo = d; return this; } };
+  const callado = console.error; console.error = () => {};
+  try { await avisoDePago({ method: "POST", headers: { authorization: "Bearer x" }, body }, res); } finally { console.error = callado; }
+  return res;
+}
+
+test("compras registra el pago con su comprobante: al proveedor le llega un correo con el papel", async () => {
+  base();
+  const r = await pedir({ adjuntoId: 500 });
+  assert.deepEqual(r.cuerpo, { ok: true, correo: "ventas@proveedor.invalid" });
+  assert.equal(correos.length, 1);
+  assert.deepEqual(correos[0].to, ["ventas@proveedor.invalid"]);
+  assert.deepEqual(correos[0].reply_to, ["compras@pruebas.invalid"], "la respuesta le llega a quien pagó");
+  assert.equal(correos[0].attachments[0].filename, "transferencia.pdf");
+  assert.equal(Buffer.from(correos[0].attachments[0].content, "base64").toString(), "papel de prueba");
+  assert.match(correos[0].html, /\$500,00/);
+  const [a] = tablas.compras_avisos_de_pago;
+  assert.equal(a.estado, "enviado"); assert.equal(a.por, 3); assert.equal(a.monto, 500);
+});
+
+test("el mismo comprobante no se manda dos veces, ni con dos toques a la vez", async () => {
+  base();
+  await Promise.all([pedir({ adjuntoId: 500 }), pedir({ adjuntoId: 500 })]);
+  assert.equal(correos.length, 1);
+  const r = await pedir({ adjuntoId: 500 });
+  assert.deepEqual(r.cuerpo, { ok: true, yaEnviado: true, correo: "ventas@proveedor.invalid" });
+  assert.equal(correos.length, 1);
+});
+
+test("si el correo no sale queda dicho por qué, y se puede mandar de nuevo", async () => {
+  base();
+  resend.ok = false;
+  const r = await pedir({ adjuntoId: 500 });
+  assert.equal(r.codigo, 200); assert.equal(r.cuerpo.ok, false);
+  assert.equal(tablas.compras_avisos_de_pago[0].estado, "fallo");
+  resend.ok = true;
+  // Corregido el correo, va al nuevo.
+  tablas.compras_transferencias[0].correo = "cobros@proveedor.invalid";
+  assert.deepEqual((await pedir({ adjuntoId: 500 })).cuerpo, { ok: true, correo: "cobros@proveedor.invalid" });
+  assert.equal(tablas.compras_avisos_de_pago.length, 1);
+  assert.equal(tablas.compras_avisos_de_pago[0].correo, "cobros@proveedor.invalid");
+  assert.equal(tablas.compras_avisos_de_pago[0].motivo, null);
+});
+
+test("sin el papel no sale ningún correo: dice que va adjunto", async () => {
+  base();
+  sinArchivo = true;
+  const r = await pedir({ adjuntoId: 500 });
+  sinArchivo = false;
+  assert.equal(r.cuerpo.ok, false);
+  assert.equal(correos.length, 0);
+  assert.equal(tablas.compras_avisos_de_pago[0].estado, "fallo");
+});
+
+test("sin un correo entero no se manda ni se anota nada", async () => {
+  for (const correo of [null, "", "ventas@proveedor"]) {
+    base();
+    tablas.compras_transferencias[0].correo = correo;
+    assert.deepEqual((await pedir({ adjuntoId: 500 })).cuerpo, { ok: false, sinCorreo: true });
+    assert.equal(correos.length, 0);
+    assert.equal(tablas.compras_avisos_de_pago.length, 0);
+  }
+});
+
+test("solo sale lo que es un comprobante de pago: una cotización no se le manda a nadie", async () => {
+  base();
+  // El servidor pide los de tipo «pago»: el 501 es una cotización.
+  assert.equal((await pedir({ adjuntoId: 501 })).codigo, 404);
+  assert.equal(correos.length, 0);
+});
+
+test("un residente no le manda correos al proveedor, y sin sesión tampoco", async () => {
+  base();
+  const r = await pedir({ adjuntoId: 500 }, 7);
+  assert.equal(r.codigo, 403); assert.equal(r.cuerpo.sinPermiso, true);
+  assert.equal((await pedir({ adjuntoId: 500 }, null)).codigo, 401);
+  assert.equal(correos.length, 0);
+});
+
+test("un pago registrado en Proveedores también llega, si la factura es de una orden", async () => {
+  base();
+  assert.equal((await pedir({ pagoId: 800 }, 1)).cuerpo.ok, true);
+  assert.equal(correos[0].attachments[0].filename, "pago.pdf");
+  assert.match(correos[0].html, /\$250,00/);
+  assert.match(correos[0].html, /12 de diciembre de 2026/);
+  // La factura 999 no tiene orden: no hay a quién mandarle.
+  assert.deepEqual((await pedir({ pagoId: 801 }, 1)).cuerpo, { ok: false, sinOrden: true });
+  assert.equal(correos.length, 1);
+});
+
+test("en una vista previa no sale nada, y se dice", async () => {
+  base();
+  process.env.VERCEL_ENV = "preview";
+  try {
+    const r = await pedir({ adjuntoId: 500 });
+    assert.equal(r.cuerpo.vistaPrevia, true); assert.equal(r.cuerpo.ok, false);
+    assert.equal(correos.length, 0);
+  } finally { delete process.env.VERCEL_ENV; }
+});

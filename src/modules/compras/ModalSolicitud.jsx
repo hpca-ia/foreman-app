@@ -17,6 +17,8 @@ import PagosAutorizados from "../controlObra/PagosAutorizadosDeLaFactura";
 import { autorizadosDeLaFactura } from "../controlObra/pagosAutorizados.js";
 import { facturaParaAutorizar, pedirPagoAutorizado, resolverPagoAutorizado, cerrarAutorizadosPagados } from "../controlObra/pagosAutorizadosEnLaBase.js";
 import LlegoLaFactura from "./LlegoLaFactura";
+import DatosDeTransferencia, { useTransferencia } from "./DatosDeTransferencia";
+import { montoDeEstePago, montoDelQueLlegaDespues, estadoDelComprobante } from "./transferencia.js";
 import { puedeAnular, trabaParaAnular, avisoAlAnular, puedeReactivarAnulada, puedePedirElVistoDeNuevo, ultimaAnulacion,
   AL_REACTIVAR_UNA_ANULADA, FALTA_QUE_CAMBIO, NOTA_AL_REACTIVAR_ANULADA } from "./anulacion.js";
 import { anticipoEscrito, anticipoParaGuardar, anticipoDe, anticipoEnPalabras, notaDelAnticipo, plataDeLaCompra,
@@ -353,6 +355,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // documento entra al control, con su pago.
   const [comprobante, setComprobante] = useState(null);
   const comprobanteRef = useRef(null);
+  // Lo que se sube es el papel de un pago que ya está registrado, no uno nuevo.
+  const deUnPagoHecho = useRef(false);
+  // Qué pasó con el correo al proveedor: { tono, texto } (transferencia.js).
+  const [avisoAlProveedor, setAvisoAlProveedor] = useState(null);
+  const [mandando, setMandando] = useState(null);
   // Los documentos del control que pueden ser el de este pedido: para cuando
   // la factura ya se cargó desde la planilla y nadie la enganchó.
   const [delControl, setDelControl] = useState([]);
@@ -553,6 +560,19 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   }, [sugerido?.proveedor, sugerido?.total]);
   const deObraYDeCompras = sinControl && (puede("compras.gestionar") || puede("compras.aprobar"));
 
+  // LOS DATOS PARA TRANSFERIRLE AL PROVEEDOR y el comprobante que le llega
+  // (Hernán, 13/12/2026). Los escribe quien pide, compras o quien da el visto;
+  // el correo sale solo cuando el pago lo registra compras o quien da el visto.
+  const registraPagos = gestionaCompras || apruebo;
+  const transferencia = useTransferencia({ solicitud: viva, quien: currentUser, ruc: compra.ruc,
+    proveedor: viva?.proveedor || compra.proveedor || (proformas.length === 1 ? proformas[0].proveedor : "") || "" });
+  const mandarElComprobante = async (adjunto, sol = null) => {
+    if (!registraPagos || !adjunto?.id) return null;
+    const r = await transferencia.avisar(adjunto.id, sol);
+    setAvisoAlProveedor(r);
+    return r;
+  };
+
   // EL ANTICIPO: sobre qué monto, quién lo puede tocar y cómo quedaría.
   // Quien pide lo propone hasta que hay visto; después solo lo cambia quien aprueba.
   //
@@ -632,6 +652,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // Y lo que falta pagar en total: lo del documento del control, o ese anticipo si el documento todavía es el anticipo.
   const faltaDelDocumento = loPagado?.documento ? Math.max(0, Math.round((Number(loPagado.documento.total) - (loPagado.pagado || 0)) * 100) / 100) : 0;
   const faltaPagarDelDocumento = Math.max(faltaDelDocumento, porPagarHoy?.monto || 0);
+  // Ya hubo un pago y falta otro: el segundo anticipo, el saldo.
+  const faltaOtroPago = !!viva?.pagado_at && !!viva.factura_id && estado !== "anulada" && faltaPagarDelDocumento > 0.005;
   // Con qué clase entra al control lo que compras carga al pagar: el anticipo
   // aprobado, sin el número de ninguna factura, entra como anticipo.
   const claseQueEntra = claseAlCargar({ clase: compra.clase, total: compra.monto, numero: compra.numero,
@@ -869,6 +891,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     if (r.error) { setAvisoPapel(r.error); return null; }
     setViva(r.solicitud);
     setAvisoPapel("");
+    await transferencia.guardar(r.solicitud);
     onCambio?.();
     return r.solicitud;
   }
@@ -1165,6 +1188,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     setViva(s);
     const sinSubir = await subirLasQueEsperan(s);
     if (sinSubir) return { error: `${sinSubir} El pedido quedó guardado y todavía no se mandó.` };
+    const sinTransferencia = await transferencia.guardar(s);
+    if (sinTransferencia) return { error: `No se guardaron los datos de la transferencia: ${sinTransferencia} El pedido todavía no se mandó.` };
     return moverA(s, "pendiente_aprobacion", {
       quien: currentUser, comentario: comentario || null, paraQuien: quien,
       titulo: tituloDelPaso("Aprobar compra", s),
@@ -1192,7 +1217,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const noSeGuardoElAnticipo = await guardarElAnticipo(sol);
     if (noSeGuardoElAnticipo) return { error: noSeGuardoElAnticipo };
     const sinSubir = await subirLasQueEsperan(sol);
-    return sinSubir ? { error: `${sinSubir} El pedido quedó guardado.` } : {};
+    if (sinSubir) return { error: `${sinSubir} El pedido quedó guardado.` };
+    const sinTransferencia = await transferencia.guardar(sol);
+    return sinTransferencia ? { error: `El pedido quedó guardado, pero los datos de la transferencia no: ${sinTransferencia}` } : {};
   });
 
   // Aprobar guarda primero lo que haya corregido de la asignación: no hay un
@@ -1434,6 +1461,16 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         tipo: "pago", quien: currentUser, proveedor: compra.proveedor.trim(), monto: paga || null, nota: "Comprobante de pago",
       });
       if (r.error) return { error: "El documento y el pago quedaron en el control, pero el comprobante no se subió: " + r.error };
+      // Y LE LLEGA AL PROVEEDOR. La ventana queda abierta para decir si salió.
+      const dicho = await mandarElComprobante(r.adjunto, con);
+      if (dicho) {
+        setComprobante(null);
+        setCompra(c => ({ ...c, pagaAhora: "" }));
+        setViva(v => ({ ...v, pagado_at: new Date().toISOString(), pagado_nombre: currentUser.name, pagado_monto: paga }));
+        historialDe(viva.id).then(setHistorial);
+        await cargarPapeles();
+        return { cerrar: false };
+      }
     }
     return {};
   });
@@ -1508,22 +1545,48 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     quien: currentUser, comentario: comentario || null, paraQuien: null, titulo: null,
   }));
 
-  const marcarPagada = () => hacer(async () => {
+  /**
+   * REGISTRAR UN PAGO Y SU COMPROBANTE. Lo usan «Se pagó» y «Subir comprobante
+   * de pago»: es el mismo acto, se toque el botón que se toque.
+   *
+   * Primero el pago y después el papel: si el pago no entra —es más de lo que
+   * falta— no queda un comprobante suelto, y si el que falla es el papel, se
+   * sube después sin volver a registrar nada.
+   */
+  const registrarElPago = async (archivo, comentarioDelPago) => {
     // En blanco, con un anticipo que falta pagar, se paga ESE anticipo: no
     // todo lo que falta del documento, que incluye el saldo de después.
     const escrito = String(pago.monto ?? "").trim() !== "" ? pago.monto : porPagarHoy ? String(porPagarHoy.monto) : pago.monto;
-    const err = await registrarPago(viva, { monto: escrito, quien: currentUser, comentario,
+    const cuanto = montoDeEstePago({ escrito, conDocumento: !!viva.factura_id, falta: faltaDelDocumento, montoDeLaOrden: viva.monto ?? viva.monto_estimado ?? null });
+    const err = await registrarPago(viva, { monto: escrito, quien: currentUser, comentario: comentarioDelPago,
       anticipoAprobado: susAnticipos?.hay ? susAnticipos.aprobado : null });
     if (err) return { error: err };
     setViva(v => ({ ...v, pagado_at: new Date().toISOString(), pagado_nombre: currentUser.name,
-      pagado_monto: Math.round(((loPagado?.pagado || 0) + (Number(escrito) || 0)) * 100) / 100 || v.monto || null }));
+      pagado_monto: Math.round(((loPagado?.pagado || 0) + (cuanto || 0)) * 100) / 100 || v.monto || null }));
     setPago({ monto: "" });
     historialDe(viva.id).then(setHistorial);
     // La tarea de «Pagar anticipo…» que se acaba de cumplir se cierra sola.
     if (!masAnticipos.sinTabla) { await cerrarAnticiposPagados(viva, delVisto?.monto ?? null); await cargarAnticipos(); }
     // Y la del pago autorizado de la factura, si lo había.
     if (pagoDeLaFactura && !pagoDeLaFactura.sinTabla) { await cerrarAutorizadosPagados(pagoDeLaFactura.factura.id); await cargarPagoDeLaFactura(); }
-    return { cerrar: false };
+    if (archivo) return subirElComprobante(archivo, cuanto, "El pago quedó registrado, pero el comprobante no se subió");
+    if (transferencia.correo) setAvisoAlProveedor({ tono: "ojo", texto: `El pago quedó registrado. Al proveedor todavía no le llegó nada: subí el comprobante y FOREMAN se lo manda a ${transferencia.correo}.` });
+    return {};
+  };
+  /** El papel del pago, en la orden, y al proveedor si hay a dónde. */
+  const subirElComprobante = async (archivo, monto, siFalla = "El comprobante no se subió") => {
+    const r = await subirAdjunto(viva, archivo, { tipo: "pago", quien: currentUser, monto, nota: "Comprobante de pago",
+      proveedor: viva.proveedor || archivo.name.replace(/\.[^.]+$/, "").slice(0, 60) });
+    if (r.error) return { error: `${siFalla}: ${r.error}` };
+    await mandarElComprobante(r.adjunto);
+    await cargarPapeles();
+    return {};
+  };
+
+  const marcarPagada = () => hacer(async () => {
+    setAvisoAlProveedor(null);
+    const r = await registrarElPago(null, comentario);
+    return r.error ? r : { cerrar: false };
   });
 
   // ── UN PAGO AUTORIZADO DE LA FACTURA DE LA ORDEN (pagosAutorizados.js) ──
@@ -1855,6 +1918,25 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       </Fragment>
     );
   };
+  // SI ESTE COMPROBANTE LE LLEGÓ AL PROVEEDOR, y el botón para mandárselo.
+  const alProveedor = a => {
+    const e = estadoDelComprobante({ aviso: transferencia.avisoDe(a.storage_path), correo: transferencia.correo, paga: registraPagos });
+    if (!e.texto && !e.boton) return null;
+    return (
+      <div className="comprobante-al-proveedor" style={{ fontSize: 10.5, lineHeight: 1.5, overflowWrap: "anywhere",
+        color: { bien: colors.success, mal: colors.danger, ojo: colors.warning }[e.tono] || colors.muted }}>
+        {e.texto}{e.texto && e.boton ? " · " : ""}
+        {e.boton && (
+          <button className="mandar-al-proveedor" disabled={mandando != null} title={`A ${transferencia.correo}`}
+            onClick={async () => { setMandando(a.id); try { await mandarElComprobante(a); } finally { setMandando(null); } }}
+            style={{ background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 10.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
+            {mandando === a.id ? "Mandando…" : e.boton}
+          </button>
+        )}
+      </div>
+    );
+  };
+
   // La factura ya cargada o el comprobante de un pago: el papel y su monto.
   const filaDeCierre = a => (
     <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px",
@@ -1869,6 +1951,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           {a.tipo === "pago" ? "comprobante de pago" : a.es_factura ? "la factura" : "documento de la compra"}
           {a.monto ? ` · $${Number(a.monto).toFixed(2)}` : ""}
         </div>
+        {a.tipo === "pago" && transferencia.hay && alProveedor(a)}
       </div>
       {enlaces[a.id] && (
         <a href={enlaces[a.id]} target="_blank" rel="noreferrer"
@@ -2487,6 +2570,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           )}
         </div>
 
+        {/* A DÓNDE SE LE TRANSFIERE, y el correo al que le llega cada comprobante. */}
+        <DatosDeTransferencia t={transferencia} edita={(puedeSubirPapeles || apruebo) && estado !== "anulada"}
+          papeles={papelesCierre.map(a => a.storage_path)} lbl={lbl} mini={mini} />
+
         {/* YA ESTÁ PAGADA, O YA ESTÁ EN EL CONTROL, Y NO SE ENCONTRARON.
             El pedido figura pagado y el control no tiene su documento —o lo
             tiene, cargado desde la planilla, sin enganchar—. Mientras tanto la
@@ -2713,6 +2800,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 </Button>
                 <span className="comprobante-elegido" style={{ fontSize: 11, color: comprobante ? colors.ink : colors.muted, flex: 1, minWidth: 150, lineHeight: 1.45, overflowWrap: "anywhere" }}>
                   {comprobante ? comprobante.name : "La transferencia o el cheque. Opcional: se puede subir después."}
+                  {transferencia.correo ? ` FOREMAN se lo manda a ${transferencia.correo}.` : ""}
                 </span>
                 {comprobante && (
                   <button onClick={() => setComprobante(null)} title="Quitarlo"
@@ -2747,7 +2835,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           && (estado !== "anulada" || viva.pagado_at) && (
           // YA HUBO UN PAGO Y FALTA OTRO: el segundo anticipo, el saldo. Antes,
           // con un pago hecho, acá ya no se podía registrar ninguno más.
-          viva.pagado_at && !(viva.factura_id && estado !== "anulada" && faltaPagarDelDocumento > 0.005) ? (
+          viva.pagado_at && !faltaOtroPago ? (
             <div style={{ fontSize: 11.5, color: colors.success, background: colors.bg, borderRadius: 8, padding: "8px 10px" }}>
               Pagado el {new Date(viva.pagado_at).toLocaleDateString("es-EC", { day: "numeric", month: "long" })}
               {viva.pagado_monto ? ` · $${Number(viva.pagado_monto).toFixed(2)}` : ""}
@@ -2791,65 +2879,52 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             Va aparte del "Se pagó" a propósito: muchas veces se marca el pago
             el día que se hace y el comprobante llega después. */}
         {editando && (gestionaCompras || apruebo || esMia) && estado !== "borrador" && estado !== "anulada" && pagoSuelto && (
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <Button variant="outline" size="sm" disabled={subiendoPago}
-              onClick={() => pagoRef.current?.click()}>
-              <Upload size={12} /> {subiendoPago ? "Subiendo…" : "Subir comprobante de pago"}
-            </Button>
+          <div className="subir-el-comprobante" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {/* SUBIR EL COMPROBANTE ES EL ACTO DE PAGAR: nadie sube una
+                transferencia que no hizo, y pedirle además que marque «Se pagó»
+                es que una de las dos se olvide. Se registra por lo escrito al
+                lado o, en blanco, por lo que falta.
+
+                Con un pago ya hecho y otro por hacer, el papel puede ser de
+                cualquiera de los dos: se elige con el botón, no se adivina. */}
+            {(!viva.pagado_at || (faltaOtroPago && registraPagos)) && (
+              <Button className="pagar-con-comprobante" variant="outline" size="sm" disabled={subiendoPago || ocupado}
+                onClick={() => { deUnPagoHecho.current = false; pagoRef.current?.click(); }}>
+                <Upload size={12} /> {subiendoPago ? "Subiendo…" : faltaOtroPago ? "Se pagó: subir su comprobante" : "Subir comprobante de pago"}
+              </Button>
+            )}
+            {viva.pagado_at && (
+              <Button className="comprobante-de-uno-hecho" variant="outline" size="sm" disabled={subiendoPago || ocupado}
+                onClick={() => { deUnPagoHecho.current = true; pagoRef.current?.click(); }}>
+                <Upload size={12} /> {subiendoPago ? "Subiendo…" : faltaOtroPago ? "Comprobante de un pago ya registrado" : "Subir comprobante de pago"}
+              </Button>
+            )}
             <span style={{ fontSize: 11, color: colors.muted, flex: 1, minWidth: 190, lineHeight: 1.45 }}>
-              La transferencia o el cheque. Queda visible para quien pidió la compra, que es el que
-              le reclama al proveedor.
+              {registraPagos && transferencia.correo
+                ? `La transferencia o el cheque. FOREMAN se lo manda a ${transferencia.correo}, y lo ve quien pidió la compra.`
+                : "La transferencia o el cheque. Queda visible para quien pidió la compra, que es el que le reclama al proveedor."}
             </span>
-            <input ref={pagoRef} type="file" accept="image/*,.pdf" style={{ display: "none" }}
+            <input ref={pagoRef} className="archivo-del-comprobante" type="file" accept="image/*,.pdf" style={{ display: "none" }}
               onChange={async ev => {
                 const archivo = ev.target.files?.[0]; ev.target.value = "";
                 if (!archivo) return;
-                setSubiendoPago(true);
-                const sol = await asegurarSolicitud();
-                if (!sol) { setSubiendoPago(false); return; }
-                const r = await subirAdjunto(sol, archivo, {
-                  tipo: "pago", quien: currentUser,
-                  proveedor: viva?.proveedor || archivo.name.replace(/\.[^.]+$/, "").slice(0, 60),
-                  monto: viva?.pagado_monto || null,
-                  nota: "Comprobante de pago",
-                });
-                if (r.error) { setSubiendoPago(false); setError(r.error); return; }
-
-                // Y EL ABONO AL PROVEEDOR, SOLO.
-                //
-                // Subir el comprobante ES el acto de pagar: nadie sube una
-                // transferencia que no hizo. Pedirle además que vaya a marcar
-                // "se pagó" es pedirle que diga dos veces lo mismo, y lo que
-                // pasa cuando se pide eso es que una de las dos se olvida —y
-                // entonces Proveedores muestra una deuda que ya no existe.
-                //
-                // Solo si todavía no está marcada como pagada: subir un segundo
-                // comprobante (el saldo de una factura pagada en dos veces) no
-                // vuelve a registrar el total.
-                if (!viva?.pagado_at) {
-                  // LO QUE SE ESCRIBIÓ AL LADO, si se escribió algo: un abono
-                  // de 500 sobre un documento de 1.000 quedaba registrado por
-                  // los 1.000 al subir su comprobante. En blanco, con el
-                  // documento en el control se paga LO QUE FALTA de ese
-                  // documento; sin él, lo del pedido.
-                  const escrito = Number(pago.monto) > 0 ? Number(pago.monto) : null;
-                  const err = await registrarPago(viva, {
-                    monto: escrito ?? (viva?.factura_id ? null : (viva?.monto ?? viva?.monto_estimado ?? null)),
-                    quien: currentUser,
-                    comentario: "Registrado al subir el comprobante",
-                  });
-                  if (err) { setSubiendoPago(false); setError("Se subió el comprobante, pero el pago no se registró: " + err); return; }
-                  setViva(v => ({ ...v, pagado_at: new Date().toISOString(),
-                    pagado_nombre: currentUser.name,
-                    pagado_monto: escrito ?? v.monto ?? v.monto_estimado ?? null }));
-                  setPago({ monto: "" });
-                  historialDe(viva.id).then(setHistorial);
-                }
-
-                setSubiendoPago(false);
-                await cargarPapeles();
+                setSubiendoPago(true); setError(""); setAvisoAlProveedor(null);
+                try {
+                  const r = deUnPagoHecho.current
+                    ? await subirElComprobante(archivo, montoDelQueLlegaDespues({ historial, pagadoMonto: viva.pagado_monto }))
+                    : await registrarElPago(archivo, "Registrado al subir el comprobante");
+                  if (r.error) setError(r.error);
+                } catch (ex) { setError(ex.message); } finally { setSubiendoPago(false); }
                 onCambio?.();
               }} />
+          </div>
+        )}
+        {/* Al lado del botón: es donde está mirando quien acaba de pagar. */}
+        {avisoAlProveedor && (
+          <div className="aviso-al-proveedor" role="status" style={{ fontSize: 12, lineHeight: 1.45, borderRadius: 8, padding: "8px 10px", overflowWrap: "anywhere",
+            color: { bien: colors.success, mal: colors.danger }[avisoAlProveedor.tono] || colors.warning,
+            background: avisoAlProveedor.tono === "ojo" ? colors.warningSoft : colors.bg }}>
+            {avisoAlProveedor.texto}
           </div>
         )}
 
