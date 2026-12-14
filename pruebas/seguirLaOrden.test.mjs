@@ -187,9 +187,9 @@ test("una adición incompleta dice qué le falta, y con todo entra", () => {
 
 test("en la orden desplegada, «Adición» y «Reducción» abren cada una lo suyo y su botón siempre responde", () => {
   const panel = fuente("src/modules/controlObra/PanelOrdenesCambio.jsx");
-  assert.match(panel, /setAgregandoEn\(o\.id\); setLinea\(\{ \.\.\.LINEA_VACIA, tipo \}\)/);
+  assert.match(panel, /setAgregandoEn\(o\.id\);\s*setLinea\(tipo === "cantidad" \? \{ \.\.\.LINEA_VACIA, nueva: "" \} : \{ \.\.\.LINEA_VACIA, tipo \}\)/);
   assert.match(panel, /const falta = loQueFaltaEnLaPartida\(linea\);\s*setFaltaLinea\(falta\);\s*if \(falta\) return;/);
   // Se queda en lo que se estaba agregando, y el error de la base sale al lado del botón.
-  assert.match(panel, /setLinea\(\{ \.\.\.LINEA_VACIA, tipo: linea\.tipo \}\)/);
-  assert.match(panel, /setFaltaLinea\(`No se pudo agregar: /);
+  assert.match(panel, /: \{ \.\.\.LINEA_VACIA, tipo: linea\.tipo \}\)/);
+  assert.match(panel, /setFaltaLinea\(`No se pudo \$\{linea\.nueva !== undefined \? "cambiar" : "agregar"\}: /);
 });
