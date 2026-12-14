@@ -62,7 +62,7 @@ test("el botón del correo dice lo que queda comprometido, no el estimado de qui
   assert.match(p, /seAprueba\.de === "estimado" \? `Apruebo esta compra · estimado \$\{plata\(seAprueba\.monto\)\}`/);
   assert.doesNotMatch(p, /Apruebo esta compra · \$\{plata\(compra\.monto_estimado\)\}/);
   const pdf = codigoDe("../src/modules/compras/pdfSolicitud.js");
-  assert.match(pdf, /seAprueba\.de === "estimado" \? "ESTIMADO DE QUIEN PIDE" : "LO QUE SE APRUEBA"/);
+  assert.match(pdf, /seAprueba\.de === "estimado" \? "ESTIMADO DE QUIEN PIDE" : autorizada \? "VALOR AUTORIZADO" : "LO QUE SE APRUEBA"/);
 });
 
 // ── La copia de la ventana ──────────────────────────────────────────────
@@ -152,8 +152,12 @@ test("el IVA parejo es una tarifa que existe", () => {
 
 test("subir el comprobante registra lo que se escribió al lado, no siempre todo el saldo", () => {
   const v = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
-  assert.match(v, /const escrito = Number\(pago\.monto\) > 0 \? Number\(pago\.monto\) : null;/);
-  assert.match(v, /monto: escrito \?\? \(viva\?\.factura_id \? null : \(viva\?\.monto \?\? viva\?\.monto_estimado \?\? null\)\),/);
+  // Desde el 13/12/2026 «Se pagó» y «Subir comprobante de pago» son la misma función.
+  assert.match(v, /const escrito = String\(pago\.monto \?\? ""\)\.trim\(\) !== "" \? pago\.monto : porPagarHoy \? String\(porPagarHoy\.monto\) : pago\.monto;/);
+  assert.match(v, /const err = await registrarPago\(viva, \{ monto: escrito,/);
+  assert.match(v, /: await registrarElPago\(archivo, "Registrado al subir el comprobante"\);/);
+  // Y el papel de un pago que ya está registrado no registra otro.
+  assert.match(v, /deUnPagoHecho\.current\s*\? await subirElComprobante\(/);
 });
 
 test("el total de la lista es la suma de lo que muestra cada fila", () => {

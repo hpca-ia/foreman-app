@@ -689,7 +689,8 @@ test("el aviso por correo: va a quien se le preguntó del equipo, lo manda quien
   // Entra por la puerta de los avisos: no es una función más de Vercel.
   const puerta = leer("../api/aviso.js");
   assert.match(puerta, /import consulta from "\.\/_aviso-consulta\.js";/);
-  assert.match(puerta, /const AVISOS = \{ documento, envio, consulta, tarea,/);
+  // Está en la lista, en el lugar que sea: ADMIN también le va sumando los suyos (pago, oficina).
+  assert.match(puerta, /const AVISOS = \{ documento, [^}]*\bconsulta\b/);
 });
 
 // ── Las pantallas y cómo se enganchan ──

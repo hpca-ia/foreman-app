@@ -33,6 +33,7 @@ import {
 import { margenDeOrden, partidasDeCotizacion, liquidacionInterna, tieneCosto, costoDeLinea, precioDeLinea, conMargen, emparejarCostos, costosConOtroIva } from "./cuentaOrdenCambio.js";
 import { pendientes, resumenPendientes, comoSeDice, loAbrio, constanciaDeEnvios } from "./aprobacionesPendientes";
 import { costoDeLaOrden, gastoLimpio, queFaltaSaber } from "./costoDeLaOrden.js";
+import { loQueFaltaEnLaPartida } from "./seguirLaOrden.js";
 import { vigenciaDe, plazosQueAvisan } from "./vigenciaDeOrden.js";
 import ModalOrdenCambio from "./ModalOrdenCambio";
 
@@ -77,6 +78,9 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
   // En qué orden está abierto el formulario de agregar línea. Cerrado, la
   // tabla de arriba es lo único que se ve.
   const [agregandoEn, setAgregandoEn] = useState(null);
+  // Lo que le falta a esa línea, dicho al lado de su botón; se va al escribir.
+  const [faltaLinea, setFaltaLinea] = useState("");
+  useEffect(() => { setFaltaLinea(""); }, [linea]);
   const [mandando, setMandando] = useState(null);
   // El margen que se le pone de una vez a cada orden, por orden.
   const [pctMargen, setPctMargen] = useState({}); // { orden, correos, cuerpo }
@@ -1863,32 +1867,27 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                     encabezados que la tabla de arriba se lee como una copia de
                     lo que ya está, no como la forma de agregar algo. Una acción
                     no debería parecerse al contenido. */}
+                {/* UN BOTÓN PARA CADA COSA, Y CADA UNO ABRE LO SUYO.
+                    Había uno solo, «Agregar una adición o una reducción», y
+                    adentro dos pastillas para elegir. «Adición» ya venía
+                    marcada: al tocarla no pasaba nada, y parecía rota
+                    (Hernán, 14/12/2026). Con las mismas palabras que la tabla
+                    de arriba y que el PDF que firma el cliente. */}
                 {editable && (agregandoEn !== o.id ? (
-                    <button onClick={() => { setAgregandoEn(o.id); setLinea(LINEA_VACIA); }}
-                      style={{ background: "none", border: `1px dashed ${colors.border}`, borderRadius: 8,
-                        padding: "8px 12px", color: colors.inkSoft, fontSize: 12, cursor: "pointer",
-                        fontFamily: colors.font, marginBottom: 8, display: "inline-flex", alignItems: "center", gap: 6 }}>
-                      <Plus size={12} /> Agregar una adición o una reducción
-                    </button>
+                  <div className="agregar-a-la-orden" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                    {[["aumenta", "Adición", colors.brand], ["quita", "Reducción", colors.danger]].map(([tipo, label, c]) => (
+                      <button key={tipo} onClick={() => { setAgregandoEn(o.id); setLinea({ ...LINEA_VACIA, tipo }); }}
+                        style={{ background: "#fff", border: `1px solid ${c}`, borderRadius: 8,
+                          padding: "8px 14px", color: c, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                          fontFamily: colors.font, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <Plus size={12} /> {label}
+                      </button>
+                    ))}
+                  </div>
                   ) : (
-                  <div style={{ background: colors.bg, borderRadius: 8, padding: 9, marginBottom: 8 }}>
-                    <div style={{ display: "flex", gap: 5, marginBottom: 6 }}>
-                      {/* Las mismas palabras que la tabla de arriba y que el
-                          PDF que firma el cliente. Decía "Agrega al contrato"
-                          debajo de una tabla que dice ADICIONES: son lo mismo,
-                          y dos nombres para una cosa en la misma pantalla
-                          hacen dudar de si son dos cosas. */}
-                      {[["aumenta", "Adición"], ["quita", "Reducción"]].map(([v, label]) => {
-                        const activo = linea.tipo === v;
-                        const c = v === "quita" ? colors.danger : colors.brand;
-                        return (
-                          <button key={v} onClick={() => setLinea(l => ({ ...l, tipo: v }))}
-                            style={{ border: `1px solid ${activo ? c : colors.border}`, background: activo ? c : "#fff", color: activo ? "#fff" : colors.inkSoft,
-                              borderRadius: 12, padding: "3px 10px", fontSize: 11, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
-                            {label}
-                          </button>
-                        );
-                      })}
+                  <div className="nueva-partida" style={{ background: colors.bg, borderRadius: 8, padding: 9, marginBottom: 8 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 7, color: linea.tipo === "quita" ? colors.danger : colors.brand }}>
+                      {linea.tipo === "quita" ? "Nueva reducción" : "Nueva adición"}
                     </div>
                     {/* Cada modo pide lo suyo y nada más. Antes se mostraban
                         los ocho campos siempre: con "Agrega" aparecía un
@@ -1986,25 +1985,24 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                               Precio tomado del rubro {linea.rubro_codigo} del contrato. El rubro original no se toca.
                             </div>
                           )}
-                          <div style={{ display: "grid", gridTemplateColumns: "1.4fr 0.7fr 0.8fr 1fr", gap: 6 }}>
-                            <select value={linea.capitulo} onChange={e => setLinea(l => ({ ...l, capitulo: e.target.value }))}
-                              style={{ ...inputStyle, padding: "7px 9px", fontSize: 12 }}>
-                              <option value="">¿A qué capítulo va?</option>
-                              {capitulos.map(c => <option key={c} value={c}>{c}</option>)}
-                            </select>
-                            <input value={linea.unidad} onChange={e => setLinea(l => ({ ...l, unidad: e.target.value }))}
-                              placeholder="u, m2" style={{ ...inputStyle, padding: "7px 9px", fontSize: 12 }} />
-                            <input type="number" step="0.01" value={linea.cantidad} onChange={e => setLinea(l => ({ ...l, cantidad: e.target.value }))}
-                              placeholder="Cant" style={{ ...inputStyle, padding: "7px 9px", fontSize: 12 }} />
-                            <input type="number" step="0.01" value={linea.precio_unitario} onChange={e => setLinea(l => ({ ...l, precio_unitario: e.target.value }))}
-                              placeholder="P.U." style={{ ...inputStyle, padding: "7px 9px", fontSize: 12 }} />
-                          </div>
-                          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                            <input type="number" step="0.01" value={linea.costo_unitario} onChange={e => setLinea(l => ({ ...l, costo_unitario: e.target.value }))}
-                              placeholder="Costo u." style={{ ...inputStyle, padding: "7px 9px", fontSize: 12, width: 120 }} />
-                            <span style={{ fontSize: 10.5, color: colors.muted }}>
-                              Lo que cuesta cada unidad según el proveedor. Interno: no sale en el documento. Vacío si no se sabe.
-                            </span>
+                          <select aria-label="Capítulo de la adición" value={linea.capitulo} onChange={e => setLinea(l => ({ ...l, capitulo: e.target.value }))}
+                            style={{ ...inputStyle, padding: "7px 9px", fontSize: 12 }}>
+                            <option value="">¿A qué capítulo va?</option>
+                            {capitulos.map(c => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                          {/* Con su nombre encima y no adentro: «P.U.» y
+                              «Costo u.» en gris desaparecían al escribir, y
+                              se llenaba el costo creyendo que era el precio. */}
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(96px, 1fr))", gap: 6 }}>
+                            {[["unidad", "UNIDAD", "u, m2"], ["cantidad", "CANTIDAD", ""], ["precio_unitario", "PRECIO AL CLIENTE", "0.00"], ["costo_unitario", "COSTO (INTERNO)", "si se sabe"]].map(([k, nombre, pista]) => (
+                              <label key={k} style={{ display: "block", fontSize: 9.5, fontWeight: 700, letterSpacing: 0.3, color: colors.muted }}>
+                                {nombre}
+                                <input {...(k === "unidad" ? {} : { type: "number", step: "0.01", inputMode: "decimal" })} value={linea[k]} placeholder={pista}
+                                  title={k === "costo_unitario" ? "Lo que cuesta cada unidad según el proveedor. No sale en el documento. Vacío si no se sabe." : undefined}
+                                  onChange={e => { const v = e.target.value; setLinea(l => ({ ...l, [k]: v })); }}
+                                  style={{ ...inputStyle, padding: "7px 9px", fontSize: 12, marginTop: 3 }} />
+                              </label>
+                            ))}
                           </div>
                           {/* Lo que casi nunca hace falta, fuera del camino.
                               La especificación la usa una obra de cada diez y
@@ -2041,21 +2039,28 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                       );
                     })()}
 
-                    <Button variant="outline" size="sm" style={{ marginTop: 7 }}
-                      disabled={ocupado || !linea.descripcion.trim() || !Number(linea.precio_unitario)
-                        || (linea.tipo === "quita" && !linea.obra_rubro_id)}
+                    {/* Siempre responde: si falta algo, dice qué, acá mismo.
+                        Y queda abierto en lo que se estaba agregando, que casi
+                        nunca es uno solo. */}
+                    <Button size="sm" style={{ marginTop: 8 }} disabled={ocupado}
                       onClick={async () => {
+                        const falta = loQueFaltaEnLaPartida(linea);
+                        setFaltaLinea(falta);
+                        if (falta) return;
+                        setOcupado(true);
                         const r = await agregarLinea(o.id, { ...linea, orden: suyas.length }, suyas);
-                        if (r.error) { setAviso(r.error); return; }
-                        setLinea(LINEA_VACIA); setVerDetalle(false); await cargar(); onCambio?.();
+                        setOcupado(false);
+                        if (r.error) { setFaltaLinea(`No se pudo agregar: ${r.error}`); return; }
+                        setLinea({ ...LINEA_VACIA, tipo: linea.tipo }); setVerDetalle(false); await cargar(); onCambio?.();
                       }}>
-                      <Plus size={12} /> Agregar línea
+                      <Plus size={12} /> {linea.tipo === "quita" ? "Agregar la reducción" : "Agregar la adición"}
                     </Button>
                     <button onClick={() => { setAgregandoEn(null); setVerDetalle(false); }}
                       style={{ background: "none", border: "none", marginLeft: 10, color: colors.muted,
                         fontSize: 11.5, cursor: "pointer", fontFamily: colors.font }}>
-                      Cancelar
+                      Cerrar
                     </button>
+                    {faltaLinea && <div role="alert" className="falta-en-la-partida" style={{ fontSize: 12, color: colors.danger, marginTop: 6 }}>{faltaLinea}</div>}
                   </div>
                 ))}
 

@@ -13,6 +13,8 @@ import {
 } from "./liquidacionDeProveedor.js";
 import { guardarLiquidacion, cotizacionesGuardadas, bajarCotizacion, quienCotizo } from "./liquidacionesDeProveedor.js";
 import RubrosQueNoVienen from "./RubrosQueNoVienen";
+import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
+import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 
 // SUBIR LA LIQUIDACIÓN DE UN PROVEEDOR, Y MIRARLA ANTES DE APLICARLA.
 //
@@ -72,6 +74,19 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
   const [guardadas, setGuardadas] = useState([]);
   const [cotizoElRubro, setCotizoElRubro] = useState({});
   const elegir = useRef(null);
+  // EL PRESUPUESTO AL COSTADO (Hernán, 12/12/2026: «siempre que se debe
+  // escoger algo del presupuesto que aparezca de esa manera, es mejor que un
+  // drop-down»). Contra qué rubro va cada renglón se elige ahí: se toca el
+  // renglón, se busca y se toca el rubro. Los que más se parecen están
+  // marcados. Sin rubro, entra como rubro nuevo.
+  const [eligiendoK, setEligiendoK] = useState(null);
+  const [buscaRubro, setBuscaRubro] = useState("");
+  // Los renglones del presupuesto, como los lee el panel: su clave es su id.
+  const delPanel = useMemo(() => destinos.map(d => ({ id: d.clave, numero: d.numero, descripcion: d.descripcion,
+    capitulo: d.capitulo || "SIN CAPÍTULO", unidad: d.unidad, cantidad: d.cantidad,
+    total_base: Math.round(numero(d.cantidad) * numero(d.precio) * 100) / 100, iva_pct: 0 })), [destinos]);
+  const opcionesDelPanel = useMemo(() => destinos.map(d => ({ value: `rubro:${d.clave}`, grupo: d.capitulo || "", todo: !d.capitulo,
+    texto: `${d.numero} · ${String(d.descripcion).slice(0, 70)}` })), [destinos]);
 
   const vivos = useMemo(() => rubros.filter(r => !r.oculto && !r.anulado_por_oc), [rubros]);
   const pctGeneral = rev ? pctEscrito(rev.pct) : null;
@@ -266,6 +281,19 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
         )}
       </div>
 
+      {eligiendoK != null && (() => {
+        const l = clasificadas.find(x => x.k === eligiendoK);
+        if (!l) return null;
+        const marcas = {};
+        candidatosPara(l, destinos, 5).forEach(c => { marcas[c.clave] = { texto: "se parece" }; });
+        return (
+          <PresupuestoFlotante rubros={delPanel} busca={buscaRubro} onBusca={setBuscaRubro}
+            eligiendo={{ texto: `¿Contra qué rubro va «${String(l.descripcion).slice(0, 60)}»?` }}
+            elegido={l.clave != null ? `rubro:${l.clave}` : null} marcas={marcas}
+            onElegir={r => { cambiar(l.k, { clave: r.id }); setEligiendoK(null); }}
+            onCerrar={() => setEligiendoK(null)} />
+        );
+      })()}
       {clasificadas.map(l => {
         const igual = l.clase === IGUAL;
         const d = l.destino;
@@ -273,7 +301,6 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
         const escrita = rev.lineas.find(x => x.k === l.k);
         const pct = pctEscrito(escrita.pct) ?? pctInicial(l, pctGeneral);
         const precio = precioAlCliente(l.costo, pct ?? 0);
-        const candidatos = candidatosPara(l, destinos, 5);
         const ojo = igual && (l.textoDistinto || l.sinCosto);
         // Una pista, no un emparejamiento: el único rubro libre que cuesta lo mismo.
         const pista = delMismoPrecio(l, destinos, clasificadas);
@@ -292,18 +319,13 @@ export default function SubirLiquidacionDeProveedor({ obra, rubros = [], destino
             </div>
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 5, fontSize: 11.5, color: colors.inkSoft }}>
               <span>Va contra</span>
-              <select aria-label={`Rubro de ${l.descripcion}`} value={l.clave ?? ""} onChange={e => cambiar(l.k, { clave: e.target.value || null })}
-                style={{ ...inputStyle, padding: "3px 6px", fontSize: 12, width: "auto", maxWidth: 420 }}>
-                <option value="">— No está en el presupuesto: entra como rubro nuevo —</option>
-                {candidatos.length > 0 && (
-                  <optgroup label="Los que más se parecen">
-                    {candidatos.map(c => <option key={`c${c.clave}`} value={c.clave}>{c.numero} · {String(c.descripcion).slice(0, 70)}</option>)}
-                  </optgroup>
-                )}
-                <optgroup label="Todos los rubros">
-                  {destinos.map(c => <option key={c.clave} value={c.clave}>{c.numero} · {String(c.descripcion).slice(0, 70)}</option>)}
-                </optgroup>
-              </select>
+              <div style={{ flex: "1 1 260px", minWidth: 0, maxWidth: 420 }}>
+                <DestinoEnElPresupuesto destino={l.clave != null ? `rubro:${l.clave}` : null} opciones={opcionesDelPanel}
+                  placeholder="No está en el presupuesto: entra como rubro nuevo · Elegir en el presupuesto"
+                  eligiendo={eligiendoK === l.k}
+                  onElegir={() => { setBuscaRubro(""); setEligiendoK(k => (k === l.k ? null : l.k)); }}
+                  onQuitar={() => cambiar(l.k, { clave: null })} />
+              </div>
             </div>
             {pista && (
               <div className="mismo-precio" style={{ fontSize: 11.5, marginTop: 5, lineHeight: 1.5, color: AMBAR }}>

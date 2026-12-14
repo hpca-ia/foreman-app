@@ -11,6 +11,7 @@
 import { rest, sesionValida } from "./_supabase.js";
 import { json } from "./_pipeline.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
+import { correoDeLaCompra, queAvisa, DE_LA_ORDEN } from "./_avisoDeCompra.js";
 
 const APP = "https://foreman-app-ebon.vercel.app";
 const enCriollo = f => (f ? new Date(`${f}T12:00:00`).toLocaleDateString("es-EC", { weekday: "long", day: "numeric", month: "long" }) : null);
@@ -35,6 +36,18 @@ export default async function handler(req, res) {
     if (tarea.lead_id) {
       const [l] = await json(await rest(`leads?id=eq.${tarea.lead_id}&select=nombre`));
       proyecto = l?.nombre || "";
+    }
+
+    // LO DE COMPRAS NO ES «UNA TAREA»: es un pago, y dice cuánto y a quién. Si
+    // algo de la orden no se puede leer, sale el correo de siempre.
+    if (tarea.compra_id && queAvisa(tarea.title)) {
+      const [orden] = await json(await rest(`compras_solicitudes?id=eq.${tarea.compra_id}&select=${DE_LA_ORDEN}`)).catch(() => []);
+      const [datos] = await json(await rest(`compras_transferencias?solicitud_id=eq.${tarea.compra_id}&select=cuenta`)).catch(() => []);
+      const c = correoDeLaCompra({ tarea, orden, proyecto, conCuenta: !!String(datos?.cuenta || "").trim(), app: APP });
+      if (c) {
+        const r = await enviarCorreo({ to: quien.email, subject: c.asunto, html: plantilla({ titulo: c.titulo, subtitulo: c.subtitulo, cuerpo: c.cuerpo }) });
+        return res.status(200).json(r.ok ? { ok: true, enviadoA: quien.nombre } : { ok: false, error: r.error });
+      }
     }
 
     const clase = tarea.type === "Reunión" ? "Reunión" : tarea.type === "Gestión" ? "Gestión" : "Tarea";

@@ -17,16 +17,19 @@
 // no queda pedido dos veces. Si esa orden ya se aprobó con esa cotización, no
 // se manda de nuevo: se maneja desde ella.
 
+import { pedidorDeDiferencias, quienLeyo } from "../../lib/modelos.js";
 import { supabase } from "../../lib/supabase";
 import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { codigoODC } from "../../lib/trazabilidad.js";
 import { crearSolicitud, subirAdjunto, moverA, ESTADOS } from "../compras/compras.js";
 import { tituloDelPaso } from "../compras/devueltas.js";
+import { pareceNombreDeArchivo } from "../compras/proveedorDeLaOrden.js";
 import { guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER } from "../compras/renglones.js";
 import { renglonesParaGuardar, pieParaGuardar } from "../compras/porRenglones.js";
 import { conservarDestinos } from "../compras/destinoDelRenglon.js";
 import { equipoParaPagos } from "./pagosAutorizadosEnLaBase.js";
-import { descripcionDeLaOrden, notaDeLaOrden, totalDelPapel, pieDelPapel } from "./cotizacionesLadoALado.js";
+import { descripcionDeLaOrden, notaDeLaOrden, totalDelPapel, pieDelPapel, renglonesQueSePiden, cantidadesDelPapel,
+  papelesDe, sacarPapel, ordenViva } from "./cotizacionesLadoALado.js";
 
 const BUCKET = "task-files";
 const falta = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");
@@ -34,7 +37,7 @@ export const SIN_218 = "Para comparar varias cotizaciones falta correr la migrac
 const texto = v => String(v ?? "").trim();
 
 /** El título del análisis: los proveedores, uno contra otro. */
-export const tituloDe = papeles => (papeles || []).map(p => texto(p.proveedor) || `Cotización ${p.id}`).join(" vs ");
+export const tituloDe = papeles => (papeles || []).map(p => texto(p.proveedor) || `Cotización ${p.id}`).join(" vs ") || "Cotizaciones por comparar";
 
 /**
  * NOVA LEE LA COTIZACIÓN con el mismo lector de la matriz de Presupuestos, y
@@ -44,7 +47,11 @@ export const tituloDe = papeles => (papeles || []).map(p => texto(p.proveedor) |
  */
 export async function leerParaComparar(file, donde, onPaso) {
   const { leerCotizacionDeArchivo } = await import("../presupuestos/cotizacionesDelPresupuesto.js");
-  return leerCotizacionDeArchivo(file, donde, onPaso);
+  // DIFERENCIAS LEE CON FABLE (Hernán, 13/12/2026), y si Fable no puede, con
+  // el de siempre: ver lib/modelos.js. Quién leyó vuelve en `quienLeyo`.
+  const pedirPaso = pedidorDeDiferencias();
+  const leida = await leerCotizacionDeArchivo(file, donde, onPaso, { pedirPaso });
+  return { ...leida, quienLeyo: quienLeyo(pedirPaso.estado) };
 }
 
 /** Subir el papel tal como llegó, junto a los demás papeles de Diferencias de la obra. */
@@ -97,6 +104,32 @@ export async function guardarComparacion(id, campos = {}) {
   return { analisis: data };
 }
 
+/**
+ * BORRAR UNA COTIZACIÓN DE LA COMPARACIÓN, con su archivo y lo elegido de ella.
+ *
+ * Se parte de la comparación como está en la base, no como la tiene la
+ * pantalla: si en otra ventana entró una cotización, no se va con esta. La que
+ * ya tiene su orden de compra no se borra: la orden dice que sale de acá.
+ *
+ * El archivo se saca al final, cuando ya no hay nada que lo nombre. Es la copia
+ * de esta comparación: la que está en una orden de compra es otra, y queda.
+ *
+ * @returns { analisis } o { error }
+ */
+export async function borrarPapel({ analisis, papelId }) {
+  const { data: hoy, error } = await supabase.from("obra_analisis").select("id,papeles,elegidos").eq("id", analisis.id).maybeSingle();
+  if (error) return { error: falta(error) ? SIN_218 : error.message };
+  if (!hoy) return { error: "Esta comparación ya no está: se borró desde otra ventana." };
+  const papel = papelesDe(hoy).find(p => String(p.id) === String(papelId));
+  if (papel && ordenViva(papel, await estadosDeOrdenes([papel]))) {
+    return { error: `Lo de ${texto(papel.proveedor)} ya está en la orden ${codigoODC(papel.orden.solicitud_id)}: para borrar su cotización de acá, anulá antes esa orden.` };
+  }
+  const r = await guardarComparacion(hoy.id, sacarPapel(hoy.papeles, hoy.elegidos, papelId));
+  if (r.error) return r;
+  if (papel?.archivo_path) await supabase.storage.from(BUCKET).remove([papel.archivo_path]).catch(() => {});
+  return r;
+}
+
 /** Los enlaces para ver el papel de cada cotización. @returns { [papelId]: url } */
 export async function enlacesDePapeles(papeles = []) {
   const conPapel = (papeles || []).filter(p => p?.archivo_path).map(p => ({ id: p.id, storage_path: p.archivo_path }));
@@ -131,8 +164,8 @@ async function archivoDelPapel(papel) {
   return new File([data], nombre, { type: data.type || "" });
 }
 
-/** Los renglones del papel como los guarda Compras, cada uno con su número de orden (= su índice + 1). */
-const comoRenglonesDeCompras = papel => renglonesParaGuardar((papel.renglones || []).map(r => ({
+/** Los renglones del papel como los guarda Compras, cada uno con su número de orden (= su índice + 1). Los elegidos, con la cantidad que se pide. */
+const comoRenglonesDeCompras = (papel, ks) => renglonesParaGuardar(renglonesQueSePiden(papel, ks).map(r => ({
   descripcion: r.descripcion, cantidad: r.cantidad, unidad: r.unidad, unitario: r.precio_unitario, monto: r.total,
 })));
 
@@ -145,10 +178,13 @@ const comoRenglonesDeCompras = papel => renglonesParaGuardar((papel.renglones ||
  * leído acá, igual que «Leer de nuevo» en la orden: el renglón que dice lo
  * mismo que antes conserva su rubro (migración 217).
  *
+ * Con una cantidad corregida los montos ya no son los del papel: se guarda lo
+ * que se pide, y en la `lectura` queda lo que el papel decía de ese renglón.
+ *
  * @returns { items: [{ id, orden }] } o { error }
  */
-async function renglonesEnCompras({ papel, adjuntoId, solicitudId }) {
-  const nuevos = comoRenglonesDeCompras(papel);
+async function renglonesEnCompras({ papel, ks, adjuntoId, solicitudId }) {
+  const nuevos = comoRenglonesDeCompras(papel, ks);
   const { data: antes, error: e0 } = await supabase.from("compras_items")
     .select("id,orden,descripcion,monto,obra_rubro_id,obra_actividad_id,capitulo").eq("adjunto_id", adjuntoId).order("orden");
   if (e0) return { error: e0.message };
@@ -166,8 +202,11 @@ async function renglonesEnCompras({ papel, adjuntoId, solicitudId }) {
     }
   }
   // El pie del papel, para que Compras haga la cuenta del IVA igual que acá.
-  const pie = pieParaGuardar({ items: nuevos, totales: papel.totales || {}, descuento: pieDelPapel(papel).descuento }, new Date().toISOString());
-  await supabase.from("compras_adjuntos").update({ lectura: pie }).eq("id", adjuntoId);
+  const cantidades = cantidadesDelPapel(papel, ks);
+  const pie = { ...pieParaGuardar({ items: nuevos, totales: papel.totales || {}, descuento: pieDelPapel(papel).descuento }, new Date().toISOString()), ...cantidades };
+  const { error: e4 } = await supabase.from("compras_adjuntos").update({ lectura: pie }).eq("id", adjuntoId);
+  // Con cantidades corregidas el pie no puede faltar: sin él, la orden volvería a valer lo del papel.
+  if (e4 && cantidades.cantidades) return { error: e4.message };
   const { data: items, error: e3 } = await supabase.from("compras_items").select("id,orden").eq("adjunto_id", adjuntoId).order("orden");
   if (e3) return { error: e3.message };
   return { items: items || [] };
@@ -198,7 +237,9 @@ async function ordenDeDondeVino(papel, tomadas) {
  */
 export async function mandarAOrden({ obra, titulo, elegido, otros = [], quien, nacenAprobadas, tomadas = new Set(), equipo = null }) {
   const { papel, ks, cuenta } = elegido;
-  const proveedor = texto(papel.proveedor) || null;
+  // EL NOMBRE DEL ARCHIVO NO ES UN PROVEEDOR: si NOVA no leyó de quién es y nadie
+  // lo escribió, la orden nace sin él y lo pide (compras/proveedorDeLaOrden.js).
+  const proveedor = papel.sinProveedor || pareceNombreDeArchivo(papel.proveedor, [papel.archivo_nombre]) ? null : texto(papel.proveedor) || null;
   const nota = notaDeLaOrden({ elegido, titulo, otros });
   try {
     const gente = equipo || await equipoParaPagos();
@@ -226,7 +267,7 @@ export async function mandarAOrden({ obra, titulo, elegido, otros = [], quien, n
     tomadas.add(Number(sol.id));
 
     // SUS RENGLONES, y lo elegido marcado.
-    const r = await renglonesEnCompras({ papel, adjuntoId, solicitudId: sol.id });
+    const r = await renglonesEnCompras({ papel, ks, adjuntoId, solicitudId: sol.id });
     if (r.error) return { error: `La orden N° ${sol.id}: ${r.error}`, solicitud: sol };
     const items = r.items;
     const elegidosDeCompras = new Set(ks.map(k => k + 1));
@@ -240,7 +281,7 @@ export async function mandarAOrden({ obra, titulo, elegido, otros = [], quien, n
       await borrarDecisiones(sol.id);
     }
 
-    const extra = { proforma_id: adjuntoId, proveedor };
+    const extra = { proforma_id: adjuntoId, proveedor: proveedor || sol.proveedor || null };
     const m = nacenAprobadas
       ? await moverA(sol, "aprobada", {
         quien, comentario: nota, paraQuien: gente.paraPagar,
@@ -250,7 +291,9 @@ export async function mandarAOrden({ obra, titulo, elegido, otros = [], quien, n
         quien, comentario: nota, paraQuien: gente.paraAprobar,
         titulo: tituloDelPaso("Aprobar compra", sol),
         siguientes: { ok: gente.paraPagar, no: sol.solicitante_id },
-        extra,
+        // Si lo que se pide no es el papel entero tal cual, el pedido ya dice su
+        // monto: quien da el visto desde el correo ve —y aprueba— ese número.
+        extra: { ...extra, ...(cuenta.parcial ? { monto: cuenta.total } : {}) },
       });
     if (m.error) {
       if (parcial) await borrarDecisiones(sol.id);

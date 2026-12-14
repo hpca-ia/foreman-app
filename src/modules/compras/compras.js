@@ -10,10 +10,14 @@ import { avisoDeSobra, asignacionesSinTitulo } from "../controlObra/repartoDeFac
 import { buscarDuplicados } from "../controlObra/duplicados";
 import { rubrosParaGastarDe } from "../controlObra/quitasDeOrdenes.js";
 import { enlacesFirmados } from "../../lib/enlacesFirmados";
-import { cotizacionesDesdeQueSeDevolvio } from "./devueltas.js";
+import { cotizacionesDesdeQueSeDevolvio, tituloDelPaso } from "./devueltas.js";
 import { avisoDeCopiaVieja, yaTieneOtroDocumento, AVISO_YA_TIENE_DOCUMENTO, leadDeLaTarea } from "./copiaAlDia.js";
 import { DEL_HISTORIAL, decisionesDeLasOrdenes } from "./cuandoSeDecidio.js";
 import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
+import { faltaPagarAhora, tituloDelAvisoDePago, esElAvisoDePago, quienRecibe } from "./avisoDePago.js";
+import { anticipoDe } from "./anticipo.js";
+import { quienMasTieneEseNombre } from "./proveedorDeLaOrden.js";
+import { loQueDicenSusRenglones } from "./repartoDeLaCompra.js";
 import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
 import { anotarCambio } from "../../lib/cambiosDeTR";
 import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, anticiposDeLaOrden, nombreDe, paraElTitulo, notaAlPedir, notaAlResolver,
@@ -387,6 +391,109 @@ export async function cerrarAnticiposPagados(solicitud, base = null) {
   }
 }
 
+// ── EL AVISO DE PAGO A COMPRAS (avisoDePago.js) ─────────────────────────
+//
+// Cargar el documento al control cierra «Comprar» como cumplida. Si esa plata
+// todavía no salió, lo que sigue es pagarla, y tiene que quedarle a quien paga
+// —en su correo y en su tablero— hasta que el pago se registre.
+
+/** Los avisos de pago de esa orden que siguen abiertos: el de la compra y los de cada anticipo. */
+export async function avisosDePagoAbiertos(solicitudId) {
+  if (!solicitudId) return [];
+  const { data, error } = await supabase.from("tasks").select("id,title,assignee_id,status,created_at").eq("compra_id", solicitudId).neq("status", "listo");
+  return error ? [] : (data || []).filter(t => /^Pagar /.test(t.title || ""));
+}
+
+/**
+ * Avisarle a quien paga cuánto sale ahora, y a quién.
+ *
+ * @param solicitud  con su proveedor y su TR
+ * @param pago       { monto, total, anticipo }
+ * @returns { tarea } o null si no hay nada que pagar o a quién avisarle
+ */
+export async function avisarElPago(solicitud, pago, paraQuien, quien) {
+  if (!(Number(pago?.monto) > 0.005) || !paraQuien) return null;
+  // Uno solo por orden: si cambió lo que hay que pagar, vale el último.
+  const viejos = (await avisosDePagoAbiertos(solicitud.id)).filter(t => esElAvisoDePago(t, solicitud.id));
+  const tarea = await tareaDelAnticipo(solicitud, { titulo: tituloDelAvisoDePago(solicitud, pago), paraQuien, quien, paso: "aprobada" });
+  if (!tarea) return null;
+  for (const t of viejos) await cerrarTarea(t.id);
+  return { tarea };
+}
+
+/** Después de un pago, desde donde se haya registrado: si ya salió lo que tocaba, el aviso se cierra solo. */
+export async function cerrarElAvisoDePago(solicitudId) {
+  const abiertos = (await avisosDePagoAbiertos(solicitudId)).filter(t => esElAvisoDePago(t, solicitudId));
+  if (!abiertos.length) return;
+  const { data: orden } = await supabase.from("compras_solicitudes")
+    .select("id,estado,monto,factura_id,pagado_at,pagado_monto,anticipo_pct,anticipo_monto").eq("id", solicitudId).maybeSingle();
+  if (!orden) return;
+  const { pagado, documento } = await pagadoDeLaCompra(orden);
+  const total = documento ? documento.total : Number(orden.monto) || 0;
+  const anticipo = anticipoDe(orden, Number(orden.monto) || total)?.monto ?? null;
+  if (orden.estado !== "anulada" && faltaPagarAhora({ total, pagado, anticipo }) > 0.005) return;
+  for (const t of abiertos) await cerrarTarea(t.id);
+}
+
+/** Lo mismo, cuando el pago se registró sobre la factura: en Proveedores o en el control. */
+export async function cerrarElAvisoDePagoDeLaFactura(facturaId) {
+  if (!facturaId) return;
+  const { data } = await supabase.from("compras_solicitudes").select("id").eq("factura_id", facturaId);
+  for (const s of data || []) await cerrarElAvisoDePago(s.id);
+}
+
+/** Quién paga: compras o, si no hay nadie, el Director. */
+async function quienPaga() {
+  const { data } = await supabase.from("usuarios").select("id,rol").eq("activo", true);
+  const gente = data || [];
+  return (gente.find(u => u.rol === "assistant") || gente.find(u => u.rol === "gerente") || gente.find(u => u.rol === "owner"))?.id ?? null;
+}
+
+/** A quién se le encarga decir que llegó, o null (avisoDePago.js, `quienRecibe`). Columnas por nombre: `usuarios` no se lee entera. */
+export async function aQuienLeLlega(solicitud, quien) {
+  if (solicitud?.solicitante_id == null) return null;
+  const { data } = await supabase.from("usuarios").select("id,rol,activo").eq("id", solicitud.solicitante_id).maybeSingle();
+  return quienRecibe(data, quien);
+}
+
+/**
+ * EL PROVEEDOR, ESCRITO A MANO, en el estado en que esté la orden (Hernán,
+ * 14/12/2026). Lo que tenía el mismo nombre equivocado se corrige con ella: la
+ * cotización con la que se compra y su documento en el control.
+ *
+ * @param papel  la cotización con la que se compra, o null
+ * @returns { proveedor, papel, factura } lo que se corrigió, o { error }
+ */
+export async function ponerProveedor(solicitud, nombre, quien, { papel = null } = {}) {
+  const proveedor = String(nombre || "").replace(/\s+/g, " ").trim();
+  if (!proveedor) return { error: "Escribí el nombre del proveedor." };
+  const { data: hoy } = await supabase.from("compras_solicitudes").select("id,estado,proveedor,proforma_id,factura_id").eq("id", solicitud.id).maybeSingle();
+  const orden = hoy || solicitud;
+  const antes = orden.proveedor || papel?.proveedor || "";
+  let factura = null;
+  if (orden.factura_id != null) {
+    const { data } = await supabase.from("obra_facturas").select("id,tr,razon_social,anulada_at").eq("id", orden.factura_id).maybeSingle();
+    factura = data || null;
+  }
+  const tambien = quienMasTieneEseNombre({ antes, papel, factura, elegida: papel != null && Number(orden.proforma_id) === Number(papel.id) });
+
+  const { data, error } = await supabase.from("compras_solicitudes").update({ proveedor }).eq("id", solicitud.id).select("id");
+  if (error) return { error: error.message };
+  if (!data?.length) return { error: "La base no dejó tocar esta orden." };
+  if (tambien.papel) await supabase.from("compras_adjuntos").update({ proveedor }).eq("id", papel.id);
+  if (tambien.factura) {
+    const { error: e2 } = await supabase.from("obra_facturas").update({ razon_social: proveedor }).eq("id", factura.id);
+    if (e2) tambien.factura = false;
+    else await anotarCambio({ tr: factura.tr ?? null, facturaId: factura.id, tabla: "obra_facturas", filaId: factura.id, que: "Se corrigió el proveedor",
+      nota: `${factura.razon_social || "sin nombre"} → ${proveedor}, desde la orden N° ${solicitud.id}`, antes: { razon_social: factura.razon_social }, despues: { razon_social: proveedor }, quien });
+  }
+  if (antes !== proveedor) {
+    await anotar(solicitud.id, orden.estado, orden.estado, quien,
+      `Proveedor: ${antes ? `«${antes}» → ` : ""}«${proveedor}»${tambien.factura ? ". También en su documento del control" : ""}`);
+  }
+  return { proveedor, papel: tambien.papel, factura: tambien.factura };
+}
+
 /** «Es la factura» / «es una cotización», en un papel que ya está subido. @returns null o el error */
 export async function marcarComoFactura(adjuntoId, si) {
   const { error } = await supabase.from("compras_adjuntos").update({ es_factura: !!si }).eq("id", adjuntoId);
@@ -548,18 +655,20 @@ export async function facturaAlControl(solicitud, datos, quien) {
  * @returns { pagado, segun: "control" | "pedido", documento: { id, clase, total, numero, aCuenta } | null }
  */
 export async function pagadoDeLaCompra(solicitud) {
-  const delPedido = { pagado: solicitud?.pagado_at ? Number(solicitud.pagado_monto) || 0 : 0, segun: "pedido", documento: null };
+  const delPedido = { pagado: solicitud?.pagado_at ? Number(solicitud.pagado_monto) || 0 : 0, segun: "pedido", documento: null, comprobantes: [] };
   if (!solicitud?.factura_id) return delPedido;
   const { data: f, error } = await supabase.from("obra_facturas")
     .select("id,total,clase,numero_factura,facturada_con_id,ruc").eq("id", solicitud.factura_id).maybeSingle();
   // El documento ya no está en el control: queda lo que dice el pedido.
   if (error || !f) return delPedido;
   const { data: pagos, error: e2 } = await supabase.from("obra_pagos")
-    .select("factura_id,monto").in("factura_id", [f.id, f.facturada_con_id].filter(Boolean));
+    .select("factura_id,monto,archivo_url,nota_credito_id").in("factura_id", [f.id, f.facturada_con_id].filter(Boolean));
   if (e2) return delPedido;
   const pagado = Math.round((pagos || []).reduce((t, x) => t + (Number(x.monto) || 0), 0) * 100) / 100;
+  // Los que se subieron al registrar el pago en Proveedores: también van en el documento del proveedor.
+  const comprobantes = (pagos || []).filter(x => x.archivo_url && !x.nota_credito_id).map(x => x.archivo_url);
   // `aCuenta`: es un anticipo o una proforma, y la factura que llegue lo reemplaza (anticipos.js).
-  return { pagado, segun: "control", documento: { id: f.id, clase: f.clase || "factura", total: Number(f.total) || 0, numero: f.numero_factura || null, aCuenta: esACuenta(f) } };
+  return { pagado, segun: "control", comprobantes, documento: { id: f.id, clase: f.clase || "factura", total: Number(f.total) || 0, numero: f.numero_factura || null, aCuenta: esACuenta(f) } };
 }
 
 /**
@@ -752,6 +861,15 @@ export async function renglonesConDestino(solicitudIds = []) {
     .length ? data || [] : [];
 }
 
+/**
+ * De las órdenes que no dicen contra qué van, cuáles lo dicen en sus renglones.
+ * @returns { [ordenId]: "todos" | "parte" }  las demás no aparecen
+ */
+export async function asignadasPorRenglones(solicitudes = []) {
+  const sinDestino = (solicitudes || []).filter(s => !s.obra_rubro_id && !s.obra_actividad_id && !s.capitulo && !s.factura_id);
+  return loQueDicenSusRenglones(sinDestino, await renglonesConDestino(sinDestino.map(s => s.id)));
+}
+
 /** Cada paso queda escrito: sin esto el flujo es una conversación de WhatsApp. */
 export async function anotar(solicitudId, antes, despues, quien, comentario) {
   const { error } = await supabase.from("compras_historial").insert({
@@ -897,7 +1015,11 @@ export async function moverA(solicitud, estado, { quien, comentario, paraQuien, 
   if (tarea?.id && estado === "pendiente_aprobacion" && sinCorreo) {
     // nada: ya está mirándola
   } else if (tarea?.id && estado === "pendiente_aprobacion") {
-    await pedirElVistoPorCorreo(solicitud, tarea, siguientes);
+    // Con lo que se acaba de guardar: con qué cotización se compra y por
+    // cuánto. El papel adjunto se armaba con la copia de antes del paso, y en
+    // una orden recién salida de Diferencias decía el total de la cotización
+    // entera en vez de lo que se pide.
+    await pedirElVistoPorCorreo({ ...solicitud, ...campos }, tarea, siguientes);
   } else if (tarea?.id) {
     fetch("/api/aviso?de=tarea", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -930,17 +1052,20 @@ export async function moverA(solicitud, estado, { quien, comentario, paraQuien, 
 async function pedirElVistoPorCorreo(solicitud, tarea, siguientes) {
   let adjunto = null;
   try {
-    const [{ pdfSolicitud }, lead, historial, adjuntos] = await Promise.all([
+    const [{ pdfSolicitud }, lead, historial, adjuntos, renglones] = await Promise.all([
       import("./pdfSolicitud"),
       solicitud.lead_id
         ? supabase.from("leads").select("nombre").eq("id", solicitud.lead_id).maybeSingle()
         : Promise.resolve({ data: null }),
       historialDe(solicitud.id),
       adjuntosDe(solicitud.id),
+      // Los renglones de su cotización: el papel lista qué se pide y cuánto de cada cosa.
+      // Si no se pueden traer, el papel sale como antes, sin la lista.
+      import("./renglones.js").then(m => m.renglonesDe(solicitud.id)).catch(() => ({ items: [] })),
     ]);
     adjunto = await pdfSolicitud({
       solicitud, obra: lead?.data?.nombre || null,
-      pidio: solicitud.solicitante_nombre, historial, adjuntos,
+      pidio: solicitud.solicitante_nombre, historial, adjuntos, items: renglones?.items || [],
     }, "base64");
   } catch { /* sin PDF el correo sale igual: el resumen va en el cuerpo */ }
 
@@ -1109,6 +1234,7 @@ export async function anularSolicitud(solicitud, motivo, quien) {
 
   const m = await moverA(solicitud, "anulada", { quien, comentario: porQue, paraQuien: null, titulo: "" });
   if (m.error) return m;
+  await cerrarElAvisoDePago(solicitud.id);
 
   // A los de esta orden —quien la pidió, quien la aprobó, quien la compraba—,
   // para que no se enteren al buscarla. Si el correo falla, ya está anulada.
@@ -1517,12 +1643,16 @@ export async function engancharYPonerAlDia(solicitud, factura, quien) {
   if (Object.keys(campos).length) await supabase.from("compras_solicitudes").update(campos).eq("id", solicitud.id);
 
   // Con el documento en el control la compra está hecha: le toca a quien la
-  // pidió decir que llegó.
+  // pidió decir que llegó, si está en la obra.
   if (solicitud.estado === "aprobada") {
     const r = await moverA({ ...solicitud, ...campos, factura_id: factura.id }, "comprada", {
-      quien, comentario: null, paraQuien: solicitud.solicitante_id, titulo: `Recibir: ${solicitud.descripcion}`,
+      quien, comentario: null, paraQuien: await aQuienLeLlega(solicitud, quien), titulo: tituloDelPaso("Recibir", solicitud),
     });
     if (r?.error) return r;
+    // Y si esa factura todavía no se pagó, a quien paga.
+    const alDia = { ...solicitud, ...campos };
+    const total = Number(factura.total) || 0, anticipo = anticipoDe(alDia, Number(alDia.monto) || total)?.monto ?? null;
+    await avisarElPago(alDia, { monto: faltaPagarAhora({ total, pagado, anticipo }), total, anticipo }, await quienPaga(), quien);
   }
   return { ok: true, pagado };
 }

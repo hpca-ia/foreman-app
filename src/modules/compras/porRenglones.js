@@ -15,6 +15,13 @@
 // todo su subtotal—: ahí la cuenta por renglón es la misma del papel. Si no es
 // parejo, o hay un descuento sobre el total, no se reparte: lo aprobado queda
 // en la suma de sus renglones y se dice.
+//
+// CON CANTIDADES CORREGIDAS (Hernán, 13/12/2026: «poder ajustar cantidades,
+// unos proveedores envían más o menos cantidad que la realidad»). Se corrigen
+// en Diferencias, al elegir a quién se le compra. La orden llega con la
+// cantidad que se pide, y en la `lectura` de la cotización queda lo que decía
+// el papel: `cantidades: { [orden]: { cantidad, monto } }`. Con eso, aunque se
+// apruebe todo, el monto no es el total del papel: es la suma de lo pedido.
 
 import { revisarLectura, comoQuedo } from "../lectura/aritmetica.js";
 
@@ -64,7 +71,11 @@ export function pieParaGuardar(leida = {}, cuando = null) {
  *            suman, esperado, falta, malos, contra }
  */
 export function comprobar(items = [], pie = null) {
-  const filas = (items || []).map(x => ({ descripcion: x.descripcion, cantidad: x.cantidad, unitario: x.unitario, monto: x.monto }));
+  // La lectura se comprueba con las cantidades del papel, no con las corregidas.
+  const filas = (items || []).map(x => {
+    const papel = delPapelDe(x, pie);
+    return { descripcion: x.descripcion, cantidad: papel ? papel.cantidad : x.cantidad, unitario: x.unitario, monto: papel ? papel.monto : x.monto };
+  });
   if (!filas.length) return { quedo: "sin-renglones", suman: 0, esperado: null, falta: null, malos: [], contra: null };
   const descuento = Number(pie?.descuento) || 0;
   let contra = "subtotal";
@@ -76,6 +87,9 @@ export function comprobar(items = [], pie = null) {
   return { quedo: comoQuedo(r), suman: r.suman, esperado: r.esperado, falta: r.falta, malos: r.malos || [],
     contra: r.esperado == null ? null : contra };
 }
+
+/** Lo que decía el papel de un renglón con la cantidad corregida: { cantidad, monto }, o null si va como lo cotizó. */
+export const delPapelDe = (item, pie = null) => pie?.cantidades?.[item?.orden] || null;
 
 /** La comprobación, dicha para quien mira la pantalla. */
 export function dichoDeLaComprobacion(c, n = 0) {
@@ -168,13 +182,15 @@ export function cuentaDeLoAprobado({ items = [], fuera = new Set(), pie = null, 
   const si = (items || []).filter(x => !fuera.has(x.id));
   const no = (items || []).filter(x => fuera.has(x.id));
   const subtotal = c2(si.reduce((t, x) => t + (Number(x.monto) || 0), 0));
-  if (!no.length) return { parcial: false, si, no, subtotal, iva: null, pct: null, total: num(montoDelPapel), comoVa: "entera" };
+  // Con alguna cantidad corregida, lo que se pide ya no es el total del papel: se suma, aunque vaya todo.
+  const corregidos = si.filter(x => delPapelDe(x, pie)).length;
+  if (!no.length && !corregidos) return { parcial: false, si, no, subtotal, iva: null, pct: null, total: num(montoDelPapel), comoVa: "entera" };
   const elIva = ivaDelPapel(pie);
   if (elIva.tipo === "parejo") {
     const iva = c2(subtotal * elIva.pct / 100);
-    return { parcial: true, si, no, subtotal, iva, pct: elIva.pct, total: c2(subtotal + iva), comoVa: "con-iva" };
+    return { parcial: true, si, no, corregidos, subtotal, iva, pct: elIva.pct, total: c2(subtotal + iva), comoVa: "con-iva" };
   }
-  return { parcial: true, si, no, subtotal, iva: null, pct: null, total: subtotal,
+  return { parcial: true, si, no, corregidos, subtotal, iva: null, pct: null, total: subtotal,
     comoVa: elIva.tipo === "no-se-reparte" ? `sin-repartir-${elIva.porque}` : elIva.tipo,
     ...(elIva.descuento ? { descuento: elIva.descuento } : {}) };
 }
@@ -183,7 +199,8 @@ export function cuentaDeLoAprobado({ items = [], fuera = new Set(), pie = null, 
 export function dichoDeLaCuenta(cuenta) {
   if (!cuenta?.parcial) return "";
   const n = cuenta.si.length + cuenta.no.length;
-  const cabeza = `Se ${cuenta.si.length === 1 ? "aprueba" : "aprueban"} ${cuenta.si.length} de ${n} renglones`;
+  const cabeza = `Se ${cuenta.si.length === 1 ? "aprueba" : "aprueban"} ${cuenta.si.length} de ${n} renglones`
+    + (cuenta.corregidos ? `, ${cuenta.corregidos} con la cantidad corregida` : "");
   if (!cuenta.si.length) return "No hay ningún renglón marcado: si no se aprueba nada, devolvela.";
   if (cuenta.comoVa === "con-iva") return `${cabeza}: ${plata(cuenta.subtotal)} + IVA ${cuenta.pct} % ${plata(cuenta.iva)} = ${plata(cuenta.total)}.`;
   if (cuenta.comoVa === "sin-repartir-iva") return `${cabeza}: ${plata(cuenta.subtotal)}, sin IVA. El IVA de este papel no es parejo y no se puede sacar por renglón.`;
@@ -197,6 +214,8 @@ export function faltaParaAprobar(cuenta, comentario = "") {
   if (!cuenta?.parcial) return null;
   if (!cuenta.si.length) return "No hay ningún renglón marcado: si no se aprueba nada, devolvela.";
   if (!(cuenta.total > 0)) return "Los renglones marcados no tienen monto: no hay qué aprobar.";
+  // Nada quedó afuera: son las cantidades corregidas, y eso ya está dicho en el historial.
+  if (!cuenta.no.length) return null;
   if (!String(comentario || "").trim()) return "Escribí en el comentario por qué no se aprueba lo que queda afuera: es lo que va a leer quien la pidió.";
   return null;
 }
@@ -218,9 +237,9 @@ export function notaDeLaAprobacion({ cuenta, proveedor = "", comentario = "" }) 
     ? `${plata(cuenta.total)} (${plata(cuenta.subtotal)} + IVA ${cuenta.pct} %)`
     : cuenta.comoVa.startsWith("sin-repartir") ? `${plata(cuenta.total)} sin IVA` : plata(cuenta.total);
   return [
-    `Aprobada por renglones: ${cuenta.si.length} de ${n}${proveedor ? ` de la cotización de ${proveedor}` : ""}, por ${plataDe}.`,
+    `Aprobada ${cuenta.no.length ? "por renglones" : "con las cantidades corregidas"}: ${cuenta.si.length} de ${n}${proveedor ? ` de la cotización de ${proveedor}` : ""}, por ${plataDe}.`,
     `Se aprueba: ${lista(cuenta.si)}.`,
-    `No se aprueba: ${lista(cuenta.no)}.`,
+    cuenta.no.length ? `No se aprueba: ${lista(cuenta.no)}.` : "",
     String(comentario || "").trim(),
   ].filter(Boolean).join(" ");
 }
@@ -261,4 +280,167 @@ export function cotizacionEnJuego(cotizaciones = [], solicitud = null) {
     if (elegida) return elegida;
   }
   return lista2.length === 1 ? lista2[0] : null;
+}
+
+/**
+ * QUÉ SE COMPRA CON ESTA ORDEN, RENGLÓN POR RENGLÓN.
+ *
+ * Hernán, 14/12/2026: «después que Diferencias realiza la ODC, esta debe
+ * especificar qué ítems comprar y enseñar las cantidades, tal cual como en su
+ * proforma analizada». La orden ya guardaba cada renglón con la cantidad que
+ * se pide, pero arriba mostraba el papel entero del proveedor —con lo que no
+ * se le compra y con las cantidades de él— y un título «… y 7 cosas más».
+ * Quien compra tenía que deducir de una nota del historial cuáles eran.
+ *
+ * Sale de la misma cuenta que lo aprobado (`cuentaDeLoAprobado`): el total de
+ * la lista es el monto de la orden, no otra suma hecha aparte.
+ *
+ * @param items          los renglones de la cotización con la que se compra
+ * @param fuera          Set con los id de los que no van; sin él, los que quedaron sin aprobar
+ * @param pie            la `lectura` de esa cotización
+ * @param montoDelPapel  el total de su papel
+ * @returns { renglones, noVan, cuenta, totales: [[rótulo, monto]], nota }
+ */
+export function loQueSeCompra({ items = [], fuera = null, pie = null, montoDelPapel = null } = {}) {
+  const cuenta = cuentaDeLoAprobado({ items, fuera: fuera || fueraDeAntes(items), pie, montoDelPapel });
+  const fila = x => {
+    const papel = delPapelDe(x, pie);
+    return {
+      id: x.id, orden: x.orden, descripcion: String(x.descripcion || "").trim(),
+      cantidad: num(x.cantidad), unidad: String(x.unidad || "").trim(),
+      // El unitario del papel, tal cual: si el renglón no lo trae, no se saca dividiendo.
+      unitario: num(x.unitario), monto: c2(x.monto),
+      ...(papel ? { delPapel: papel } : {}),
+    };
+  };
+  return { renglones: cuenta.si.map(fila), noVan: cuenta.no.map(fila), cuenta, ...totalesDeLoQueSeCompra(cuenta, pie) };
+}
+
+/**
+ * EL PIE DE LA LISTA. Entera y como la cotizó, es el pie de su papel. Con algo
+ * afuera o una cantidad corregida, es la cuenta de lo que se pide; y si el IVA
+ * o el descuento del papel no se pueden sacar por renglón, se dice y no se
+ * reparte.
+ */
+function totalesDeLoQueSeCompra(cuenta, pie = null) {
+  if (!cuenta.parcial) {
+    const sub = num(pie?.subtotal), iva = num(pie?.iva), delPie = num(pie?.total);
+    const descuento = Number(pie?.descuento) || 0;
+    const total = cuenta.total != null ? cuenta.total : delPie;
+    if (total == null) return { totales: [["Suma de los renglones", cuenta.subtotal]], nota: "" };
+    // El pie del papel se muestra si da el monto de la cotización: si alguien
+    // corrigió ese monto a mano, sus partes ya no lo explican.
+    const coincide = delPie != null && Math.abs(delPie - total) <= 0.02;
+    return {
+      totales: [
+        coincide && sub != null ? ["Subtotal", sub] : null,
+        coincide && descuento > 0 ? ["Descuento", -descuento] : null,
+        coincide && iva > 0 ? ["IVA", iva] : null,
+        ["Total", c2(total)],
+      ].filter(Boolean),
+      nota: "",
+    };
+  }
+  if (cuenta.comoVa === "con-iva") {
+    return { totales: [["Subtotal", cuenta.subtotal], [`IVA ${cuenta.pct} %`, cuenta.iva], ["Total", cuenta.total]], nota: "" };
+  }
+  if (cuenta.comoVa === "sin-repartir-iva") {
+    return { totales: [["Suma de estos renglones, sin IVA", cuenta.subtotal]],
+      nota: "El IVA de esta cotización no es parejo y no se puede sacar por renglón: va aparte." };
+  }
+  if (cuenta.comoVa === "sin-repartir-descuento") {
+    return { totales: [["Suma de estos renglones, a precio de lista y sin IVA", cuenta.subtotal]],
+      nota: `La cotización trae un descuento de ${plata(cuenta.descuento)} sobre su total, que no se reparte por renglón.` };
+  }
+  if (cuenta.comoVa === "sin-pie") return { totales: [["Suma de estos renglones", cuenta.subtotal]], nota: "" };
+  return { totales: [["Total", cuenta.total]], nota: "" };
+}
+
+/** Cuántos de los renglones de la cotización entran, dicho en una línea. */
+export function dichoDeLoQueSeCompra(compra) {
+  if (!compra) return "";
+  const si = compra.renglones.length, n = si + compra.noVan.length;
+  const corregidos = compra.renglones.filter(r => r.delPapel).length;
+  const cola = corregidos ? `, ${corregidos === 1 ? "1 con la cantidad corregida" : `${corregidos} con la cantidad corregida`}` : "";
+  if (!compra.noVan.length) return `${n === 1 ? "El único renglón" : `Los ${n} renglones`} de su cotización${cola}.`;
+  return `${si} de ${cuantos(n, "renglón", "renglones")} de su cotización${cola}.`;
+}
+
+/**
+ * Lo que se compra con una orden, desde sus papeles y sus renglones: para el
+ * papel de la orden (pdfSolicitud). Null si todavía no dice con qué cotización
+ * se compra o si esa cotización no tiene renglones leídos.
+ */
+export function compraDeLaOrden(solicitud, adjuntos = [], items = []) {
+  if (solicitud?.proforma_id == null) return null;
+  const elegida = (adjuntos || []).find(a => Number(a.id) === Number(solicitud.proforma_id));
+  if (!elegida) return null;
+  const suyos = (items || []).filter(x => Number(x.adjunto_id) === Number(elegida.id));
+  if (!suyos.length) return null;
+  return {
+    ...loQueSeCompra({ items: suyos, pie: elegida.lectura || null, montoDelPapel: elegida.monto }),
+    proveedor: String(elegida.proveedor || solicitud.proveedor || "").trim(),
+  };
+}
+
+/**
+ * EL CUADRO DE LO QUE SE COMPRA, para un documento: el mismo en nuestro
+ * expediente y en el que se le manda al proveedor.
+ *
+ * @param compra  lo de `compraDeLaOrden`
+ * @returns { columnas, filas, anchos, filasDestacadas }
+ */
+export function cuadroDeLaCompra(compra) {
+  const cuanto = v => Number(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });
+  const filas = compra.renglones.map((r, i) => [String(i + 1),
+    r.delPapel ? `${r.descripcion}\nCantidad corregida: su cotización dice ${cuanto(r.delPapel.cantidad)}${r.unidad ? ` ${r.unidad}` : ""}, ${plata(r.delPapel.monto)}` : r.descripcion,
+    r.cantidad != null ? `${cuanto(r.cantidad)}${r.unidad ? ` ${r.unidad}` : ""}` : "—",
+    r.unitario ? plata(r.unitario) : "—", plata(r.monto)]);
+  const totales = compra.totales.map(([rotulo, monto]) => ["", "", "", rotulo, plata(monto)]);
+  return {
+    columnas: ["N°", "Qué", "Cantidad", "P. unitario", "Total"], filas: [...filas, ...totales],
+    anchos: { 0: { cellWidth: 26 }, 2: { cellWidth: 80, halign: "right" }, 3: { cellWidth: 120, halign: "right" }, 4: { cellWidth: 80, halign: "right" } },
+    filasDestacadas: [filas.length + totales.length - 1],
+  };
+}
+
+// ── LA COTIZACIÓN ORIGINAL, DETRÁS DEL PAPEL DE LA ORDEN ─────────────────────
+//
+// Hernán, 14/12/2026: «el PDF que genera la ODC debe tener itemizado lo que se
+// va a comprar más la proforma original». Y el monto de esa cotización es el
+// del papel ENTERO: en una orden que le compra 3 de sus 12 renglones se leía
+// como si fuera lo que hay que comprar. Donde se nombra el papel se dice que
+// es la cotización entera, y cuánto de eso se compra.
+
+/**
+ * Qué cotizaciones van detrás del papel de la orden: la que se eligió para
+ * comprar o, si todavía no se eligió ninguna, todas.
+ */
+export function cotizacionesOriginales(solicitud, adjuntos = []) {
+  const todas = (adjuntos || []).filter(a => (a.tipo || "cotizacion") === "cotizacion" && !a.es_factura);
+  const elegida = solicitud?.proforma_id != null
+    ? todas.find(a => Number(a.id) === Number(solicitud.proforma_id)) : null;
+  return elegida ? [elegida] : todas;
+}
+
+/**
+ * Cómo se nombra una cotización donde aparece con su monto.
+ *
+ * @param compra  lo de `compraDeLaOrden`, si esa es la cotización con la que se compra
+ * @returns «Cotización original — PROVEEDOR — entera $3.048,70; de ahí se compran $1.588,75»
+ */
+export function tituloDeLaCotizacion(adjunto, compra = null) {
+  const partes = [`Cotización original${adjunto?.proveedor ? ` — ${adjunto.proveedor}` : ""}`];
+  const monto = c2(adjunto?.monto);
+  const parte = compra?.cuenta?.parcial && compra.cuenta.total > 0 ? compra.cuenta.total : null;
+  if (monto > 0) partes.push(parte != null ? `entera ${plata(monto)}; de ahí se compran ${plata(parte)}` : plata(monto));
+  return partes.join(" — ");
+}
+
+/** «De su cotización no se compran: «…» ($x); «…» ($y).» Vacío si se le compra todo. */
+export function dichoDeLoQueNoSeCompra(compra) {
+  if (!compra?.noVan?.length) return "";
+  const corto = t => (t.length > 70 ? t.slice(0, 69).trimEnd() + "…" : t);
+  return (compra.noVan.length === 1 ? "De su cotización no se compra: " : "De su cotización no se compran: ")
+    + compra.noVan.map(r => "«" + corto(r.descripcion) + "» (" + plata(r.monto) + ")").join("; ") + ".";
 }

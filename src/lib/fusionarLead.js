@@ -45,6 +45,12 @@ const noExiste = e => /relation|column|does not exist|schema cache/i.test(e?.mes
 export async function fusionarLead(de, a) {
   if (!de?.id || !a?.id || de.id === a.id) return { error: "Hay que elegir dos proyectos distintos." };
 
+  // Lo de Oficina guarda el proyecto adentro de cada sueldo y de cada gasto
+  // (migración 223). Va primero: si hay algo y quien une no entra a Oficina, no
+  // se une nada, en vez de dejarlo a medias.
+  const { error: deOficina } = await supabase.rpc("oficina_mudar_proyecto", { p_de: de.id, p_a: a.id });
+  if (deOficina && !noExiste(deOficina) && !/could not find the function/i.test(deOficina.message || "")) return { error: deOficina.message };
+
   const movido = {};
   const avisos = [];
 

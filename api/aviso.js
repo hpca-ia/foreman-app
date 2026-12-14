@@ -6,7 +6,7 @@
 // versión vieja—. Los cuatro avisos entran por acá y se reparten adentro; cada
 // uno sigue viviendo en su archivo, con su nombre y sus reglas.
 //
-// POST /api/aviso?de=tarea | reunion | comentario | cuenta | resumen | orden | plan | acta | sri | libro | compra | revision | aprobar | visto | checklist | pedido | whatsapp | presupuesto | documento | envio | consulta
+// POST /api/aviso?de=tarea | reunion | comentario | cuenta | resumen | orden | plan | acta | sri | libro | compra | revision | aprobar | visto | checklist | pedido | whatsapp | presupuesto | documento | envio | pago | oficina | consulta
 //
 // Va en la dirección y no en el cuerpo porque el aviso de cuenta ya usa "tipo"
 // para lo suyo (pin o permisos) y dos cosas no pueden llamarse igual.
@@ -31,11 +31,13 @@ import whatsapp from "./_aviso-whatsapp.js";
 import presupuesto from "./_aviso-presupuesto.js";
 import documento from "./_aviso-documento.js";
 import envio from "./_aviso-envio.js";
+import pago from "./_aviso-pago.js";
+import oficina from "./_aviso-oficina.js";
 import consulta from "./_aviso-consulta.js";
 import { conAviso } from "./_errores.js";
 
 // `documento` va adelante: una prueba de ADMIN mira cómo termina esta lista.
-const AVISOS = { documento, envio, consulta, tarea, reunion, comentario, cuenta, resumen, orden, plan, acta, sri, libro, compra, revision, aprobar, visto, checklist, pedido, whatsapp, presupuesto };
+const AVISOS = { documento, envio, pago, oficina, consulta, tarea, reunion, comentario, cuenta, resumen, orden, plan, acta, sri, libro, compra, revision, aprobar, visto, checklist, pedido, whatsapp, presupuesto };
 
 // El acta viaja con su PDF adjunto en base64, y un acta con fotos pesa más
 // que el megabyte que viene por defecto. Sin esto el envío falla con un error

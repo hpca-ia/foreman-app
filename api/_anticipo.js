@@ -105,16 +105,18 @@ export function notaDelAnticipo(a) {
  * @param pagado     lo que ya se pagó
  * @param segun      "control" si son los pagos del control de obra; "pedido" si es lo que dice el pedido
  * @param documento  el del control, si lo hay: { clase, total }
+ * @param listados   los anticipos van en su lista, al lado, cada uno con lo que
+ *                   le falta: acá no se repiten
  * @returns { filas: [{ k, etiqueta, valor?, texto?, nota? }], avisos: [texto] }
  */
-export function plataDeLaCompra({ estado, base = null, de = null, anticipo = null, pagado = 0, segun = "pedido", documento = null } = {}) {
+export function plataDeLaCompra({ estado, base = null, de = null, anticipo = null, pagado = 0, segun = "pedido", documento = null, listados = false } = {}) {
   const b = num(base) > 0 ? c2(base) : null;
   const p = c2(pagado);
   const hecha = estado === "comprada" || estado === "recibida";
   const filas = [], avisos = [];
 
   if (b != null) filas.push({ k: "compra", etiqueta: de === "estimado" ? "La compra · estimado de quien pide" : "La compra", valor: b });
-  if (anticipo) {
+  if (anticipo && !listados) {
     filas.push({
       k: "anticipo", etiqueta: "Anticipo aprobado",
       ...(anticipo.tipo === PCT
@@ -138,7 +140,7 @@ export function plataDeLaCompra({ estado, base = null, de = null, anticipo = nul
   if (anticipo?.monto != null && estado !== "recibida") {
     if (p > anticipo.monto + 0.005) {
       avisos.push(`Se pagaron ${plata(p - anticipo.monto)} más que el anticipo aprobado, y la compra todavía no se recibió.`);
-    } else if (p < anticipo.monto - 0.005 && (hecha || p > 0.005)) {
+    } else if (!listados && p < anticipo.monto - 0.005 && (hecha || p > 0.005)) {
       avisos.push(`Del anticipo aprobado faltan pagar ${plata(anticipo.monto - p)}.`);
     }
   }

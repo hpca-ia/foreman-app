@@ -88,7 +88,7 @@ test("el precio es la prueba que el texto no da: a cinco veces no es la misma pi
   const { precioNoSeParece } = await import("../src/modules/controlObra/desconfiarDeNova.js");
   // Rubro 108: 9 piezas a $8,91 sin IVA → total con IVA 92,22.
   const rubro = { cantidad: 9, total_base: 92.22, iva_pct: 15 };
-  assert.match(precioNoSeParece({ cantidad: 2, monto: 90 }, rubro), /45.*8\.91.*veces más/);
+  assert.match(precioNoSeParece({ cantidad: 2, monto: 90 }, rubro), /lo trae a \$45,00 y en el contrato está a \$8,91, sin IVA/);
   assert.equal(precioNoSeParece({ cantidad: 9, monto: 72.86 }, rubro), null);    // $8,10: el mismo renglón, más barato
   assert.equal(precioNoSeParece({ cantidad: 0, monto: 90 }, rubro), null);       // sin número no opina
 });
@@ -103,4 +103,15 @@ test("otro renglón sobre el mismo rubro se dice, con el renglón que lo compart
   assert.match(mismoRubroQueOtro(lineas[0], lineas), /Punto para Sensor/);
   assert.equal(mismoRubroQueOtro(lineas[2], lineas), null);
   assert.equal(mismoRubroQueOtro({ obra_rubro_id: null }, lineas), null);
+});
+
+test("por qué un renglón no parece ese rubro: una sola frase, la misma en las dos pantallas", async () => {
+  const { porQueNoEsEseRubro } = await import("../src/modules/controlObra/desconfiarDeNova.js");
+  const luz = { id: 7, unidad: "u", cantidad: 9, total_base: 92.22, iva_pct: 15 };
+  assert.match(porQueNoEsEseRubro({ cantidad: 9, unidad: "m", monto: 72 }, luz), /por m y el rubro está contratado por u/);
+  assert.match(porQueNoEsEseRubro({ cantidad: 2, unidad: "u", monto: 90 }, luz), /lo trae a \$45,00 y en el contrato está a/);
+  const bien = { cantidad: 9, unidad: "u", monto: 72.86 };
+  assert.equal(porQueNoEsEseRubro(bien, luz), null);
+  assert.match(porQueNoEsEseRubro(bien, luz, [{ obra_rubro_id: 7, texto_papel: "Otra luz" }]), /Otra luz/);
+  assert.equal(porQueNoEsEseRubro(bien, null), null, "sin rubro no hay de qué dudar");
 });

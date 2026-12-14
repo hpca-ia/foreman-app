@@ -4,7 +4,8 @@ import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { fmt } from "./calculos";
-import { FORMAS, guardarPrestamo, borrarPrestamo, guardarDevolucion, borrarDevolucion } from "./fondos";
+import { FORMAS, guardarPrestamo, borrarPrestamo, guardarDevolucion, borrarDevolucion, subirRespaldo } from "./fondos";
+import { FormularioDeDevolucion, ElegirRespaldo, VerRespaldo, Confirmar } from "./PiezasDelPrestamo";
 import {
   PRESTAMO_VACIO, alFormulario, filaDelPrestamo, problemaDelPrestamo, problemaDeLaDevolucion,
   tituloDelPrestamo, estadoDelPrestamo, personasConocidas,
@@ -18,12 +19,16 @@ import {
 //
 // Con una persona va solo su nombre, sea quien sea (Hernán, 4/12/2026: «solo
 // llenado de nombre, sea socio, director, amigo, familia, no importa»).
+//
+// Y con la cuenta central de HCARQ (Hernán, 12/12/2026: «o los mismos proyectos
+// a la cuenta central»): se anota una vez, acá o en Oficina, y se ve en los dos.
 
 const hoy = () => new Date().toISOString().slice(0, 10);
 
 export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [], personas = [], puedeEditar,
   currentUser, onCambio, sinTabla = false }) {
   const [form, setForm] = useState(null);
+  const [archivo, setArchivo] = useState(null);
   const [dev, setDev] = useState(null);
   const [porBorrar, setPorBorrar] = useState(null);
   const [error, setError] = useState("");
@@ -39,7 +44,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
   const pon = campos => setForm(f => ({ ...f, ...campos }));
 
   function abrir(p = null) {
-    setDev(null); setPorBorrar(null); setError("");
+    setDev(null); setPorBorrar(null); setError(""); setArchivo(null);
     setForm(p ? alFormulario(p) : { ...PRESTAMO_VACIO, fecha: hoy() });
   }
 
@@ -48,10 +53,11 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
     const problema = problemaDelPrestamo(form, leadId, actual?.devuelto || 0);
     if (problema) { setError(problema); return; }
     setGuardando(true); setError("");
-    const err = await guardarPrestamo(filaDelPrestamo(form, leadId), form.id, currentUser);
+    const papel = await subirRespaldo(archivo, form);
+    const err = papel.error || await guardarPrestamo(filaDelPrestamo({ ...form, ...papel.campos }, leadId), form.id, currentUser);
     setGuardando(false);
     if (err) { setError(err); return; }
-    setForm(null); onCambio?.();
+    setForm(null); setArchivo(null); onCambio?.();
   }
 
   function abrirDevolucion(p, d = null) {
@@ -94,7 +100,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
         )}
       </div>
       <div style={{ fontSize: 10.5, color: colors.muted, marginBottom: 8, lineHeight: 1.5 }}>
-        Con otro proyecto o con una persona, con su nombre. Uno entre dos proyectos se anota una sola vez y aparece en las dos cajas.
+        Con otro proyecto, con la cuenta central o con una persona, con su nombre. Se anota una sola vez y aparece de los dos lados.
       </div>
 
       {sinTabla && (
@@ -118,6 +124,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
               <label style={lbl}>{presta ? "A QUIÉN" : "DE QUIÉN"}</label>
               <select aria-label="Con quién" value={form.con} onChange={e => pon({ con: e.target.value })} style={mini}>
                 <option value="proyecto">Otro proyecto</option>
+                <option value="central">La cuenta central de HCARQ</option>
                 <option value="persona">Una persona</option>
               </select>
             </div>
@@ -129,7 +136,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
                   {otros.map(p => <option key={p.id} value={String(p.id)}>{p.nombre}</option>)}
                 </select>
               </div>
-            ) : (
+            ) : form.con === "persona" && (
               <div>
                 <label style={lbl}>NOMBRE</label>
                 <input aria-label="Nombre" value={form.persona} onChange={e => pon({ persona: e.target.value })}
@@ -171,6 +178,12 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
                 placeholder="N° de cheque o transferencia" style={mini} />
             </div>
           </div>
+          <ElegirRespaldo form={form} pon={pon} archivo={archivo} onArchivo={setArchivo} />
+          {form.con === "central" && (
+            <div style={{ fontSize: 11, color: colors.inkSoft, lineHeight: 1.45 }}>
+              Aparece también en <strong>Oficina</strong>, en los préstamos de la cuenta central, como {presta ? "una entrada y una deuda" : "una salida y una plata por cobrar"}.
+            </div>
+          )}
           {otroElegido && (
             <div style={{ fontSize: 11, color: colors.inkSoft, lineHeight: 1.45 }}>
               Aparece también en la caja de <strong>{otroElegido}</strong>, como {presta ? "una entrada y una deuda" : "una salida y una plata por cobrar"}.
@@ -190,7 +203,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
       ) : (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
           {vistos.map((p, i) => {
-            const detalle = [p.fecha, p.forma_pago, p.documento, p.concepto, p.creado_nombre].filter(Boolean).join(" · ");
+            const detalle = [p.fecha, p.forma_pago, p.documento, p.concepto, p.oficina_pago_id ? "se anotó solo con un pago de Oficina" : p.creado_nombre].filter(Boolean).join(" · ");
             const borrandoEste = porBorrar?.tipo === "prestamo" && porBorrar.id === p.id;
             return (
               <div key={p.id} className="caja-prestamo" style={{ borderTop: i ? `1px solid ${colors.neutralSoft}` : "none", padding: "9px 10px" }}>
@@ -198,6 +211,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
                   <div style={{ flex: "1 1 200px", minWidth: 0 }}>
                     <div style={{ color: colors.ink, fontWeight: 600, fontSize: 12.5 }}>{tituloDelPrestamo(p)}</div>
                     <div style={{ fontSize: 10.5, color: colors.muted }}>{detalle}</div>
+                    <VerRespaldo prestamo={p} />
                   </div>
                   <div style={{ textAlign: "right" }}>
                     <div style={{ fontWeight: 700, fontSize: 12.5, color: p.presta ? colors.danger : colors.success }}>
@@ -220,9 +234,12 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
                           <Undo2 size={12} /> Anotar devolución
                         </Button>
                       )}
-                      <button onClick={() => abrir(p)} title="Corregir" aria-label="Corregir el préstamo" style={icono}><Pencil size={12} /></button>
-                      <button onClick={() => { setForm(null); setDev(null); setError(""); setPorBorrar({ tipo: "prestamo", id: p.id }); }}
-                        title="Borrar" aria-label="Borrar el préstamo" style={icono}><Trash2 size={12} /></button>
+                      {/* Lo que anotó un pago de Oficina se corrige allá, anulándolo. */}
+                      {!p.oficina_pago_id && <>
+                        <button onClick={() => abrir(p)} title="Corregir" aria-label="Corregir el préstamo" style={icono}><Pencil size={12} /></button>
+                        <button onClick={() => { setForm(null); setDev(null); setError(""); setPorBorrar({ tipo: "prestamo", id: p.id }); }}
+                          title="Borrar" aria-label="Borrar el préstamo" style={icono}><Trash2 size={12} /></button>
+                      </>}
                     </span>
                   )}
                 </div>
@@ -250,43 +267,15 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
                 ))}
 
                 {dev?.prestamo_id === p.id && (
-                  <div className="caja-devolucion-form" style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: 10, marginTop: 8, display: "grid", gap: 8 }}>
-                    <div style={{ fontSize: 11.5, color: colors.inkSoft }}>
-                      {p.presta ? `Lo que devolvió ${p.contraparte}` : `Lo que se le devolvió a ${p.contraparte}`}
-                    </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 8 }}>
-                      <div>
-                        <label style={lbl}>FECHA</label>
-                        <input aria-label="Fecha de la devolución" type="date" value={dev.fecha} onChange={e => setDev(x => ({ ...x, fecha: e.target.value }))} style={mini} />
-                      </div>
-                      <div>
-                        <label style={lbl}>MONTO (US$)</label>
-                        <input aria-label="Monto de la devolución" type="number" step="0.01" min="0" value={dev.monto}
-                          onChange={e => setDev(x => ({ ...x, monto: e.target.value }))} style={mini} />
-                      </div>
-                      <div>
-                        <label style={lbl}>CÓMO</label>
-                        <select aria-label="Cómo se devolvió" value={dev.forma_pago} onChange={e => setDev(x => ({ ...x, forma_pago: e.target.value }))} style={mini}>
-                          {FORMAS.map(x => <option key={x} value={x}>{x}</option>)}
-                        </select>
-                      </div>
-                      <div>
-                        <label style={lbl}>COMPROBANTE</label>
-                        <input aria-label="Comprobante de la devolución" value={dev.documento} onChange={e => setDev(x => ({ ...x, documento: e.target.value }))}
-                          placeholder="N° de cheque o transferencia" style={mini} />
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <Button variant="primary" size="sm" onClick={guardarDev} disabled={guardando}>Guardar</Button>
-                      <Button variant="outline" size="sm" onClick={() => { setDev(null); setError(""); }}>Cancelar</Button>
-                    </div>
-                  </div>
+                  <FormularioDeDevolucion dev={dev} pon={campos => setDev(x => ({ ...x, ...campos }))} guardando={guardando}
+                    titulo={p.presta ? `Lo que devolvió ${p.contraparte}` : `Lo que se le devolvió a ${p.contraparte}`}
+                    onGuardar={guardarDev} onCancelar={() => { setDev(null); setError(""); }} />
                 )}
 
                 {borrandoEste && (
                   <div style={{ marginTop: 8 }}>
                     <Confirmar ocupado={guardando} onSi={borrar} onNo={() => setPorBorrar(null)}
-                      texto={`¿Borrar este préstamo${p.devoluciones.length ? ` y ${p.devoluciones.length === 1 ? "su devolución" : `sus ${p.devoluciones.length} devoluciones`}` : ""}?${p.conProyecto ? ` También sale de la caja de ${p.contraparte}.` : ""}`} />
+                      texto={`¿Borrar este préstamo${p.devoluciones.length ? ` y ${p.devoluciones.length === 1 ? "su devolución" : `sus ${p.devoluciones.length} devoluciones`}` : ""}?${p.conProyecto ? ` También sale de la caja de ${p.contraparte}.` : p.conCentral ? " También sale de Oficina." : ""}`} />
                   </div>
                 )}
               </div>
@@ -294,17 +283,6 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
           })}
         </div>
       )}
-    </div>
-  );
-}
-
-function Confirmar({ texto, onSi, onNo, ocupado }) {
-  return (
-    <div className="caja-confirmar" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12, color: colors.danger,
-      background: colors.dangerSoft || colors.warningSoft, borderRadius: colors.radiusMd, padding: "7px 10px", flexBasis: "100%" }}>
-      <span style={{ flex: "1 1 200px" }}>{texto}</span>
-      <Button variant="outline" size="sm" onClick={onSi} disabled={ocupado}>Sí, borrar</Button>
-      <Button variant="outline" size="sm" onClick={onNo}>No</Button>
     </div>
   );
 }

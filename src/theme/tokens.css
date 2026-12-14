@@ -307,6 +307,15 @@ input, select, textarea { outline: none; font-family: var(--font); }
 }
 .pie-sacar-la-orden > button:disabled { opacity: 0.5; cursor: default; }
 
+/* EL PRESUPUESTO FLOTANTE (components/PresupuestoFlotante.jsx): en las
+   pantallas sin lugar para una columna, a la derecha y encima. */
+.presupuesto-flotante {
+  position: fixed; top: 16px; right: 16px; bottom: 16px; width: 340px; max-width: calc(100vw - 32px);
+  z-index: 1001; display: flex; background: var(--bg); border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(17,24,39,0.22);
+}
+.presupuesto-flotante > div { width: 100% !important; }
+
 @media (max-width: 640px) {
   /* En el teléfono la ventana ocupa la pantalla entera y se desliza por
      dentro. Van con !important porque el estilo de la caja es inline, y el
@@ -327,6 +336,7 @@ input, select, textarea { outline: none; font-family: var(--font); }
     box-shadow: 0 -8px 24px rgba(17,24,39,0.18);
   }
   .presupuesto-al-costado > div { width: 100% !important; }
+  .presupuesto-al-costado.presupuesto-flotante { width: auto; left: 0; right: 0; bottom: 0; border-radius: 0; }
   /* Los botones del paso, uno debajo del otro y al ancho del dedo. */
   .pie-del-paso { display: grid; grid-template-columns: 1fr; }
   .pie-del-paso > button { width: 100%; padding: 11px 14px !important; font-size: 13.5px !important; white-space: normal !important; }
@@ -340,6 +350,22 @@ input, select, textarea { outline: none; font-family: var(--font); }
      solo en un renglón entero. */
   .pasos-de-la-orden { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pasos-de-la-orden > div { min-width: 0 !important; }
+}
+
+/* El listado de órdenes: proveedor, concepto, proyecto, en qué está y monto.
+   En una pantalla angosta no entran de lado: el proveedor va arriba con su
+   monto, abajo el concepto y después el proyecto y en qué está. */
+.fila-de-orden { display: grid; grid-template-columns: minmax(130px, 1.15fr) minmax(160px, 2fr) minmax(100px, 1fr) 170px 122px; gap: 10px; align-items: center; }
+.fila-de-orden > div { min-width: 0; }
+@media (max-width: 900px) {
+  .fila-de-orden { grid-template-columns: minmax(0, 11fr) minmax(0, 6fr) 122px; gap: 4px 10px; align-items: start;
+    grid-template-areas: "proveedor proveedor monto" "concepto concepto concepto" "proyecto estado estado"; }
+  .fila-de-orden > .col-proveedor { grid-area: proveedor; }
+  .fila-de-orden > .col-concepto { grid-area: concepto; }
+  .fila-de-orden > .col-proyecto { grid-area: proyecto; }
+  .fila-de-orden > .col-estado { grid-area: estado; }
+  .fila-de-orden > .col-monto { grid-area: monto; }
+  .fila-de-orden.encabezado-de-ordenes { display: none; }
 }
 
 /* Exportar presupuesto: las opciones a la izquierda y cómo va a salir a la
@@ -438,3 +464,49 @@ input[type="number"]::-webkit-inner-spin-button,
    texto de ayuda en claro y, en el iPad, letra de 16 para que no haga zoom. */
 .titulo-general::placeholder { color: rgba(255, 255, 255, .75); font-weight: 600; letter-spacing: 0; }
 @media (pointer: coarse) { .titulo-general { font-size: 16px !important; } }
+
+/* OFICINA: quién le debe a quién. En la computadora, la tabla; en el teléfono
+   no entra —lo de la derecha quedaba escondido— y va lo mismo en frases. */
+.saldos-en-frases { display: none; }
+@media (max-width: 640px) {
+  .saldos-en-frases { display: block; }
+  .saldos-en-tabla { display: none; }
+}
+
+/* La orden de cambio antes de crearla: lo aprobado, lo que cambia y en cuánto
+   queda. En el teléfono cuatro columnas de plata no entran: cada renglón se lee
+   de arriba abajo, con el nombre de cada número a su izquierda. */
+.asi-queda-la-orden { margin: 8px 0 10px; }
+.asi-queda-la-orden > table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.asi-queda-la-orden > table > thead th { text-align: right; font-size: 9.5px; font-weight: 700; color: var(--muted); letter-spacing: .3px; padding: 0 0 4px 14px; white-space: nowrap; }
+.asi-queda-la-orden > table > thead th:first-child { text-align: left; padding-left: 0; }
+.asi-queda-la-orden > table > * > tr > td { text-align: right; vertical-align: top; padding: 6px 0 6px 14px; border-top: 1px solid var(--neutral-soft); white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 1.45; }
+.asi-queda-la-orden > table > tbody > tr > td.que-es { text-align: left; padding-left: 10px; white-space: normal; }
+.asi-queda-la-orden > table > tbody > tr > td.que-es.sale { padding-left: 24px; }
+.asi-queda-la-orden > table > tbody > tr > td.al-cliente { font-weight: 600; }
+.asi-queda-la-orden > table > tbody > tr.grupo > td { padding-top: 12px; border-top: 1px solid var(--border); }
+.asi-queda-la-orden > table > tbody > tr.grupo > td.que-es { padding-left: 0; }
+.asi-queda-la-orden > table > tbody > tr.detalle > td { text-align: left; white-space: normal; padding: 0 0 8px; border-top: none; }
+.asi-queda-la-orden > table > tfoot > tr > td { border-top: 2px solid var(--border); white-space: normal; padding-left: 0; font-size: 13px; }
+
+/* En el teléfono: el nombre arriba, y abajo en un renglón lo de hoy, lo que queda, el precio y la plata. */
+@media (max-width: 640px) {
+  .asi-queda-la-orden > table,
+  .asi-queda-la-orden > table > tbody,
+  .asi-queda-la-orden > table > tfoot,
+  .asi-queda-la-orden > table > tfoot > tr { display: block; }
+  .asi-queda-la-orden > table > thead { display: none; }
+  .asi-queda-la-orden > table > tbody > tr { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; border-top: 1px solid var(--neutral-soft); padding: 7px 0; }
+  .asi-queda-la-orden > table > tbody > tr.grupo { flex-wrap: nowrap; border-top: 1px solid var(--border); padding-top: 12px; }
+  .asi-queda-la-orden > table > tbody > tr.detalle { border-top: none; padding: 0; }
+  .asi-queda-la-orden > table > * > tr > td,
+  .asi-queda-la-orden > table > tbody > tr.grupo > td,
+  .asi-queda-la-orden > table > tbody > tr > td.que-es { display: block; border-top: none; padding: 0; }
+  .asi-queda-la-orden > table > tbody > tr > td.que-es,
+  .asi-queda-la-orden > table > tbody > tr.detalle > td { flex: 1 1 100%; }
+  .asi-queda-la-orden > table > tbody > tr.grupo > td.que-es { flex: 1; }
+  .asi-queda-la-orden > table > tbody > tr > td.que-es.sale { padding-left: 14px; }
+  .asi-queda-la-orden > table > tbody > tr > td[data-que]::before { content: attr(data-que) " "; color: var(--muted); font-size: 10.5px; }
+  .asi-queda-la-orden > table > tbody > tr > td.al-cliente { margin-left: auto; }
+  .asi-queda-la-orden > table > tfoot > tr > td { text-align: left; border-top: 2px solid var(--border); padding-top: 7px; }
+}

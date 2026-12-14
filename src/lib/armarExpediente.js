@@ -11,6 +11,8 @@
 // con su fecha, su forma y su referencia, y sin papel.
 
 import { codigoTR, codigoODC, codigoCC, codigoPL, codigoROL, PUERTAS } from "./trazabilidad.js";
+import { compraDeLaOrden, cuadroDeLaCompra, dichoDeLoQueSeCompra, dichoDeLoQueNoSeCompra, tituloDeLaCotizacion } from "../modules/compras/porRenglones.js";
+import { montoDelVisto } from "../modules/compras/montoDelVisto.js";
 
 const n = v => Number(v) || 0;
 const plata = v => `$${n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -52,7 +54,7 @@ const ESTADO_DE_GASTO = { pendiente: "Sin aprobar", aprobado: "Aprobado", devuel
 /**
  * @param h  lo que devuelve `historiaDeTR`: { tr, ordenes, historial, adjuntos,
  *   pendientes, facturas, asignaciones, rubros, actividades, pagos, planillas,
- *   obras, proyecto, gastos, cajas, cierres, anexos }
+ *   obras, proyecto, gastos, cajas, cierres, anexos, renglones }
  *
  * @returns { vacio } si la TR no tiene ningún papel, o
  *   { codigo, nombreArchivo, titulo, subtitulo, resumen, bloques, papeles, pie }
@@ -86,9 +88,26 @@ export function armarExpediente(h = {}) {
   // que se muestra es el que tenían, y la carátula dice que está anulada.
   const cuentan = facturas.filter(f => !f.anulada_at);
   const todasAnuladas = facturas.length > 0 && !cuentan.length;
+  // EL VALOR AUTORIZADO Y QUÉ SE COMPRA (Hernán, 14/12/2026: «el expediente PDF
+  // también listar el valor autorizado más los ítems»). El expediente decía el
+  // título de la orden y, entre los papeles, el monto de la cotización entera:
+  // en una orden que compra una parte, no había cómo saber qué se autorizó.
+  const papelesDe = o => (h.adjuntos || []).filter(a => a.solicitud_id == null || Number(a.solicitud_id) === Number(o.id));
+  const valorDe = o => montoDelVisto(o, papelesDe(o))?.monto || n(o.monto) || n(o.monto_estimado);
+  const autorizada = o => !["anulada", "rechazada"].includes(o.estado)
+    && (!!o.aprobado_at || ["aprobada", "comprada", "recibida"].includes(o.estado));
+  const autorizadas = ordenes.filter(autorizada);
+  const valorAutorizado = autorizadas.reduce((t, o) => t + valorDe(o), 0);
+  const compras = ordenes.map(o => ({ o, compra: compraDeLaOrden(o, papelesDe(o),
+    (h.renglones || []).filter(r => Number(r.solicitud_id) === Number(o.id))) })).filter(x => x.compra?.renglones.length);
+  // La cotización de la que se compra una parte: su monto es el del papel entero.
+  const parteDe = a => {
+    const x = compras.find(y => Number(y.o.proforma_id) === Number(a.id) && y.compra.cuenta.parcial && y.compra.cuenta.total > 0);
+    return x ? x.compra : null;
+  };
   const total = facturas.length ? (cuentan.length ? cuentan : facturas).reduce((t, f) => t + n(f.total), 0)
     : gastos.length ? gastos.reduce((t, g) => t + n(g.monto), 0)
-      : ordenes.reduce((t, o) => t + (n(o.monto) || n(o.monto_estimado)), 0);
+      : ordenes.reduce((t, o) => t + valorDe(o), 0);
   const pagado = (h.pagos || []).reduce((t, p) => t + n(p.monto), 0);
   // La orden dice que tiene factura y en el control ya no está: se dice, no se
   // deja como si todavía no hubiera llegado.
@@ -112,7 +131,7 @@ export function armarExpediente(h = {}) {
     if (o.pagado_at) paso(o.pagado_at, `Se marcó pagada · ${codigoODC(o.id)}`, o.pagado_nombre, o.pagado_monto ? plata(o.pagado_monto) : "");
   });
   (h.adjuntos || []).forEach(a => paso(a.created_at, `Se subió: ${(ADJUNTO[a.tipo] || "papel").toLowerCase()}`, "",
-    [a.proveedor, a.monto ? plata(a.monto) : "", a.nombre].filter(Boolean).join(" · ")));
+    [a.proveedor, a.monto ? `${plata(a.monto)}${parteDe(a) ? " la cotización entera" : ""}` : "", a.nombre].filter(Boolean).join(" · ")));
   gastos.forEach(g => {
     const caja = cajaDe[g.caja_id];
     paso(g.created_at || g.fecha, `Gasto de caja chica · ${codigoCC(g.caja_id)}`, g.subido_por_nombre,
@@ -150,14 +169,24 @@ export function armarExpediente(h = {}) {
   if (ordenes.length) {
     bloques.push({
       titulo: "Orden de compra",
-      columnas: ["Código", "Qué se pidió", "Para qué", "Pidió", "Aprobó", "Estado", "Monto"],
+      columnas: ["Código", "Qué se pidió", "Para qué", "Pidió", "Aprobó", "Estado",
+        autorizadas.length === ordenes.length ? "Valor autorizado" : "Monto"],
       filas: ordenes.map(o => [codigoODC(o.id), limpio(o.descripcion), limpio(o.justificacion) || limpio(o.capitulo) || "—",
         limpio(o.solicitante_nombre) || "—",
         o.aprobador_nombre ? `${o.aprobador_nombre}${o.aprobado_at ? ` · ${dia(o.aprobado_at)}` : ""}` : "—",
-        ESTADO_DE_ORDEN[o.estado] || o.estado || "—", plata(n(o.monto) || n(o.monto_estimado))]),
+        ESTADO_DE_ORDEN[o.estado] || o.estado || "—", plata(valorDe(o))]),
       anchos: { 0: { cellWidth: 50 }, 6: { cellWidth: 64, halign: "right" } },
     });
   }
+  // QUÉ SE COMPRA CON CADA ORDEN, renglón por renglón, con su cantidad.
+  compras.forEach(({ o, compra }) => {
+    bloques.push({
+      titulo: `${autorizada(o) ? "Qué se compra" : "Qué se pide comprar"} · ${codigoODC(o.id)}`,
+      ...cuadroDeLaCompra(compra),
+      nota: [`${compra.proveedor || limpio(o.proveedor) ? `A ${compra.proveedor || limpio(o.proveedor)}. ` : ""}${dichoDeLoQueSeCompra(compra)} Sin IVA en cada renglón.`,
+        compra.nota, dichoDeLoQueNoSeCompra(compra)].filter(Boolean).join(" "),
+    });
+  });
   if (borrada.length) {
     bloques.push({
       titulo: "Falta en el control",
@@ -170,7 +199,7 @@ export function armarExpediente(h = {}) {
     bloques.push({
       titulo: "Papeles de la orden: cotizaciones y comprobantes de pago",
       columnas: ["Qué es", "Proveedor", "Monto", "Archivo", "Subido"],
-      filas: h.adjuntos.map(a => [ADJUNTO[a.tipo] || a.tipo || "Papel", limpio(a.proveedor) || "—", a.monto ? plata(a.monto) : "—", limpio(a.nombre) || "—", dia(a.created_at)]),
+      filas: h.adjuntos.map(a => [`${ADJUNTO[a.tipo] || a.tipo || "Papel"}${parteDe(a) ? ` entera: de ahí se compran ${plata(parteDe(a).cuenta.total)}` : ""}`, limpio(a.proveedor) || "—", a.monto ? plata(a.monto) : "—", limpio(a.nombre) || "—", dia(a.created_at)]),
       anchos: { 2: { cellWidth: 64, halign: "right" }, 4: { cellWidth: 62 } },
     });
   }
@@ -261,7 +290,8 @@ export function armarExpediente(h = {}) {
   // factura del control apuntan casi siempre al mismo archivo. ──
   const papeles = [], vistos = new Set();
   const papel = (ruta, titulo) => { const r = limpio(ruta); if (!r || vistos.has(r)) return; vistos.add(r); papeles.push({ ruta: r, titulo }); };
-  (h.adjuntos || []).filter(a => a.tipo === "cotizacion").forEach(a => papel(a.storage_path, `Cotización${a.proveedor ? ` — ${a.proveedor}` : ""}${a.monto ? ` — ${plata(a.monto)}` : ""}`));
+  (h.adjuntos || []).filter(a => a.tipo === "cotizacion").forEach(a => papel(a.storage_path, parteDe(a) ? tituloDeLaCotizacion(a, parteDe(a))
+    : `Cotización${a.proveedor ? ` — ${a.proveedor}` : ""}${a.monto ? ` — ${plata(a.monto)}` : ""}`));
   facturas.forEach(f => papel(f.archivo_url, `${CLASE[f.clase || "factura"] || "Documento"}${f.numero_factura ? ` ${f.numero_factura}` : ""} — ${f.razon_social || "sin proveedor"} — ${plata(f.total)}`));
   gastos.forEach(g => papel(g.archivo_url, `Gasto de caja chica — ${g.proveedor || "sin proveedor"} — ${plata(g.monto)}`));
   (h.adjuntos || []).filter(a => a.tipo === "pago").forEach(a => papel(a.storage_path, `Comprobante de pago${a.monto ? ` — ${plata(a.monto)}` : ""}`));
@@ -277,7 +307,10 @@ export function armarExpediente(h = {}) {
     titulo: `Expediente ${codigo || `TR${h.tr}`}`,
     subtitulo: [h.proyecto?.nombre, proveedor, que].filter(Boolean).join(" · "),
     resumen: [
-      { label: todasAnuladas ? "Monto · ANULADA, no suma" : "Monto", valor: plata(total) },
+      // Lo que se autorizó comprar y, cuando ya hay documento, lo que se facturó.
+      ...(autorizadas.length ? [{ label: "Valor autorizado", valor: plata(valorAutorizado) }] : []),
+      ...(autorizadas.length && !facturas.length && !gastos.length && autorizadas.length === ordenes.length ? []
+        : [{ label: todasAnuladas ? "Monto · ANULADA, no suma" : "Monto", valor: plata(total) }]),
       { label: "Entró", valor: entro || PUERTAS[puerta] },
       { label: "Planilla", valor: planillas.length ? planillas.map(p => codigoPL(p.numero)).join(" · ")
         : facturas.length ? "Sin planilla" : borrada.length ? "Su factura se borró del control" : "Todavía no" },

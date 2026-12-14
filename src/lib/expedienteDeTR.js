@@ -36,7 +36,7 @@ export async function historiaDeTR(tr) {
     idsOrden.length ? `solicitud_id.in.(${idsOrden.join(",")})` : "",
   ].filter(Boolean);
 
-  const [historial, adjuntos, pendientes, asignaciones, pagos, planillas, obras, cajas, cierres, anexos] = await Promise.all([
+  const [historial, adjuntos, pendientes, asignaciones, pagos, planillas, obras, cajas, cierres, anexos, renglones] = await Promise.all([
     idsOrden.length ? traer(supabase.from("compras_historial").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
     idsOrden.length ? traer(supabase.from("compras_adjuntos").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
     idsOrden.length ? traer(supabase.from("compras_pendientes").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
@@ -47,6 +47,10 @@ export async function historiaDeTR(tr) {
     deEstos("cajas_chicas", "id,responsable_nombre,lead_id,proyecto_nombre", "id", unicos(gastos.map(g => g.caja_id))),
     deEstos("cajas_cierres", "id,numero,created_at,cerrado_nombre", "id", unicos(gastos.map(g => g.cierre_id))),
     condAnexos.length ? traer(supabase.from("anexos_de_gasto").select("*").or(condAnexos.join(",")).order("created_at")) : [],
+    // Qué se compra con cada orden: los renglones de su cotización, con la cantidad que se pide.
+    idsOrden.length ? traer(supabase.from("compras_items")
+      .select("id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,unitario,monto,aprobado")
+      .in("solicitud_id", idsOrden).order("adjunto_id").order("orden")) : [],
   ]);
   const [rubros, actividades] = await Promise.all([
     deEstos("obra_rubros", "id,numero,descripcion", "id", unicos(asignaciones.map(a => a.obra_rubro_id))),
@@ -64,7 +68,7 @@ export async function historiaDeTR(tr) {
   const lineasDeRol = await deEstos("obra_rol_lineas", "*", "obra_factura_id", idsFactura);
   const rolesDePago = await deEstos("obra_roles", "id,numero,desde,hasta", "id", unicos(lineasDeRol.map(l => l.rol_id)));
   return { tr: numero, proyecto, ordenes, historial, adjuntos, pendientes, facturas, asignaciones, rubros, actividades,
-    pagos, planillas, obras, gastos, cajas, cierres, anexos, lineasDeRol, rolesDePago, cambios: await cambiosDeTR(numero) };
+    pagos, planillas, obras, gastos, cajas, cierres, anexos, renglones, lineasDeRol, rolesDePago, cambios: await cambiosDeTR(numero) };
 }
 
 /**

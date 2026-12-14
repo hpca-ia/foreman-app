@@ -32,7 +32,7 @@ const cajon = menu.slice(desde, hasta);
 // El botón de cada sección, adentro del cajón.
 const boton = cajon.slice(cajon.indexOf("<button key={m.v}"), cajon.indexOf("</button>", cajon.indexOf("<button key={m.v}")));
 
-/** Cuántas secciones tiene cada grupo del menú, en orden: hoy 1, 3, 7 y 2. */
+/** Cuántas secciones tiene cada grupo del menú, en orden: hoy 2, 3, 7 y 3. */
 function seccionesPorGrupo(codigo) {
   const grupos = codigo.slice(codigo.indexOf("const grupos = ["), codigo.indexOf("].map(([titulo, hijos])"));
   const inicios = [...grupos.matchAll(/\[(null|"[^"]+"), \[/g)].map(m => m.index);
@@ -69,11 +69,11 @@ test("los grupos, los nombres y el orden son los de siempre: lo dibuja la misma 
   assert.match(cajon, /<span style=\{\{ minWidth: 0 \}\}>\{m\.label\}<\/span>/, "el nombre completo, no el corto de la barra");
   assert.doesNotMatch(cajon, /m\.corto/);
   assert.match(boton, /onClick=\{\(\) => \{ setVista\(m\.v\); setVerTodo\(false\); \}\}/, "elegir lleva a la sección y cierra el cajón");
-  // Gestión técnica: Documentos, Observaciones y, desde el 12/12/2026, Consultas.
-  assert.deepEqual(seccionesPorGrupo(menu), [1, 3, 7, 3], "Tablero · Proyectos · Obra · Gestión técnica");
+  // Arriba, Tablero y Oficina (13/12/2026). Gestión técnica: Documentos, Observaciones y, desde el 12/12/2026, Consultas.
+  assert.deepEqual(seccionesPorGrupo(menu), [2, 3, 7, 3], "Tablero y Oficina · Proyectos · Obra · Gestión técnica");
 });
 
-test("LA CUENTA: con las catorce secciones entra entero en el teléfono más chico, sin deslizar", () => {
+test("LA CUENTA: con las quince secciones entra entero en el teléfono más chico, sin deslizar", () => {
   const TELEFONO_MAS_CHICO = 568;     // 320 × 568
   const franja = numero(cajon, /maxHeight: "calc\(100% - (\d+)px\)"/, "la franja de arriba");
   const alto = altoDelCajon(seccionesPorGrupo(menu));
@@ -82,26 +82,28 @@ test("LA CUENTA: con las catorce secciones entra entero en el teléfono más chi
   assert.ok(alto <= TELEFONO_MAS_CHICO - franja,
     `el cajón mide ${alto} y en el teléfono más chico hay ${TELEFONO_MAS_CHICO - franja}: ya no entra entero. `
     + "Si se agregó una sección, o se achica algo o se acepta que ahí haya que deslizar (lo avisa «Hay más abajo»): preguntarle a Hernán.");
-  // Lo que era antes: una columna, un renglón de 44 por sección. Hoy son catorce secciones en nueve filas.
-  const enUnaColumna = alto + (14 - 9) * 44;
+  // Lo que era antes: una columna, un renglón de 44 por sección. Hoy son quince secciones en nueve filas.
+  const enUnaColumna = alto + (15 - 9) * 44;
   assert.ok(enUnaColumna > 675, "en una columna no entraba ni en un teléfono de 390 × 844, que deja 675");
 });
 
 test("una sección más en el hueco que queda no agranda el cajón; la que abre otra fila, sí, y la cuenta lo avisa", () => {
-  const hoy = altoDelCajon([1, 3, 7, 3]);
+  const hoy = altoDelCajon([2, 3, 7, 3]);
+  assert.equal(altoDelCajon([1, 3, 7, 3]), hoy, "Oficina fue al lado de Tablero (13/12/2026)");
   // Proyectos tiene tres, Obra siete y Gestión técnica tres: en cada uno queda media fila libre.
-  assert.equal(altoDelCajon([1, 4, 7, 3]), hoy, "una cuarta en Proyectos va al lado de Presupuestos");
-  assert.equal(altoDelCajon([1, 3, 8, 3]), hoy, "una octava en Obra va al lado de Caja Chica");
-  assert.equal(altoDelCajon([1, 3, 7, 4]), hoy, "una cuarta en Gestión técnica va al lado de Consultas");
+  assert.equal(altoDelCajon([2, 4, 7, 3]), hoy, "una cuarta en Proyectos va al lado de Presupuestos");
+  assert.equal(altoDelCajon([2, 3, 8, 3]), hoy, "una octava en Obra va al lado de Caja Chica");
+  assert.equal(altoDelCajon([2, 3, 7, 4]), hoy, "una cuarta en Gestión técnica va al lado de Consultas");
   // Antes de Consultas, Gestión técnica tenía dos, la fila llena: la tercera abrió otra.
-  assert.equal(altoDelCajon([1, 3, 7, 2]), hoy - 44);
+  assert.equal(altoDelCajon([2, 3, 7, 2]), hoy - 44);
   // Con una fila más ya no entra en el teléfono más chico: ahí la prueba de arriba se cae, a propósito.
   const disponible = 568 - 24;
   assert.equal(hoy, disponible, "hoy entra justo");
-  assert.ok(altoDelCajon([1, 3, 7, 5]) > disponible);
-  assert.ok(altoDelCajon([1, 3, 9, 3]) > disponible);
+  assert.ok(altoDelCajon([3, 3, 7, 3]) > disponible, "arriba ya no queda lugar: una tercera abre otra fila");
+  assert.ok(altoDelCajon([2, 3, 7, 5]) > disponible);
+  assert.ok(altoDelCajon([2, 3, 9, 3]) > disponible);
   // Un grupo nuevo suma su nombre además de sus filas.
-  assert.equal(altoDelCajon([1, 3, 7, 3, 1]), hoy + 24 + 44);
+  assert.equal(altoDelCajon([2, 3, 7, 3, 1]), hoy + 24 + 44);
 });
 
 test("un nombre largo baja a un segundo renglón dentro del mismo alto: la fila no crece", () => {

@@ -54,6 +54,8 @@ const ModuloObservaciones = lazy(() => import("./modules/observaciones/ModuloObs
 const ModuloActas = lazy(() => import("./modules/actas/ModuloActas"));
 const ModuloCronograma = lazy(() => import("./modules/cronograma/ModuloCronograma"));
 const ModuloManoDeObra = lazy(() => import("./modules/manoDeObra/ModuloManoDeObra"));
+// Lo de HCARQ que no es de una obra: la cuenta central y los préstamos.
+const ModuloOficina = lazy(() => import("./modules/oficina/ModuloOficina"));
 // El CDE: la gestión técnica de la obra. Va detrás de su permiso (`cde.ver`).
 const ModuloDocumentos = lazy(() => import("./modules/documentos/ModuloDocumentos"));
 const ModuloConsultas = lazy(() => import("./modules/consultas/ModuloConsultas"));
@@ -155,6 +157,15 @@ export default function App() {
   const [consultaPedida, setConsultaPedida] = useState(null);
   const [documentoPedido, setDocumentoPedido] = useState(null);
   const [misCompras, setMisCompras] = useState([]);
+  // Lo que espera a esta persona en Oficina: aprobar, pagar o corregir. Sin el
+  // permiso, la base contesta vacío.
+  const [deOficina, setDeOficina] = useState(0);
+  const contarOficina = useCallback(() => {
+    if (!usuario) return;
+    import("./modules/oficina/oficina").then(m => m.pendientesDeOficina({ aprueba: usuario.role === "owner" }))
+      .then(setDeOficina).catch(() => {});
+  }, [usuario]);
+  useEffect(contarOficina, [contarOficina]);
   // Lo que los demás módulos tienen para avisar: órdenes de cambio, las dos
   // revisiones de Control, alquileres y actas. Se trae después de dibujar.
   const [avisosDeModulos, setAvisosDeModulos] = useState(null);
@@ -487,7 +498,7 @@ export default function App() {
       ["tareas", "tareas.ver"], ["leads", null], ["presupuestos", "presupuestos.ver"],
       ["controlObra", "controlObra.ver"], ["libro", "libro.ver"], ["observaciones", "observaciones.ver"],
       ["actas", "actas.ver"],
-      ["compras", "compras.ver"], ["cajaChica", "cajaChica.ver"],
+      ["compras", "compras.ver"], ["cajaChica", "cajaChica.ver"], ["oficina", "oficina.ver"],
     ];
     for (const [v, permiso] of puertas) {
       if (v === "leads" ? verPipeline : puede(permiso)) return v;
@@ -693,7 +704,7 @@ export default function App() {
 
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
-          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length, consultas: misCons.length }} />
+          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
           {puede("tareas.ver") && vista === "tareas" && (
@@ -788,6 +799,9 @@ export default function App() {
             )}
             {puede("manoObra.ver") && vista === "manoObra" && (
               <ModuloManoDeObra currentUser={usuario} puede={puede} nivelProyecto={nivelObra} />
+            )}
+            {puede("oficina.ver") && vista === "oficina" && (
+              <ModuloOficina currentUser={usuario} onCambio={contarOficina} />
             )}
             {puede("cde.ver") && vista === "documentos" && (
               <ModuloDocumentos currentUser={usuario} nivelProyecto={nivelProyecto} puede={puede}

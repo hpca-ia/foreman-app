@@ -3,8 +3,8 @@ import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { sinRepetidas } from "./cuentaDiferencias.js";
 // Las cuentas viven aparte: son lo único de este archivo que se puede probar
 // sin un navegador, y son las que deciden qué se le cobra al cliente.
-export { DECISIONES, decisionesPara, comoVa, recalcularContra, queSaleDe,
-  queNoSePaga, respaldoDeLoQueNoSePaga, sinRepetidas } from "./cuentaDiferencias.js";
+export { DECISIONES, decisionesPara, comoSeLlama, comoVa, vaALaOrden, recalcularContra, queSaleDe,
+  queNoSePaga, respaldoDeLoQueNoSePaga, sinRepetidas, fueraDelEmparejamiento } from "./cuentaDiferencias.js";
 
 // EL ANÁLISIS DE DIFERENCIAS, GUARDADO.
 //
@@ -86,6 +86,19 @@ export async function guardarAnalisis({ obraId, titulo, proveedor, archivo, item
     return { error: falta(error) ? SIN_145 : error.message };
   }
 
+  // LO QUE SE ELIGIÓ AL MIRAR LOS EMPAREJAMIENTOS YA ES UNA DECISIÓN, con su
+  // nombre y su hora. Las columnas van en todas las filas: en un guardado de
+  // varias a la vez, la que falta en una entra vacía y no con su valor por defecto.
+  const ahora = new Date().toISOString();
+  const decidida = l => ({
+    decision: l.decision || "pendiente",
+    decidido_por: l.decision ? quien?.id ?? null : null,
+    decidido_nombre: l.decision ? quien?.name || null : null,
+    decidido_at: l.decision ? ahora : null,
+    revisado_at: l.decision ? ahora : null,
+    revisado_por: l.decision ? quien?.id ?? null : null,
+    revisado_nombre: l.decision ? quien?.name || null : null,
+  });
   const filas = (lineas || []).map((l, i) => ({
     analisis_id: data.id,
     descripcion: String(l.descripcion || ""),
@@ -103,6 +116,7 @@ export async function guardarAnalisis({ obraId, titulo, proveedor, archivo, item
     // Los rubros, cuando la diferencia salió de un renglón que va contra
     // varios (migración 190). Con uno solo no viaja: manda `obra_rubro_id`.
     ...(Array.isArray(l.rubros) && l.rubros.length > 1 ? { rubros: l.rubros } : {}),
+    ...((lineas || []).some(x => x.decision) ? decidida(l) : {}),
     orden: i,
   }));
   if (filas.length) {
@@ -128,6 +142,17 @@ export async function guardarAnalisis({ obraId, titulo, proveedor, archivo, item
 
 /** La decisión de una diferencia, con quién la tomó: eso es lo que vale después. */
 export async function decidir(lineaId, decision, nota, quien) {
+  return decidirVarias([lineaId], decision, nota, quien);
+}
+
+/**
+ * LA MISMA DECISIÓN PARA VARIAS, DE UN SOLO VIAJE. Marcar un grupo entero iba
+ * renglón por renglón, uno detrás de otro: treinta renglones eran treinta
+ * viajes a la base con la pantalla trabada.
+ */
+export async function decidirVarias(lineaIds, decision, nota, quien) {
+  const ids = (lineaIds || []).filter(x => x != null);
+  if (!ids.length) return null;
   const campos = {
     decision,
     decidido_por: quien?.id ?? null, decidido_nombre: quien?.name || null,
@@ -142,10 +167,10 @@ export async function decidir(lineaId, decision, nota, quien) {
   // La nota solo se pisa cuando viene una: decidir no puede borrar lo que
   // alguien escribió sobre ese renglón.
   if (nota !== undefined && nota !== null) campos.nota = nota || null;
-  let { error } = await supabase.from("obra_analisis_lineas").update(campos).eq("id", lineaId);
+  let { error } = await supabase.from("obra_analisis_lineas").update(campos).in("id", ids);
   if (error && /revisado|column|schema cache/i.test(error.message)) {
     const { revisado_at, revisado_por, revisado_nombre, ...viejos } = campos;
-    ({ error } = await supabase.from("obra_analisis_lineas").update(viejos).eq("id", lineaId));
+    ({ error } = await supabase.from("obra_analisis_lineas").update(viejos).in("id", ids));
   }
   return error ? error.message : null;
 }
@@ -205,6 +230,40 @@ export async function reEmparejar(lineaId, rubroId, recalculado = null) {
 }
 
 /**
+ * SACAR EL RENGLÓN DEL RUBRO: vuelve a ser lo que dice el papel, entero, y
+ * queda como trabajo que no está en el contrato. `como` es lo que devuelve
+ * fueraDelEmparejamiento(): acá no se calcula nada.
+ */
+export async function sacarDelRubro(lineaId, como) {
+  const { rubros, ...campos } = como || {};
+  let { error } = await supabase.from("obra_analisis_lineas").update({ ...campos, rubros: null }).eq("id", lineaId);
+  // Sin la 190 no existe la lista de varios rubros: no hay nada que vaciar.
+  if (error && /\brubros\b/.test(error.message) && falta(error)) {
+    ({ error } = await supabase.from("obra_analisis_lineas").update(campos).eq("id", lineaId));
+  }
+  return error ? error.message : null;
+}
+
+/**
+ * LAS LÍNEAS DE VARIOS ANÁLISIS, DE UN SOLO VIAJE. La lista de análisis las
+ * pedía de a uno —una consulta por análisis, en fila— solo para decir cómo va
+ * cada uno: con veinte análisis eran veinte viajes antes de mostrar nada.
+ * @returns { porAnalisis: { [id]: lineas } }
+ */
+export async function lineasDeVarios(analisisIds = []) {
+  const ids = [...new Set((analisisIds || []).filter(x => x != null))];
+  if (!ids.length) return { porAnalisis: {} };
+  const { data, error } = await supabase.from("obra_analisis_lineas")
+    .select("*").in("analisis_id", ids).order("orden");
+  if (error) return { porAnalisis: {}, error: falta(error) ? SIN_145 : error.message };
+  const porAnalisis = Object.fromEntries(ids.map(id => [id, []]));
+  for (const l of data || []) (porAnalisis[l.analisis_id] = porAnalisis[l.analisis_id] || []).push(l);
+  // El mismo filtro que lineasDe: un renglón del papel, una sola vez.
+  for (const id of Object.keys(porAnalisis)) porAnalisis[id] = sinRepetidas(porAnalisis[id]).lineas || [];
+  return { porAnalisis };
+}
+
+/**
  * EL PRECIO QUE SE LE VA A COBRAR AL CLIENTE POR ESTA DIFERENCIA.
  *
  * Solo para lo que NO tiene precio en el contrato: si el rubro ya está
@@ -239,6 +298,35 @@ export async function marcarEnOrden(ids = [], ordenId) {
     .update({ orden_cambio_id: ordenId }).in("id", ids);
   return error ? (/orden_cambio_id|column|schema cache/i.test(error.message)
     ? "Falta correr la migración 159 para armar la orden por partes." : error.message) : null;
+}
+
+/**
+ * LO QUE NO SE VA A INSTALAR: un rubro del contrato que la cotización no trae y
+ * se baja o se saca en la misma orden (bajasDelContrato.js).
+ *
+ * @param campos los de bajaDe()
+ * @returns { linea } o { error }
+ */
+export async function agregarBaja(analisisId, campos, orden, quien) {
+  const ahora = new Date().toISOString();
+  const { data, error } = await supabase.from("obra_analisis_lineas").insert({ analisis_id: analisisId, ...campos, orden,
+    decidido_por: quien?.id ?? null, decidido_nombre: quien?.name || null, decidido_at: ahora,
+    revisado_at: ahora, revisado_por: quien?.id ?? null, revisado_nombre: quien?.name || null }).select().single();
+  return error ? { error: falta(error) ? SIN_145 : error.message } : { linea: data };
+}
+
+/** Cuánto baja, cuando queda una parte. Solo si todavía no salió en una orden. */
+export async function cambiarBaja(lineaId, { cantidad, monto }) {
+  const { error } = await supabase.from("obra_analisis_lineas").update({ cantidad, monto })
+    .eq("id", lineaId).eq("cantidad_papel", 0).is("orden_cambio_id", null);
+  return error ? error.message : null;
+}
+
+/** Se queda en el contrato como estaba. Solo lo que se eligió a mano: lo que trajo la cotización no se borra. */
+export async function sacarBaja(lineaId) {
+  const { error } = await supabase.from("obra_analisis_lineas").delete()
+    .eq("id", lineaId).eq("cantidad_papel", 0).is("orden_cambio_id", null);
+  return error ? error.message : null;
 }
 
 /** Lo que se anotó sobre un renglón, que se puede escribir en cualquier momento. */

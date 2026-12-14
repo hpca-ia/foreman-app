@@ -10,6 +10,13 @@
 // lee desde su lado: el que presta ve una salida y una plata por cobrar; el
 // que recibe, una entrada y una deuda. Las dos cajas leen la misma fila, así
 // que no pueden decir cosas distintas.
+//
+// LA CUENTA CENTRAL es una punta más (Hernán, 12/12/2026: «Director o externos
+// pueden hacer préstamos a HCARQ. o los mismos proyectos a la cuenta central»;
+// migración 219). Se lee igual que un proyecto: desde su lado.
+
+/** Cómo se nombra la cuenta central cuando es la otra punta de un préstamo. */
+export const LA_CENTRAL = "la cuenta central de HCARQ";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -17,38 +24,65 @@ const CENTAVO = 0.005;
 
 const porFecha = (a, b) => String(a.fecha || "").localeCompare(String(b.fecha || "")) || n(a.id) - n(b.id);
 
-/**
- * Cada préstamo de un proyecto, visto desde ese proyecto.
- *
- * @param nombreDe  (leadId) => nombre del proyecto, para la contraparte
- * @returns los préstamos con: presta (este proyecto prestó), contraparte,
- *   conProyecto, otroLead, devoluciones (de la más vieja a la más nueva),
- *   devuelto, total (monto + interés), falta y saldado. Primero los que tienen
- *   algo por devolver; dentro de cada grupo, el más nuevo arriba.
- */
-export function prestamosDelProyecto({ leadId, prestamos = [], devoluciones = [], nombreDe = () => "" } = {}) {
-  const id = Number(leadId);
+/** Las devoluciones de cada préstamo, de la más vieja a la más nueva. */
+function devolucionesPorPrestamo(devoluciones) {
   const devDe = new Map();
   (devoluciones || []).forEach(d => {
     const k = Number(d.prestamo_id);
     if (!devDe.has(k)) devDe.set(k, []);
     devDe.get(k).push(d);
   });
-  return (prestamos || [])
-    .filter(p => Number(p.presta_lead_id) === id || Number(p.recibe_lead_id) === id)
+  devDe.forEach(lista => lista.sort(porFecha));
+  return devDe;
+}
+
+/** Lo que se lleva devuelto de un préstamo y lo que falta: igual desde los dos lados. */
+function conSuCuenta(p, devoluciones = []) {
+  const devuelto = r2(devoluciones.reduce((t, d) => t + n(d.monto), 0));
+  const total = r2(n(p.monto) + n(p.interes));
+  const falta = r2(Math.max(0, total - devuelto));
+  return { ...p, devoluciones, devuelto, total, falta, saldado: falta < CENTAVO };
+}
+
+/** Todos los préstamos con su cuenta, sin mirarlos desde ningún lado. */
+export function prestamosConSuCuenta({ prestamos = [], devoluciones = [] } = {}) {
+  const devDe = devolucionesPorPrestamo(devoluciones);
+  return (prestamos || []).map(p => conSuCuenta(p, devDe.get(Number(p.id))));
+}
+
+/** Los de una punta, vistos desde ella. `presto(p)` y `recibio(p)` dicen de qué lado está. */
+function vistosDesde(presto, recibio, { prestamos, devoluciones, nombreDe }) {
+  return prestamosConSuCuenta({ prestamos: (prestamos || []).filter(p => presto(p) || recibio(p)), devoluciones })
     .map(p => {
-      const presta = Number(p.presta_lead_id) === id;
+      const presta = presto(p);
       const otroLead = presta ? p.recibe_lead_id : p.presta_lead_id;
+      const conCentral = !!(presta ? p.recibe_central : p.presta_central);
       const conProyecto = otroLead != null;
-      const contraparte = conProyecto ? (nombreDe(Number(otroLead)) || "otro proyecto") : String(p.persona || "").trim();
-      const devs = [...(devDe.get(Number(p.id)) || [])].sort(porFecha);
-      const devuelto = r2(devs.reduce((t, d) => t + n(d.monto), 0));
-      const total = r2(n(p.monto) + n(p.interes));
-      const falta = r2(Math.max(0, total - devuelto));
-      return { ...p, presta, otroLead: conProyecto ? Number(otroLead) : null, conProyecto, contraparte,
-        devoluciones: devs, devuelto, total, falta, saldado: falta < CENTAVO };
+      const contraparte = conCentral ? LA_CENTRAL
+        : conProyecto ? (nombreDe(Number(otroLead)) || "otro proyecto") : String(p.persona || "").trim();
+      return { ...p, presta, otroLead: conProyecto ? Number(otroLead) : null, conProyecto, conCentral, contraparte };
     })
     .sort((a, b) => (a.saldado - b.saldado) || -porFecha(a, b));
+}
+
+/**
+ * Cada préstamo de un proyecto, visto desde ese proyecto.
+ *
+ * @param nombreDe  (leadId) => nombre del proyecto, para la contraparte
+ * @returns los préstamos con: presta (este proyecto prestó), contraparte,
+ *   conProyecto, conCentral, otroLead, devoluciones (de la más vieja a la más
+ *   nueva), devuelto, total (monto + interés), falta y saldado. Primero los que
+ *   tienen algo por devolver; dentro de cada grupo, el más nuevo arriba.
+ */
+export function prestamosDelProyecto({ leadId, prestamos = [], devoluciones = [], nombreDe = () => "" } = {}) {
+  const id = Number(leadId);
+  return vistosDesde(p => Number(p.presta_lead_id) === id, p => Number(p.recibe_lead_id) === id,
+    { prestamos, devoluciones, nombreDe });
+}
+
+/** Lo mismo, visto desde la cuenta central. */
+export function prestamosDeLaCentral({ prestamos = [], devoluciones = [], nombreDe = () => "" } = {}) {
+  return vistosDesde(p => !!p.presta_central, p => !!p.recibe_central, { prestamos, devoluciones, nombreDe });
 }
 
 /**
@@ -102,15 +136,17 @@ const fmt2 = v => n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maxim
 export const PRESTAMO_VACIO = {
   lado: "recibe", con: "proyecto", otro_lead_id: "", persona: "",
   fecha: "", monto: "", interes: "", forma_pago: "transferencia", documento: "", concepto: "",
+  archivo_url: null, archivo_nombre: null,
 };
 
 /** Un préstamo guardado, de vuelta al formulario, desde este proyecto. */
 export function alFormulario(p) {
   return {
-    id: p.id, lado: p.presta ? "presta" : "recibe", con: p.conProyecto ? "proyecto" : "persona",
-    otro_lead_id: p.conProyecto ? String(p.otroLead) : "", persona: p.conProyecto ? "" : (p.persona || ""),
+    id: p.id, lado: p.presta ? "presta" : "recibe", con: p.conCentral ? "central" : p.conProyecto ? "proyecto" : "persona",
+    otro_lead_id: p.conProyecto ? String(p.otroLead) : "", persona: p.conProyecto || p.conCentral ? "" : (p.persona || ""),
     fecha: p.fecha || "", monto: n(p.monto) ? String(n(p.monto)) : "", interes: n(p.interes) ? String(n(p.interes)) : "",
     forma_pago: p.forma_pago || "transferencia", documento: p.documento || "", concepto: p.concepto || "",
+    archivo_url: p.archivo_url || null, archivo_nombre: p.archivo_nombre || null,
   };
 }
 
@@ -125,7 +161,7 @@ export function problemaDelPrestamo(form, leadId, devuelto = 0) {
   if (form.con === "proyecto") {
     if (!form.otro_lead_id) return form.lado === "presta" ? "Falta a qué proyecto se le prestó." : "Falta de qué proyecto vino.";
     if (Number(form.otro_lead_id) === Number(leadId)) return "Un proyecto no se puede prestar a sí mismo.";
-  } else if (!String(form?.persona || "").trim()) {
+  } else if (form.con !== "central" && !String(form?.persona || "").trim()) {
     return form.lado === "presta" ? "Falta a quién se le prestó." : "Falta quién prestó.";
   }
   if (devuelto > 0 && monto + interes + CENTAVO < devuelto) {
@@ -138,16 +174,23 @@ export function problemaDelPrestamo(form, leadId, devuelto = 0) {
 export function filaDelPrestamo(form, leadId) {
   const yo = Number(leadId);
   const otro = form.con === "proyecto" ? Number(form.otro_lead_id) : null;
+  const central = form.con === "central";
   return {
     fecha: form.fecha || new Date().toISOString().slice(0, 10),
     monto: r2(Math.abs(n(form.monto))),
     interes: r2(Math.abs(n(form.interes))),
     presta_lead_id: form.lado === "presta" ? yo : otro,
     recibe_lead_id: form.lado === "presta" ? otro : yo,
-    persona: otro == null ? String(form.persona || "").trim() : null,
+    // Siempre se dice si la otra punta es la central: al corregir un préstamo
+    // que era con ella y pasa a otro proyecto, tiene que dejar de serlo.
+    presta_central: central && form.lado !== "presta",
+    recibe_central: central && form.lado === "presta",
+    persona: otro == null && !central ? String(form.persona || "").trim() : null,
     concepto: String(form.concepto || "").trim() || null,
     forma_pago: form.forma_pago || null,
     documento: String(form.documento || "").trim() || null,
+    archivo_url: form.archivo_url || null,
+    archivo_nombre: form.archivo_nombre || null,
   };
 }
 

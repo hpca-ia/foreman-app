@@ -1,0 +1,211 @@
+// Los gastos generales y los sueldos de la oficina: las reglas, sin pantalla ni
+// base. La cuenta de la plata está en repartoDeOficina.js.
+
+import { claseCentral } from "./cuentaCentral.js";
+import { costoDe, origenParaOtroMonto, problemaDelOrigen, problemaDeLaDedicacion } from "./repartoDeOficina.js";
+
+const n = v => Number(v) || 0;
+const r2 = v => Math.round(n(v) * 100) / 100;
+const limpio = t => String(t || "").trim().replace(/\s+/g, " ");
+
+/** Aprueba el Director y nadie más: es quien dice de dónde se paga. La base comprueba lo mismo. */
+export const apruebaOficina = usuario => usuario?.role === "owner";
+
+// ── LOS GASTOS ──────────────────────────────────────────────────────────────
+
+/** Para elegir; también se puede escribir otra. */
+export const CATEGORIAS = ["Arriendo", "Luz y agua", "Internet y teléfono", "Contador", "Compras de oficina", "Movilización", "Impuestos y trámites"];
+
+export const ESTADOS_GASTO = {
+  borrador: "Sin pedir", devuelto: "Devuelto", pedido: "Por aprobar", aprobado: "Por pagar", pagado: "Pagado", anulado: "Anulado",
+};
+
+const masNuevo = (a, b) => String(b.fecha || b.created_at || "").localeCompare(String(a.fecha || a.created_at || "")) || n(b.id) - n(a.id);
+
+/** Los gastos, por lo que falta hacer con cada uno. Adentro, el más nuevo arriba. */
+export function gruposDeGastos(gastos = []) {
+  const de = (...estados) => (gastos || []).filter(g => estados.includes(g.estado)).sort(masNuevo);
+  return { sinPedir: de("borrador", "devuelto"), porAprobar: de("pedido"), porPagar: de("aprobado"), pagados: de("pagado"), anulados: de("anulado") };
+}
+
+/** Lo que falta para pedirlo, en palabras, o null. */
+export function problemaDelGasto(g) {
+  if (!limpio(g?.concepto)) return "Falta qué es.";
+  if (!(n(g?.monto) > 0)) return "Falta el monto.";
+  return null;
+}
+
+/** Lo que falta para aprobarlo, o null. */
+export const problemaParaAprobar = (g, origen = g?.origen) => problemaDelGasto(g) || problemaDelOrigen(origen, g?.monto);
+
+/** Cómo se nombra un gasto en la caja de un proyecto y en la central. */
+export const conceptoDelGasto = g => `Gasto de oficina: ${limpio(g?.concepto) || "sin nombre"}`;
+
+/**
+ * Lo que NOVA leyó del papel, solo para los casilleros que están en blanco: lo
+ * que escribió una persona no se toca. El concepto no se llena si ya hay uno.
+ */
+export function loQueCompletaElPapel(g = {}, leido = {}) {
+  const campos = {};
+  const pon = (k, v) => { if (v && !limpio(g[k])) campos[k] = v; };
+  pon("concepto", limpio(leido.detalle).slice(0, 120));
+  pon("proveedor", limpio(leido.proveedor));
+  pon("ruc", limpio(leido.ruc));
+  if (leido.clase !== "proforma") pon("numero", limpio(leido.numero));
+  pon("fecha", leido.fecha || "");
+  if (!(n(g.monto) > 0) && n(leido.monto) > 0) campos.monto = r2(leido.monto);
+  return campos;
+}
+
+// ── LOS MESES ───────────────────────────────────────────────────────────────
+
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+
+/** "2026-12-14" → "2026-12-01", el mes como lo guarda la base. */
+export const mesDe = fecha => `${String(fecha || "").slice(0, 7)}-01`;
+export const textoDelMes = mes => `${MESES[n(String(mes).slice(5, 7)) - 1] || ""} ${String(mes).slice(0, 4)}`.trim();
+export function otroMes(mes, cuantos) {
+  const total = n(String(mes).slice(0, 4)) * 12 + n(String(mes).slice(5, 7)) - 1 + cuantos;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, "0")}-01`;
+}
+
+// ── LOS SUELDOS ─────────────────────────────────────────────────────────────
+
+/** Una persona, como entra al rol de un mes: lo de su ficha, copiado. */
+export const lineaDelEmpleado = (e, rolId) => ({
+  rol_id: rolId, empleado_id: e.id, nombre: limpio(e.nombre), cargo: limpio(e.cargo) || null, monto: r2(e.sueldo), dedicacion: e.dedicacion || [], origen: [],
+});
+
+/**
+ * El estado del rol de un mes: "sin armar", lo que diga la base, o "pagado" si
+ * está aprobado y ya no queda ninguno por pagar.
+ */
+export function estadoDelRol(rol, lineas = []) {
+  if (!rol) return "sin armar";
+  const conMonto = (lineas || []).filter(l => n(l.monto) > 0);
+  if (rol.estado === "aprobado" && conMonto.length && conMonto.every(l => l.pago_id)) return "pagado";
+  return rol.estado;
+}
+
+/** Los que faltan pagar de un rol. */
+export const sinPagar = (lineas = []) => (lineas || []).filter(l => !l.pago_id && n(l.monto) > 0);
+
+/** Lo que falta para pedir la aprobación del rol, o null. */
+export function problemaDelRol(lineas = []) {
+  if (!sinPagar(lineas).length && !(lineas || []).some(l => l.pago_id)) return "Falta el monto de los sueldos.";
+  for (const l of lineas || []) {
+    const mal = !l.pago_id && problemaDeLaDedicacion(l.dedicacion);
+    if (mal) return `${l.nombre}: ${mal}`;
+  }
+  return null;
+}
+
+/** Lo que falta para aprobarlo: además, de dónde sale cada uno. */
+export function problemaParaAprobarElRol(lineas = []) {
+  const antes = problemaDelRol(lineas);
+  if (antes) return antes;
+  for (const l of sinPagar(lineas)) {
+    const mal = problemaDelOrigen(l.origen, l.monto);
+    if (mal) return `${l.nombre}: ${mal}`;
+  }
+  return null;
+}
+
+/**
+ * De dónde se le pagó a cada uno la última vez, para ofrecerlo: nunca se pone solo.
+ *
+ * @returns Map(empleado_id → origen) con los de meses anteriores a `mes`
+ */
+export function origenesAnteriores({ mes, roles = [], lineas = [] }) {
+  const mesDelRol = new Map((roles || []).filter(r => r.estado === "aprobado" && r.mes < mes).map(r => [n(r.id), r.mes]));
+  const ultimo = new Map();
+  (lineas || []).forEach(l => {
+    const m = mesDelRol.get(n(l.rol_id));
+    if (!m || !l.origen?.length) return;
+    const ya = ultimo.get(n(l.empleado_id));
+    if (!ya || ya.mes < m) ultimo.set(n(l.empleado_id), { mes: m, origen: l.origen });
+  });
+  return new Map([...ultimo].map(([id, x]) => [id, x.origen]));
+}
+
+/** El origen de la vez pasada, llevado al monto de este mes. */
+export const comoLaVezPasada = (linea, anteriores) => origenParaOtroMonto(anteriores.get(n(linea.empleado_id)) || [], linea.monto);
+
+/** La gente activa que no está en el rol de ese mes: entró después de armarlo. */
+export function faltanEnElRol(empleados = [], lineas = []) {
+  const estan = new Set((lineas || []).map(l => n(l.empleado_id)));
+  return (empleados || []).filter(e => e.activo !== false && !estan.has(n(e.id)));
+}
+
+/** Lo que le toca a cada uno de todo el rol: { proyectos: [{ lead_id, monto }], oficina, total }. */
+export function costoDelRol(lineas = []) {
+  const por = new Map();
+  let oficina = 0, total = 0;
+  (lineas || []).forEach(l => {
+    const c = costoDe(l.monto, l.dedicacion);
+    c.proyectos.forEach(p => por.set(p.lead_id, r2((por.get(p.lead_id) || 0) + p.monto)));
+    oficina = r2(oficina + c.oficina); total = r2(total + n(l.monto));
+  });
+  return { proyectos: [...por].map(([lead_id, monto]) => ({ lead_id, monto })).sort((a, b) => b.monto - a.monto), oficina, total };
+}
+
+export const conceptoDelRol = mes => `Sueldos de oficina · ${textoDelMes(mes)}`;
+
+// ── LO QUE SE VA A ANOTAR, DICHO ────────────────────────────────────────────
+
+/**
+ * Lo que deja un pago, para mostrarlo antes de hacerlo. Sale de los mismos
+ * asientos que se guardan, así que no pueden decir cosas distintas.
+ *
+ * @param asientos  lo que da asientosDelPago
+ * @returns { sale: [{ quien, monto }], costo: [{ quien, monto }], debe: [{ deudor, acreedor, monto }] }
+ */
+export function loQueSeAnota(asientos, { nombreDe = () => "", nombreDeCuenta = () => "" } = {}) {
+  const proyecto = id => nombreDe(n(id)) || "un proyecto";
+  const central = "Oficina";
+  const juntar = filas => {
+    const m = new Map();
+    filas.forEach(({ clave, ...f }) => { const ya = m.get(clave); if (ya) ya.monto = r2(ya.monto + f.monto); else m.set(clave, f); });
+    return [...m.values()].filter(f => f.monto > 0.005);
+  };
+  // Lo que salió de cada cuenta de HCARQ: su parte del costo más lo que prestó.
+  // Lo que un proyecto pagó por la oficina no salió de ninguna.
+  const deProyectos = asientos.prestamos.filter(p => !p.recibe_lead_id).reduce((t, p) => t + p.monto, 0);
+  const deCuentas = juntar([
+    ...asientos.movimientos.map(m => ({ clave: n(m.cuenta_id), cuenta: n(m.cuenta_id), monto: -m.monto })),
+    ...asientos.prestamos.filter(p => !p.presta_lead_id).map(p => ({ clave: n(p.cuenta_salida_id), cuenta: n(p.cuenta_salida_id), monto: p.monto })),
+  ]).map(x => (x.cuenta ? x : { ...x, monto: r2(x.monto - deProyectos) })).filter(x => x.monto > 0.005)
+    .map(x => ({ quien: x.cuenta ? nombreDeCuenta(x.cuenta) || "una cuenta de HCARQ" : "Cuenta central (HCARQ)", monto: x.monto }));
+  const parte = id => (id ? proyecto(id) : "la cuenta central");
+  return {
+    sale: [...deCuentas, ...asientos.porProyecto.filter(p => p.pago > 0).map(p => ({ quien: proyecto(p.lead_id), monto: p.pago }))],
+    costo: [...asientos.porProyecto.filter(p => p.costo > 0).map(p => ({ quien: proyecto(p.lead_id), monto: p.costo })),
+      ...(asientos.central.costo > 0 ? [{ quien: central, monto: asientos.central.costo }] : [])],
+    debe: juntar(asientos.prestamos.map(p => ({ clave: `${n(p.recibe_lead_id)}|${n(p.presta_lead_id)}`, deudor: parte(p.recibe_lead_id), acreedor: parte(p.presta_lead_id), monto: p.monto }))),
+  };
+}
+
+// ── EN LA CAJA DE UN PROYECTO ───────────────────────────────────────────────
+
+/**
+ * «Personal: costo asignado vs. pagado desde el proyecto», por mes.
+ *
+ * Sale de lo que ya está en su caja: el gasto que le corresponde, más lo que
+ * prestó y menos lo que le prestaron por esos mismos sueldos.
+ *
+ * @returns [{ mes, costo, pagado, dif }]  el mes más nuevo arriba; dif > 0 puso de más
+ */
+export function personalDelProyecto({ leadId, fondos = [], prestamos = [] }) {
+  const id = n(leadId), meses = new Map();
+  const de = mes => { const k = mesDe(mes); if (!meses.has(k)) meses.set(k, { costo: 0, dif: 0 }); return meses.get(k); };
+  (fondos || []).filter(f => f.oficina_mes && n(f.lead_id) === id).forEach(f => { de(f.oficina_mes).costo -= n(f.monto); });
+  (prestamos || []).filter(p => p.oficina_mes).forEach(p => {
+    if (n(p.presta_lead_id) === id) de(p.oficina_mes).dif += n(p.monto);
+    else if (n(p.recibe_lead_id) === id) de(p.oficina_mes).dif -= n(p.monto);
+  });
+  return [...meses].map(([mes, x]) => ({ mes, costo: r2(x.costo), dif: r2(x.dif), pagado: r2(x.costo + x.dif) }))
+    .sort((a, b) => b.mes.localeCompare(a.mes));
+}
+
+/** Cómo se llama un movimiento de la central, también los que se anotan solos. */
+export const nombreDelMovimiento = clase => ({ sueldos_oficina: "Sueldos", gasto_oficina: "Gasto de oficina" }[clase] || claseCentral(clase).label);

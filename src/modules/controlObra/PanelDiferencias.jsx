@@ -1,34 +1,41 @@
-import { useState, useEffect, useCallback, useRef, Fragment } from "react";
-import { FileText, Check, Trash2, Download } from "lucide-react";
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
+import { FileText, Check, Trash2, Minus } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { fmt } from "./calculos";
 import { leerConNova } from "./cotizacionesOrden";
 import { compararContraPresupuesto } from "./compararProforma";
-import { loQueNoEstaPresupuestado, partidasParaOrden, comoSeDice } from "./extraParaCobrar";
+import { loQueNoEstaPresupuestado } from "./extraParaCobrar";
 import { crearOrden, agregarLinea } from "./ordenesDeCambio";
 import { pdfDiferencias } from "./pdfDiferencias";
 import {
-  analisisDe, lineasDe, guardarAnalisis, decidir, cerrarAnalisis, borrarAnalisis,
-  enlacesDeAnalisis, DECISIONES, decisionesPara, comoVa, marcarRevisada, anotar, reEmparejar,
-  queNoSePaga,
-  recalcularContra, ponerPrecio, marcarEnOrden, queSaleDe,
+  analisisDe, lineasDe, guardarAnalisis, decidir, borrarAnalisis,
+  enlacesDeAnalisis, decisionesPara, comoSeLlama, comoVa, anotar, reEmparejar,
+  recalcularContra, ponerPrecio, marcarEnOrden,
+  fueraDelEmparejamiento, sacarDelRubro, lineasDeVarios, decidirVarias, vaALaOrden,
+  agregarBaja, cambiarBaja, sacarBaja,
 } from "./analisisDeDiferencias";
-import { sincronizarEficiencias, eficienciaContraVarios, loQuePagamosNosotros, deDondeSaleLoNuestro, cargarCostosDeRubros } from "./beneficios";
+// Lo del contrato que no se va a instalar, elegido acá mismo.
+import { esBaja, bajaDe } from "./bajasDelContrato.js";
+// Lo aprobado hoy de cada rubro, y las cuatro cosas que se pueden hacer con un renglón.
+import { contratoVigente, yaSalio, paraMedirBeneficios, precioFirmado, porQueEsaCantidad } from "./rubrosVigentes.js";
+import { laProximaOrden, segunLaOpcion, decisionDe, cambioDesdeQueSeLeyo, noHayDiferencia } from "./opcionesDeLaOrden.js";
+import RenglonParaDecidir from "./RenglonParaDecidir";
+import RenglonGuardado, { comoQuedo as comoQuedoElRenglon, dudaDeLaLinea } from "./RenglonGuardado";
+import { porQueNoEsEseRubro } from "./desconfiarDeNova.js";
+import AsiQuedaLaOrden from "./AsiQuedaLaOrden";
+import { sincronizarEficiencias, eficienciaContraVarios, loQuePagamosNosotros, cargarCostosDeRubros } from "./beneficios";
 // Un renglón del papel puede ir contra varios rubros: el total contra la suma.
-import { rubrosDe, paraGuardar, grupoDe, comoSeLlaman } from "./variosRubros.js";
-import { globalMultiplicado, unidadesDistintas, precioNoSeParece, mismoRubroQueOtro } from "./desconfiarDeNova.js";
+import { rubrosDe, paraGuardar, grupoDe } from "./variosRubros.js";
 import { comoQuedo, DICHO } from "../lectura/aritmetica.js";
 // NOVA redacta la orden —justificación, soportes, una especificación por
 // partida— con los hechos ya decididos. Los números los pone el código.
 import { insumosDeOrden, redactarOrden } from "./redactarOrden.js";
-import { pedirANova, CONTRATO, textoDeNova } from "../../lib/modelos";
+import { textoDeNova, pedidorDeDiferencias, quienLeyo } from "../../lib/modelos";
 import { candidatosPara } from "./emparejarRubros.js";
 import { compararCotizaciones, comoSeDice as comoSeDiceLaComparacion } from "./compararCotizaciones.js";
-import { baseSinIva } from "./contratoDeLaObra";
-import { costosDelAnalisis, beneficioDeLoContratado, loYaAprobado } from "./costoDelRubro.js";
-import { precioDelContrato } from "./clasesDePartida.js";
+import { costosDelAnalisis, beneficioDeLoContratado } from "./costoDelRubro.js";
 import { cotizacionesDeCompras, bajarCotizacion } from "./cotizacionesDeCompras.js";
 import VariasCotizaciones from "./VariasCotizaciones";
 import { comoVaLaComparacion } from "./cotizacionesLadoALado.js";
@@ -62,67 +69,25 @@ import DiferenciasDeCantidad from "./DiferenciasDeCantidad";
 // cantidad que ya se modificó en la OC-01, eso no es un adicional nuevo, es la
 // misma conversación por segunda vez.
 
-const COLOR_DECISION = {
-  pendiente: colors.muted, cobrar: colors.brand, incluido: colors.inkSoft, nuestro: colors.danger,
-  no_se_paga: colors.warning, eficiencia: colors.success,
-};
+// SE DECIDE UNA SOLA VEZ (Hernán, 14/12/2026: «primero sale un cuadro de
+// diálogo entendible en donde se ven las diferencias, luego pasa a otro en donde
+// hay más opciones que complica más»).
+//
+//   1. LA LECTURA: cada renglón al lado de lo aprobado, y qué se hace con él.
+//   2. LA ORDEN: lo decidido, ya como orden de cambio. No vuelve a preguntar;
+//      «cambiar» abre la misma tarjeta de la lectura.
+//
+// Lo que falte decidir aparece arriba de la orden, con esa misma tarjeta.
 
-// LAS TRES COSAS QUE PUEDE ENCONTRAR, Y QUE SE RESUELVEN DISTINTO. Juntas en
-// una lista plana no se pueden decidir: cincuenta y una tarjetas iguales.
-const GRUPOS = [
-  ["nuevo", "NO ESTÁ EN EL CONTRATO",
-    "Trabajo que el presupuesto no cubre. Si se cobra, hay que ponerle precio: costo más el margen."],
-  ["mas_cantidad", "MÁS CANTIDAD QUE LA CONTRATADA",
-    "El rubro ya existe y su precio está acordado: se cobra solo la diferencia, al precio que el cliente firmó."],
-  ["menos_cantidad", "MENOS CANTIDAD QUE LA CONTRATADA",
-    "Trabajo contratado que no se hizo. No es un ahorro nuestro: se le devuelve al cliente, como reducción."],
-  // SUBIR Y BAJAR DE PRECIO NO SE RESUELVEN EN EL MISMO LADO, y mezclados en
-  // un solo grupo el ahorro se lee como un problema y se descarta junto con el
-  // resto. Los sobreprecios los busca todo el mundo; las eficiencias no las
-  // registra nadie, y son las que dicen si la obra compra bien.
-  ["subio_precio", "ALERTA: EL MISMO RUBRO, MÁS CARO DE LO QUE VALE PARA LA OBRA",
-    "Cambió el costo, no la cantidad. El precio que firmó el cliente no se mueve, así que esto no va a la "
-    + "orden de cambio: se conversa con el proveedor. Lo que no se le reconozca, marcalo «No se paga» y anotá por qué."],
-  ["bajo_precio", "EL MISMO RUBRO, MÁS BARATO: ES BENEFICIO",
-    "Lo cotizan por debajo de lo que vale para la obra. Al cliente no se le cobra ni se le devuelve nada "
-    + "—paga el precio que firmó—: esta plata queda a favor del proyecto y se registra en Beneficios."],
+// EN BLOQUE, SOLO LO QUE FALTA DECIDIR: cincuenta decisiones de a una no las
+// toma nadie, y casi siempre el grupo entero va para el mismo lado. Un precio
+// que subió no está: ese se conversa uno por uno.
+const EN_BLOQUE = [
+  ["nuevo", "cobrar", n => `los ${n} que no están en el contrato son rubros nuevos`],
+  ["mas_cantidad", "cobrar", n => `los ${n} con más cantidad solo la actualizan`],
+  ["menos_cantidad", "cobrar", n => `los ${n} con menos cantidad solo la actualizan`],
+  ["bajo_precio", "eficiencia", n => `los ${n} más baratos mantienen el rubro`],
 ];
-
-
-// CANTIDAD × UNITARIO = TOTAL, QUE ES COMO SE LEE UN RENGLÓN DE OBRA.
-//
-// El panel mostraba solo el total de cada diferencia, y con un total no se
-// puede discutir nada: $660 puede ser un precio malo con la cantidad bien o un
-// precio bien con la cantidad inflada, y son dos reclamos distintos —uno es con
-// el proveedor y el otro con quien midió—. Los tres números juntos contestan
-// cuál de las dos cosas pasó, y la columna alineada deja comparar las filas de
-// un vistazo en vez de dividir de cabeza.
-//
-// Y CADA FILA DICE EN QUÉ BASE ESTÁ. El unitario del contrato es un PRECIO al
-// cliente y el de la propuesta es un COSTO nuestro: puestos en la misma columna
-// sin decirlo, la diferencia entre los dos parece un hallazgo cuando es el
-// margen. Esa confusión ya costó una vez.
-function Cuenta({ que, cantidad, unidad, unitario, total, color, base, fuerte }) {
-  const col = { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", textAlign: "right" };
-  return (
-    <div style={{ display: "flex", gap: 6, alignItems: "baseline", fontSize: 11,
-      color: color || colors.inkSoft, lineHeight: 1.7 }}>
-      <span style={{ width: 86, fontSize: 9.5, letterSpacing: 0.3, color: colors.muted,
-        textTransform: "uppercase", flexShrink: 0 }}>{que}</span>
-      <span style={{ ...col, width: 82 }}>
-        {cantidad != null ? `${fmt(cantidad)} ${unidad || ""}`.trim() : "—"}
-      </span>
-      <span style={{ ...col, width: 88, color: colors.muted }}>
-        {unitario != null ? `× $${fmt(unitario)}` : ""}
-      </span>
-      <span style={{ ...col, width: 96, fontWeight: fuerte ? 700 : 400, color: color || colors.ink }}>
-        {total != null ? `$${fmt(total)}` : ""}
-      </span>
-      {base && <span style={{ fontSize: 9.5, color: colors.muted }}>{base}</span>}
-    </div>
-  );
-}
-
 
 // EL PRESUPUESTO AL LADO, QUE ES CONTRA LO QUE SE DECIDE.
 //
@@ -137,12 +102,7 @@ function Cuenta({ que, cantidad, unidad, unitario, total, color, base, fuerte })
 // Entonces el presupuesto se abre acá, con buscador, y sirve para dos cosas:
 // leerlo mientras se decide, y señalar el rubro correcto cuando NOVA emparejó
 // mal o cuando hay que decir EN CUÁL rubro ya estaba incluido.
-// El unitario del rubro SIN IVA, que es la base en la que cotiza el proveedor:
-// el del control lleva el impuesto adentro y compararlos de frente se lleva
-// quince puntos.
-const unitario = r => (Number(r.cantidad) ? baseSinIva(r) / Number(r.cantidad) : 0);
-
-export default function PanelDiferencias({ obra, rubros = [], currentUser, onCambio, modalidad = null, apruebaCompras = false }) {
+export default function PanelDiferencias({ obra, rubros = [], currentUser, onCambio, modalidad = null, apruebaCompras = false, quitas = null }) {
   const [lista, setLista] = useState([]);
   const [enlaces, setEnlaces] = useState({});
   const [avance, setAvance] = useState({});
@@ -155,8 +115,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [pct, setPct] = useState("20");
-  // Qué se está mirando: todas, las que nadie abrió, las sin decidir, las anotadas.
-  const [filtro, setFiltro] = useState("todas");
+  // El renglón ya decidido que se está cambiando, y si se ven los que ya salieron.
+  const [cambiando, setCambiando] = useState(null);
+  const [verLosQueSalieron, setVerLosQueSalieron] = useState(false);
   // EL PRESUPUESTO AL LADO, que es contra lo que se decide cada diferencia.
   // `eligiendo` es la línea que está buscando otro rubro.
   const [verPresupuesto, setVerPresupuesto] = useState(false);
@@ -193,8 +154,19 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   }, [verPresupuesto, abierto, lineas.length, aviso, error]);
 
   // TODO EL CONTRATO VIGENTE, no solo el original: una propuesta nueva puede
-  // mover un rubro que ya cambió una orden anterior.
-  const vivos = rubros.filter(r => !r.oculto && !r.anulado_por_oc);
+  // mover un rubro que ya cambió una orden anterior. Cada uno con la cantidad
+  // que le dejaron sus órdenes, para no pedir ni descontar dos veces lo mismo.
+  const delContrato = useMemo(() => rubros.filter(r => !r.oculto && !r.anulado_por_oc), [rubros]);
+  const todos = useMemo(() => contratoVigente(delContrato, quitas), [delContrato, quitas]);
+  // Contra el que otra orden ya sacó entero no hay qué comparar.
+  const vivos = useMemo(() => todos.filter(r => !yaSalio(r)), [todos]);
+  // Beneficios sigue midiendo contra lo que se firmó: lo que mueve una orden sin
+  // aprobar todavía no cuenta ahí.
+  const paraBeneficios = useMemo(() => paraMedirBeneficios(delContrato, quitas), [delContrato, quitas]);
+  // Lo que le hicieron las órdenes a cada rubro, dicho en el presupuesto del costado.
+  const movidos = todos.filter(r => r._movido);
+  const loQueMovieron = Object.fromEntries(movidos.map(r => [r.id, { texto: porQueEsaCantidad(r, fmt) }]));
+  const losQueSalieron = Object.fromEntries(movidos.filter(yaSalio).map(r => [r.id, { texto: "ya salió", bloquea: true }]));
 
   const cargar = useCallback(async () => {
     const r = await analisisDe(obra.id);
@@ -203,13 +175,13 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     setEnlaces(await enlacesDeAnalisis(r.analisis));
     // Cómo va cada uno: con varios abiertos a la vez, lo que importa de la
     // lista es cuál está esperando una decisión y cuál ya se puede cerrar.
+    // La comparación de cotizaciones no tiene diferencias: dice cómo va con lo suyo.
+    // Las líneas de todos los demás, de un solo viaje: antes era una consulta
+    // por análisis, una detrás de otra, antes de poder mostrar la lista.
+    const contraContrato = r.analisis.filter(a => a.modo !== "proformas");
+    const todas = await lineasDeVarios(contraContrato.map(a => a.id));
     const m = {};
-    for (const a of r.analisis) {
-      // La comparación de cotizaciones no tiene diferencias: dice cómo va con lo suyo.
-      if (a.modo === "proformas") continue;
-      const l = await lineasDe(a.id);
-      m[a.id] = comoVa(l.lineas || []);
-    }
+    for (const a of contraContrato) m[a.id] = comoVa(todas.porAnalisis[a.id] || []);
     setAvance(m);
   }, [obra?.id]);
   useEffect(() => { cargar(); }, [cargar]);
@@ -217,7 +189,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   const [sinCosto, setSinCosto] = useState(0);
 
   const abrir = useCallback(async a => {
-    setAbierto(a); setAviso(""); setError("");
+    setAbierto(a); setAviso(""); setError(""); setCambiando(null); setVerLosQueSalieron(false);
     // Dos o tres cotizaciones lado a lado: no tiene diferencias contra el contrato, ni eficiencias.
     if (a.modo === "proformas") { setLineas([]); return; }
     const r = await lineasDe(a.id);
@@ -231,7 +203,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     // cierra dejaría su descuento sin llegar nunca a Beneficios.
     pasarLasEficiencias(r.lineas || [], a);
     // (Una diferencia contra varios rubros no le da su costo a ninguno: no cuenta acá.)
-    const rs = (r.lineas || []).filter(l => rubrosDe(l).length <= 1).map(l => l.obra_rubro_id).filter(Boolean);
+    const rs = (r.lineas || []).filter(l => rubrosDe(l).length <= 1 && l.decision !== "reemplaza" && !esBaja(l)).map(l => l.obra_rubro_id).filter(Boolean);
     setSinCosto(rs.filter(id => {
       const rub = vivos.find(x => x.id === id);
       return rub && (rub.costo_unitario === null || rub.costo_unitario === undefined || rub.costo_unitario === "");
@@ -269,7 +241,11 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     if (comoModo === "cotizaciones") { await empezarComparacion(file, origen, nombreDeCompras); return; }
     setLeyendo("leyendo"); setError(""); setAviso("");
     try {
-      const r = await leerConNova(file, vivos, p => setLeyendo(p || "leyendo"));
+      // DIFERENCIAS LEE CON FABLE (Hernán, 13/12/2026: «que use Fable para su
+      // proceso»), y si Fable no puede, con el que leía hasta ahora. Quién leyó
+      // se dice arriba de los emparejamientos. Ver lib/modelos.js.
+      const pedirPaso = pedidorDeDiferencias();
+      const r = await leerConNova(file, vivos, p => setLeyendo(p || "leyendo"), { pedirPaso });
       // UN VACÍO TIENE QUE DECIR QUÉ PASÓ. "No encontró renglones" de un papel
       // que tiene sesenta no se arregla sin saber qué contestó el modelo.
       if (!r.items?.length) {
@@ -288,7 +264,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // aceptan uno por uno. Es un minuto de trabajo contra una orden de
       // cambio mal cobrada.
       setLeyendo("");
-      setRevisando({ ...r, file, items: r.items.map(x => ({ ...x, visto: false })) });
+      setRevisando({ ...r, file, quienLeyo: quienLeyo(pedirPaso.estado) });
       return;
     } catch (err) { setError(err.message); }
     setLeyendo("");
@@ -311,6 +287,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       if (leida.error) throw new Error(leida.error);
       const papel = {
         id: 1, proveedor: String(nombreDeCompras || "").trim() || leida.proveedor || file.name.replace(/\.[a-z0-9]+$/i, ""),
+        // La columna necesita un nombre; la orden, no: sin proveedor leído, se escribe allá.
+        ...(String(nombreDeCompras || "").trim() || leida.proveedor ? {} : { sinProveedor: true }),
         renglones: leida.renglones, totales: leida.totales, ...(leida.incompleta ? { incompleta: true } : {}), ...origen,
       };
       const g = await crearComparacion({ obraId: obra.id, papel, archivo: file, quien: currentUser });
@@ -319,7 +297,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       const suma = papel.renglones.reduce((t, r) => t + (Number(r.total) || 0), 0);
       setAvisoDeLaComparacion(`${papel.proveedor}: ${n} ${n === 1 ? "renglón leído" : "renglones leídos"}, ${plata(suma)}.`
         + (leida.incompleta ? " OJO: la cotización es muy larga y NOVA no llegó al final: revisá el final contra el papel." : "")
-        + " Agregá abajo la segunda cotización.");
+        + " Agregá abajo la segunda cotización."
+        + (leida.quienLeyo ? ` ${leida.quienLeyo}` : ""));
       await cargar();
       await abrir(g.analisis);
     } catch (err) { setError(err.message); }
@@ -332,16 +311,18 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     try {
       const r = rev;
       const file = rev.file;
-      const h = loQueNoEstaPresupuestado(compararContraPresupuesto(r.items, vivos));
+      // Lo que se eligió en cada renglón va con su diferencia, ya decidido.
+      const elegidos = r.items.map(segunLaOpcion);
+      const h = loQueNoEstaPresupuestado(compararContraPresupuesto(elegidos, vivos));
       const g = await guardarAnalisis({
         obraId: obra.id, titulo: file.name, proveedor: r.proveedor || "",
-        archivo: r.archivo || file, items: r.items, iva: r.iva, descuento: r.descuento, fecha: r.fecha,
+        archivo: r.archivo || file, items: elegidos.map(({ opcion, ...x }) => x), iva: r.iva, descuento: r.descuento, fecha: r.fecha,
         totales: r.totales,
         lineas: [...h.todo, ...h.menos].map(x => ({
           descripcion: x.descripcion, unidad: x.unidad, cantidad: x.cantidad,
           monto: x.costo, obra_rubro_id: x.rubro_id || null, rubros: x.rubros || null, hallazgo: x.hallazgo,
           textoPapel: x.textoPapel, unidadPapel: x.unidadPapel, cantidadPapel: x.cantidadPapel,
-          montoPapel: x.montoPapel,
+          montoPapel: x.montoPapel, decision: decisionDe(x.opcion, x.hallazgo),
         })),
         quien: currentUser,
       });
@@ -359,8 +340,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // precio no se le cobra: decir que no hay nada sería tapar justo las
       // eficiencias, que son las que nadie registra.
       const hayAlgo = h.cuantos || h.menos.length || h.bajaron?.length;
-      setAviso((hayAlgo
-        ? `${comoSeDice(h)}. Quedó guardado: podés salir y volver.`
+      setAviso((hayAlgo ? "Quedó guardado: podés salir y volver."
         : "Todo lo que trae está en el contrato, con las mismas cantidades y a los mismos precios.")
         + (dto ? ` · La proforma ofrece $${fmt(dto)} de descuento especial: está anotado aparte, `
           + "para acordarse de pedirlo cuando llegue la factura." : "")
@@ -385,6 +365,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   async function cargarLosCostos() {
     const candidatos = lineas.filter(l => {
       if (!l.obra_rubro_id || !Number(l.cantidad)) return false;
+      // Ni la que reemplaza a su rubro: ese rubro está por salir del contrato.
+      if (l.decision === "reemplaza" || esBaja(l)) return false;
       // Una diferencia contra varios rubros no le da su costo a ninguno: el
       // papel cotiza el grupo entero, no cuánto es de cada rubro.
       if (rubrosDe(l).length > 1) return false;
@@ -438,38 +420,142 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     if (err) setError(err);
   }
 
-  /** Esta diferencia se compara contra otro rubro del contrato. */
-  async function usarRubro(linea, rubro) {
+  /**
+   * Esta diferencia se compara contra otro rubro del contrato.
+   *
+   * @param opcion  una de las cuatro, si además queda decidido («reemplaza»: ese
+   *                rubro sale y esto entra en su lugar)
+   */
+  async function usarRubro(linea, rubro, { opcion = null } = {}) {
     // Y SE REHACE LA CUENTA CONTRA EL RUBRO NUEVO. Mismo rubro a otro precio es
     // una diferencia de precio —y si bajó, un beneficio—; otra cantidad vuelve
     // a ser una diferencia de cantidad, que es lo que va a la orden de cambio.
-    const re = recalcularContra(linea, rubro, rubro && Number(rubro.cantidad)
-      ? baseSinIva(rubro) / Number(rubro.cantidad) : 0);
+    const mide = recalcularContra(linea, rubro, (rubro && precioFirmado(rubro)) || 0);
+    // Misma cantidad y mismo precio: se guarda igual contra ese rubro, en cero.
+    const re = mide || { hallazgo: "bajo_precio", cantidad: Number(linea.cantidad_papel ?? linea.cantidad) || 1, monto: 0 };
+    // QUÉ PASA CON LO QUE YA ESTABA DECIDIDO. Lo que reemplaza sigue
+    // reemplazando, ahora a este. Lo que se cobraba contra otro rubro se vuelve
+    // a decidir: «rubro nuevo» no puede convertirse solo en «más cantidad».
+    const mismo = rubrosDe(linea).length === 1 && Number(linea.obra_rubro_id) === Number(rubro?.id);
+    const quiere = opcion || (linea.decision === "reemplaza" ? "reemplaza" : null);
+    const decision = quiere ? decisionDe(quiere, re.hallazgo) || "pendiente"
+      : !mide ? (linea.decision === "incluido" ? "incluido" : "eficiencia")
+        : linea.decision === "cobrar" && !mismo ? "pendiente"
+          : decisionesPara(re.hallazgo).includes(linea.decision) ? linea.decision : "pendiente";
+    const otra = decision !== linea.decision;
     // Señalarle un rubro la deja contra ese solo, aunque viniera contra varios.
-    const campos = re
-      ? { obra_rubro_id: rubro?.id || null, rubros: null, hallazgo: re.hallazgo, cantidad: re.cantidad, monto: re.monto }
-      : { obra_rubro_id: rubro?.id || null, rubros: null };
+    const campos = { obra_rubro_id: rubro?.id || null, rubros: null, hallazgo: re.hallazgo, cantidad: re.cantidad, monto: re.monto,
+      ...(otra ? { decision, decidido_nombre: currentUser?.name || null } : {}) };
     const frescas = lineas.map(x => (x.id === linea.id ? { ...x, ...campos } : x));
     setLineas(frescas);
     setEligiendo(null);
-    const err = await reEmparejar(linea.id, rubro?.id || null, re);
+    if (opcion) setCambiando(null);
+    let err = await reEmparejar(linea.id, rubro?.id || null, re);
+    if (!err && otra) err = await decidir(linea.id, decision, undefined, currentUser);
     if (err) { setError(err); return; }
-    if (!re && rubro) {
+    if (!mide && rubro && !quiere) {
       setAviso(`Contra el rubro ${rubro.numero ?? ""} ese renglón calza: misma cantidad y mismo precio. `
-        + "No es una diferencia.");
+        + "No es una diferencia, así que no va a la orden.");
     }
     await pasarLasEficiencias(frescas);
   }
 
-  /** Ya la miré, aunque todavía no la decida. */
-  async function revisar(l) {
-    const revisada = !l.revisado_at;
-    setLineas(xs => xs.map(x => (x.id === l.id
-      ? { ...x, revisado_at: revisada ? new Date().toISOString() : null,
-        revisado_nombre: revisada ? (currentUser?.name || null) : null }
-      : x)));
-    const err = await marcarRevisada(l.id, revisada, currentUser);
-    if (err) setError(err);
+  // ── LO QUE NO SE VA A INSTALAR ──
+  // Se elige en el presupuesto, al costado, uno atrás de otro: el panel queda
+  // abierto. Sale entero, y en la tabla se escribe cuánto queda si es una parte.
+  const quitando = !!eligiendo?.quitar;
+  const guardandoBaja = useRef(new Set());
+  function elegirLoQueNoVa() {
+    setAviso(""); setError("");
+    if (quitando) { setEligiendo(null); if (eligiendo.cerrarDespues) setVerPresupuesto(false); return; }
+    setEligiendo({ quitar: true, cerrarDespues: !verPresupuesto,
+      texto: "Elegí lo que no se va a instalar. Sale entero; si queda una parte, escribís cuánto queda." });
+    setVerPresupuesto(true);
+  }
+  async function bajarRubro(rubro) {
+    const b = bajaDe(rubro);
+    if (b.error) { setError(b.error); return; }
+    // Dos toques seguidos sobre el mismo rubro son uno solo.
+    if (guardandoBaja.current.has(rubro.id)) return;
+    guardandoBaja.current.add(rubro.id);
+    setError("");
+    const r = await agregarBaja(abierto.id, b.campos, Math.max(-1, ...lineas.map(l => Number(l.orden) || 0)) + 1, currentUser);
+    guardandoBaja.current.delete(rubro.id);
+    if (r.error) { setError(r.error); return; }
+    setLineas(xs => [...xs, r.linea]);
+  }
+  /** @returns true si quedó guardado */
+  async function cuantoQueda(id, queda) {
+    const l = lineas.find(x => x.id === id), b = bajaDe(todos.find(r => Number(r.id) === Number(l?.obra_rubro_id)), queda);
+    const err = b.error || await cambiarBaja(id, b.campos);
+    setError(err || "");
+    if (err) return false;
+    setLineas(xs => xs.map(x => (x.id === id ? { ...x, cantidad: b.campos.cantidad, monto: b.campos.monto } : x)));
+    return true;
+  }
+  async function dejarEnElContrato(id) {
+    const err = await sacarBaja(id);
+    setError(err || "");
+    if (!err) setLineas(xs => xs.filter(x => x.id !== id));
+  }
+
+  /** Señalar en el presupuesto, al costado, el rubro de un renglón guardado. */
+  function senalarRubro(l, como = {}) {
+    setEligiendo({ ...l, cerrarDespues: !verPresupuesto, ...como });
+    setVerPresupuesto(true);
+  }
+
+  /**
+   * UNA DE LAS CUATRO, en un renglón guardado. Es lo mismo que elegirla al leer
+   * la cotización, y los números que se guardan son los que muestra la tarjeta:
+   * contra lo aprobado hoy, aunque otra orden haya movido ese rubro.
+   */
+  async function elegir(l, opcion) {
+    setAviso(""); setError("");
+    const suyos = rubrosDe(l);
+    if (!opcion) { await marcar(l, "pendiente"); return; }
+    if (opcion === "nuevo" && suyos.length) { await sacarDelEmparejamiento(l); return; }
+    if (opcion === "reemplaza" && !suyos.length) {
+      senalarRubro(l, { opcion: "reemplaza",
+        texto: `Elegí el rubro que sale del contrato: en su lugar entra «${String(l.texto_papel || l.descripcion).slice(0, 40)}»` });
+      return;
+    }
+    const rubro = suyos.length === 1 ? todos.find(r => Number(r.id) === suyos[0]) : null;
+    if (rubro && cambioDesdeQueSeLeyo(l, rubro)) { await usarRubro(l, rubro, { opcion }); return; }
+    await marcar(l, decisionDe(opcion, l.hallazgo) || "pendiente");
+  }
+
+  /**
+   * ESE RUBRO NO ERA: el renglón sale del emparejamiento y va solo a la orden
+   * de cambio (Hernán, 13/12/2026).
+   *
+   * Vuelve a ser lo que cotiza el papel, entero, como trabajo que no está en
+   * el contrato, y queda marcado «se le cobra al cliente»: es lo que pidió
+   * —«que vayan por sí solos a la orden de cambio»—, y es una decisión como
+   * cualquier otra, que se cambia ahí mismo.
+   */
+  async function sacarDelEmparejamiento(linea) {
+    const como = fueraDelEmparejamiento(linea);
+    if (!como) return;
+    const rubro = todos.find(r => r.id === linea.obra_rubro_id);
+    setOcupado(true); setError(""); setAviso("");
+    let err = await sacarDelRubro(linea.id, como);
+    if (!err) err = await decidir(linea.id, "cobrar", undefined, currentUser);
+    setOcupado(false);
+    // Si falló a mitad de camino, se vuelve a traer lo que quedó en la base
+    // antes de decirlo: abrir limpia el cartel, así que el error va después.
+    if (err) { await abrir(abierto); setError(err); return; }
+    const ahora = new Date().toISOString();
+    const frescas = lineas.map(x => (x.id === linea.id
+      ? { ...x, ...como, decision: "cobrar", decidido_nombre: currentUser?.name || null, decidido_at: ahora,
+        revisado_at: x.revisado_at || ahora }
+      : x));
+    setLineas(frescas);
+    setEligiendo(null); setCambiando(null);
+    setAviso(`«${como.descripcion.slice(0, 60)}» va a la orden como rubro nuevo`
+      + (rubro ? `. El rubro ${rubro.numero ?? ""} queda como está.` : "."));
+    // Lo que ese rubro había dejado en Beneficios por este renglón ya no va.
+    await pasarLasEficiencias(frescas);
   }
 
   /**
@@ -501,6 +587,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         decidido_at: new Date().toISOString(), revisado_at: x.revisado_at || new Date().toISOString() }
       : x));
     setLineas(frescas);
+    // Decidido: la tarjeta se cierra y el renglón se ve donde quedó. «No se
+    // paga» sigue abierta, porque falta escribir por qué.
+    setCambiando(decision === "no_se_paga" ? l.id : null);
     // "NO SE PAGA" SIN PORQUÉ NO RESPALDA NADA. La nota no se pide en una
     // ventanita —esa se contesta con una "x"—, pero el cursor queda puesto en
     // el campo: lo que sigue a esa decisión es escribir la razón, y es lo que
@@ -574,14 +663,17 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // es lo que esta propuesta MEJORA ese costo, porque el margen entre el
       // precio y el costo Beneficios ya lo cuenta desde el rubro. Contra el
       // precio aprobado cuando no lo tiene.
-      ...frescas.filter(x => x.obra_rubro_id && x.hallazgo !== "nuevo" && x.decision !== "nuestro").map(x => {
+      // Y tampoco lo que reemplaza a su rubro: ese rubro sale del contrato, y lo
+      // que entra deja su margen cuando se aprueba la orden.
+      ...frescas.filter(x => x.obra_rubro_id && x.hallazgo !== "nuevo" && x.decision !== "nuestro"
+        && x.decision !== "reemplaza" && !esBaja(x)).map(x => {
         // CONTRA VARIOS RUBROS: lo que cotiza el papel contra lo que suman.
         // Si queda a favor, es un beneficio del grupo, con todos sus rubros.
         if (rubrosDe(x).length > 1) {
-          const v = eficienciaContraVarios(x, vivos, an);
+          const v = eficienciaContraVarios(x, paraBeneficios, an);
           return v && v.presupuestado - v.real > 0.005 ? v : null;
         }
-        const r = vivos.find(v => v.id === x.obra_rubro_id);
+        const r = paraBeneficios.find(v => v.id === x.obra_rubro_id);
         const b = r ? beneficioDeLoContratado(x, r) : null;
         if (!b || !(b.aFavor > 0.005)) return null;
         return {
@@ -602,7 +694,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // como "$1.008 que cuestan $892,44", la cuenta al revés.
       // La misma cuenta que dice la tarjeta al lado de la decisión.
       ...frescas.filter(x => x.decision === "nuestro" && x.obra_rubro_id)
-        .map(x => loQuePagamosNosotros(x, vivos, an))
+        .map(x => loQuePagamosNosotros(x, paraBeneficios, an))
         .filter(x => x && x.presupuestado > 0),
     ];
     const r = await sincronizarEficiencias(an.obra_id, an.id, filas);
@@ -622,19 +714,17 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       ? cuales.filter(l => !l.obra_rubro_id && candidatosPara(
         { descripcion: l.texto_papel || l.descripcion, unidad: l.unidad_papel || l.unidad }, vivos, 1).length)
       : [];
-    if (!window.confirm(`¿Marcar ${cuales.length} diferencias como «${DECISIONES[decision]?.label}»?\n\n`
+    if (!window.confirm(`¿Marcar ${cuales.length} diferencias como «${comoSeLlama(decision, cuales[0]?.hallazgo)}»?\n\n`
       + (conCandidato.length
         ? `OJO: ${conCandidato.length} de esas no tienen rubro y hay rubros parecidos en el presupuesto. `
-          + "Si alguna ya estaba contratada, se la estarías cobrando dos veces. "
-          + "Abajo de cada una están los candidatos a un clic.\n\n"
+          + "Si alguna ya estaba contratada, se la estarías cobrando dos veces.\n\n"
         : "")
       + "Cada una se puede cambiar después, una por una.")) return;
     setOcupado(true);
-    for (const l of cuales) {
-      const err = await decidir(l.id, decision, null, currentUser);
-      if (err) { setOcupado(false); setError(err); return; }
-    }
+    // Todas de un solo viaje: o quedan todas marcadas, o ninguna.
+    const err = await decidirVarias(cuales.map(l => l.id), decision, null, currentUser);
     setOcupado(false);
+    if (err) { setError(err); return; }
     const ids = new Set(cuales.map(x => x.id));
     const frescas = lineas.map(x => (ids.has(x.id)
       ? { ...x, decision, decidido_nombre: currentUser?.name || null,
@@ -651,8 +741,17 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     // manda lo eléctrico porque el cliente lo necesita el lunes, y la
     // albañilería sale la semana que viene. Antes armar la orden cerraba el
     // análisis entero y los que quedaban se volvían de lectura.
-    const van = lineas.filter(l => l.decision === "cobrar" && !l.orden_cambio_id);
-    if (!van.length) { setError("Marcá primero qué diferencias se le cobran al cliente."); return; }
+    //
+    // Lo que reemplaza a su rubro son dos partidas: entra entero y sale el del
+    // contrato. Es la misma cuenta que se ve en la tabla, arriba del botón.
+    const { elegidas, van, sinArmar, partidas } = laProximaOrden(lineas, { rubros: todos, pct });
+    if (!elegidas.length) { setError("Marcá primero qué diferencias van a la orden de cambio."); return; }
+    if (sinArmar.length) {
+      setError(esBaja(sinArmar[0]) ? `No se armó la orden: del rubro «${sinArmar[0].descripcion.slice(0, 60)}» ya no queda nada en el contrato. Sacalo de la lista.`
+        : `No se armó la orden: «${String(sinArmar[0].texto_papel || sinArmar[0].descripcion).slice(0, 60)}» iba a reemplazar a `
+        + "un rubro que ya no está en el contrato o no tiene precio, y sin ese número no se sabe cuánto se le quita. Cambiale la decisión.");
+      return;
+    }
     setOcupado(true); setError("");
 
     // NOVA REDACTA; EL CÓDIGO PONE LOS NÚMEROS. Los hechos de cada partida
@@ -663,12 +762,14 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     // esos hechos; si no está, se le dice y redacta de nuevo. Y si no
     // contesta, la orden sale igual con el borrador de siempre: redactar es
     // una ayuda, no una condición.
-    const insumos = insumosDeOrden({ analisis: abierto, lineas: van, rubros: vivos, obra, pct: Number(pct) || 0 });
+    const insumos = insumosDeOrden({ analisis: abierto, lineas: van, rubros: todos, obra, pct: Number(pct) || 0 });
+    // También redacta Fable, con el mismo respaldo que la lectura.
+    const pedirPaso = pedidorDeDiferencias();
     const { borrador, avisos: avisosDeNova } = await redactarOrden({
       insumos, onPaso: setAviso,
       pedir: async (system, usuario) => {
-        const { res, data } = await pedirANova({ model: CONTRATO, max_tokens: 2500, system,
-          messages: [{ role: "user", content: usuario }] });
+        const { res, data } = await pedirPaso({ max_tokens: 2500, system,
+          messages: [{ role: "user", content: usuario }] }, "redactar");
         if (!res.ok || data?.error) throw new Error(data?.error?.message || "NOVA no contestó");
         return textoDeNova(data) || "";
       },
@@ -682,10 +783,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     if (r.error) { setOcupado(false); setError(r.error); return; }
 
     const puestas = [];
-    for (const linea of partidasParaOrden({
-      todo: van.filter(l => l.hallazgo !== "menos_cantidad").map(comoPartida),
-      menos: van.filter(l => l.hallazgo === "menos_cantidad").map(l => ({ ...comoPartida(l), quita: true })),
-    }, pct)) {
+    for (const linea of partidas) {
       // La especificación N es de la partida N: insumosDeOrden y
       // partidasParaOrden ordenan igual —primero lo que suma, después lo que
       // se descuenta—, y de eso depende que el texto caiga en su renglón.
@@ -694,66 +792,47 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       if (rl.error) { setOcupado(false); setError(rl.error); return; }
       puestas.push(rl.linea);
     }
-    const err = await marcarEnOrden(van.map(l => l.id), r.orden.id);
+    const err = await marcarEnOrden(elegidas.map(l => l.id), r.orden.id);
     if (err) { setOcupado(false); setError(err); return; }
-    setLineas(xs => xs.map(x => (van.some(v => v.id === x.id) ? { ...x, orden_cambio_id: r.orden.id } : x)));
+    setLineas(xs => xs.map(x => (elegidas.some(v => v.id === x.id) ? { ...x, orden_cambio_id: r.orden.id } : x)));
     setOcupado(false);
     await cargar();
     const quedan = lineas.filter(l => l.decision === "pendiente").length;
     setAviso(`Quedó armada la ${r.orden.codigo || `OC-${r.orden.numero}`} con ${puestas.length} `
       + `${puestas.length === 1 ? "partida" : "partidas"}, en borrador${borrador.deRespaldo ? "" : ", redactada por NOVA"}. `
       + "Revisá los precios y el texto antes de mandarla."
+      + (borrador.deRespaldo ? "" : ` ${quienLeyo(pedirPaso.estado, { hecho: "Redactada", seHizo: "se redactó" })}`.trimEnd())
       + (avisosDeNova.length ? ` ${avisosDeNova.join(" ")}` : "")
       + (quedan ? ` El análisis sigue abierto: quedan ${quedan} renglones por decidir, y con esos se arma `
         + "la orden siguiente." : ""));
     onCambio?.();
   }
 
-  /** Una línea guardada, como la espera el armador de partidas. */
-  function comoPartida(l) {
-    const rubro = vivos.find(r => r.id === l.obra_rubro_id);
-    const cant = Number(l.cantidad) || 1;
-    const costoUnitario = Math.round((Number(l.monto) || 0) / cant * 10000) / 10000;
-    // EL PRECIO DEL CONTRATO SE RESPETA. Volver a ponerle precio a un rubro que
-    // el cliente ya firmó es abrir una negociación que no hacía falta.
-    // EL PRECIO DEL CONTRATO SOLO VALE PARA LA CANTIDAD. Una diferencia de
-    // precio no se cobra al precio del contrato —ese es justamente el que no
-    // alcanzó—: si se decide cobrarla, lleva el margen como lo nuevo.
-    // EL PRECIO, EN ORDEN: el que firmó el cliente si el rubro está contratado;
-    // si no, el que se eligió a mano o se tomó de un rubro parecido; y recién
-    // si no hay ninguno, costo más el porcentaje de la caja de abajo.
-    const dePrecio = l.hallazgo !== "subio_precio" && l.hallazgo !== "bajo_precio";
-    // SIN IVA. El total del rubro del control lleva el impuesto adentro, y la
-    // orden se cotiza sin él y lo suma al pie: tomando el total tal cual, cada
-    // partida salía un 15% por encima de lo pactado y el cliente pagaba el IVA
-    // dos veces.
-    const puRubro = !dePrecio ? null
-      : rubro && Number(rubro.cantidad)
-        ? precioDelContrato(rubro)
-        : Number(l.precio_unitario) > 0 ? Number(l.precio_unitario) : null;
-    return {
-      descripcion: l.descripcion, unidad: l.unidad || "u", cantidad: cant,
-      costo: Number(l.monto) || 0, costoUnitario,
-      precioUnitario: puRubro, rubro_id: l.obra_rubro_id || null,
-      // Lo que se encontró viaja a la orden: de ahí sale la clase de la partida.
-      hallazgo: l.hallazgo,
-      rubro_codigo: rubro ? String(rubro.numero ?? rubro.codigo ?? "") : "",
-    };
-  }
-
   const caja = { background: colors.surface, border: `1px solid ${colors.border}`,
     borderRadius: colors.radiusMd, padding: "11px 13px", marginBottom: 10 };
+  const enlace = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11,
+    color: colors.brand, textDecoration: "underline" };
 
   // ── LOS EMPAREJAMIENTOS, ANTES DE COMPARAR NADA ──────────────────────────
   //
-  // Lo que NOVA leyó del papel, renglón por renglón, con el rubro que propone
-  // al lado. Se acepta o se cambia, y recién entonces se compara: de esta
-  // decisión cuelga todo lo demás, y es la única que la máquina no puede
-  // garantizar sola.
+  // Lo que NOVA leyó del papel, renglón por renglón, con el rubro que propone al
+  // lado y qué se hace con él. Es la única vez que se decide: lo que sigue es la
+  // orden. De qué rubro es cada renglón es de lo que cuelga todo lo demás, y es
+  // lo que la máquina no puede garantizar sola.
   if (revisando) {
     const items = revisando.items || [];
-    const conRubro = items.filter(x => x.rubro_id).length;
-    const sinVer = items.filter(x => x.rubro_id && !x.visto).length;
+    const losDe = x => (rubrosDe(x).length > 1 ? grupoDe(rubrosDe(x), vivos).rubros : vivos.filter(v => Number(v.id) === Number(x.rubro_id)));
+    const sinElegir = items.filter(x => !x.opcion && !noHayDiferencia(x, losDe(x))).length;
+    const faltan = sinElegir > 0 && (
+      <span className="falta-elegir" style={{ fontSize: 11.5, color: colors.warning }}>
+        {sinElegir === 1 ? "Falta elegir en 1 renglón" : `Falta elegir en ${sinElegir} renglones`}
+      </span>
+    );
+    const seguir = (
+      <Button variant="primary" size="sm" disabled={!!leyendo} onClick={() => comparar({ ...revisando, items })}>
+        <Check size={13} /> {leyendo ? "Armando…" : "Ver cómo queda la orden"}
+      </Button>
+    );
     const cambiar = (i, campos) => setRevisando(v => ({
       ...v, items: v.items.map((x, k) => (k === i ? { ...x, ...campos } : x)),
     }));
@@ -768,25 +847,20 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
             ← Descartar esta lectura
           </button>
           <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>
-            Qué está emparejando NOVA{revisando.proveedor ? ` · ${revisando.proveedor}` : ""}
+            1 de 2 · Qué se hace con cada renglón{revisando.proveedor ? ` · ${revisando.proveedor}` : ""}
           </div>
-          <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 10, lineHeight: 1.5, maxWidth: 760 }}>
-            {items.length} renglones leídos del papel ·{" "}
-            {items.filter(x => x.porTexto).length > 0 && (
-              <><strong>{items.filter(x => x.porTexto).length}</strong> calzaron por texto exacto —esos no
-              pueden estar mal—, </>
-            )}
-            {items.filter(x => x.porParecido).length > 0 && (
-              <><strong>{items.filter(x => x.porParecido).length}</strong> se parecen mucho y conviene
-              mirarlos, y </>
-            )}
-            <strong>{items.filter(x => x.rubro_id && !x.porTexto && !x.porParecido).length}</strong>{" "}
-            {items.filter(x => x.rubro_id && !x.porTexto && !x.porParecido).length === 1
-              ? "lo propuso" : "los propuso"} NOVA entre los cinco rubros más parecidos.
-            {" "}<strong>Nada se compara hasta que mires esto.</strong> De qué rubro es cada renglón es la
-            decisión de la que cuelga todo lo demás, y un emparejamiento equivocado produce números con la
-            misma cara que los buenos. Lo que quede sin rubro se trata como trabajo nuevo, que es lo correcto
-            cuando el contrato no lo cubre.
+          {/* QUIÉN LEYÓ: Fable, o el de antes si Fable no pudo. Sin esto, que
+              el modelo nuevo no esté trabajando no se notaría nunca. */}
+          {revisando.quienLeyo && (
+            <div className="quien-leyo" style={{ fontSize: 11, color: /no pudo/.test(revisando.quienLeyo) ? colors.warning : colors.muted, marginBottom: 2 }}>
+              {revisando.quienLeyo}
+            </div>
+          )}
+          <div className="que-se-hace-con-cada-uno" style={{ fontSize: 11.5, color: colors.inkSoft, marginBottom: 10, lineHeight: 1.5, maxWidth: 760 }}>
+            {items.length} {items.length === 1 ? "renglón" : "renglones"} de la cotización. Mirá que el rubro sea el correcto y elegí
+            qué se hace: a la derecha dice lo que le cambia al cliente, sin IVA. Lo que no tiene precio en el contrato va a costo +{" "}
+            <input type="number" step="1" value={pct} aria-label="porcentaje sobre el costo" onChange={e => setPct(e.target.value)}
+              style={{ ...inputStyle, padding: "2px 6px", fontSize: 11.5, width: 56, textAlign: "right" }} /> %.
           </div>
 
           {/* ¿SE LEYÓ BIEN? Es lo primero que hay que saber, antes de
@@ -850,153 +924,59 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
                 Ver el presupuesto al lado
               </Button>
             )}
-            <Button variant="primary" size="sm" disabled={!!leyendo}
-              onClick={() => comparar({ ...revisando, items: items.map(({ visto, ...x }) => x) })}>
-              <Check size={13} /> {leyendo ? "Comparando…" : "Aceptar y comparar con el contrato"}
-            </Button>
-            {sinVer > 0 && (
-              <span style={{ fontSize: 11, color: colors.warning }}>
-                {sinVer} {sinVer === 1 ? "emparejamiento sin mirar" : "emparejamientos sin mirar"}
-              </span>
-            )}
+            {seguir}
+            {faltan}
           </div>
           {/* SI NO SE PUDO COMPARAR O GUARDAR, SE DICE ACÁ. Esta pantalla no
               mostraba el error: «Aceptar y comparar» fallaba y no pasaba nada. */}
           {error && <div className="no-se-pudo-comparar" role="alert" style={{ fontSize: 12, color: colors.danger, marginBottom: 8 }}>{error}</div>}
 
           {items.map((x, i) => {
-            const r = vivos.find(v => Number(v.id) === Number(x.rubro_id));
             // CONTRA VARIOS RUBROS (Hernán, 18/11/2026: «solo me permite
             // escoger uno y a veces la compra de material afecta a más de un
             // rubro»). El renglón se mide entero contra lo que suman: ahí no
             // hay unidad ni precio unitario de un rubro contra los que dudar.
-            const grupo = rubrosDe(x).length > 1 ? grupoDe(rubrosDe(x), vivos) : null;
-            const sonVarios = !!grupo && grupo.rubros.length > 1;
-            const raro = r && !sonVarios && (unidadesDistintas(x, r) || globalMultiplicado(x, r)
-              || !!precioNoSeParece(x, r) || !!mismoRubroQueOtro(x, items));
-            const contraLaSuma = sonVarios ? Math.round((Number(x.monto) - grupo.presupuestado) * 100) / 100 : 0;
+            const suyos = losDe(x), r = suyos[0];
+            const duda = suyos.length === 1 && x.opcion !== "reemplaza" && x.opcion !== "nuevo"
+              ? porQueNoEsEseRubro(x, r, items.filter((o, k) => k !== i && o.opcion !== "nuevo" && o.opcion !== "reemplaza")) : null;
+            const senalar = como => { setVerPresupuesto(true); setEligiendo({ indice: i, descripcion: x.descripcion, ...como }); };
+            const buscando = eligiendo?.indice === i ? (eligiendo.sumar ? "sumar" : eligiendo.reemplaza ? null : "otro") : null;
             return (
-              <div key={i} className="renglon-del-papel" style={{ ...caja, marginBottom: 6, padding: "8px 10px",
-                borderLeft: `3px solid ${raro ? colors.danger : x.visto ? colors.success
-                  : r ? colors.border : colors.neutralSoft}` }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
-                  <div style={{ flex: 1, minWidth: 240 }}>
-                    <div style={{ fontSize: 12, color: colors.ink, lineHeight: 1.4 }}>{x.descripcion}</div>
-                    <div style={{ fontSize: 10.5, color: colors.muted, fontVariantNumeric: "tabular-nums" }}>
-                      {fmt(x.cantidad)} {x.unidad || ""} · ${fmt(x.monto)}
-                    </div>
-                    {/* EL RUBRO PROPUESTO, CON SUS PROPIOS NÚMEROS: es contra
-                        esto que se va a comparar, y la unidad sola ya dice si
-                        están hablando de lo mismo. */}
-                    {r ? (
-                      <div style={{ fontSize: 11, color: raro ? colors.danger : colors.inkSoft, marginTop: 3,
-                        lineHeight: 1.45 }}>
-                        <span style={{ color: x.porTexto ? colors.success
-                          : x.porParecido ? colors.warning : colors.muted }}>
-                          {x.porTexto ? "mismo texto que el rubro "
-                            : x.porParecido ? "se parece al rubro " : "contra el rubro "}
-                        </span>
-                        <strong>{r.numero ?? ""} {String(r.descripcion || "").slice(0, 70)}</strong>
-                        <span style={{ color: colors.muted }}>
-                          {" "}· {fmt(r.cantidad)} {r.unidad || ""} × ${fmt(unitario(r))}
-                        </span>
-                        {/* LO QUE VA A SALIR DE ACEPTARLO. Emparejar no es solo
-                            decir "es ese rubro": es decidir si la orden va a ser
-                            de más o de menos, y eso tiene que verse antes de
-                            aceptar, no tres pantallas después. */}
-                        {/* LOS OTROS RUBROS DEL RENGLÓN, cada uno con su × para sacarlo. */}
-                        {sonVarios && grupo.rubros.slice(1).map(otro => (
-                          <div key={otro.id} className="otro-rubro-del-renglon">
-                            <span style={{ color: colors.muted }}>y el rubro </span>
-                            <strong>{otro.numero ?? ""} {String(otro.descripcion || "").slice(0, 70)}</strong>
-                            <span style={{ color: colors.muted }}> · {fmt(otro.cantidad)} {otro.unidad || ""} × ${fmt(unitario(otro))} </span>
-                            <button title="Sacar este rubro del renglón" aria-label={`Sacar el rubro ${otro.numero ?? ""}`}
-                              onClick={() => cambiar(i, paraGuardar(rubrosDe(x).filter(k => k !== Number(otro.id)), "rubro_id"))}
-                              style={{ background: "none", border: "none", cursor: "pointer", color: colors.danger, fontFamily: colors.font,
-                                fontSize: 11, padding: "0 3px", textDecoration: "underline" }}>sacar</button>
-                          </div>
-                        ))}
-                        {sonVarios ? (
-                          // Contra varios: el total del papel contra lo que suman.
-                          <div className="contra-la-suma" style={{ fontWeight: 600, color: colors.ink, marginTop: 1 }}>
-                            Los {grupo.rubros.length} rubros suman ${fmt(grupo.presupuestado)} sin IVA · el papel ${fmt(x.monto)} →{" "}
-                            {Math.abs(contraLaSuma) <= 0.01 ? "lo mismo: no sale ninguna diferencia"
-                              : contraLaSuma > 0 ? `cuesta $${fmt(contraLaSuma)} más que lo que suman`
-                                : `cuesta $${fmt(-contraLaSuma)} menos que lo que suman: queda a favor`}
-                            <span style={{ fontWeight: 400, color: colors.muted }}> · se compara el total, no la cantidad</span>
-                          </div>
-                        ) : (
-                        <div style={{ fontWeight: 600, color: colors.ink, marginTop: 1 }}>
-                          {fmt(r.cantidad)} contratadas · {fmt(x.cantidad)} en el papel →{" "}
-                          {queSaleDe({ cantidad_papel: x.cantidad, monto_papel: x.monto }, r,
-                            Number(r.cantidad) ? baseSinIva(r) / Number(r.cantidad) : 0)}
-                        </div>
-                        )}
-                        {raro && <div style={{ fontWeight: 700 }}>
-                          {unidadesDistintas(x, r)
-                            ? `El papel lo cobra por ${x.unidad} y el rubro está contratado por ${r.unidad}.`
-                            : globalMultiplicado(x, r)
-                              ? `El rubro es un global de ${fmt(r.cantidad)} ${r.unidad || ""} y el renglón trae ${fmt(x.cantidad)}.`
-                              : precioNoSeParece(x, r) || mismoRubroQueOtro(x, items)}
-                        </div>}
-                      </div>
-                    ) : (
-                      <div style={{ fontSize: 11, color: colors.muted, marginTop: 3 }}>
-                        sin rubro · va a entrar como trabajo nuevo
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center" }}>
-                    {r && (
-                      <button onClick={() => cambiar(i, { visto: !x.visto })}
-                        style={{ border: `1px solid ${x.visto ? colors.success : colors.border}`,
-                          background: x.visto ? colors.success : "#fff", color: x.visto ? "#fff" : colors.muted,
-                          borderRadius: 20, padding: "3px 11px", fontSize: 11, cursor: "pointer",
-                          fontFamily: colors.font, fontWeight: x.visto ? 700 : 400 }}>
-                        {x.visto ? "✓ aceptado" : "aceptar"}
-                      </button>
-                    )}
-                    {r && (
-                      <button onClick={() => cambiar(i, { rubro_id: null, rubros: null, visto: false })}
-                        style={{ background: "none", border: "none", cursor: "pointer", fontFamily: colors.font,
-                          fontSize: 11, color: colors.danger, textDecoration: "underline" }}>
-                        quitar
-                      </button>
-                    )}
-                    <button onClick={() => { setVerPresupuesto(true); setEligiendo({ indice: i, descripcion: x.descripcion }); }}
-                      style={{ background: "none", border: "none", cursor: "pointer", fontFamily: colors.font,
-                        fontSize: 11, color: eligiendo?.indice === i && !eligiendo?.sumar ? colors.brand : colors.muted,
-                        fontWeight: eligiendo?.indice === i && !eligiendo?.sumar ? 700 : 400, textDecoration: "underline" }}>
-                      {eligiendo?.indice === i && !eligiendo?.sumar ? "elegí el rubro →" : r ? "otro rubro" : "buscarle rubro"}
-                    </button>
-                    {/* SUMARLE OTRO RUBRO: la compra sirve a más de uno. */}
-                    {r && (
-                      <button className="sumar-otro-rubro"
-                        onClick={() => { setVerPresupuesto(true); setEligiendo({ indice: i, descripcion: x.descripcion, sumar: true,
-                          texto: `Elegí el rubro que se suma a «${String(x.descripcion || "").slice(0, 40)}»: se compara el total contra lo que sumen` }); }}
-                        style={{ background: "none", border: "none", cursor: "pointer", fontFamily: colors.font,
-                          fontSize: 11, color: eligiendo?.indice === i && eligiendo?.sumar ? colors.brand : colors.muted,
-                          fontWeight: eligiendo?.indice === i && eligiendo?.sumar ? 700 : 400, textDecoration: "underline" }}>
-                        {eligiendo?.indice === i && eligiendo?.sumar ? "elegí el que se suma →" : "+ sumar otro rubro"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
+              <RenglonParaDecidir key={i} papel={x} rubros={suyos} duda={duda} pct={Number(pct) || 0} buscando={buscando}
+                borde={x.opcion ? colors.success : colors.border}
+                comoCalzo={x.porTexto ? { texto: "mismo texto que el rubro", color: colors.success }
+                  : x.porParecido ? { texto: "se parece al rubro", color: colors.warning } : null}
+                onElegir={opcion => {
+                  // «Reemplaza a un rubro» sin rubro todavía: se señala en el presupuesto.
+                  if (opcion === "reemplaza" && !r) {
+                    senalar({ reemplaza: true, cerrarDespues: !verPresupuesto,
+                      texto: `Elegí el rubro que sale del contrato: en su lugar entra «${String(x.descripcion || "").slice(0, 40)}»` });
+                    return;
+                  }
+                  cambiar(i, { opcion });
+                }}
+                onBuscarRubro={() => senalar()}
+                onSumarRubro={() => senalar({ sumar: true,
+                  texto: `Elegí el rubro que se suma a «${String(x.descripcion || "").slice(0, 40)}»: se compara el total contra lo que sumen` })}
+                onSacarRubro={otro => cambiar(i, paraGuardar(rubrosDe(x).filter(k => k !== Number(otro.id)), "rubro_id"))} />
             );
           })}
+          {items.length > 3 && <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap", margin: "10px 0" }}>{seguir}{faltan}</div>}
         </div>
         {verPresupuesto && (
-          <Presupuesto rubros={vivos} busca={buscaRubro} onBusca={setBuscaRubro}
+          <Presupuesto rubros={todos} busca={buscaRubro} onBusca={setBuscaRubro} debajo={loQueMovieron}
             eligiendo={eligiendo} onCerrar={() => { setVerPresupuesto(false); setEligiendo(null); }}
-            marcas={eligiendo?.sumar ? Object.fromEntries(rubrosDe(items[eligiendo.indice] || {}).map(id => [String(id),
-              { texto: "ya está en este renglón", bloquea: true }])) : {}}
+            marcas={{ ...losQueSalieron, ...(eligiendo?.sumar ? Object.fromEntries(rubrosDe(items[eligiendo.indice] || {}).map(id => [String(id),
+              { texto: "ya está en este renglón", bloquea: true }])) : {}) }}
             onElegir={rb => {
               // «Otro rubro» lo cambia por ese solo; «+ sumar otro rubro» lo agrega a los que ya tiene.
               const suyo = items[eligiendo.indice] || {};
               cambiar(eligiendo.indice, eligiendo.sumar
-                ? { ...paraGuardar([...rubrosDe(suyo), rb.id], "rubro_id"), visto: true }
-                : { rubro_id: rb.id, rubros: null, visto: true });
+                ? paraGuardar([...rubrosDe(suyo), rb.id], "rubro_id")
+                : { rubro_id: rb.id, rubros: null });
+              // Lo elegido contra el rubro de antes no vale contra este, salvo que se lo haya buscado para reemplazarlo.
+              cambiar(eligiendo.indice, { opcion: eligiendo.reemplaza ? "reemplaza" : null });
+              if (eligiendo.cerrarDespues) setVerPresupuesto(false);
               setEligiendo(null);
             }} />
         )}
@@ -1295,708 +1275,219 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     );
   }
 
-  // ── UN ANÁLISIS ABIERTO ───────────────────────────────────────────────────
+  // ── LA ORDEN: LO DECIDIDO, YA ARMADO ──────────────────────────────────────
   if (abierto) {
-    const porDecidir = lineas.filter(l => l.decision === "pendiente").length;
-    const aCobrar = lineas.filter(l => l.decision === "cobrar");
+    const pctN = Number(pct) || 0;
+    const proxima = laProximaOrden(lineas, { rubros: todos, pct });
     const va = comoVa(lineas);
-    // POR DÓNDE VOY. Cincuenta renglones no se miran de una sentada, y lo que
-    // hace falta al volver es saber dónde se quedó uno, no cuántos faltan.
-    const pasa = l => (filtro === "todas" ? true
-      : filtro === "sinMirar" ? !l.revisado_at && l.decision === "pendiente"
-      : filtro === "pendientes" ? l.decision === "pendiente"
-      : filtro === "anotadas" ? !!String(l.nota || "").trim()
-      : filtro === "noSePagan" ? l.decision === "no_se_paga"
-      : true);
-    const FILTROS = [
-      ["todas", `Todas · ${lineas.length}`],
-      ["sinMirar", `Sin mirar · ${va.sinMirar}`],
-      ["pendientes", `Sin decidir · ${va.sinDecidir}`],
-      ["anotadas", `Con nota · ${va.anotadas}`],
-      // Solo cuando hay alguna: un filtro que siempre da cero es ruido.
-      ...(va.noSePagan > 0 ? [["noSePagan", `No se pagan · ${va.noSePagan}`]] : []),
-    ];
+    const porDecidir = lineas.filter(l => l.decision === "pendiente" && !l.orden_cambio_id);
+    const yaSalieron = lineas.filter(l => l.orden_cambio_id);
+    const noVan = lineas.filter(l => l.decision !== "pendiente" && !vaALaOrden(l) && !l.orden_cambio_id);
+    const bloques = EN_BLOQUE.map(([hallazgo, decision, dice]) => ({ decision, dice, cuales: porDecidir.filter(l => l.hallazgo === hallazgo) }))
+      .filter(b => b.cuales.length > 1);
+    const porId = id => lineas.find(l => l.id === id);
+    const bajarDelPresupuesto = (
+      <Button className="bajar-del-presupuesto" variant="secondary" size="sm" disabled={ocupado} onClick={elegirLoQueNoVa}>
+        {quitando ? <><Check size={13} /> Listo</> : <><Minus size={13} /> Quitar algo del presupuesto que no se va a instalar</>}
+      </Button>
+    );
+    // Lo que ya está en esta orden no se elige de nuevo: se cambia en su renglón.
+    const yaEnLaOrden = quitando ? Object.fromEntries(proxima.filas.filter(f => f.rubro).map(f => [f.rubro.id, { texto: "ya está en la orden", bloquea: true }])) : {};
+    const tarjeta = l => l && (
+      <RenglonGuardado key={l.id} linea={l} lineas={lineas} rubros={todos} pct={pctN} ocupado={ocupado}
+        buscando={eligiendo?.id !== l.id ? null : eligiendo.paraPrecio ? "precio" : eligiendo.opcion ? null : "otro"}
+        acciones={{
+          elegir: opcion => elegir(l, opcion), marcar: decision => marcar(l, decision),
+          buscarRubro: () => senalarRubro(l), usarLoDeHoy: () => usarRubro(l, todos.find(r => Number(r.id) === Number(l.obra_rubro_id))),
+          precio: valor => fijarPrecio(l, valor, null), precioDeOtroRubro: () => senalarRubro(l, { paraPrecio: true }),
+          nota: texto => guardarNota(l, texto),
+        }} />
+    );
+    // Lo que hay que mirar antes de mandarla, en el renglón de la tabla.
+    const avisoDe = id => {
+      const l = porId(id);
+      if (!l) return null;
+      const c = cambioDesdeQueSeLeyo(l, todos.find(r => Number(r.id) === Number(l.obra_rubro_id)));
+      return c ? (c.hoy ? "Otra orden movió este rubro después de leer la cotización." : "Otra orden ya movió este rubro: se contaría dos veces.")
+        : dudaDeLaLinea(l, todos, lineas);
+    };
+    const bajarElPdf = async () => {
+      setOcupado(true); setError("");
+      try {
+        await pdfDiferencias({ analisis: abierto, lineas, rubros: todos, obra, proyecto: obra?.nombre }, "bajar");
+      } catch (e) { setError("No se pudo armar el PDF: " + e.message); }
+      setOcupado(false);
+    };
+    const titulo = { fontSize: 12.5, fontWeight: 700, color: colors.ink };
+    const fila = { display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", padding: "6px 0", borderTop: `1px solid ${colors.neutralSoft}` };
     return (
       <div ref={cajaRef} style={{ fontFamily: colors.font, display: "flex", gap: 12,
         alignItems: verPresupuesto ? "stretch" : "flex-start",
         ...(verPresupuesto && alto ? { height: alto, overflow: "hidden" } : {}) }}>
       <div style={{ flex: 1, minWidth: 0, ...(verPresupuesto
         ? { overflowY: "auto", paddingRight: 4 } : {}) }}>
-        <button onClick={() => { setAbierto(null); cargar(); }}
-          style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
-            fontSize: 12, color: colors.brand, marginBottom: 8 }}>
+        <button onClick={() => { setAbierto(null); setEligiendo(null); cargar(); }} style={{ ...enlace, fontSize: 12, textDecoration: "none", marginBottom: 8 }}>
           ← Diferencias
         </button>
         <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>
-          {abierto.titulo || "Propuesta"}{abierto.proveedor ? ` · ${abierto.proveedor}` : ""}
+          2 de 2 · La orden de cambio{abierto.proveedor ? ` · ${abierto.proveedor}` : ""}
         </div>
-        <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 10 }}>
-          {lineas.length} {lineas.length === 1 ? "diferencia" : "diferencias"} · {va.revisadas} revisadas
-          {va.miradasSinDecidir > 0 && <> · {va.miradasSinDecidir} miradas y dejadas pendientes</>}
-          {porDecidir > 0 && <> · {porDecidir} sin decidir</>}
-          {va.noSePagan > 0 && (
-            <> · <strong style={{ color: colors.warning }}>
-              {va.noSePagan} no se {va.noSePagan === 1 ? "paga" : "pagan"}, ${fmt(va.montoNoSePaga)}</strong></>
-          )}
+        <div className="como-va" style={{ fontSize: 11.5, color: colors.muted, marginBottom: 8, lineHeight: 1.6 }}>
+          {abierto.titulo || "Propuesta"}
+          {enlaces[abierto.id] && <> · <a href={enlaces[abierto.id]} target="_blank" rel="noreferrer" style={{ color: colors.brand }}>ver el papel</a></>}
+          {" · "}<button onClick={bajarElPdf} disabled={ocupado || !lineas.length} style={enlace}>bajar en PDF</button>
+          {!verPresupuesto && <>{" · "}<button onClick={() => setVerPresupuesto(true)} style={enlace}>ver el presupuesto al lado</button></>}
           {Number(abierto.descuento) > 0 && (
-            <> · <strong style={{ color: colors.success }}>
-              ${fmt(abierto.descuento)} de descuento ofrecido</strong>, hay que pedirlo al facturar</>
+            <div style={{ color: colors.success }}>La cotización ofrece ${fmt(abierto.descuento)} de descuento: hay que pedirlo al facturar.</div>
           )}
-          {enlaces[abierto.id] && <> · <a href={enlaces[abierto.id]} target="_blank" rel="noreferrer"
-            style={{ color: colors.brand }}>ver el papel</a></>}
-          {abierto.estado === "resuelto" && <> · <strong style={{ color: colors.success }}>ya se armó su orden</strong></>}
-        </div>
-
-        {/* EL PAPEL. Cincuenta y un renglones no se deciden en una pantalla:
-            se imprimen, se miran en el escritorio con el presupuesto al lado,
-            se marcan a mano y se discuten en una reunión — o se le mandan al
-            residente para que diga cuáles ya estaban incluidas. */}
-        <div style={{ display: "flex", gap: 7, marginBottom: 10, flexWrap: "wrap" }}>
-          {/* EL PRESUPUESTO, A MANO MIENTRAS SE DECIDE. La pregunta de cada
-              renglón es "¿esto no estará cubierto por otro rubro?", y hasta
-              ahora contestarla era cambiar de pestaña con la decisión a medio
-              tomar. Nadie lo hace cincuenta veces: se decide sin mirar. */}
-          {!verPresupuesto && (
-            <Button variant="outline" size="sm" onClick={() => setVerPresupuesto(true)}>
-              Ver el presupuesto al lado
-            </Button>
-          )}
-          <Button variant="outline" size="sm" disabled={ocupado || !lineas.length}
-            onClick={async () => {
-              setOcupado(true); setError("");
-              try {
-                await pdfDiferencias({ analisis: abierto, lineas, rubros: vivos, obra, proyecto: obra?.nombre }, "bajar");
-              } catch (e) { setError("No se pudo armar el PDF: " + e.message); }
-              setOcupado(false);
-            }}>
-            <Download size={13} /> Bajar el análisis en PDF
-          </Button>
         </div>
 
         {error && <div style={{ fontSize: 12, color: colors.danger, marginBottom: 8 }}>{error}</div>}
         {aviso && <div style={{ fontSize: 12, color: colors.success, marginBottom: 8, lineHeight: 1.5 }}>{aviso}</div>}
 
-        {/* ── AGRUPADAS POR LO QUE SON ─────────────────────────────────
-            Cincuenta y un tarjetas iguales en una lista no se pueden decidir:
-            son tres hallazgos distintos y cada uno se resuelve distinto. Lo que
-            no está en el contrato hay que ponerle precio; lo que trae más
-            cantidad ya tiene precio acordado y se cobra la diferencia; lo que
-            trae menos es trabajo que no se hizo y se devuelve.
-
-            Y CONTRA QUÉ SE COMPARÓ, a la vista: sin ver la cantidad contratada
-            y su precio no se puede decidir nada, y mirarlo en otra pestaña con
-            cincuenta renglones abiertos no lo hace nadie. */}
-        {/* LA BARRA DE LO REVISADO. Es la respuesta a "¿dónde me quedé?", que
-            es la pregunta con la que uno vuelve a un análisis de cincuenta
-            renglones al día siguiente. */}
-        {lineas.length > 0 && (
-          <div style={{ marginBottom: 10 }}>
-            <div style={{ height: 5, background: colors.neutralSoft, borderRadius: 3, overflow: "hidden" }}>
-              <div style={{ width: `${Math.round((va.revisadas / lineas.length) * 100)}%`, height: "100%",
-                background: va.revisadas === lineas.length ? colors.success : colors.brand }} />
-            </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
-              {FILTROS.map(([k, texto]) => (
-                <button key={k} onClick={() => setFiltro(k)}
-                  style={{ border: `1px solid ${filtro === k ? colors.brand : colors.border}`,
-                    background: filtro === k ? colors.brand : "#fff",
-                    color: filtro === k ? "#fff" : colors.muted,
-                    borderRadius: 20, padding: "3px 11px", fontSize: 11, cursor: "pointer",
-                    fontFamily: colors.font, fontWeight: filtro === k ? 700 : 400 }}>
-                  {texto}
-                </button>
-              ))}
-              {va.sinMirar > 0 && filtro !== "sinMirar" && (
-                <span style={{ fontSize: 10.5, color: colors.muted, alignSelf: "center" }}>
-                  Tildá cada renglón a medida que lo mirás: lo revisado no se pierde al salir.
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
-        {GRUPOS.map(([clave, titulo, pista]) => {
-          // EL TOTAL DEL GRUPO ES EL DEL GRUPO, no el de lo que se está
-          // mirando: un filtro que además cambia los montos deja de ser un
-          // filtro y pasa a ser otra cuenta.
-          const delGrupo = lineas.filter(l => l.hallazgo === clave);
-          if (!delGrupo.length) return null;
-          const suyas = delGrupo.filter(pasa);
-          const suma = delGrupo.reduce((t, l) => t + (Number(l.monto) || 0), 0);
-          const sinDecidir = suyas.filter(l => l.decision === "pendiente");
-          return (
-            <div key={clave} style={{ marginBottom: 14 }}>
-              <div style={{ display: "flex", gap: 9, alignItems: "baseline", flexWrap: "wrap", marginBottom: 2 }}>
-                <div style={{ fontSize: 11, fontWeight: 700, color: colors.ink, letterSpacing: 0.3 }}>
-                  {titulo} · {delGrupo.length} · ${fmt(suma)}
-                  {suyas.length !== delGrupo.length && (
-                    <span style={{ fontWeight: 400, color: colors.muted }}>
-                      {" "}· se muestran {suyas.length}
-                    </span>
-                  )}
-                </div>
-                {/* CINCUENTA DECISIONES DE A UNA NO LAS TOMA NADIE. Casi
-                    siempre el grupo entero va para el mismo lado, y lo que se
-                    revisa son las tres excepciones. */}
-                {sinDecidir.length > 1 && clave !== "subio_precio" && (
-                  <button onClick={() => marcarTodas(sinDecidir, clave === "bajo_precio" ? "eficiencia" : "cobrar")}
-                    disabled={ocupado}
-                    style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
-                      fontSize: 11, color: colors.brand, textDecoration: "underline" }}>
-                    {clave === "bajo_precio" ? "son eficiencia" : "se cobran"}{" "}
-                    {sinDecidir.length === delGrupo.length ? "todas" : `las ${sinDecidir.length} sin decidir`}
-                  </button>
-                )}
-              </div>
-              {/* La pista genérica sobra donde ya hay una frase con la plata y
-                  con quién hay que hablar: dos textos que dicen lo mismo se
-                  dejan de leer los dos. */}
-              {clave !== "subio_precio" && clave !== "bajo_precio" && (
-                <div style={{ fontSize: 10.5, color: colors.muted, marginBottom: 6 }}>{pista}</div>
-              )}
-              {/* CON QUIÉN ES LA CONVERSACIÓN, Y CUÁNTA PLATA HAY EN JUEGO.
-                  Un sobreprecio sin el nombre del proveedor y sin el total no
-                  se reclama: se mira, se cierra la pantalla y se paga. */}
-              {clave === "subio_precio" && (
-                <div style={{ fontSize: 11, color: colors.danger, marginBottom: 6, fontWeight: 600 }}>
-                  Hay ${fmt(suma)} en juego y la conversación es con
-                  {" "}{abierto.proveedor || "el proveedor"}: el precio que firmó el cliente no se mueve,
-                  así que esto sale de nuestro margen.
-                </div>
-              )}
-              {clave === "bajo_precio" && (
-                <div style={{ fontSize: 11, color: colors.success, marginBottom: 6, fontWeight: 600 }}>
-                  ${fmt(suma)} quedan a favor del proyecto y <strong>ya están en Beneficios</strong> como
-                  previsto: sobre la cantidad que el cliente ya tiene contratada, el beneficio existe desde
-                  que se sabe el costo. Se confirman cuando llegue la factura. No van en la orden de cambio:
-                  al cliente no se le cobra un adicional por haber comprado bien.
-                </div>
-              )}
-
-              {suyas.map(l => {
-                const rubro = vivos.find(r => r.id === l.obra_rubro_id);
-                // La diferencia que salió de un renglón contra VARIOS rubros:
-                // se midió el total del papel contra lo que suman.
-                const grupo = rubrosDe(l).length > 1 ? grupoDe(rubrosDe(l), vivos) : null;
-                const deVarios = !!grupo && grupo.rubros.length > 1;
-                // Contra varios, alcanza con que uno haya venido de una orden.
-                const deOrden = (deVarios ? grupo.rubros : rubro ? [rubro] : []).some(r => r.origen === "orden_cambio");
-                // EL CONTRATO SE MUESTRA SIN IVA, porque el costo de la
-                // propuesta viene sin IVA. El rubro del control lo tiene
-                // adentro —$16,70 son $14,52 más IVA— y puestos los dos
-                // unitarios en la misma columna, la distancia entre ellos se
-                // lee como margen cuando quince de esos puntos son del fisco.
-                const base = rubro ? baseSinIva(rubro) : null;
-                const puRubro = rubro && Number(rubro.cantidad) ? base / Number(rubro.cantidad) : null;
-                // Lo que dejaría esta diferencia si el cliente la aprueba: se
-                // cobra al precio del contrato y cuesta lo que dice la
-                // propuesta. Es MARGEN —se vendió así el día que se firmó—, no
-                // una eficiencia, y todavía es previsto: sin orden aprobada no
-                // se cobra nada.
-                const puPropuesta = Number(l.cantidad) ? Number(l.monto) / Number(l.cantidad) : null;
-                const dejaria = (l.hallazgo === "mas_cantidad" || l.hallazgo === "nuevo")
-                  && puRubro != null && puPropuesta != null && puRubro > puPropuesta
-                  ? (puRubro - puPropuesta) * Number(l.cantidad) : null;
-                const revisada = !!l.revisado_at;
-                // LO QUE QUEDÓ GUARDADO MAL TAMBIÉN SE DENUNCIA. El análisis
-                // se leyó una vez y vive en la base: si el emparejamiento no
-                // se sostiene, no alcanza con haberlo arreglado para las
-                // próximas lecturas —hay que decirlo acá, que es donde alguien
-                // está por decidir contra ese número.
-                // Se mira el texto DEL PAPEL, no el de la tarjeta: la tarjeta
-                // usa el nombre del rubro a propósito en las diferencias de
-                // precio y de cantidad, así que compararla con el rubro daría
-                // siempre que sí.
-                // Se miran los NÚMEROS, no las palabras: en una obra cuyo
-                // presupuesto se armó con la cotización vieja de este mismo
-                // proveedor, el texto idéntico es la firma de un acierto.
-                const papel = { unidad: l.unidad_papel, cantidad: l.cantidad_papel, monto: l.monto_papel };
-                // Contra varios rubros no se duda de la unidad ni del precio de
-                // uno: el papel no cotiza ese rubro, cotiza el grupo.
-                const dudaDePrecio = rubro && !deVarios && !!l.texto_papel ? precioNoSeParece(papel, rubro) : null;
-                const dudaDeRubro = rubro && !deVarios ? mismoRubroQueOtro(l, suyas) : null;
-                const dudoso = rubro && !deVarios && !!l.texto_papel
-                  && (unidadesDistintas({ unidad: l.unidad_papel }, rubro)
-                    || globalMultiplicado({ cantidad: l.cantidad_papel }, rubro)
-                    || !!dudaDePrecio || !!dudaDeRubro);
-                return (
-                  <div key={l.id} style={{ ...caja, marginBottom: 6, padding: "9px 11px",
-                    opacity: revisada && l.decision === "pendiente" ? 0.85 : 1,
-                    borderLeft: `3px solid ${COLOR_DECISION[l.decision] || colors.border}` }}>
-                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
-                      {/* EL CHECK DE "YA LA MIRÉ", lo primero del renglón.
-                          Revisar y decidir no son lo mismo: hay renglones que
-                          se miran, se entienden y se dejan pendientes a
-                          propósito, y hasta ahora se veían igual que los que
-                          nadie abrió. Volver al día siguiente obligaba a
-                          empezar desde arriba. */}
-                      <button onClick={() => revisar(l)} disabled={ocupado}
-                        title={revisada
-                          ? `Revisada${l.revisado_nombre ? ` por ${l.revisado_nombre}` : ""} · marcar como sin revisar`
-                          : "Marcar como ya revisada"}
-                        style={{ width: 20, height: 20, flexShrink: 0, marginTop: 1, cursor: "pointer",
-                          borderRadius: 5, fontFamily: colors.font, fontSize: 12, lineHeight: 1,
-                          border: `1.5px solid ${revisada ? colors.success : colors.border}`,
-                          background: revisada ? colors.success : "#fff", color: "#fff" }}>
-                        {revisada ? "✓" : ""}
-                      </button>
-                      <div style={{ flex: 1, minWidth: 220 }}>
-                        <div style={{ fontSize: 12.5, color: colors.ink }}>{l.descripcion}</div>
-                        {/* EL RUBRO DEL CONTRATO, CON SUS NÚMEROS. Es contra
-                            esto que se está comparando, y es lo que contesta si
-                            la diferencia es real. */}
-                        {/* LO QUE DICE LA COTIZACIÓN, con sus palabras.
-                            La descripción de arriba usa el nombre del rubro del
-                            contrato —es lo correcto: lo que cambió es su precio
-                            y no su nombre— y entonces el papel desaparecía de
-                            la pantalla: uno leía un texto, lo iba a buscar a la
-                            cotización y no estaba. Con los dos a la vista, un
-                            emparejamiento equivocado se ve solo: "1 Mes de
-                            alquiler" contra "1 glb de instalación" no necesita
-                            que nadie explique que ahí hay algo que no cierra. */}
-                        {l.texto_papel && l.texto_papel !== l.descripcion && (
-                          <div style={{ fontSize: 10.5, color: colors.inkSoft, marginTop: 1, lineHeight: 1.45 }}>
-                            <span style={{ color: colors.muted }}>en la cotización: </span>
-                            “{l.texto_papel}”
-                            {l.cantidad_papel != null && (
-                              <span style={{ color: colors.muted }}>
-                                {" "}· {fmt(l.cantidad_papel)} {l.unidad_papel || ""}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {deVarios ? (
-                          <div className="contra-varios-rubros" style={{ fontSize: 10.5, color: colors.muted, marginTop: 1, marginBottom: 3 }}>
-                            contra la suma de {grupo.rubros.length} rubros:{" "}
-                            <strong style={{ color: colors.inkSoft }}>{comoSeLlaman(rubrosDe(l), vivos, { tope: 4, largo: 44 })}</strong>
-                          </div>
-                        ) : rubro ? (
-                          <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 1, marginBottom: 3 }}>
-                            contra <strong style={{ color: colors.inkSoft }}>{rubro.numero || ""}{" "}
-                            {String(rubro.descripcion || "").slice(0, 50)}</strong>
-                            {deOrden && <span style={{ color: colors.warning }}> · vino de una orden de cambio</span>}
-                          </div>
-                        ) : (
-                          <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 1, marginBottom: 3 }}>
-                            no hay rubro del contrato que lo cubra
-                          </div>
-                        )}
-
-                        {/* LOS TRES NÚMEROS DE CADA LADO, uno debajo del otro y
-                            en columna: así se ve de dónde sale la diferencia sin
-                            dividir nada de cabeza. */}
-                        {/* LOS TRES RENGLONES SE LEEN IGUAL: cantidad por
-                            unitario igual total, en los tres.
-                            Antes el del medio mostraba la cantidad DE MÁS y el
-                            monto de la diferencia, así que las dos filas de
-                            arriba hablaban del trabajo entero y la de abajo de
-                            un pedazo: puestas una debajo de otra parecían
-                            comparables y no lo eran. Ahora el contrato y el
-                            papel se comparan enteros, y la diferencia tiene su
-                            propia fila al pie, que es lo que se decide. */}
-                        {deVarios && (
-                          <Cuenta que="contratado" cantidad={null} unitario={null} total={grupo.presupuestado}
-                            base={`lo que suman los ${grupo.rubros.length} rubros, sin IVA`} />
-                        )}
-                        {rubro && !deVarios && (
-                          <Cuenta que="contratado" cantidad={rubro.cantidad} unidad={rubro.unidad}
-                            unitario={puRubro} total={base} base="precio al cliente, sin IVA" />
-                        )}
-                        {rubro && !deVarios && Number(rubro.costo_unitario) > 0 && (
-                          <Cuenta que="costo cargado" cantidad={rubro.cantidad} unidad={rubro.unidad}
-                            unitario={rubro.costo_unitario}
-                            total={Number(rubro.costo_unitario) * Number(rubro.cantidad)} base="nuestro costo" />
-                        )}
-                        {/* EL PAPEL, ENTERO: su cantidad y su unitario, no un pedazo. */}
-                        <Cuenta que="la propuesta"
-                          cantidad={l.cantidad_papel ?? l.cantidad} unidad={l.unidad_papel || l.unidad}
-                          unitario={Number(l.cantidad_papel ?? l.cantidad)
-                            ? Number(l.monto_papel ?? l.monto) / Number(l.cantidad_papel ?? l.cantidad) : null}
-                          total={l.monto_papel ?? l.monto}
-                          base={l.monto_papel == null ? "" : "lo que cotiza el proveedor"} />
-                        {/* Y LA DIFERENCIA, que es lo único que se decide. */}
-                        <Cuenta
-                          que={l.hallazgo === "menos_cantidad" ? "se devuelve"
-                            : l.hallazgo === "mas_cantidad" ? "se cobra de más"
-                              : l.hallazgo === "nuevo" ? "no está contratado" : "la diferencia"}
-                          cantidad={l.cantidad} unidad={l.unidad}
-                          unitario={Number(l.cantidad) ? Number(l.monto) / Number(l.cantidad) : null}
-                          total={l.monto} fuerte
-                          color={l.hallazgo === "bajo_precio" ? colors.success
-                            : l.hallazgo === "subio_precio" ? colors.danger : colors.ink}
-                          base={deVarios ? "el total del papel contra lo que suman los rubros"
-                            : l.hallazgo === "subio_precio" || l.hallazgo === "bajo_precio"
-                            ? "de precio, sobre la cantidad que los dos tienen"
-                            : l.hallazgo === "mas_cantidad"
-                              ? `a costo · al cliente se le cobra al precio del contrato${puRubro != null
-                                ? `: $${fmt(puRubro * Number(l.cantidad))}` : ""}`
-                              : l.hallazgo === "menos_cantidad"
-                                ? `al precio del contrato${puRubro != null
-                                  ? `: $${fmt(puRubro * Number(l.cantidad))}` : ""}`
-                                : "a costo: todavía no tiene precio"} />
-                        {/* LO YA APROBADO DEJA BENEFICIO DESDE YA, Y SE DICE
-                            ACÁ. El renglón es uno solo y es de cantidad: eso es
-                            lo que va a la orden. Pero lo que ya estaba aprobado
-                            —la cantidad del contrato si el papel trae más, la
-                            que queda si trae menos— ya tiene su beneficio, y
-                            no espera a ninguna orden. */}
-                        {(() => {
-                          const a = !dudoso && (l.hallazgo === "mas_cantidad" || l.hallazgo === "menos_cantidad")
-                            ? loYaAprobado(l, rubro) : null;
-                          if (!a || Math.abs(a.beneficio) <= 0.005) return null;
-                          return (
-                            <div style={{ fontSize: 10.5, marginTop: 3, lineHeight: 1.5,
-                              color: a.beneficio < 0 ? colors.danger : colors.success }}>
-                              {a.beneficio < 0 ? (
-                                <><strong>Alerta de precio, para conversar con {abierto.proveedor || "el proveedor"}:</strong>{" "}
-                                  lo ya aprobado se cobra a ${fmt(a.precio)} y cuesta ${fmt(a.costo)}. Sobre
-                                  {" "}{fmt(a.cantidad)} {a.unidad} son <strong>${fmt(Math.abs(a.beneficio))}</strong> en contra.</>
-                              ) : (
-                                <>Lo ya aprobado deja beneficio desde ya: {fmt(a.cantidad)} {a.unidad} a ${fmt(a.precio)}, que
-                                  cuestan ${fmt(a.costo)}. Son <strong>${fmt(a.beneficio)}</strong> y están en Beneficios.
-                                  {l.hallazgo === "mas_cantidad"
-                                    ? " Lo de más entra cuando se apruebe la orden de cambio."
-                                    : " Lo que se reduce sale; lo que queda conserva su beneficio."}</>
-                              )}
-                            </div>
-                          );
-                        })()}
-                        {deOrden && (
-                          <div style={{ fontSize: 10.5, color: colors.warning, marginTop: 2 }}>
-                            Mirá que no se esté cobrando dos veces lo mismo.
-                          </div>
-                        )}
-                        {dudoso && (
-                          <div style={{ fontSize: 10.5, color: colors.danger, marginTop: 2, lineHeight: 1.45 }}>
-                            <strong>Este emparejamiento no se sostiene.</strong>{" "}
-                            {unidadesDistintas({ unidad: l.unidad_papel }, rubro)
-                              ? `El papel lo cobra por ${l.unidad_papel} y el rubro está contratado por ${rubro.unidad}.`
-                              : globalMultiplicado({ cantidad: l.cantidad_papel }, rubro)
-                                ? `El rubro es un global de ${fmt(rubro.cantidad)} ${rubro.unidad || ""} y el renglón `
-                                  + `trae ${fmt(l.cantidad_papel)}.`
-                                : dudaDePrecio || dudaDeRubro}
-                            {" "}No decidas contra estos números: señalá el rubro correcto, o volvé a leer la
-                            proforma —desde hoy NOVA transcribe el papel sin ver la lista de rubros—.
-                          </div>
-                        )}
-                        {/* EL PRECIO DE LO QUE NO ESTÁ EN EL CONTRATO.
-                            Lo que ya tiene rubro se cobra al precio que el
-                            cliente firmó y no hay nada que elegir. Lo nuevo no
-                            tiene precio acordado, y "costo más veinte por
-                            ciento" casi nunca es lo que uno cobraría: un
-                            andamio y una instalación eléctrica no llevan el
-                            mismo margen. */}
-                        {l.hallazgo === "nuevo" && !l.orden_cambio_id && (
-                          <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap",
-                            marginTop: 4, fontSize: 10.5, color: colors.muted }}>
-                            <span>precio al cliente</span>
-                            <input type="number" step="0.01" defaultValue={l.precio_unitario ?? ""}
-                              key={`p${l.id}-${l.precio_unitario ?? ""}`}
-                              placeholder="costo + %"
-                              onClick={e => e.stopPropagation()}
-                              onBlur={e => String(e.target.value) !== String(l.precio_unitario ?? "")
-                                && fijarPrecio(l, e.target.value, null)}
-                              style={{ ...inputStyle, padding: "2px 6px", fontSize: 11, width: 86, textAlign: "right" }} />
-                            <span>por {l.unidad || "u"}</span>
-                            <button onClick={() => { setVerPresupuesto(true); setEligiendo({ ...l, paraPrecio: true }); }}
-                              style={{ background: "none", border: "none", padding: 0, cursor: "pointer",
-                                fontFamily: colors.font, fontSize: 10.5, textDecoration: "underline",
-                                color: eligiendo?.id === l.id && eligiendo?.paraPrecio ? colors.brand : colors.muted,
-                                fontWeight: eligiendo?.id === l.id && eligiendo?.paraPrecio ? 700 : 400 }}>
-                              {eligiendo?.id === l.id && eligiendo?.paraPrecio
-                                ? "elegí el rubro cuyo precio querés usar →"
-                                : "usar el precio de un rubro del contrato"}
-                            </button>
-                            {l.precio_de_rubro && (
-                              <span style={{ color: colors.success }}>
-                                · es el precio del rubro{" "}
-                                {vivos.find(r => r.id === l.precio_de_rubro)?.numero ?? l.precio_de_rubro}, que el
-                                cliente ya aceptó
-                              </span>
-                            )}
-                            {Number(l.precio_unitario) > 0 && Number(l.cantidad) > 0 && (
-                              <span style={{ color: colors.inkSoft }}>
-                                · se cobra ${fmt(Number(l.precio_unitario) * Number(l.cantidad))}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                        {/* LOS CANDIDATOS, A UN CLIC.
-                            Un renglón sin rubro está en "no está en el
-                            contrato" justamente porque no calzó, y marcar el
-                            grupo entero como "se cobra" cobraría dos veces lo
-                            que sí estaba contratado y nadie emparejó. Buscar
-                            cada uno a mano en una lista de ciento setenta es lo
-                            que hace que nadie lo haga: acá están los tres que
-                            más se le parecen, con su cantidad y su precio, y
-                            aceptarlos es apretar uno. */}
-                        {!l.obra_rubro_id && !l.orden_cambio_id && (() => {
-                          const cands = candidatosPara(
-                            { descripcion: l.texto_papel || l.descripcion, unidad: l.unidad_papel || l.unidad },
-                            vivos, 3);
-                          if (!cands.length) return null;
-                          return (
-                            <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 4, lineHeight: 1.7 }}>
-                              ¿será alguno de estos?{" "}
-                              {cands.map(r => (
-                                <button key={r.id} onClick={() => usarRubro(l, r)} disabled={ocupado}
-                                  title={`${r.descripcion} · ${fmt(r.cantidad)} ${r.unidad || ""} × $${fmt(unitario(r))}`}
-                                  style={{ border: `1px solid ${colors.border}`, background: "#fff",
-                                    color: colors.inkSoft, borderRadius: 20, padding: "2px 9px", fontSize: 10.5,
-                                    cursor: "pointer", fontFamily: colors.font, marginRight: 4 }}>
-                                  {r.numero ?? ""} {String(r.descripcion || "").slice(0, 30)}
-                                  {" · "}{fmt(r.cantidad)} {r.unidad || ""} contratadas vs{" "}
-                                  {fmt(l.cantidad_papel ?? l.cantidad)} del papel
-                                </button>
-                              ))}
-                            </div>
-                          );
-                        })()}
-                        {/* EL EMPAREJAMIENTO SE CORRIGE A MANO. NOVA acierta
-                            casi siempre, pero "pintura de fibrocemento" calza
-                            con tres rubros parecidos, y cuando elige el que no
-                            es sale mal todo lo que sigue: la cantidad
-                            contratada, el precio contra el que se compara y la
-                            decisión de si ya estaba incluido. */}
-                        {!l.orden_cambio_id && (
-                          <button onClick={() => { setVerPresupuesto(true); setEligiendo(l); }}
-                            style={{ background: "none", border: "none", padding: 0, marginTop: 2,
-                              cursor: "pointer", fontFamily: colors.font, fontSize: 10.5,
-                              color: eligiendo?.id === l.id ? colors.brand : colors.muted,
-                              fontWeight: eligiendo?.id === l.id ? 700 : 400, textDecoration: "underline" }}>
-                            {eligiendo?.id === l.id ? "elegí el rubro en el presupuesto →"
-                              : rubro ? "comparar contra otro rubro" : "buscarle un rubro en el presupuesto"}
-                          </button>
-                        )}
-                        {/* ANOTAR, EN CUALQUIER MOMENTO Y CON CUALQUIER
-                            DECISIÓN. "El proveedor dice que subió por el
-                            dólar", "preguntar si incluye el andamio": eso es
-                            lo que convierte una lista de números en una
-                            conversación que se puede retomar, y es lo que se
-                            lee en la reunión. Se guarda al salir del campo. */}
-                        {/* EN "NO SE PAGA" LA NOTA ES LA DECISIÓN. Por eso deja
-                            de ser un renglón finito al pie y pasa a ser un
-                            campo con lugar para escribir: la razón de no pagar
-                            algo no suele entrar en seis palabras, y es lo que
-                            sale en el PDF cuando el proveedor lo reclame. */}
-                        {l.decision === "no_se_paga" ? (
-                          <>
-                            <textarea id={`nota-dif-${l.id}`} rows={2}
-                              defaultValue={l.nota || ""} key={`n${l.id}-${l.nota || ""}`}
-                              placeholder="Por qué no se paga… (sale en el PDF como respaldo)"
-                              onClick={e => e.stopPropagation()}
-                              onBlur={e => guardarNota(l, e.target.value)}
-                              style={{ width: "100%", marginTop: 4, padding: "5px 7px", fontSize: 11.5,
-                                fontFamily: colors.font, color: colors.ink, lineHeight: 1.45, resize: "vertical",
-                                border: `1px solid ${String(l.nota || "").trim() ? colors.border : colors.warning}`,
-                                background: "#fff", borderRadius: colors.radiusSm, outline: "none",
-                                boxSizing: "border-box" }} />
-                            <div style={{ fontSize: 10.5, marginTop: 2, lineHeight: 1.5,
-                              color: String(l.nota || "").trim() ? colors.inkSoft : colors.warning }}>
-                              No se le paga{abierto.proveedor ? ` a ${abierto.proveedor}` : " al proveedor"}:{" "}
-                              <strong>${fmt(l.monto)}</strong>, {queNoSePaga(l)}.{" "}
-                              {String(l.nota || "").trim()
-                                ? "Sale en el PDF, en la hoja de lo que no se paga, con esta nota, tu nombre y la fecha."
-                                : <strong>Falta escribir por qué: sin la nota, el PDF no respalda nada.</strong>}
-                            </div>
-                          </>
-                        ) : (
-                        <input id={`nota-dif-${l.id}`} defaultValue={l.nota || ""} key={`n${l.id}-${l.nota || ""}`}
-                          placeholder="Anotar algo sobre este renglón…"
-                          onClick={e => e.stopPropagation()}
-                          onBlur={e => guardarNota(l, e.target.value)}
-                          onKeyDown={e => { if (e.key === "Enter") e.target.blur(); }}
-                          style={{ width: "100%", marginTop: 4, padding: "3px 7px", fontSize: 11,
-                            fontFamily: colors.font, color: colors.inkSoft,
-                            border: `1px solid ${l.nota ? colors.border : "transparent"}`,
-                            background: l.nota ? "#fff" : colors.bg,
-                            borderRadius: colors.radiusSm, outline: "none" }} />
-                        )}
-                        {dejaria != null && !dudoso && (l.decision === "pendiente" || l.decision === "cobrar") && (
-                          <div style={{ fontSize: 10.5, color: colors.inkSoft, marginTop: 3 }}>
-                            Si el cliente la aprueba deja <strong style={{ color: colors.success }}>${fmt(dejaria)}</strong>:
-                            se cobra a ${fmt(puRubro)} y cuesta ${fmt(puPropuesta)}. Es el margen con el que se vendió
-                            el rubro, no una eficiencia — entra a Beneficios como previsto el día que se apruebe la orden.
-                          </div>
-                        )}
-                        {/* LO QUE PASA CON LA PLATA, DICHO EN EL RENGLÓN.
-                            "Lo pagamos nosotros" sin decir de dónde sale es
-                            una decisión a medias: sale de un rubro del
-                            contrato, y lo que ese rubro tenga de más entre su
-                            precio y lo que costó queda a favor del proyecto. */}
-                        {/* LA MISMA CUENTA QUE LLEGA A BENEFICIOS. La frase se
-                            armaba acá con el monto de la diferencia, que en una
-                            de precio es cuánto cambió y no cuánto cuesta: el
-                            tablero de $115,56 pagado con un rubro vendido en
-                            $1.008 decía «cuesta $892,44: quedan $115,56», al
-                            revés de lo que Beneficios tenía guardado. Y contra
-                            varios rubros nombraba solo al primero. */}
-                        {l.decision === "nuestro" && (() => {
-                          const sale = deDondeSaleLoNuestro(l, vivos);
-                          return (
-                            <div className="lo-pagamos-nosotros" style={{ fontSize: 10.5, marginTop: 3, lineHeight: 1.5,
-                              color: !sale ? colors.warning : sale.queda < 0 ? colors.danger : colors.success }}>
-                              {!sale
-                                ? "Falta señalar de qué rubro del contrato sale: sin eso no se sabe contra qué "
-                                  + "medirlo y no entra a Beneficios."
-                                : sale.queda < 0
-                                  ? <>Se hace con la plata {sale.deDonde}, que se {sale.varios ? "vendieron" : "vendió"} en
-                                    {" "}${fmt(sale.vendido)} y cuesta ${fmt(sale.cuesta)}: son
-                                    {" "}<strong>${fmt(-sale.queda)}</strong> más de lo que se vendió, que salen del
-                                    margen del proyecto y ya están en Beneficios, en contra. El cliente no aprueba nada.</>
-                                  : <>Se hace con la plata {sale.deDonde}, que se {sale.varios ? "vendieron" : "vendió"} en
-                                    {" "}${fmt(sale.vendido)} y cuesta ${fmt(sale.cuesta)}: quedan
-                                    {" "}<strong>${fmt(sale.queda)}</strong> a favor del proyecto, y ya están en
-                                    Beneficios. El cliente no aprueba nada.</>}
-                            </div>
-                          );
-                        })()}
-                        {l.orden_cambio_id && (
-                          <div style={{ fontSize: 10.5, color: colors.success, marginTop: 2, fontWeight: 600 }}>
-                            Ya salió en una orden de cambio: no vuelve a entrar en la próxima.
-                          </div>
-                        )}
-                        {l.decidido_nombre && (
-                          <div style={{ fontSize: 10, color: COLOR_DECISION[l.decision], marginTop: 2, fontWeight: 600 }}>
-                            {DECISIONES[l.decision]?.label} · {l.decidido_nombre}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    {!l.orden_cambio_id && (
-                      <div style={{ display: "flex", gap: 4, marginTop: 7, flexWrap: "wrap" }}>
-                        {decisionesPara(l.hallazgo).map(k => DECISIONES[k] && [k, DECISIONES[k]]).filter(Boolean).map(([k, d]) => (
-                          <button key={k} onClick={() => marcar(l, k)} disabled={ocupado} title={d.pista}
-                            style={{ border: `1px solid ${l.decision === k ? COLOR_DECISION[k] : colors.border}`,
-                              background: l.decision === k ? COLOR_DECISION[k] : "#fff",
-                              color: l.decision === k ? "#fff" : colors.muted,
-                              borderRadius: 20, padding: "3px 10px", fontSize: 11, cursor: "pointer",
-                              fontFamily: colors.font, fontWeight: l.decision === k ? 700 : 400 }}>
-                            {d.label}
-                          </button>
-                        ))}
-                        {l.decision !== "pendiente" && (
-                          <button onClick={() => marcar(l, "pendiente")} disabled={ocupado}
-                            style={{ background: "none", border: "none", cursor: "pointer", fontFamily: colors.font,
-                              fontSize: 11, color: colors.muted, textDecoration: "underline" }}>
-                            deshacer
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          );
-        })}
-
-        {/* LO QUE NO SE PUEDE JUZGAR, DICHO. Un rubro sin costo cargado no
-            tiene contra qué comparar el precio: el del rubro es el de VENTA, y
-            contra ese todo proveedor parece barato —esa diferencia es el
-            margen, no un hallazgo—. Esta propuesta es su primera referencia. */}
-        {sinCosto > 0 && (
-          <div style={{ ...caja, borderLeft: `3px solid ${colors.warning}`, fontSize: 11.5,
-            color: colors.inkSoft, lineHeight: 1.55 }}>
-            De los renglones que calzaron con un rubro, <strong>{sinCosto}</strong> no tienen costo cargado:
-            esos se compararon contra <strong>el precio que vio el cliente</strong>, que es la única vara que
-            existe. Ahí lo que se ve es la utilidad —que estaba vendida desde el principio—, no si se compró
-            mejor que lo presupuestado. Cargándoles el costo, la próxima propuesta dice las dos cosas.
-            {/* Y EL COSTO SE CARGA DE ACÁ, que es donde está el dato.
-                Pedirle a alguien que después abra el presupuesto y escriba a
-                mano ciento setenta costos es pedirle que no lo haga nunca: el
-                número lo acabamos de leer y el rubro ya está emparejado. Con
-                eso cargado, Beneficios puede medir solo si la obra compra
-                mejor o peor que lo presupuestado. */}
-            <div style={{ marginTop: 7 }}>
-              <button onClick={cargarLosCostos} disabled={ocupado}
-                style={{ background: colors.brand, color: "#fff", border: "none", borderRadius: colors.radiusSm,
-                  padding: "6px 11px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", fontFamily: colors.font }}>
-                Cargar esos costos a los rubros
-              </button>
-              <span style={{ fontSize: 10.5, color: colors.muted, marginLeft: 8 }}>
-                Toma el precio de esta propuesta como costo del rubro. Desde ahí Beneficios mide solo.
-              </span>
-            </div>
-          </div>
-        )}
-
         {!lineas.length && (
           <div style={{ ...caja, fontSize: 12.5, color: colors.success }}>
-            Esta propuesta no trae diferencias contra el contrato vigente.
+            Esta cotización no trae diferencias contra lo aprobado: no hace falta una orden de cambio.
+            <div style={{ marginTop: 8 }}>{bajarDelPresupuesto}</div>
           </div>
         )}
 
-        {/* LO QUE NO SE PAGA, JUNTO Y CON SU PAPEL. Decidirlo renglón por
-            renglón no alcanza: lo que hace falta el día que el proveedor
-            reclama es la hoja con todos, el monto y el porqué de cada uno. */}
-        {va.noSePagan > 0 && (
-          <div style={{ ...caja, borderLeft: `3px solid ${colors.warning}` }}>
-            <div style={{ fontSize: 12.5, color: colors.ink, marginBottom: 5 }}>
-              <strong>{va.noSePagan} {va.noSePagan === 1 ? "renglón no se paga" : "renglones no se pagan"}</strong>
-              {" "}· ${fmt(va.montoNoSePaga)} de costo, sin IVA
-            </div>
-            <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5, marginBottom: 7 }}>
-              No van a la orden de cambio ni a Beneficios. En el PDF salen en una hoja aparte —lo que cobra la
-              propuesta, qué parte no se paga, cuánto, por qué, y quién lo decidió y cuándo—, para entregarla
-              sola como respaldo.
-              {va.noSePaganSinNota > 0 && (
-                <strong style={{ color: colors.warning }}>
-                  {" "}A {va.noSePaganSinNota === 1 ? "uno le" : `${va.noSePaganSinNota} les`} falta escribir por qué.
-                </strong>
-              )}
-            </div>
-            <div style={{ display: "flex", gap: 7, flexWrap: "wrap" }}>
-              <Button variant="outline" size="sm" disabled={ocupado}
-                onClick={async () => {
-                  setOcupado(true); setError("");
-                  try {
-                    await pdfDiferencias({ analisis: abierto, lineas, rubros: vivos, obra, proyecto: obra?.nombre }, "bajar");
-                  } catch (e) { setError("No se pudo armar el PDF: " + e.message); }
-                  setOcupado(false);
-                }}>
-                <Download size={13} /> Bajar el PDF con el respaldo
-              </Button>
-              {filtro !== "noSePagan" && (
-                <Button variant="outline" size="sm" onClick={() => setFiltro("noSePagan")}>Ver solo esos</Button>
-              )}
-            </div>
+        {/* LO QUE FALTA, ARRIBA Y CON LA MISMA TARJETA DE LA LECTURA. Es también
+            la respuesta a «¿dónde me quedé?» al volver otro día. */}
+        {porDecidir.length > 0 && (
+          <div className="falta-decidir" style={{ marginBottom: 14 }}>
+            <div style={{ ...titulo, color: colors.warning, marginBottom: 4 }}>Falta decidir · {porDecidir.length}</div>
+            {bloques.length > 0 && (
+              <div style={{ fontSize: 11, color: colors.muted, marginBottom: 6, lineHeight: 1.7 }}>
+                De una vez:{" "}
+                {bloques.map((b, i) => (
+                  <span key={i}>{i > 0 && " · "}
+                    <button className="en-bloque" disabled={ocupado} onClick={() => marcarTodas(b.cuales, b.decision)} style={enlace}>{b.dice(b.cuales.length)}</button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {porDecidir.map(tarjeta)}
           </div>
         )}
 
-        {aCobrar.filter(l => !l.orden_cambio_id).length > 0 && (
-          <div style={{ ...caja, borderLeft: `3px solid ${colors.brand}` }}>
-            <div style={{ fontSize: 12.5, color: colors.ink, marginBottom: 7 }}>
-              <strong>{aCobrar.filter(l => !l.orden_cambio_id).length}{" "}
-                {aCobrar.filter(l => !l.orden_cambio_id).length === 1 ? "diferencia" : "diferencias"} para la
-                próxima orden</strong>
-              {" "}· ${fmt(va.monto)} de costo
-              {va.aDevolver > 0 && (
-                <span style={{ color: colors.success }}>
-                  {" "}· y {va.aDevolver} {va.aDevolver === 1 ? "se le devuelve" : "se le devuelven"},
-                  ${fmt(va.montoDevuelto)}
-                </span>
-              )}
-              {porDecidir > 0 && <span style={{ color: colors.warning }}> · faltan {porDecidir} por decidir</span>}
+        {/* LA ORDEN. */}
+        {lineas.length > 0 && (
+          <div className="la-orden" style={{ ...caja, borderLeft: `3px solid ${colors.brand}` }}>
+            {!proxima.elegidas.length ? (
+              <div style={{ fontSize: 12, color: colors.muted }}>
+                {porDecidir.length ? "Todavía no hay nada para la orden de cambio." : yaSalieron.length ? "No queda nada para otra orden de cambio."
+                  : "Con lo que elegiste no hace falta una orden de cambio: al cliente no le cambia nada."}
+                <div style={{ marginTop: 8 }}>{bajarDelPresupuesto}</div>
+              </div>
+            ) : (
+              <>
+                <AsiQuedaLaOrden orden={proxima} abierta={cambiando} onCambiar={setCambiando} detalle={id => tarjeta(porId(id))} avisoDe={avisoDe}
+                  onQueda={cuantoQueda} onDejar={dejarEnElContrato} ocupado={ocupado} />
+                <div style={{ marginBottom: 12 }}>{bajarDelPresupuesto}</div>
+                {proxima.sinArmar.map(l => (esBaja(l) ? (
+                  <div key={l.id} style={{ fontSize: 11.5, color: colors.warning, marginBottom: 8 }}>
+                    De «{l.descripcion}» ya no queda nada en el contrato: otra orden lo sacó.{" "}
+                    <button onClick={() => dejarEnElContrato(l.id)} disabled={ocupado} style={enlace}>sacarlo de la lista</button>
+                  </div>
+                ) : (
+                  <div key={l.id} style={{ marginBottom: 6 }}>
+                    <div style={{ fontSize: 11.5, color: colors.warning, marginBottom: 4 }}>
+                      Este iba a reemplazar a un rubro que ya no está en el contrato o no tiene precio. Elegí otra opción para poder armar la orden.
+                    </div>
+                    {tarjeta(l)}
+                  </div>
+                )))}
+                <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
+                  <Button variant="primary" size="sm" disabled={ocupado} onClick={armarLaOrden}>
+                    <Check size={13} /> {ocupado ? "Armando…" : "Armar la orden de cambio"}
+                  </Button>
+                  {porDecidir.length > 0 && (
+                    <span style={{ fontSize: 11.5, color: colors.warning }}>
+                      {porDecidir.length === 1 ? "El que falta decidir no va" : `Los ${porDecidir.length} que faltan decidir no van`} en esta orden
+                    </span>
+                  )}
+                  <span style={{ fontSize: 11, color: colors.muted }}>
+                    Lo que no tiene precio en el contrato va a costo +{" "}
+                    <input type="number" step="1" value={pct} aria-label="porcentaje sobre el costo" onChange={e => setPct(e.target.value)}
+                      style={{ ...inputStyle, padding: "2px 6px", fontSize: 11, width: 52, textAlign: "right" }} /> %
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* LO QUE NO VA, en una línea cada uno: qué se decidió y qué plata es. */}
+        {noVan.length > 0 && (
+          <div className="no-van-a-la-orden" style={caja}>
+            <div style={{ ...titulo, marginBottom: 4 }}>No van a la orden · {noVan.length}</div>
+            {noVan.map(l => {
+              const q = comoQuedoElRenglon(l, todos, pctN);
+              return (
+                <div key={l.id}>
+                  <div style={fila}>
+                    <div style={{ flex: 1, minWidth: 220 }}>
+                      <div style={{ fontSize: 11.5, color: colors.ink }}>{l.texto_papel || l.descripcion}</div>
+                      <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>
+                        <strong style={{ color: colors.inkSoft, fontWeight: 600 }}>{q.que}.</strong> {q.porque}
+                        {String(l.nota || "").trim() && <> «{String(l.nota).trim()}»</>}
+                        {q.falta && <strong style={{ color: colors.warning }}> {q.falta}</strong>}
+                      </div>
+                    </div>
+                    <button className="cambiar-renglon" aria-expanded={cambiando === l.id} onClick={() => setCambiando(v => (v === l.id ? null : l.id))} style={enlace}>
+                      {cambiando === l.id ? "cerrar" : "cambiar"}
+                    </button>
+                  </div>
+                  {cambiando === l.id && tarjeta(l)}
+                </div>
+              );
+            })}
+            {va.noSePagan > 0 && (
+              <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 6, lineHeight: 1.5 }}>
+                Lo que no se paga (${fmt(va.montoNoSePaga)}) sale en una hoja aparte del PDF, para mostrársela al proveedor.
+              </div>
+            )}
+          </div>
+        )}
+
+        {yaSalieron.length > 0 && (
+          <div className="ya-salieron" style={caja}>
+            <div style={{ display: "flex", gap: 10, alignItems: "baseline" }}>
+              <div style={{ ...titulo, flex: 1 }}>Ya salieron en una orden de cambio · {yaSalieron.length}</div>
+              <button onClick={() => setVerLosQueSalieron(v => !v)} style={enlace}>{verLosQueSalieron ? "ocultar" : "ver"}</button>
             </div>
-            <div style={{ display: "flex", gap: 7, alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ fontSize: 11.5, color: colors.inkSoft }}>Precio = costo +</span>
-              <input type="number" step="1" value={pct} onChange={e => setPct(e.target.value)}
-                style={{ ...inputStyle, padding: "3px 6px", fontSize: 11.5, width: 60, textAlign: "right" }} />
-              <span style={{ fontSize: 11.5, color: colors.inkSoft }}>% para lo que no tiene precio en el contrato</span>
-              <Button variant="primary" size="sm" disabled={ocupado} onClick={armarLaOrden}>
-                <Check size={13} /> {ocupado ? "Armando…" : "Armar la orden de cambio"}
-              </Button>
-            </div>
+            {verLosQueSalieron && yaSalieron.map(l => (
+              <div key={l.id} style={fila}>
+                <div style={{ flex: 1, minWidth: 220, fontSize: 11.5, color: colors.ink }}>{l.texto_papel || l.descripcion}</div>
+                <div style={{ fontSize: 10.5, color: colors.muted }}>
+                  {comoSeLlama(l.decision, l.hallazgo)}
+                  {(() => { const o = (quitas?.ordenes || []).find(x => Number(x.id) === Number(l.orden_cambio_id)); return o?.codigo ? ` · ${o.codigo}` : ""; })()}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* EL COSTO SE CARGA DE ACÁ, que es donde está el dato: el número se
+            acaba de leer y el rubro ya está emparejado. */}
+        {sinCosto > 0 && (
+          <div className="sin-costo" style={{ fontSize: 11, color: colors.muted, lineHeight: 1.5, margin: "2px 0 10px" }}>
+            {sinCosto === 1 ? "Un rubro de estos no tiene costo cargado." : `${sinCosto} rubros de estos no tienen costo cargado.`}{" "}
+            <button onClick={cargarLosCostos} disabled={ocupado} style={enlace}>Cargarles el de esta cotización</button>, para que Beneficios los mida.
           </div>
         )}
       </div>
       {verPresupuesto && (
-        <Presupuesto rubros={vivos} busca={buscaRubro} onBusca={setBuscaRubro}
+        <Presupuesto rubros={todos} busca={buscaRubro} onBusca={setBuscaRubro} marcas={{ ...losQueSalieron, ...yaEnLaOrden }} debajo={loQueMovieron}
           eligiendo={eligiendo}
-          onElegir={r => (eligiendo?.paraPrecio
-            ? fijarPrecio(eligiendo, Number(r.cantidad) ? baseSinIva(r) / Number(r.cantidad) : 0, r.id)
-            : usarRubro(eligiendo, r))}
+          onElegir={r => {
+            const cual = eligiendo;
+            if (cual.quitar) { bajarRubro(r); return; }
+            if (cual.cerrarDespues) setVerPresupuesto(false);
+            if (cual.paraPrecio) fijarPrecio(cual, precioFirmado(r) || 0, r.id);
+            else usarRubro(porId(cual.id) || cual, r, { opcion: cual.opcion || null });
+          }}
           onCerrar={() => { setVerPresupuesto(false); setEligiendo(null); }} />
       )}
       </div>
@@ -2011,13 +1502,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       <DiferenciasDeCantidad obra={obra} rubros={rubros} modalidad={modalidad} titulo="Diferencias de cantidad · lo ejecutado contra lo contratado" />
       <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>Diferencias con el cliente</div>
       <div style={{ fontSize: 11.5, color: colors.muted, lineHeight: 1.5, marginBottom: 10, maxWidth: 760 }}>
-        El contrato vigente contra una <strong>propuesta nueva</strong> o una <strong>liquidación</strong>.
-        Lo que sale de acá es un <strong>ejercicio</strong>: sirve para ver si la obra va para arriba o para
-        abajo y para armar la orden de cambio. La realidad la dice el control de obra, cuando las facturas
-        entran.
-        Lo que aparece y el contrato no cubre se le cobra al cliente; lo contratado que no se hizo se le devuelve.
-        Cada diferencia se decide una por una y <strong>el análisis queda guardado</strong>: se puede salir y
-        volver mañana. No es lo mismo que Beneficios —esas son eficiencias nuestras sobre lo ya contratado.
+        Subí una cotización o una liquidación: FOREMAN la pone al lado de lo aprobado, elegís qué se hace con cada renglón y de ahí
+        sale la orden de cambio. <strong>Queda guardado</strong>: podés salir y volver.
       </div>
 
       {/* CONTRA QUÉ SE COMPARA. Son dos preguntas distintas con la misma
@@ -2111,7 +1597,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
             </div>
             {cot && (
               <div style={{ fontSize: 10.5, marginTop: 2, color: cot.mandadas ? colors.success : colors.inkSoft }}>
-                {cot.cotizaciones === 1 ? "1 cotización: falta agregar la segunda" : `${cot.cotizaciones} cotizaciones lado a lado`}
+                {cot.cotizaciones === 0 ? "Sin cotizaciones: falta agregar la primera" : cot.cotizaciones === 1 ? "1 cotización: falta agregar la segunda" : `${cot.cotizaciones} cotizaciones lado a lado`}
                 {cot.filas ? ` · ${cot.elegidas} de ${cot.filas} filas elegidas` : ""}
                 {cot.mandadas ? ` · ${cot.mandadas === 1 ? "1 orden" : `${cot.mandadas} órdenes`} en Órdenes de compra` : ""}
               </div>
@@ -2122,12 +1608,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
                 {a.estado === "resuelto"
                   ? "Ya se armó su orden de cambio"
                   : v.sinDecidir
-                    // POR DÓNDE VA, no solo cuánto falta: con "faltan 48 por
-                    // decidir" en los dos análisis no se sabe en cuál se
-                    // avanzó ayer ni cuál conviene retomar.
-                    ? `${v.revisadas} de ${v.total} revisadas · faltan ${v.sinDecidir} por decidir`
-                      + (v.aFavor ? ` · $${fmt(v.aFavor)} a favor` : "")
-                    : `Listo para armar la orden · ${v.aCobrar} a cobrar, $${fmt(v.monto)}`}
+                    ? `Faltan ${v.sinDecidir} de ${v.total} por decidir`
+                    : v.enLaOrden ? "Todo decidido: lista para armar la orden" : "Todo decidido: no hace falta una orden"}
                 {v.noSePagan > 0 && ` · ${v.noSePagan} no se ${v.noSePagan === 1 ? "paga" : "pagan"}, $${fmt(v.montoNoSePaga)}`}
               </div>
             )}

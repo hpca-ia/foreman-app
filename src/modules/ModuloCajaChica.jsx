@@ -5,7 +5,7 @@ import { resumenDeLaCaja } from "./cajaChica/resumen.js";
 import { efectivoGastado, valesPorUsar } from "./cajaChica/efectivo";
 import { porFecha, deLaVuelta, partesDeLaVuelta, NOMBRE_DE_PARTE } from "./cajaChica/lista";
 import { inputStyle } from "../components/ui/Input";
-import { Trash2 } from "lucide-react";
+import { Trash2, X, PanelRight } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { subirArchivo, abrirArchivo } from "../lib/archivos";
 import { esAdmin, puedeControlObra, rolInfo } from "../lib/roles";
@@ -18,6 +18,7 @@ import { pedidoDelDocumento, queHacerConElPedido } from "./controlObra/contadoDo
 import { pedidosParaEnganchar, engancharYPonerAlDia } from "./compras/compras";
 import ReporteCaja from "./cajaChica/ReporteCaja";
 import SelectorActividad from "./cajaChica/SelectorActividad";
+import PresupuestoFlotante from "../components/PresupuestoFlotante";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
 import { construirPDF } from "../lib/exportar";
 import { comprimirImagen, pesoLegible } from "../lib/imagenes";
@@ -144,17 +145,24 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
   // capítulos solo cuando la obra todavía no tiene ninguna armada.
   const [agrupacionesDeObra, setAgrupacionesDeObra] = useState([]);
   const [capitulosDeObra, setCapitulosDeObra] = useState([]);
+  // Y sus rubros, para elegir en el presupuesto al costado (12/12/2026).
+  const [rubrosDeLaCajaNueva, setRubrosDeLaCajaNueva] = useState([]);
+  const [eligiendoCaja, setEligiendoCaja] = useState(false);
+  const [buscaCaja, setBuscaCaja] = useState("");
   useEffect(() => {
     const id = Number(nuevaCajaForm.obra_id);
-    if (!id) { setAgrupacionesDeObra([]); setCapitulosDeObra([]); return; }
+    setEligiendoCaja(false);
+    if (!id) { setAgrupacionesDeObra([]); setCapitulosDeObra([]); setRubrosDeLaCajaNueva([]); return; }
     let vivo = true;
     Promise.all([
       supabase.from("obra_actividades").select("id,codigo,nombre").eq("obra_id", id).order("orden"),
-      supabase.from("obra_rubros").select("capitulo").eq("obra_id", id),
+      supabase.from("obra_rubros").select("id,numero,descripcion,capitulo,capitulo_orden,orden,actividad_id,oculto,anulado_por_oc,total_base,origen,orden_cambio_id")
+        .eq("obra_id", id).order("capitulo_orden").order("orden"),
     ]).then(([{ data: acts }, { data: rs }]) => {
       if (!vivo) return;
       setAgrupacionesDeObra(acts || []);
       setCapitulosDeObra([...new Set((rs || []).map(r => r.capitulo).filter(Boolean))]);
+      setRubrosDeLaCajaNueva((rs || []).filter(r => !r.oculto && recibeGasto(r)));
     });
     return () => { vivo = false; };
   }, [nuevaCajaForm.obra_id]);
@@ -1216,21 +1224,62 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
             {nuevaCajaForm.obra_id && (
               <div>
                 <label style={{fontSize:11,color:"var(--ink-soft)",fontWeight:500,display:"block",marginBottom:4}}>¿Contra qué se gasta?</label>
-                {agrupacionesDeObra.length > 0 ? (
-                  <select value={nuevaCajaForm.obra_actividad_id||""}
-                    onChange={e=>{
-                      const a = agrupacionesDeObra.find(x=>String(x.id)===e.target.value);
-                      setNuevaCajaForm(p=>({...p, obra_actividad_id:e.target.value, capitulo:a?.nombre||""}));
-                    }} style={iS}>
-                    <option value="">Sin fijar — se elige en cada gasto</option>
-                    {agrupacionesDeObra.map(a=><option key={a.id} value={a.id}>{a.codigo ? `${a.codigo} · ` : ""}{a.nombre}</option>)}
-                  </select>
-                ) : (
-                  <select value={nuevaCajaForm.capitulo||""} onChange={e=>setNuevaCajaForm(p=>({...p,capitulo:e.target.value}))} style={iS}>
-                    <option value="">Sin fijar — se elige en cada gasto</option>
-                    {capitulosDeObra.map(c=><option key={c} value={c}>{c}</option>)}
-                  </select>
-                )}
+                {/* EN EL PRESUPUESTO AL COSTADO (Hernán, 12/12/2026). Se toca
+                    un rubro y la caja va a su agrupación, o abajo una
+                    agrupación entera. Sin agrupaciones armadas, el capítulo. */}
+                {(() => {
+                  const conAgrupaciones = agrupacionesDeObra.length > 0;
+                  const elegida = conAgrupaciones
+                    ? agrupacionesDeObra.find(x => String(x.id) === String(nuevaCajaForm.obra_actividad_id)) : null;
+                  const dicho = elegida ? `${elegida.codigo ? `${elegida.codigo} · ` : ""}${elegida.nombre}`
+                    : !conAgrupaciones && nuevaCajaForm.capitulo ? nuevaCajaForm.capitulo : "";
+                  const ponerAgrupacion = a2 => { setNuevaCajaForm(p => ({ ...p, obra_actividad_id: String(a2.id), capitulo: a2.nombre || "" })); setEligiendoCaja(false); };
+                  const ponerCapitulo = c => { setNuevaCajaForm(p => ({ ...p, capitulo: c })); setEligiendoCaja(false); };
+                  const marcas = {};
+                  rubrosDeLaCajaNueva.forEach(r => {
+                    if (conAgrupaciones && r.actividad_id == null) marcas[r.id] = { texto: "sin agrupación", bloquea: true };
+                    else if (elegida && Number(r.actividad_id) === Number(elegida.id)) marcas[r.id] = { texto: "la caja" };
+                    else if (!conAgrupaciones && nuevaCajaForm.capitulo && r.capitulo === nuevaCajaForm.capitulo) marcas[r.id] = { texto: "la caja" };
+                  });
+                  return (
+                    <>
+                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                        <button type="button" className="elegir-caja-en-el-presupuesto" aria-pressed={eligiendoCaja}
+                          disabled={!rubrosDeLaCajaNueva.length && !conAgrupaciones && !capitulosDeObra.length}
+                          onClick={() => { setBuscaCaja(""); setEligiendoCaja(v => !v); }}
+                          style={{ ...iS, flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", textAlign: "left",
+                            color: dicho ? "var(--ink)" : "var(--brand)", fontWeight: dicho ? 400 : 600,
+                            background: eligiendoCaja ? "var(--brand-soft)" : "#fff" }}>
+                          <PanelRight size={14} style={{ flexShrink: 0, color: "var(--brand)" }} />
+                          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {eligiendoCaja ? "Tocá en el presupuesto →" : dicho || "Sin fijar: se elige en cada gasto · Elegir en el presupuesto"}
+                          </span>
+                        </button>
+                        {dicho && (
+                          <button type="button" className="quitar-destino-de-la-caja" aria-label="Sin fijar" title="Sin fijar: se elige en cada gasto"
+                            onClick={() => setNuevaCajaForm(p => ({ ...p, obra_actividad_id: "", capitulo: "" }))}
+                            style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", display: "flex", padding: 4 }}>
+                            <X size={14} />
+                          </button>
+                        )}
+                      </div>
+                      {eligiendoCaja && (
+                        <PresupuestoFlotante rubros={rubrosDeLaCajaNueva} busca={buscaCaja} onBusca={setBuscaCaja} sinPrecios
+                          eligiendo={{ texto: conAgrupaciones ? "Tocá un rubro y la caja va a su agrupación, o abajo una agrupación entera"
+                            : "Tocá el capítulo de la caja" }}
+                          marcas={marcas} onCerrar={() => setEligiendoCaja(false)}
+                          onElegir={r => {
+                            if (!conAgrupaciones) { if (r.capitulo) ponerCapitulo(r.capitulo); return; }
+                            const a2 = agrupacionesDeObra.find(x => Number(x.id) === Number(r.actividad_id));
+                            if (a2) ponerAgrupacion(a2);
+                          }}
+                          onElegirCapitulo={conAgrupaciones ? null : ponerCapitulo} textoDelCapitulo="este capítulo"
+                          agrupaciones={agrupacionesDeObra.map(a2 => ({ id: a2.id, codigo: a2.codigo, nombre: a2.nombre, grupo: "AGRUPACIONES" }))}
+                          onElegirAgrupacion={ponerAgrupacion} />
+                      )}
+                    </>
+                  );
+                })()}
                 <div style={{fontSize:10.5,color:"var(--muted)",marginTop:3,lineHeight:1.5}}>
                   {agrupacionesDeObra.length > 0
                     ? "Cada gasto de esta caja nace apuntado acá, y se puede cambiar gasto por gasto."

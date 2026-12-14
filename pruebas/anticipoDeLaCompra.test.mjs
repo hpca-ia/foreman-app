@@ -167,8 +167,11 @@ test("el anticipo queda escrito con el visto, y solo lo cambia quien aprueba una
 
 test("quien compra lo ve al pagar, y lo pagado se mira contra el control", () => {
   const p = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
-  assert.match(p, /className="anticipo-para-compras"/);
-  assert.match(p, /className="usar-el-anticipo"/);
+  // Cuánto se paga, en % o en plata, vive en su propio archivo (CuantoSePaga.jsx).
+  assert.match(p, /<CuantoSePaga total=\{compra\.monto\} valor=\{compra\.pagaAhora\}[\s\S]{0,120}? anticipo=\{anticipoGuardado\}/);
+  const cuanto = codigoDe("../src/modules/compras/CuantoSePaga.jsx");
+  assert.match(cuanto, /className="anticipo-para-compras"/);
+  assert.match(cuanto, /className="usar-el-anticipo"/);
   assert.match(p, /className="plata-de-la-compra"/);
   const c = codigoDe("../src/modules/compras/compras.js");
   assert.match(c, /\.in\("factura_id", \[f\.id, f\.facturada_con_id\]\.filter\(Boolean\)\)/);

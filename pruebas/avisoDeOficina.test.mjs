@@ -1,0 +1,129 @@
+// El aviso de Oficina (api/_aviso-oficina.js): a quién le llega cada cosa, y qué
+// no dice. Corre el servidor de verdad contra una base y un correo de mentira.
+// Todos los datos son inventados.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+process.env.SUPABASE_SECRET_KEY = "sb_secret_de_prueba";
+process.env.RESEND_API_KEY = "re_de_prueba";
+delete process.env.VERCEL_ENV;
+delete process.env.SUPABASE_URL;
+const { default: avisoDeOficina, entraAOficina, momentoDe, correoDeOficina } = await import("../api/_aviso-oficina.js");
+
+const contesta = (status, cuerpo) => ({ ok: status < 300, status, json: async () => cuerpo, text: async () => JSON.stringify(cuerpo) });
+let tablas, correos, quienEntra;
+function base() {
+  correos = [];
+  tablas = {
+    usuarios: [
+      { id: 1, nombre: "Directora de Prueba", email: "direccion@prueba.invalid", rol: "owner", activo: true },
+      { id: 2, nombre: "Admin de Prueba", email: "admin@prueba.invalid", rol: "assistant", activo: true },
+      { id: 3, nombre: "Residente de Prueba", email: "obra@prueba.invalid", rol: "residente", activo: true },
+      { id: 4, nombre: "Admin que se fue", email: "vieja@prueba.invalid", rol: "assistant", activo: false },
+      { id: 5, nombre: "Con permiso propio", email: "extra@prueba.invalid", rol: "residente", activo: true },
+    ],
+    permisos_rol: [], usuario_permisos: [{ usuario_id: 5, permiso: "oficina.ver", activo: true }],
+    oficina_gastos: [{ id: 7, concepto: "Arriendo de <enero>", proveedor: "Edificio Inventado", monto: 500, estado: "pedido", origen: [], devuelto_nota: null, pedido_por: 2, pedido_nombre: "Admin de Prueba", aprobado_nombre: null }],
+    oficina_roles: [{ id: 9, mes: "2026-12-01", estado: "pedido", nota: null, pedido_por: 2, pedido_nombre: "Admin de Prueba", aprobado_nombre: null }],
+    oficina_rol_lineas: [
+      { rol_id: 9, nombre: "Persona Uno", monto: 1234, origen: [{ cuenta_id: 1, monto: 1234 }] },
+      { rol_id: 9, nombre: "Persona Dos", monto: 766, origen: [{ lead_id: 28, monto: 766 }] },
+    ],
+    oficina_cuentas: [{ id: 1, nombre: "Cuenta de Prueba" }], leads: [{ id: 28, nombre: "Obra Norte" }],
+  };
+}
+globalThis.fetch = async (url, op = {}) => {
+  const u = new URL(url);
+  if (u.hostname === "api.resend.com") { correos.push(JSON.parse(op.body)); return contesta(200, { id: "re_1" }); }
+  if (u.pathname === "/auth/v1/user") return quienEntra ? contesta(200, { app_metadata: { usuario_id: quienEntra } }) : contesta(401, {});
+  let filas = tablas[u.pathname.replace("/rest/v1/", "")] || [];
+  for (const [k, v] of u.searchParams) {
+    if (k === "select") continue;
+    if (v.startsWith("eq.")) filas = filas.filter(f => f[k] === undefined || String(f[k]) === v.slice(3));
+    else if (v.startsWith("in.(")) { const s = v.slice(4, -1).split(","); filas = filas.filter(f => s.includes(String(f[k]))); }
+  }
+  return contesta(200, filas.map(f => ({ ...f })));
+};
+async function pedir(body, quien = 2) {
+  quienEntra = quien;
+  const res = { status(c) { this.codigo = c; return this; }, json(d) { this.cuerpo = d; return this; } };
+  await avisoDeOficina({ method: "POST", headers: { authorization: "Bearer x" }, body }, res);
+  return res;
+}
+
+test("lo pedido le llega al Director, y a nadie más", async () => {
+  base();
+  const r = await pedir({ que: "gasto", id: 7 });
+  assert.equal(r.cuerpo.ok, true);
+  assert.deepEqual(correos[0].to, ["direccion@prueba.invalid"]);
+  assert.match(correos[0].subject, /^Para aprobar: Arriendo de .* · \$500,00$/);
+  assert.match(correos[0].html, /Arriendo de &lt;enero&gt;/, "lo escrito no puede meter código en el correo");
+});
+
+test("lo aprobado le llega a quien paga, con el lugar de donde se paga", async () => {
+  base();
+  Object.assign(tablas.oficina_gastos[0], { estado: "aprobado", aprobado_nombre: "Directora de Prueba", origen: [{ cuenta_id: 1, monto: 300 }, { lead_id: 28, monto: 200 }] });
+  await pedir({ que: "gasto", id: 7 }, 1);
+  assert.deepEqual(correos[0].to.sort(), ["admin@prueba.invalid", "extra@prueba.invalid"]);
+  assert.match(correos[0].html, /Cuenta de Prueba \$300,00 y Obra Norte \$200,00/);
+});
+
+test("lo devuelto vuelve a quien lo pidió, con la nota", async () => {
+  base();
+  Object.assign(tablas.oficina_gastos[0], { estado: "devuelto", devuelto_nota: "Falta la factura" });
+  await pedir({ que: "gasto", id: 7 }, 1);
+  assert.deepEqual(correos[0].to, ["admin@prueba.invalid"]);
+  assert.match(correos[0].html, /Falta la factura/);
+  // Un rol devuelto es uno en borrador con nota; uno que solo se volvió a abrir no avisa.
+  Object.assign(tablas.oficina_roles[0], { estado: "borrador", nota: "Revisar el reparto" });
+  await pedir({ que: "rol", id: 9 }, 1);
+  assert.match(correos[1].html, /Revisar el reparto/);
+  tablas.oficina_roles[0].nota = null;
+  assert.equal((await pedir({ que: "rol", id: 9 }, 1)).cuerpo.nada, true);
+  assert.equal(correos.length, 2);
+});
+
+test("EL CORREO DE LOS SUELDOS NO DICE CUÁNTO GANA NADIE", async () => {
+  base();
+  await pedir({ que: "rol", id: 9 });
+  const { subject, html } = correos[0];
+  assert.equal(subject, "Para aprobar: Sueldos de diciembre de 2026 · $2.000,00");
+  assert.doesNotMatch(html, /Persona (Uno|Dos)|1\.234|766/);
+  assert.match(html, />2</, "cuántas personas, sí");
+});
+
+test("quien no entra a Oficina no puede disparar nada, y sin sesión tampoco", async () => {
+  base();
+  assert.equal((await pedir({ que: "gasto", id: 7 }, 3)).codigo, 403);
+  assert.equal((await pedir({ que: "gasto", id: 7 }, 4)).codigo, 403);
+  assert.equal((await pedir({ que: "gasto", id: 7 }, null)).codigo, 401);
+  assert.equal((await pedir({ que: "otra cosa", id: 7 })).codigo, 400);
+  assert.equal(correos.length, 0);
+});
+
+test("al que lo hizo no se le escribe", async () => {
+  base();
+  // El Director carga un gasto propio y lo pide: no se avisa a sí mismo.
+  const r = await pedir({ que: "gasto", id: 7 }, 1);
+  assert.equal(r.cuerpo.sinDestino, true);
+  assert.equal(correos.length, 0);
+});
+
+test("entra a Oficina: lo de la persona manda sobre su cargo, y el Director siempre", () => {
+  const u = (rol, id = 8) => ({ id, rol, activo: true });
+  assert.equal(entraAOficina({ usuario: u("owner") }), true);
+  assert.equal(entraAOficina({ usuario: u("assistant") }), true);
+  assert.equal(entraAOficina({ usuario: u("residente") }), false);
+  assert.equal(entraAOficina({ usuario: u("assistant"), delRol: [{ rol: "assistant", activo: false }] }), false);
+  assert.equal(entraAOficina({ usuario: u("assistant"), delRol: [{ rol: "assistant", activo: false }], propios: [{ usuario_id: 8, activo: true }] }), true);
+  assert.equal(entraAOficina({ usuario: { ...u("owner"), activo: false } }), false);
+  assert.equal(momentoDe({ que: "gasto", fila: { estado: "pagado" } }), null);
+  assert.match(correoDeOficina({ que: "gasto", momento: "devuelto", fila: { monto: 1 } }).html, /hay que revisarlo/);
+});
+
+test("el aviso entra por la misma puerta, sin sumar otra función", () => {
+  const aviso = readFileSync(new URL("../api/aviso.js", import.meta.url), "utf8");
+  assert.match(aviso, /import oficina from "\.\/_aviso-oficina\.js"/);
+  assert.match(aviso, /const AVISOS = \{[^}]*\boficina\b/);
+});

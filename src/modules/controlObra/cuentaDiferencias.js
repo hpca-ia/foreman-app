@@ -10,6 +10,12 @@ export const DECISIONES = {
     label: "Se le cobra al cliente",
     pista: "Entra en la orden de cambio que el cliente firma y paga",
   },
+  // UN RUBRO NUEVO EN LUGAR DE OTRO (Hernán, 14/12/2026): «se suma y la ODC
+  // resta el del contrato». La cuenta vive en reemplazoEnLaOrden.js.
+  reemplaza: {
+    label: "Reemplaza al rubro del contrato",
+    pista: "Entra por su valor total y sale el rubro del contrato contra el que se comparó: el cliente paga la diferencia, o se le descuenta",
+  },
   // LAS DOS QUE NO SE LE COBRAN AL CLIENTE, Y QUE NO SON LO MISMO.
   //
   //   · YA ESTABA INCLUIDO es una respuesta AL PROVEEDOR: eso que está
@@ -64,6 +70,20 @@ export const DECISIONES = {
 };
 
 /**
+ * CÓMO SE LLAMA LA DECISIÓN EN ESE RENGLÓN. «Se le cobra al cliente» en un
+ * rubro que vino de menos decía lo contrario de lo que hace, que es
+ * descontárselo. Los nombres son los mismos que se eligen al mirar los
+ * emparejamientos (opcionesDeLaOrden.js).
+ */
+export function comoSeLlama(decision, hallazgo) {
+  const deCantidad = hallazgo === "mas_cantidad" || hallazgo === "menos_cantidad";
+  if (decision === "cobrar" && deCantidad) return "Solo actualizar la cantidad";
+  if (decision === "cobrar" && hallazgo === "nuevo") return "Es un rubro nuevo: se le cobra al cliente";
+  if (decision === "nuestro" && (deCantidad || hallazgo === "subio_precio")) return "Se mantiene el rubro del contrato";
+  return DECISIONES[decision]?.label || "";
+}
+
+/**
  * QUÉ SE PUEDE DECIDIR CON CADA HALLAZGO.
  *
  * Ofrecer las cuatro siempre deja elegir las dos que no son: cobrarle al
@@ -72,32 +92,40 @@ export const DECISIONES = {
  * opción de más: es la respuesta equivocada al alcance de un clic.
  */
 export function decisionesPara(hallazgo) {
-  const todas = Object.keys(DECISIONES).filter(k => k !== "pendiente");
+  // REEMPLAZAR ES PARA LO QUE TIENE RUBRO, cueste más o cueste menos: lo nuevo
+  // no tiene qué sacar hasta que alguien señale cuál.
+  const reemplazable = !!hallazgo && hallazgo !== "nuevo";
+  const todas = Object.keys(DECISIONES).filter(k => k !== "pendiente" && (k !== "reemplaza" || reemplazable));
   // "NO SE PAGA" ES UN NO A PLATA QUE EL PROVEEDOR PIDE DE MÁS. Donde la
   // diferencia ya es a favor —lo cotiza más barato, o trae menos cantidad— no
   // hay nada que negarle, y el botón ahí solo serviría para equivocarse.
   if (hallazgo === "bajo_precio") return todas.filter(k => k !== "cobrar" && k !== "no_se_paga");
   if (hallazgo === "menos_cantidad") return todas.filter(k => k !== "eficiencia" && k !== "no_se_paga");
-  // UNA SUBIDA DE PRECIO DEL PROVEEDOR ES UNA ALERTA, NO UN ADICIONAL. A la
-  // orden de cambio va lo que no estaba en el contrato y lo que cambió de
-  // cantidad; el precio que firmó el cliente no se mueve porque el proveedor
-  // haya subido el suyo. Esto se conversa con él, y lo que salga de esa
-  // conversación es una de dos: no se le paga, o lo pagamos nosotros.
+  // UNA SUBIDA DE PRECIO NO SE COBRA SUELTA. «Subió $400» no es un trabajo que
+  // el cliente pueda aprobar, y el precio que firmó no se mueve porque el
+  // proveedor haya subido el suyo. Se conversa con él y no se le paga; o lo
+  // paga el contrato, con la plata de ese rubro; o va entero a la orden de
+  // cambio y sale el rubro contra el que se comparó.
   if (hallazgo === "subio_precio") return todas.filter(k => k !== "eficiencia" && k !== "cobrar");
   return todas.filter(k => k !== "eficiencia");
 }
 
+/** ¿Este renglón va a la orden de cambio? Cobrado, o reemplazando a su rubro. */
+export const vaALaOrden = l => l?.decision === "cobrar" || l?.decision === "reemplaza";
+
 /** Cómo va un análisis, para poder tener varios abiertos sin perderse. */
 export function comoVa(lineas = []) {
   const sinDecidir = lineas.filter(l => l.decision === "pendiente").length;
-  const aCobrar = lineas.filter(l => l.decision === "cobrar");
+  const aCobrar = lineas.filter(vaALaOrden);
   // LO QUE SE DEVUELVE NO SE SUMA CON LO QUE SE COBRA.
   //
   // Un renglón con menos cantidad decidido "se cobra" quiere decir que entra en
   // la orden —como reducción—, no que le sumamos plata al cliente. Contarlo en
   // el mismo total deja el titular diciendo que se le cobran $500 cuando se le
   // cobran $300 y se le devuelven $200, que es otra conversación.
-  const suma = ls => Math.round(ls.reduce((t, l) => t + (Number(l.monto) || 0), 0) * 100) / 100;
+  // Lo que reemplaza a su rubro entra por lo que cotiza el papel, no por la diferencia.
+  const loQueEntra = l => Number(l.decision === "reemplaza" ? l.monto_papel ?? l.monto : l.monto) || 0;
+  const suma = ls => Math.round(ls.reduce((t, l) => t + loQueEntra(l), 0) * 100) / 100;
   const seCobran = aCobrar.filter(l => l.hallazgo !== "menos_cantidad");
   const seDevuelven = aCobrar.filter(l => l.hallazgo === "menos_cantidad");
   // Lo que quedó a favor nuestro se cuenta aparte de lo que se le cobra al
@@ -121,6 +149,7 @@ export function comoVa(lineas = []) {
     aDevolver: seDevuelven.length,
     montoDevuelto: suma(seDevuelven),
     enLaOrden: aCobrar.length,
+    reemplazos: aCobrar.filter(l => l.decision === "reemplaza").length,
     eficiencias: eficiencias.length,
     noSePagan: noSePagan.length,
     montoNoSePaga: suma(noSePagan),
@@ -281,6 +310,10 @@ export function recalcularContra(linea, rubro, unitarioSinIva) {
   const puCosto = n(rubro.costo_unitario) > 0 ? n(rubro.costo_unitario) : null;
   const vara = puCosto != null ? puCosto : puRubro;
 
+  // Otra orden ya lo sacó entero: todo lo que trae el papel es de más.
+  if (!cantRubro && rubro._movido && cantPapel) {
+    return { hallazgo: "mas_cantidad", cantidad: c2(cantPapel), monto: c2(montoPapel), por: "otra orden de cambio ya sacó ese rubro" };
+  }
   if (cantRubro && cantPapel > cantRubro * 1.001) {
     const extra = c2(cantPapel - cantRubro);
     return { hallazgo: "mas_cantidad", cantidad: extra, monto: c2(extra * puPapel),
@@ -299,5 +332,39 @@ export function recalcularContra(linea, rubro, unitarioSinIva) {
     cantidad: cantPapel || cantRubro || 1,
     monto: Math.abs(dif),
     por: `${puCosto != null ? "costaba" : "el cliente lo vio a"} $${c2(vara)} y ahora lo cotizan a $${c2(puPapel)}`,
+  };
+}
+
+/**
+ * EL RENGLÓN, FUERA DEL RUBRO CON EL QUE SE LO EMPAREJÓ.
+ *
+ * Hernán, 13/12/2026: «emparejás rubros y puede que no estén bien, por lo que
+ * quiero poder sacar del emparejamiento y que vayan por sí solos a la orden de
+ * cambio».
+ *
+ * Emparejado, el renglón guarda solo la DIFERENCIA con su rubro: «3 u de más»,
+ * o cuánto subió el precio. Si ese rubro no era, esa diferencia no es nada: lo
+ * que vale es lo que cotiza el papel, entero. Así que vuelve a ser lo que el
+ * proveedor escribió —su texto, su unidad, su cantidad y su monto— y queda
+ * como trabajo que no está en el contrato.
+ *
+ * Solo con lo que dice el papel a la vista. Un análisis leído antes de que se
+ * guardara el renglón del papel no lo tiene, y desde la diferencia sola no se
+ * puede reconstruir sin inventar un número: ahí devuelve null.
+ *
+ * @returns { obra_rubro_id, rubros, hallazgo, descripcion, unidad, cantidad, monto } o null
+ */
+export function fueraDelEmparejamiento(linea) {
+  const n = v => Number(v) || 0;
+  const texto = String(linea?.texto_papel || "").trim();
+  if (!linea || !texto || linea.monto_papel == null || !(n(linea.monto_papel) > 0)) return null;
+  const varios = Array.isArray(linea.rubros) && linea.rubros.length > 0;
+  if (!linea.obra_rubro_id && !varios) return null;   // ya está sola
+  return {
+    obra_rubro_id: null, rubros: null, hallazgo: "nuevo",
+    descripcion: texto.slice(0, 400),
+    unidad: String(linea.unidad_papel || "").trim() || linea.unidad || "u",
+    cantidad: n(linea.cantidad_papel) || 1,
+    monto: Math.round(n(linea.monto_papel) * 100) / 100,
   };
 }

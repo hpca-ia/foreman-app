@@ -1,0 +1,139 @@
+// UN RENGLÓN DEL PAPEL REEMPLAZA A SU RUBRO: ENTRA ENTERO Y SALE EL DEL CONTRATO.
+//
+// Hernán, 14/12/2026: «si un ítem está en contrato por 1.000 y cuesta 1.400
+// hay dos caminos: o que pague el contrato, o le enviamos a la orden por su
+// valor total, luego eliminando contra el que se comparó».
+//
+//   · QUE PAGUE EL CONTRATO ya existía: «Lo pagamos nosotros». Se hace con la
+//     plata del rubro vendido y la diferencia queda en contra.
+//   · EL REEMPLAZO es este archivo. A la orden de cambio van DOS partidas: lo
+//     que cotiza el papel, entero y con su precio, y el rubro del contrato
+//     contra el que se comparó, quitado entero al precio que firmó el cliente.
+//     Lo que se mueve es la resta, y el cliente ve las dos: qué sale y qué entra.
+//
+// Cobrar solo la diferencia no servía: «Puerta — subió de precio, $400» no es
+// un trabajo que alguien pueda aprobar.
+//
+// Y NO SOLO CUANDO CUESTA MÁS. «Un rubro nuevo reemplaza a otro, entonces se
+// suma y la ODC resta el del contrato» (14/12/2026): una lámpara que cambió por
+// otra más barata también es un reemplazo, y ahí al cliente se le descuenta.
+//
+// Nada de esto toca la base: se guarda la decisión («reemplaza») y las dos
+// partidas se arman al hacer la orden.
+
+import { precioFirmado, porQueEsaCantidad } from "./rubrosVigentes.js";
+import { rubrosDe } from "./variosRubros.js";
+
+const n = v => Number(v) || 0;
+const c2 = v => Math.round(n(v) * 100) / 100;
+const c4 = v => Math.round(n(v) * 10000) / 10000;
+
+/**
+ * Qué entra y qué sale si este renglón reemplaza a su rubro.
+ *
+ * Solo con lo que dice el papel a la vista: la línea guarda la DIFERENCIA, y
+ * desde ahí el valor entero no se reconstruye sin inventarlo.
+ *
+ * @param rubros   los del contrato vigente (contratoVigente): de un rubro sale
+ *                 lo que le queda después de las otras órdenes, no lo firmado
+ * @param pct      lo que se le suma al costo cuando no se escribió un precio
+ * @param fuera    ids de los rubros que ya saca otro renglón de esta orden
+ * @returns null si no se puede, o { entra: { descripcion, unidad, cantidad,
+ *   costo, precioUnitario, precio, precioAMano }, sale: [{ rubro, cantidad,
+ *   precioUnitario, precio, porque }], totalQueSale, diferencia } — sin IVA.
+ *   `porque` dice por qué no sale lo que se firmó, o es null.
+ */
+export function reemplazoDe(linea, rubros = [], { pct = 0, fuera = new Set() } = {}) {
+  const texto = String(linea?.texto_papel || "").trim();
+  if (!linea || !texto || !(n(linea.monto_papel) > 0)) return null;
+  const ids = rubrosDe(linea);
+  if (!ids.length) return null;
+  const suyos = ids.map(id => (rubros || []).find(r => Number(r.id) === Number(id)));
+  // Si falta uno —ya no está en el contrato— o no tiene precio, no se sabe
+  // cuánto sale, y una orden que quita de menos le cobra dos veces al cliente.
+  if (suyos.some(r => !r || precioFirmado(r) == null)) return null;
+
+  const cantidad = n(linea.cantidad_papel) || 1;
+  const costo = c2(linea.monto_papel);
+  const precioAMano = n(linea.precio_unitario) > 0;
+  const precioUnitario = precioAMano ? n(linea.precio_unitario) : c2(c4(costo / cantidad) * (1 + n(pct) / 100));
+  const sale = suyos.map(rubro => {
+    const id = Number(rubro.id), pu = precioFirmado(rubro);
+    const queda = fuera.has(id) ? 0 : n(rubro.cantidad);
+    return {
+      rubro, cantidad: queda, precioUnitario: pu, precio: c2(pu * queda),
+      porque: fuera.has(id) ? "ya lo saca otro renglón de esta misma orden" : porQueEsaCantidad(rubro) || null,
+    };
+  });
+  const precio = c2(precioUnitario * cantidad);
+  const totalQueSale = c2(sale.reduce((t, s) => t + s.precio, 0));
+  return {
+    entra: { descripcion: texto.slice(0, 400), unidad: String(linea.unidad_papel || "").trim() || linea.unidad || "u",
+      cantidad, costo, precioUnitario, precio, precioAMano },
+    sale, totalQueSale, diferencia: c2(precio - totalQueSale),
+  };
+}
+
+/**
+ * Los reemplazos que esperan su orden, cada uno con su cuenta. UN RUBRO SALE
+ * UNA SOLA VEZ: si dos renglones del papel reemplazan al mismo, lo saca el
+ * primero. La pantalla y la orden leen esta misma cuenta.
+ *
+ * @returns Map de id de línea → lo que devuelve reemplazoDe, o null
+ */
+export function reemplazosPendientes(lineas = [], rubros = [], { pct = 0 } = {}) {
+  const fuera = new Set(), por = new Map();
+  for (const l of lineas) {
+    if (l.decision !== "reemplaza" || l.orden_cambio_id) continue;
+    const r = reemplazoDe(l, rubros, { pct, fuera });
+    por.set(l.id, r);
+    r?.sale.forEach(s => fuera.add(Number(s.rubro.id)));
+  }
+  return por;
+}
+
+/**
+ * Las líneas que van a la orden, con cada reemplazo abierto en sus partidas:
+ * la que entra, como trabajo nuevo, y la del rubro que sale. Lo demás pasa
+ * igual. Quien arma la orden no tiene que saber que hubo un reemplazo.
+ *
+ * Un «menos cantidad» de un rubro que sale entero ya está adentro de esa quita.
+ *
+ * @param van  las que se decidió mandar y todavía no salieron
+ * @returns { lineas, sinArmar } — `sinArmar` son los reemplazos que no se
+ *   pueden abrir; con uno solo, la orden no se arma
+ */
+export function abrirReemplazos(van = [], { rubros = [] } = {}) {
+  const cuentas = reemplazosPendientes(van, rubros);
+  const entran = [], salen = [], sinArmar = [];
+  for (const l of van) {
+    if (!cuentas.has(l.id)) continue;
+    const r = cuentas.get(l.id);
+    if (!r) { sinArmar.push(l); continue; }
+    const varios = r.sale.length > 1;
+    const cuales = r.sale.map(s => String(s.rubro.numero ?? s.rubro.codigo ?? "")).filter(Boolean).join(", ");
+    entran.push({
+      ...l, decision: "cobrar",
+      enLugarDe: r.sale.map(s => `${s.rubro.numero ?? s.rubro.codigo ?? ""} ${s.rubro.descripcion || ""}`.trim()).join(", "),
+      hallazgo: "nuevo", obra_rubro_id: null, rubros: null,
+      descripcion: r.entra.descripcion, unidad: r.entra.unidad, cantidad: r.entra.cantidad, monto: r.entra.costo,
+      quePaso: `reemplaza ${varios ? "a los rubros contractuales" : "al rubro contractual"}${cuales ? ` ${cuales}` : ""}, `
+        + `que ${varios ? "salen" : "sale"} del contrato: entra por su valor total`,
+    });
+    for (const s of r.sale) {
+      if (!(s.cantidad > 0)) continue;
+      salen.push({
+        id: `sale-${s.rubro.id}`, decision: "cobrar", hallazgo: "menos_cantidad", obra_rubro_id: s.rubro.id, rubros: null,
+        descripcion: String(s.rubro.descripcion || "").trim().slice(0, 400), unidad: s.rubro.unidad || "u", cantidad: s.cantidad,
+        // Una reducción no lleva costo: es trabajo que no se hace.
+        monto: null, nota: null, orden_cambio_id: null, texto_papel: null, cantidad_papel: null, monto_papel: null,
+        loReemplaza: r.entra.descripcion, deLinea: l.id,
+        quePaso: "sale del contrato: lo reemplaza otra partida de esta misma orden",
+      });
+    }
+  }
+  const reemplazados = new Set(entran.length ? van.filter(l => cuentas.get(l.id)).flatMap(l => rubrosDe(l).map(Number)) : []);
+  const demas = van.filter(l => !cuentas.has(l.id)
+    && !(l.hallazgo === "menos_cantidad" && reemplazados.has(Number(l.obra_rubro_id))));
+  return { lineas: [...demas, ...entran, ...salen], sinArmar };
+}

@@ -21,6 +21,8 @@
  * función, y todo se prueba sin hablar con nadie.
  */
 
+import { precioFirmado } from "./rubrosVigentes.js";
+
 const c2 = v => Math.round((Number(v) || 0) * 100) / 100;
 const plata = v => `$${c2(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const cant = v => { const n = Number(v) || 0; return Number.isInteger(n) ? String(n) : String(c2(n)); };
@@ -46,15 +48,19 @@ export function insumosDeOrden({ analisis = {}, lineas = [], rubros = [], obra =
     const r = rubros.find(x => x.id === l.obra_rubro_id) || null;
     const cantidad = Number(l.cantidad) || 0;
     const costo = Number(l.monto) || 0;
-    const puContrato = r && Number(r.cantidad) ? c2(Number(r.total_base) / Number(r.cantidad)) : null;
+    // Sin IVA, como la partida: con el del control, que lo lleva adentro, NOVA
+    // escribía en la justificación un precio distinto al de la tabla.
+    const firmado = r ? precioFirmado(r) : null;
+    const puContrato = firmado == null ? null : c2(firmado);
     return {
       n: i + 1,
       descripcion: String(l.descripcion || "").trim(),
       unidad: l.unidad || r?.unidad || "u",
       hallazgo: l.hallazgo || "nuevo",
-      quePaso: QUE_PASO[l.hallazgo] || QUE_PASO.nuevo,
+      // Un reemplazo trae dicho lo suyo: qué rubro sale y qué entra en su lugar.
+      quePaso: l.quePaso || QUE_PASO[l.hallazgo] || QUE_PASO.nuevo,
       cantidad,
-      costoUnitario: cantidad ? c2(costo / cantidad) : null,
+      costoUnitario: cantidad && l.monto != null ? c2(costo / cantidad) : null,
       costo: c2(costo),
       rubro: r ? { codigo: String(r.numero ?? r.codigo ?? ""), descripcion: r.descripcion || "", cantidad: Number(r.cantidad) || null, unidad: r.unidad || "", precioUnitario: puContrato } : null,
       papel: { texto: l.texto_papel || null, cantidad: l.cantidad_papel ?? null, monto: l.monto_papel ?? null },

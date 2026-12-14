@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { subirArchivo } from "../../lib/archivos";
 
 // Con qué plata se está haciendo la obra.
 //
@@ -33,6 +34,12 @@ export const CLASES_FONDO = [
   { id: "devolucion",       label: "Devolución al cliente", entra: false },
   { id: "traspaso",         label: "Traspaso a otra cuenta", entra: false },
 ];
+
+// Lo que anota solo un pago de Oficina: no se elige en el formulario.
+const AUTOMATICAS = { personal_oficina: "Sueldos de oficina" };
+
+/** Cómo se llama un movimiento de la caja, también el que se anota solo. */
+export const nombreDeLaClase = id => AUTOMATICAS[id] || CLASES_FONDO.find(c => c.id === id)?.label || id;
 
 export const FORMAS = ["transferencia", "cheque", "efectivo", "tarjeta"];
 
@@ -111,6 +118,20 @@ export async function cargarContrapartes(idsDeLosPrestamos = []) {
   return { proyectos, personas: conPersona || [] };
 }
 
+/**
+ * Sube el papel de respaldo de un préstamo, si se eligió uno nuevo.
+ * Si no sube, se dice: guardar el préstamo callado, sin su papel, deja creer
+ * que está.
+ * @returns { campos: { archivo_url, archivo_nombre }, error }
+ */
+export async function subirRespaldo(archivo, form = {}) {
+  if (!archivo) return { campos: { archivo_url: form.archivo_url || null, archivo_nombre: form.archivo_nombre || null }, error: null };
+  const limpio = archivo.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const { ruta, error } = await subirArchivo(`prestamos/${Date.now()}-${limpio}`, archivo);
+  if (error) return { campos: {}, error: `No se pudo subir el papel de respaldo: ${error.message}` };
+  return { campos: { archivo_url: ruta, archivo_nombre: archivo.name }, error: null };
+}
+
 export async function guardarPrestamo(fila, id, quien) {
   if (id) {
     const { error } = await supabase.from("prestamos").update(fila).eq("id", id);
@@ -119,7 +140,7 @@ export async function guardarPrestamo(fila, id, quien) {
   const { error } = await supabase.from("prestamos").insert({
     ...fila, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
   });
-  return error ? (falta(error) ? "Falta correr la migración 211." : error.message) : null;
+  return error ? (falta(error) ? "Falta correr la migración de los préstamos (211 y 219)." : error.message) : null;
 }
 
 /** Borra el préstamo con sus devoluciones (la base las borra en cascada). */
@@ -135,6 +156,9 @@ export async function guardarDevolucion(form, quien) {
     monto: Math.round(Math.abs(Number(form.monto) || 0) * 100) / 100,
     forma_pago: form.forma_pago || null,
     documento: form.documento?.trim() || null,
+    // La cuenta se elige solo en la oficina. Desde la caja no se nombra, y
+    // corregir ahí una devolución no le borra la que tenía.
+    ...("cuenta_id" in form ? { cuenta_id: Number(form.cuenta_id) || null } : {}),
   };
   if (form.id) {
     const { error } = await supabase.from("prestamo_devoluciones").update(campos).eq("id", form.id);

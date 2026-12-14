@@ -49,7 +49,9 @@ export function agruparPorRubro(lineas = []) {
   for (const l of lineas) {
     // El renglón que va contra VARIOS rubros no se agrupa con nadie: ya es un
     // grupo, y se mide entero contra lo que suman (ver `contraVarios`, abajo).
-    if (!l.rubro || l.varios) { salida.push(l); continue; }
+    // Ni el que REEMPLAZA a su rubro: es otro trabajo, aunque haya dos en el
+    // lugar del mismo. El rubro sale una sola vez, al armar la orden.
+    if (!l.rubro || l.varios || l.opcion === "reemplaza") { salida.push(l); continue; }
     const k = String(l.rubro.id);
     if (!porRubro.has(k)) porRubro.set(k, []);
     porRubro.get(k).push(l);
@@ -63,6 +65,8 @@ export function agruparPorRubro(lineas = []) {
       const cotizado = c2(grupo.reduce((t, l) => t + n(l.cotizado), 0));
       salida.push({
         ...grupo[0], cantidad, cotizado, monto: cotizado,
+        // Juntos valen una sola decisión, si en todos se eligió la misma.
+        opcion: grupo.every(l => l.opcion === grupo[0].opcion) ? grupo[0].opcion : undefined,
         puProforma: cantidad ? Math.round((cotizado / cantidad) * 10000) / 10000 : grupo[0].puProforma,
         descripcion: grupo.map(l => l.descripcion).join(" + "),
         juntos: grupo.length,
@@ -86,6 +90,11 @@ export function agruparPorRubro(lineas = []) {
 export function loQueNoEstaPresupuestado(comparacion) {
   const lineas = agruparPorRubro(comparacion?.lineas || []);
   const juntos = l => (l.porJuntos ? `${l.porJuntos} · ` : "");
+  // Lo que se eligió al mirar los emparejamientos (opcionesDeLaOrden.js) viaja
+  // con su diferencia. UN REEMPLAZO ES UNA DIFERENCIA AUNQUE CUESTE LO MISMO:
+  // sale un trabajo y entra otro.
+  const suOpcion = l => (l.opcion ? { opcion: l.opcion } : {});
+  const reemplaza = l => l.opcion === "reemplaza";
 
   // DE DÓNDE VIENE EL RUBRO CONTRA EL QUE SE COMPARA.
   //
@@ -115,6 +124,7 @@ export function loQueNoEstaPresupuestado(comparacion) {
     cantidadPapel: n(l.cantidad) || null,
     montoPapel: c2(l.cotizado ?? l.monto) || null,
     hallazgo: "nuevo",
+    ...suOpcion(l),
   }));
 
   // ── EL PRECIO TAMBIÉN SE COMPARA, PERO CONTRA EL COSTO ────────────────────
@@ -175,7 +185,7 @@ export function loQueNoEstaPresupuestado(comparacion) {
     const contraPrecio = l.costoCargado == null;
     const vara = contraPrecio ? n(l.presupuestado) : n(l.costoCargado);
     const dif = c2(n(l.cotizado) - vara);
-    if (Math.abs(dif) <= Math.max(0.01, Math.abs(vara) * 0.001)) return null;
+    if (Math.abs(dif) <= Math.max(0.01, Math.abs(vara) * 0.001) && !reemplaza(l)) return null;
     const nombres = l.rubrosDelGrupo.map(r => `${r.numero ?? ""} ${String(r.descripcion || "").slice(0, 44)}`.trim());
     return {
       descripcion: `${nombres.join(" + ")} — ${dif > 0 ? "cuesta más" : "cuesta menos"} que lo que suman`.slice(0, 400),
@@ -198,6 +208,7 @@ export function loQueNoEstaPresupuestado(comparacion) {
       hallazgo: dif > 0 ? "subio_precio" : "bajo_precio",
       sube: dif > 0,
       varios: true,
+      ...suOpcion(l),
     };
   }).filter(Boolean);
 
@@ -205,7 +216,7 @@ export function loQueNoEstaPresupuestado(comparacion) {
     const vara = varaDe(l);
     if (!l.rubro || l.varios || vara == null || l.puProforma == null) return false;
     if (cambiaCantidad(l)) return false;
-    return Math.abs(l.puProforma - vara) > Math.max(0.01, Math.abs(vara) * 0.001);
+    return reemplaza(l) || Math.abs(l.puProforma - vara) > Math.max(0.01, Math.abs(vara) * 0.001);
   }).map(l => {
     const vara = varaDe(l);
     const contraPrecio = l.puCosto == null;
@@ -251,6 +262,7 @@ export function loQueNoEstaPresupuestado(comparacion) {
       deOrden: deDonde(l.rubro),
       hallazgo: dif > 0 ? "subio_precio" : "bajo_precio",
       sube: dif > 0,
+      ...suOpcion(l),
     };
   });
   // Las diferencias de precio: las de un rubro, y las de un renglón contra varios.
@@ -290,6 +302,7 @@ export function loQueNoEstaPresupuestado(comparacion) {
       rubro_codigo: String(l.rubro.numero ?? l.rubro.codigo ?? ""),
       deOrden: deDonde(l.rubro),
       hallazgo: "mas_cantidad",
+      ...suOpcion(l),
     };
   });
 
@@ -327,6 +340,7 @@ export function loQueNoEstaPresupuestado(comparacion) {
       deOrden: deDonde(l.rubro),
       hallazgo: "menos_cantidad",
       quita: true,
+      ...suOpcion(l),
     };
   });
 

@@ -3,7 +3,7 @@ import { sesionValida, rest } from "./_supabase.js";
 import { consultarRuc, autorizacionDe, hallazgosDe, veredicto, reglaNegocioPopular } from "./_sri.js";
 
 const json = async r => { try { return await r.json(); } catch { return null; } };
-import { CONOCIDO } from "./_modelos.js";
+import { filaDeModelos, esDelModelo } from "./_modelos.js";
 import { conAviso, avisarFalla } from "./_errores.js";
 import { pedirATiempo, URL_DE_ANTHROPIC, CORTE_MS } from "./_novaATiempo.js";
 
@@ -102,8 +102,9 @@ async function revisarEnSri(req, res) {
 }
 
 // `hasta`: la hora en que se corta. Solo la pide la lectura por partes; ver
-// api/_novaATiempo.js.
-async function claude(body, hasta = null) {
+// api/_novaATiempo.js. `respaldo`: el modelo al que cae este pedido si la
+// cuenta rechaza el suyo, antes de llegar al de siempre.
+async function claude(body, hasta = null, respaldo = null) {
   // Check if any message contains a PDF document
   const hasPDF = body.messages?.some(m =>
     Array.isArray(m.content) && m.content.some(c => c.type === "document")
@@ -114,10 +115,10 @@ async function claude(body, hasta = null) {
     "anthropic-version": "2023-06-01",
   };
   if (hasPDF) headers["anthropic-beta"] = "pdfs-2024-09-25";
-  const llamar = async model => {
-    if (hasta) return pedirATiempo({ headers, cuerpo: { ...body, model }, hasta });
+  const llamar = async pedido => {
+    if (hasta) return pedirATiempo({ headers, cuerpo: pedido, hasta });
     const r = await fetch(URL_DE_ANTHROPIC, {
-      method: "POST", headers, body: JSON.stringify({ ...body, model }),
+      method: "POST", headers, body: JSON.stringify(pedido),
     });
     let cuerpo = null;
     try { cuerpo = await r.json(); } catch { /* respuesta no-JSON: un 504 de Vercel */ }
@@ -128,19 +129,22 @@ async function claude(body, hasta = null) {
   // con el error adentro del cuerpo, y entonces un modelo que la cuenta no
   // acepta —o la API caída— llegaban al navegador como "todo bien, acá está tu
   // nada". Por eso NOVA podía dejar de funcionar sin que nadie viera un error.
-  const primero = await llamar(body.model || CONOCIDO);
-
-  // SI LA CUENTA RECHAZA EL MODELO, SE REINTENTA CON EL CONOCIDO. Es el mismo
-  // criterio que pedirANova del lado del navegador, y acá hace más falta: por
-  // esta puerta pasan NOVA por WhatsApp y el resumen diario, que no tienen
-  // pantalla donde mostrar un error. Solo reintenta cuando el error habla del
-  // modelo; la sesión vencida o la API caída se devuelven tal cual.
-  const texto = JSON.stringify(primero.cuerpo?.error || primero.cuerpo || "");
-  const esDelModelo = primero.estado >= 400
-    && /model|not_found|not found|permission|unsupported|invalid_request/i.test(texto);
-  if (!esDelModelo || (body.model || CONOCIDO) === CONOCIDO) return primero;
-  const segundo = await llamar(CONOCIDO);
-  return { ...segundo, cuerpo: segundo.cuerpo && { ...segundo.cuerpo, cayoAlRespaldo: true } };
+  //
+  // SI LA CUENTA RECHAZA EL MODELO, SE REINTENTA CON EL QUE SIGUE EN LA FILA:
+  // el respaldo que trae el pedido, si trae, y al final el conocido. Es el
+  // mismo criterio que pedirANova del lado del navegador, y acá hace más
+  // falta: por esta puerta pasan NOVA por WhatsApp y el resumen diario, que no
+  // tienen pantalla donde mostrar un error. Solo reintenta cuando el error
+  // habla del modelo; la sesión vencida o la API caída se devuelven tal cual.
+  const fila = filaDeModelos(body, respaldo);
+  let r = null, usado = 0;
+  for (let i = 0; i < fila.length; i++) {
+    usado = i;
+    r = await llamar(fila[i].cuerpo);
+    if (!esDelModelo(r.estado, r.cuerpo)) break;
+  }
+  // Quién contestó de verdad lo dice `model` en la respuesta.
+  return usado > 0 ? { ...r, cuerpo: r.cuerpo && { ...r.cuerpo, cayoAlRespaldo: true } } : r;
 }
 
 
@@ -160,9 +164,9 @@ async function handler(req, res) {
   if (req.body?.sri) return await revisarEnSri(req, res);
 
   try {
-    // `porPartes` es para el servidor, no para Anthropic.
-    const { porPartes, ...body } = req.body;
-    const { estado, cuerpo } = await claude(body, porPartes ? llego + CORTE_MS : null);
+    // `porPartes` y `respaldo` son para el servidor, no para Anthropic.
+    const { porPartes, respaldo, ...body } = req.body;
+    const { estado, cuerpo } = await claude(body, porPartes ? llego + CORTE_MS : null, respaldo);
     if (estado >= 400) {
       const titulo = cuerpo?.porTiempo
         ? `NOVA no alcanzó a escribir nada en ${CORTE_MS / 1000} segundos`

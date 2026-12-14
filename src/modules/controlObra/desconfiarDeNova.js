@@ -192,9 +192,8 @@ export function precioNoSeParece(linea, rubro, tolerancia = 2) {
   if (!(puPapel > 0) || !(puRubro > 0)) return null;
   const razon = puPapel / puRubro;
   if (razon <= tolerancia && razon >= 1 / tolerancia) return null;
-  const c2 = v => Math.round(v * 100) / 100;
-  return `El papel lo cotiza a $${c2(puPapel)} y el rubro vale $${c2(puRubro)} sin IVA: `
-    + (razon > 1 ? `${c2(razon)} veces más` : `${c2(1 / razon)} veces menos`) + ". Casi seguro no es el mismo trabajo.";
+  const plata = v => `$${v.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `Fijate que sea lo mismo: la cotización lo trae a ${plata(puPapel)} y en el contrato está a ${plata(puRubro)}, sin IVA.`;
 }
 
 /**
@@ -211,4 +210,18 @@ export function mismoRubroQueOtro(linea, lineas = []) {
   const dice = otros.map(o => `«${String(o.texto_papel || o.descripcion || "").slice(0, 40)}»`).join(", ");
   return `${otros.length === 1 ? "Otro renglón también apunta" : `Otros ${otros.length} renglones también apuntan`} a este rubro: ${dice}. `
     + "O es el mismo trabajo partido en dos, o uno está mal emparejado: no se compara cada uno contra el rubro entero.";
+}
+
+/**
+ * POR QUÉ ESE RENGLÓN NO PARECE SER ESE RUBRO, en una frase; null si calza.
+ * Es la misma pregunta al leer la cotización y al volver a mirarla guardada.
+ *
+ * @param papel  { descripcion, cantidad, unidad, monto } del papel
+ * @param otros  los demás renglones, sin este, para ver si dos apuntan al mismo rubro
+ */
+export function porQueNoEsEseRubro(papel, rubro, otros = []) {
+  if (!papel || !rubro) return null;
+  if (unidadesDistintas(papel, rubro)) return `El papel lo cobra por ${papel.unidad} y el rubro está contratado por ${rubro.unidad}.`;
+  if (globalMultiplicado(papel, rubro)) return `El rubro es un global de ${n(rubro.cantidad)} ${rubro.unidad || ""} y el renglón trae ${n(papel.cantidad)}.`;
+  return precioNoSeParece(papel, rubro) || mismoRubroQueOtro({ obra_rubro_id: rubro.id }, otros);
 }

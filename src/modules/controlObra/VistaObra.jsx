@@ -242,13 +242,18 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
     // cada orden aprobada a cada rubro.
     const { data: ocs } = await supabase.from("ordenes_cambio")
       .select("id,codigo,numero,estado,anulada,reemplazada_at").eq("obra_id", obra.id);
-    const quitan = {};
+    const quitan = {}, mueven = {};
     if ((ocs || []).length) {
       const { data: ls } = await supabase.from("orden_cambio_lineas")
-        .select("orden_id,tipo,obra_rubro_id,cantidad").in("orden_id", ocs.map(o => o.id)).eq("tipo", "quita");
-      (ls || []).forEach(l => { (quitan[l.orden_id] = quitan[l.orden_id] || []).push(l); });
+        .select("orden_id,tipo,clase,rubro_codigo,obra_rubro_id,cantidad,descripcion").in("orden_id", ocs.map(o => o.id));
+      (ls || []).forEach(l => {
+        (mueven[l.orden_id] = mueven[l.orden_id] || []).push(l);
+        if (l.tipo === "quita") (quitan[l.orden_id] = quitan[l.orden_id] || []).push(l);
+      });
     }
-    setOrdenesDeCambio({ ordenes: ocs || [], lineas: quitan });
+    // `todas` es para Diferencias, que compara contra lo aprobado hoy: ahí
+    // cuenta lo que una orden quita y también lo que suma.
+    setOrdenesDeCambio({ ordenes: ocs || [], lineas: quitan, todas: { ordenes: ocs || [], lineas: mueven } });
     const ej = await cargarEjecutado(obra.id);
     setEjecutado(ej.ejecutado || {});
     if (Object.keys(ej.ejecutado || {}).length) {
@@ -684,7 +689,7 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
               onSeguidos={setSeguidos} /></SiSeRompe>
           )}
           {tab === "diferencias" && (
-            <SiSeRompe que="Diferencias"><PanelDiferencias obra={obra} rubros={rubros} currentUser={currentUser} onCambio={cargar} modalidad={modalidad}
+            <SiSeRompe que="Diferencias"><PanelDiferencias obra={obra} rubros={rubros} currentUser={currentUser} onCambio={cargar} modalidad={modalidad} quitas={ordenesDeCambio.todas}
               apruebaCompras={puede ? puede("compras.aprobar") : false} /></SiSeRompe>
           )}
           {tab === "actividades" && <PanelActividades obra={obra} rubros={rubros} actividades={actividades} onCambio={cargar} />}
@@ -694,7 +699,7 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
                 solicitudes={solicitudes} adjuntos={adjuntos} currentUser={currentUser}
                 onCambio={cargar} onCambioPedidos={() => setReleerPedidos(v => v + 1)}
                 onVerTR={codigo => { setVerTexto(codigo); setTab("facturas"); }}
-                anuladas={anuladas} actividades={actividades} porRubro={porRubro} />
+                anuladas={anuladas} actividades={actividades} porRubro={porRubro} renglones={renglonesDeCompras} />
             </SiSeRompe>
           )}
           {tab === "exportar" && (

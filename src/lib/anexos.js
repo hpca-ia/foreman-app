@@ -35,6 +35,18 @@ export async function anexosDe({ gastoId = null, facturaId = null, solicitudId =
   return { anexos: data || [] };
 }
 
+/** Los archivos que se subieron sueltos a la carpeta de una orden, antes de que los anexos llevaran su explicación. */
+export async function sueltosDe(carpeta) {
+  const { data } = await supabase.storage.from("task-files").list(`${carpeta}/`, { sortBy: { column: "created_at", order: "asc" } });
+  // El número de adelante es la hora de la subida: no es parte del nombre.
+  return (data || []).filter(f => f.name && f.name !== ".emptyFolderPlaceholder").map(f => ({ ruta: `${carpeta}/${f.name}`, nombre: f.name.replace(/^\d{10,}-/, "") }));
+}
+
+export async function quitarSuelto(f) {
+  const { error } = await supabase.storage.from("task-files").remove([f.ruta]);
+  return error ? { error: error.message } : {};
+}
+
 /** Cuántos anexos tiene cada gasto de caja chica: { caja_gasto_id: n }. */
 export async function cuantosPorGasto(gastos = []) {
   const cuenta = {};

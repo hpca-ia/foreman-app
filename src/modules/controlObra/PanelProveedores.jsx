@@ -15,6 +15,8 @@ import {
 import { ordenesPorPagarSinDocumento, conOrdenesPorPagar } from "./ordenesPorPagar.js";
 import PagosAutorizados from "./PagosAutorizadosDeLaFactura";
 import { autorizadosDeLaFactura, porFactura } from "./pagosAutorizados.js";
+import { avisarAlProveedor } from "../compras/transferenciaEnLaBase.js";
+import { loQuePaso } from "../compras/transferencia.js";
 import { autorizadosDeObra, pedirPagoAutorizado, resolverPagoAutorizado, cerrarAutorizadosPagados, equipoParaPagos } from "./pagosAutorizadosEnLaBase.js";
 
 // A quién le debemos, cuánto, y qué proformas falta facturar.
@@ -42,6 +44,11 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
   const [form, setForm] = useState(PAGO_VACIO);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
+  // EL COMPROBANTE LE LLEGA AL PROVEEDOR también cuando el pago se registra
+  // acá, si la factura es de una orden de compra con el correo puesto (Hernán,
+  // 13/12/2026). Si no lo es, no hay nada que decir.
+  const [correoDelPago, setCorreoDelPago] = useState(null);
+  const alProveedor = async pagoId => { setCorreoDelPago(null); setCorreoDelPago(loQuePaso(await avisarAlProveedor({ pagoId }))); };
   // El pago al que se le está subiendo el comprobante.
   const [subiendo, setSubiendo] = useState(null);
 
@@ -285,6 +292,10 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
       )}
 
       {aviso && <div style={{ fontSize: 12, color: colors.danger, marginBottom: 8 }}>{aviso}</div>}
+      {correoDelPago && (
+        <div className="aviso-al-proveedor" role="status" style={{ fontSize: 12, marginBottom: 8, overflowWrap: "anywhere",
+          color: { bien: colors.success, mal: colors.danger }[correoDelPago.tono] || colors.warning }}>{correoDelPago.texto}</div>
+      )}
 
       {!cuentas.length && (
         <div style={{ textAlign: "center", color: colors.muted, padding: "40px 20px", fontSize: 13, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
@@ -426,6 +437,7 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
                                   setSubiendo(null);
                                   if (r.error) { setAviso(r.error); return; }
                                   await cargar();
+                                  await alProveedor(p.id);
                                 }} />
                             </label>
                           ) : null}
@@ -522,6 +534,7 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
                                   // La tarea de «Pagar…» del pago autorizado que se acaba de cumplir se cierra sola.
                                   if (!autorizados.sinTabla) await cerrarAutorizadosPagados(d.id);
                                   setPagando(null); setForm(PAGO_VACIO); await cargar();
+                                  if (r.pago?.archivo_url) await alProveedor(r.pago.id);
                                 }}>Guardar pago</Button>
                               <Button variant="secondary" size="sm" onClick={() => { setPagando(null); setForm(PAGO_VACIO); }}>Cancelar</Button>
                             </div>
