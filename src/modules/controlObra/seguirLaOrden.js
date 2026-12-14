@@ -26,6 +26,13 @@ const igualesLasListas = (a = [], b = []) =>
  * «el botón de adición no funciona»).
  */
 export function loQueFaltaEnLaPartida(l = {}) {
+  // Solo cambiar la cantidad: `nueva` es en cuánto queda y `hoy`, en cuánto está.
+  if (l.nueva !== undefined) {
+    if (!l.obra_rubro_id) return "Elegí a qué rubro le cambia la cantidad.";
+    if (texto(l.nueva) === "" || !(Number(l.nueva) >= 0)) return "Falta en cuánto queda.";
+    if (Number(l.nueva) === Number(l.hoy)) return "Esa es la cantidad que ya tiene sin esta orden: no hay nada que cambiar.";
+    return Number(l.precio_unitario) ? "" : "Ese rubro no tiene precio en el presupuesto: no se puede saber cuánto suma o resta.";
+  }
   if (l.tipo === "quita") {
     if (!l.obra_rubro_id) return "Elegí qué rubro del presupuesto se reduce.";
     if (!(Number(l.cantidad) > 0)) return "Falta cuánto se reduce.";

@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect, useMemo } from "react";
-import { Camera, X, Plus, Trash2, Sparkles } from "lucide-react";
+import { useState, useRef, useEffect } from "react";
+import { Camera, X, Plus, Trash2, Sparkles, PanelRight, PencilLine } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Modal from "../../components/ui/Modal";
 import Button from "../../components/ui/Button";
@@ -11,10 +11,14 @@ import { pedirANova, JUICIO, textoDeNova } from "../../lib/modelos";
 import { leerConNova, guardarCotizacion } from "./cotizacionesOrden";
 import { partidasDeCotizacion, totalDeCotizacion, margenDeOrden, conMargen } from "./cuentaOrdenCambio.js";
 import { AFECTA, honorariosDe } from "./honorariosDeOrden.js";
-import { formularioDeLaOrden, partidasDeLaOrden, cambiosDeLaCabecera, planDePartidas, seTocoAlgo } from "./seguirLaOrden.js";
+import { formularioDeLaOrden, partidasDeLaOrden, cambiosDeLaCabecera, planDePartidas, seTocoAlgo, loQueFaltaEnLaPartida } from "./seguirLaOrden.js";
 import { cotizacionesParaLaOrden, bajarCotizacion, renglonesDeLaCotizacion, renglonesQueSeTraen,
   cotizacionesPorGrupo, coincideLaCotizacion } from "./cotizacionesDeCompras.js";
 import { codigoDe } from "./nombreOrden";
+import Presupuesto from "./PanelPresupuesto";
+import BotonDelPresupuesto from "./BotonDelPresupuesto";
+import EnCuantoQueda from "./EnCuantoQueda";
+import { rubrosParaLaOrden, conElRubro, conLaCantidad, lasQueYaLoMueven, enCuantoQueda } from "./elegirParaLaOrden.js";
 
 // Una orden de cambio entera, de una sola vez.
 //
@@ -66,7 +70,7 @@ const conAlgo = l => l.id != null || String(l.descripcion || "").trim() || Strin
 // `orden`: una orden guardada que se sigue llenando acá (seguirLaOrden.js).
 // Sin ella, es una orden nueva.
 export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentUser, puedeAprobar = false, anuladas = [],
-  orden: laOrden = null, lineasGuardadas = [], fotosGuardadas = 0, onCerrar, onCreada }) {
+  orden: laOrden = null, lineasGuardadas = [], fotosGuardadas = 0, yaMovido = {}, hoyDe = rb => Number(rb.cantidad) || 0, onCerrar, onCreada }) {
   const editando = !!laOrden;
   // Cómo se abrió: contra esto se mira si hay algo que perder al cancelar.
   const [inicial] = useState(() => {
@@ -79,6 +83,8 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
   const [fotos, setFotos] = useState([]);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
+  // Lo que faltaba se va al tocar las partidas o la cabecera: en rojo después de corregido, confunde.
+  useEffect(() => { setError(""); }, [lineas, f]);
   // Lo que había escrito antes de que NOVA lo ordenara: se puede volver.
   // Un texto que no se puede deshacer no se deja tocar por nadie.
   const [previo, setPrevio] = useState(null);
@@ -97,7 +103,7 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
   const [buscaCompra, setBuscaCompra] = useState("");
   const [encima, setEncima] = useState(false);
   const [verPresupuesto, setVerPresupuesto] = useState(false);
-  // Qué partida está eligiendo un rubro del presupuesto para copiarle el precio.
+  // Qué partida está eligiendo su rubro en el presupuesto, que sale al costado.
   const [tomando, setTomando] = useState(null);
   // El margen que se le pone a toda la orden de una vez. Lo que NOVA leyó es
   // lo que cuesta; el precio lo pone la oficina, y casi siempre es el mismo
@@ -105,16 +111,39 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
   const [pctMargen, setPctMargen] = useState("");
   const [busca, setBusca] = useState("");
 
-  // Los rubros vivos, agrupados por capítulo y en el orden del presupuesto.
-  const porCapitulo = useMemo(() => {
-    const mapa = new Map();
-    (rubros || []).filter(r => !r.anulado_por_oc && !r.oculto).forEach(r => {
-      const cap = String(r.capitulo || "SIN CAPÍTULO");
-      if (!mapa.has(cap)) mapa.set(cap, []);
-      mapa.get(cap).push(r);
-    });
-    return [...mapa.entries()];
-  }, [rubros]);
+  // EL PRESUPUESTO A LA DERECHA, CON SU BUSCADOR (Hernán, 14/12/2026): para
+  // mirarlo mientras se escribe, o para elegir el rubro de una partida.
+  const delPanel = rubrosParaLaOrden(rubros);
+  const alCostado = delPanel.length > 0 && (verPresupuesto || tomando != null);
+  const elegirPara = i => { setBusca(""); setTomando(x => (x === i ? null : i)); };
+  // La partida se nombra por su lugar: si se agrega o se saca una, ya no es la misma.
+  // Salvo la que se acaba de agregar para cambiarle la cantidad a un rubro.
+  const alAgregarse = useRef(null);
+  useEffect(() => { setTomando(alAgregarse.current); alAgregarse.current = null; }, [lineas.length]);
+  // SOLO CAMBIAR LA CANTIDAD: una partida que pregunta en cuánto queda el rubro
+  // y se arma sola como adición o reducción (elegirParaLaOrden.js).
+  const cambiarCantidad = () => {
+    setBusca("");
+    const vacia = lineas.findIndex(l => !conAlgo(l) && !l.obra_rubro_id);
+    if (vacia >= 0) {
+      setLineas(v => v.map((x, k) => (k === vacia ? { ...LINEA(), nueva: "" } : x)));
+      setTomando(vacia);
+    } else {
+      alAgregarse.current = lineas.length;
+      setLineas(v => [...v, { ...LINEA(), nueva: "" }]);
+    }
+  };
+  const elegirDelPanel = rb => {
+    const i = tomando;
+    setTomando(null);
+    if (lineas[i]?.nueva === undefined) { setLineas(v => v.map((x, k) => (k === i ? conElRubro(x, rb) : x))); return; }
+    const hoy = hoyDe(rb);
+    // Si otra partida ya lo mueve, se corrige esa: dos por lo mismo se suman sin que se vea.
+    const claseDe = x => lineasGuardadas.find(g => x.id != null && Number(g.id) === Number(x.id))?.clase;
+    const ya = lineas.findIndex((x, k) => k !== i && lasQueYaLoMueven([{ ...x, clase: claseDe(x) }], rb).length > 0);
+    setLineas(v => (ya < 0 ? v.map((x, k) => (k === i ? conLaCantidad(x, rb, hoy, "") : x))
+      : v.map((x, k) => (k === ya ? { ...x, obra_rubro_id: rb.id, hoy, nueva: enCuantoQueda(hoy, x) } : x)).filter((_, k) => k !== i)));
+  };
   const cotizacionRef = useRef(null);
 
   // CANCELAR TAMBIÉN PIERDE TRABAJO, SOLO QUE A PROPÓSITO.
@@ -440,6 +469,9 @@ Si el texto ya está bien escrito, devolvelo igual.`,
         : "Para pedir el visto tiene que tener partidas: lo que se revisa es el precio antes de que salga.");
       return;
     }
+    // Un rubro al que se le iba a cambiar la cantidad y no se dijo en cuánto queda.
+    const aMedias = lineas.findIndex(l => l.nueva !== undefined && l.obra_rubro_id && loQueFaltaEnLaPartida(l));
+    if (aMedias >= 0) { setError(`Partida ${aMedias + 1}, «${String(lineas[aMedias].descripcion).slice(0, 50)}»: ${loQueFaltaEnLaPartida(lineas[aMedias])}`); return; }
     // SEGUIRLA: una partida guardada que quedó sin texto se avisa, no se borra.
     const plan = editando ? planDePartidas(lineasGuardadas, lineas, () => null) : null;
     if (plan?.sinDescripcion.length) {
@@ -489,7 +521,9 @@ Si el texto ya está bien escrito, devolvelo igual.`,
   const mini = { ...inputStyle, padding: "7px 9px", fontSize: 12.5 };
 
   return (
-    <Modal maxWidth={720}>
+    <Modal maxWidth={alCostado ? 1060 : 720}>
+      <div style={{ display: "flex", gap: 14, alignItems: "flex-start" }}>
+      <div style={{ flex: "1 1 0", minWidth: 0 }}>
       <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink, marginBottom: 2 }}>
         {editando ? `Orden de cambio ${codigoDe(laOrden)}` : "Nueva orden de cambio"}
       </div>
@@ -778,51 +812,15 @@ Si el texto ya está bien escrito, devolvelo igual.`,
             mirar el presupuesto. Tenerlo en otra pantalla obliga a cerrar lo
             que uno está escribiendo. Por capítulo y con buscador, porque
             trescientos rubros en una lista corrida no se recorren. */}
-        {rubros.length > 0 && (
+        {delPanel.length > 0 && (
           <div>
-            <button onClick={() => setVerPresupuesto(v => !v)}
+            <button className="ver-el-presupuesto" aria-pressed={verPresupuesto}
+              onClick={() => { setBusca(""); setVerPresupuesto(v => !v); }}
               style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
-                fontSize: 11.5, fontWeight: 700, color: colors.brand, letterSpacing: 0.3 }}>
-              {verPresupuesto ? "▾" : "▸"} VER EL PRESUPUESTO ({rubros.filter(r => !r.anulado_por_oc).length} rubros)
+                fontSize: 11.5, fontWeight: 700, color: colors.brand, letterSpacing: 0.3,
+                display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <PanelRight size={13} /> {verPresupuesto ? "OCULTAR EL PRESUPUESTO" : `VER EL PRESUPUESTO (${delPanel.length} rubros)`}
             </button>
-            {verPresupuesto && (
-              <div style={{ marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm, overflow: "hidden" }}>
-                <input value={busca} onChange={e => setBusca(e.target.value)}
-                  placeholder="Buscar un rubro o un capítulo…"
-                  style={{ ...mini, border: "none", borderBottom: `1px solid ${colors.border}`, borderRadius: 0, padding: "7px 10px" }} />
-                <div style={{ maxHeight: 220, overflowY: "auto" }}>
-                  {porCapitulo.map(([capitulo, suyos]) => {
-                    const filtrados = suyos.filter(r => !busca.trim()
-                      || `${capitulo} ${r.numero} ${r.descripcion}`.toLowerCase().includes(busca.trim().toLowerCase()));
-                    if (!filtrados.length) return null;
-                    return (
-                      <div key={capitulo}>
-                        <div style={{ background: colors.bg, padding: "4px 10px", fontSize: 10,
-                          fontWeight: 700, color: colors.muted, letterSpacing: 0.3, position: "sticky", top: 0 }}>
-                          {capitulo}
-                        </div>
-                        {filtrados.map(r => (
-                          <div key={r.id} style={{ display: "flex", gap: 8, padding: "4px 10px",
-                            borderTop: `1px solid ${colors.neutralSoft}`, fontSize: 11.5, alignItems: "baseline" }}>
-                            <span style={{ color: colors.muted, flexShrink: 0, minWidth: 34 }}>{r.numero}</span>
-                            <span style={{ flex: 1, minWidth: 0, color: colors.ink, overflow: "hidden",
-                              textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.descripcion}>
-                              {r.descripcion}
-                            </span>
-                            <span style={{ color: colors.muted, flexShrink: 0 }}>
-                              {Number(r.cantidad) || 0} {r.unidad}
-                            </span>
-                            <span style={{ color: colors.inkSoft, flexShrink: 0, fontWeight: 600, minWidth: 78, textAlign: "right" }}>
-                              ${fmt(r.total_base)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
         )}
 
@@ -850,21 +848,26 @@ Si el texto ya está bien escrito, devolvelo igual.`,
                   desordenada obliga a saltar de arriba abajo para entender un
                   cambio que es uno solo. */}
               <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-                <button onClick={() => setLineas(v => {
+                <button onClick={() => { setTomando(null); setLineas(v => {
                   if (i === 0) return v;
                   const n = [...v]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n;
-                })} disabled={i === 0} title="Subirla"
+                }); }} disabled={i === 0} title="Subirla"
                   style={{ background: "none", border: "none", padding: 0, lineHeight: 1, fontSize: 8,
                     cursor: i === 0 ? "default" : "pointer", color: i === 0 ? colors.border : colors.muted }}>▲</button>
-                <button onClick={() => setLineas(v => {
+                <button onClick={() => { setTomando(null); setLineas(v => {
                   if (i === v.length - 1) return v;
                   const n = [...v]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; return n;
-                })} disabled={i === lineas.length - 1} title="Bajarla"
+                }); }} disabled={i === lineas.length - 1} title="Bajarla"
                   style={{ background: "none", border: "none", padding: 0, lineHeight: 1, fontSize: 8,
                     cursor: i === lineas.length - 1 ? "default" : "pointer",
                     color: i === lineas.length - 1 ? colors.border : colors.muted }}>▼</button>
               </div>
-              <select value={l.tipo} onChange={e => setLineas(v => v.map((x, k) => k === i ? { ...x, tipo: e.target.value } : x))}
+              <select value={l.tipo} onChange={e => {
+                const tipo = e.target.value;
+                setLineas(v => v.map((x, k) => k === i ? { ...x, tipo, nueva: undefined } : x));
+                // Reducir empieza por elegir qué: el presupuesto se abre solo.
+                setBusca(""); setTomando(tipo === "quita" && !l.obra_rubro_id ? i : null);
+              }}
                 style={{ ...mini, padding: "6px 5px", fontSize: 11.5 }}>
                 <option value="aumenta">Adición</option>
                 <option value="quita">Reducción</option>
@@ -873,83 +876,28 @@ Si el texto ya está bien escrito, devolvelo igual.`,
                   un rubro que ya está contratado, con su cantidad y su precio.
                   Tipeado a mano se pone otro número y la resta no cuadra con
                   lo que de verdad sale del contrato. */}
-              {l.tipo === "quita" ? (
-                <select value={l.obra_rubro_id || ""} style={{ ...mini, padding: "6px 8px" }}
-                  onChange={e => {
-                    const r = rubros.find(x => String(x.id) === e.target.value);
-                    setLineas(v => v.map((x, k) => k === i ? {
-                      ...x, obra_rubro_id: e.target.value,
-                      descripcion: r?.descripcion || "", unidad: r?.unidad || "u",
-                      cantidad: r?.cantidad ?? 1, precio_unitario: r?.precio_unitario ?? "",
-                    } : x));
-                  }}>
-                  <option value="">{!l.obra_rubro_id && String(l.descripcion || "").trim()
-                    ? `${String(l.descripcion).slice(0, 60)} (escrita a mano)` : "¿Qué rubro se reduce?"}</option>
-                  {/* POR CAPÍTULO. Una obra tiene trescientos rubros y en una
-                      lista corrida hay que leerlos todos para encontrar uno:
-                      el capítulo es como se busca —"la pintura está en
-                      acabados"— y es lo único que convierte la lista en algo
-                      que se puede recorrer. */}
-                  {porCapitulo.map(([capitulo, suyos]) => (
-                    <optgroup key={capitulo} label={capitulo}>
-                      {/* CON TODA SU INFORMACIÓN.
-                          Para decidir cuánto se reduce hay que saber qué hay:
-                          la cantidad contratada, la unidad, el precio y el
-                          total. Con solo la descripción, quien arma la orden
-                          tiene que ir a buscar esos cuatro números a otra
-                          pantalla —y el que no los busca pone un número a ojo. */}
-                      {suyos.map(r => (
-                        <option key={r.id} value={r.id}>
-                          {r.numero}. {String(r.descripcion || "").slice(0, 52)}
-                          {"  ·  "}{Number(r.cantidad) || 0} {r.unidad || ""} × ${fmt(r.precio_unitario)}
-                          {"  =  $"}{fmt(r.total_base)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
-              ) : tomando === i ? (
-                /* TOMAR UN RUBRO DEL CONTRATO PARA ADICIONARLO.
-                   Más metros del mismo piso, dos puertas más de las mismas.
-                   No toca el rubro original —el contrato no se modifica— pero
-                   se lleva su descripción, su unidad y su PRECIO CONTRACTUAL,
-                   que es el que ya se negoció. Tipearlo de nuevo es como
-                   aparece un adicional al mismo trabajo con otro precio, y esa
-                   diferencia la encuentra el que paga. */
-                <select autoFocus value="" style={{ ...mini, padding: "6px 8px" }}
-                  onChange={e => {
-                    const r = rubros.find(x => String(x.id) === e.target.value);
-                    setTomando(null);
-                    if (!r) return;
-                    setLineas(v => v.map((x, k) => k === i ? {
-                      ...x,
-                      descripcion: r.descripcion || "",
-                      unidad: r.unidad || "u",
-                      precio_unitario: r.precio_unitario ?? "",
-                      rubro_codigo: r.numero || "",
-                    } : x));
-                  }}>
-                  <option value="">Elegí el rubro del que sale el precio…</option>
-                  {porCapitulo.map(([capitulo, suyos]) => (
-                    <optgroup key={capitulo} label={capitulo}>
-                      {suyos.map(r => (
-                        <option key={r.id} value={r.id}>
-                          {r.numero}. {String(r.descripcion || "").slice(0, 52)}
-                          {"  ·  "}{Number(r.cantidad) || 0} {r.unidad || ""} × ${fmt(r.precio_unitario)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+              {l.tipo === "quita" || l.nueva !== undefined ? (
+                <BotonDelPresupuesto nombre={l.nueva !== undefined ? `Rubro al que le cambia la cantidad, partida ${i + 1}` : `Rubro que se reduce, partida ${i + 1}`}
+                  abierto={tomando === i} vacio={l.nueva !== undefined ? "¿A qué rubro le cambia?" : "¿Qué rubro se reduce?"} style={{ padding: "6px 8px" }}
+                  elegido={l.obra_rubro_id || String(l.descripcion || "").trim()
+                    ? `${l.obra_rubro_id && l.rubro_codigo ? `${l.rubro_codigo}. ` : ""}${l.descripcion}${l.obra_rubro_id ? "" : " (escrita a mano)"}` : ""}
+                  onClick={() => elegirPara(i)} />
               ) : (
                 <div>
                   <input value={l.descripcion} onChange={e => setLineas(v => v.map((x, k) => k === i ? { ...x, descripcion: e.target.value } : x))}
                     placeholder="Qué se adiciona" style={{ ...mini, padding: "6px 8px", width: "100%" }} />
                   <div style={{ display: "flex", gap: 7, alignItems: "baseline", marginTop: 2 }}>
-                    <button onClick={() => setTomando(i)}
-                      style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
-                        fontSize: 10.5, color: colors.brand, textDecoration: "underline" }}>
-                      tomar del presupuesto
+                    {/* TOMAR UN RUBRO DEL CONTRATO PARA ADICIONARLO.
+                        Más metros del mismo piso, dos puertas más de las mismas.
+                        No toca el rubro original —el contrato no se modifica—
+                        pero se lleva su descripción, su unidad y su PRECIO
+                        CONTRACTUAL, que es el que ya se negoció. Tipearlo de
+                        nuevo es como aparece un adicional al mismo trabajo con
+                        otro precio, y esa diferencia la encuentra el que paga. */}
+                    <button aria-pressed={tomando === i} onClick={() => elegirPara(i)}
+                      style={{ background: tomando === i ? colors.brandSoft : "none", border: "none", padding: 0, cursor: "pointer",
+                        fontFamily: colors.font, fontSize: 10.5, color: colors.brand, textDecoration: "underline" }}>
+                      {tomando === i ? "tocá el rubro en el presupuesto →" : "tomar del presupuesto"}
                     </button>
                     {l.rubro_codigo && (
                       <span style={{ fontSize: 10, color: colors.muted }}>
@@ -961,7 +909,8 @@ Si el texto ya está bien escrito, devolvelo igual.`,
               )}
               <input value={l.unidad} onChange={e => setLineas(v => v.map((x, k) => k === i ? { ...x, unidad: e.target.value } : x))}
                 placeholder="und" style={{ ...mini, padding: "6px 5px", fontSize: 11.5 }} />
-              <input type="number" step="0.01" value={l.cantidad} onChange={e => setLineas(v => v.map((x, k) => k === i ? { ...x, cantidad: e.target.value } : x))}
+              <input type="number" step="0.01" value={l.cantidad} onChange={e => setLineas(v => v.map((x, k) => k === i ? { ...x, cantidad: e.target.value,
+                ...(x.nueva !== undefined ? { nueva: enCuantoQueda(x.hoy, { ...x, cantidad: e.target.value }) } : {}) } : x))}
                 placeholder="cant" style={{ ...mini, padding: "6px 5px", fontSize: 11.5, textAlign: "right" }} />
               <input type="number" step="0.01" value={l.precio_unitario} onChange={e => setLineas(v => v.map((x, k) => k === i ? { ...x, precio_unitario: e.target.value } : x))}
                 placeholder="0.00" style={{ ...mini, padding: "6px 5px", fontSize: 11.5, textAlign: "right" }} />
@@ -973,6 +922,13 @@ Si el texto ya está bien escrito, devolvelo igual.`,
                 style={{ background: "none", border: "none", color: colors.border, cursor: "pointer", display: "flex", padding: 2 }}>
                 <Trash2 size={12} />
               </button>
+              {l.nueva !== undefined && l.obra_rubro_id && (
+                <div style={{ gridColumn: "3 / -1", marginTop: -2 }}>
+                  <EnCuantoQueda partida={l} compacto onCambio={v => setLineas(x => x.map((y, k) => (k === i
+                    ? { ...y, ...conLaCantidad(y, { id: y.obra_rubro_id, numero: y.rubro_codigo, descripcion: y.descripcion, unidad: y.unidad,
+                      capitulo: y.capitulo, precio_unitario: y.precio_unitario }, y.hoy, v) } : y)))} />
+                </div>
+              )}
               {/* EL COSTO, DEBAJO DEL PRECIO Y APARTE DE ÉL.
                   El precio es lo que se cobra, y se corrige para ponerle el
                   margen. El costo es lo que dijo el proveedor. En la misma
@@ -1004,6 +960,13 @@ Si el texto ya está bien escrito, devolvelo igual.`,
               color: colors.inkSoft, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font }}>
             <Plus size={11} style={{ verticalAlign: -1 }} /> Otra partida
           </button>
+          {delPanel.length > 0 && (
+            <button onClick={cambiarCantidad}
+              style={{ background: "none", border: `1px dashed ${colors.border}`, borderRadius: 7, padding: "6px 10px", marginLeft: 6,
+                color: colors.inkSoft, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font }}>
+              <PencilLine size={11} style={{ verticalAlign: -1 }} /> Cambiar la cantidad de un rubro
+            </button>
+          )}
         </div>
 
         {/* PONERLE EL MARGEN A TODA LA ORDEN DE UNA VEZ.
@@ -1174,6 +1137,22 @@ Si el texto ya está bien escrito, devolvelo igual.`,
           : puedeAprobar
             ? "Guardar la deja en construcción. Enviar al cliente le manda a cada uno que firma su propio enlace para aprobarla o devolverla con comentarios; la orden entra al presupuesto cuando firman todos."
             : "Guardar la deja en construcción. Pedir el visto le manda la orden en PDF al Director, que la aprueba desde el correo; recién después se envía al cliente."}
+      </div>
+      </div>
+      {alCostado && (
+        // Pegado arriba: la que se desliza es la ventana, y el presupuesto
+        // queda a la vista. Donde la columna no entra, flota (tokens.css).
+        <div className="presupuesto-al-costado flota-si-no-entra" style={{ position: "sticky", top: 0, display: "flex",
+          height: "calc(90vh - 40px)", flex: "0 0 320px", maxWidth: "100%" }}>
+          <Presupuesto rubros={delPanel} busca={busca} onBusca={setBusca} debajo={yaMovido}
+            eligiendo={tomando == null ? null : { texto: lineas[tomando]?.nueva !== undefined
+              ? "Tocá el rubro al que le cambia la cantidad" : lineas[tomando]?.tipo === "quita"
+              ? "Tocá el rubro que se reduce" : "Tocá el rubro del que se copia el precio" }}
+            elegido={tomando != null && lineas[tomando]?.obra_rubro_id ? `rubro:${lineas[tomando].obra_rubro_id}` : null}
+            onCerrar={() => { setTomando(null); setVerPresupuesto(false); }}
+            onElegir={elegirDelPanel} />
+        </div>
+      )}
       </div>
     </Modal>
   );
