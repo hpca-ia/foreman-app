@@ -192,3 +192,24 @@ export function ordenesPorRenglones(solicitudes = [], adjuntos = [], renglones =
   }
   return salida;
 }
+
+/**
+ * ¿La orden dice contra qué va en sus renglones? Para no leer «sin asignar» en
+ * una que tiene cada renglón en su rubro (Hernán, 14/12/2026).
+ *
+ * Cuentan los renglones de la cotización con la que se compra que entran en la
+ * compra; si tiene varias cotizaciones y no se eligió ninguna, no se sabe.
+ *
+ * @returns { [ordenId]: "todos" | "parte" }
+ */
+export function loQueDicenSusRenglones(solicitudes = [], renglones = []) {
+  const salida = {};
+  for (const s of solicitudes || []) {
+    const vivos = (renglones || []).filter(x => Number(x.solicitud_id) === Number(s.id) && x.aprobado !== false
+      && (s.proforma_id == null || Number(x.adjunto_id) === Number(s.proforma_id)));
+    if (!vivos.length || new Set(vivos.map(x => x.adjunto_id)).size > 1) continue;
+    const con = vivos.filter(x => x.obra_rubro_id != null || x.obra_actividad_id != null || x.capitulo).length;
+    if (con) salida[s.id] = con === vivos.length ? "todos" : "parte";
+  }
+  return salida;
+}

@@ -284,6 +284,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       if (leida.error) throw new Error(leida.error);
       const papel = {
         id: 1, proveedor: String(nombreDeCompras || "").trim() || leida.proveedor || file.name.replace(/\.[a-z0-9]+$/i, ""),
+        // La columna necesita un nombre; la orden, no: sin proveedor leído, se escribe allá.
+        ...(String(nombreDeCompras || "").trim() || leida.proveedor ? {} : { sinProveedor: true }),
         renglones: leida.renglones, totales: leida.totales, ...(leida.incompleta ? { incompleta: true } : {}), ...origen,
       };
       const g = await crearComparacion({ obraId: obra.id, papel, archivo: file, quien: currentUser });

@@ -174,7 +174,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
   async function renombrar(papel, nombre) {
     const limpio = String(nombre || "").trim();
     if (!limpio || limpio === papel.proveedor || cerrado(papel)) return;
-    const nuevos = papeles.map(p => (p.id === papel.id ? { ...p, proveedor: limpio } : p));
+    const nuevos = papeles.map(p => (p.id === papel.id ? { ...p, proveedor: limpio, sinProveedor: false } : p));
     setA(x => ({ ...x, papeles: nuevos }));
     const r = await guardar({ papeles: nuevos });
     if (r?.analisis) { setA(x => ({ ...x, titulo: r.analisis.titulo })); onCambio?.(); }
@@ -189,6 +189,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
     const leido = String(nombreDeCompras || "").trim() || leida.proveedor || file.name.replace(/\.[a-z0-9]+$/i, "");
     const papel = {
       id: siguienteId(papeles), proveedor: nombreParaOtra(leido, papeles),
+      ...(String(nombreDeCompras || "").trim() || leida.proveedor ? {} : { sinProveedor: true }),
       renglones: leida.renglones, totales: leida.totales, ...(leida.incompleta ? { incompleta: true } : {}), ...origen,
     };
     const r = await agregarPapel({ analisis: a, papel, archivo: file });

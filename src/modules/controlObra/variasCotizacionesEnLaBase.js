@@ -23,6 +23,7 @@ import { enlacesFirmados } from "../../lib/enlacesFirmados";
 import { codigoODC } from "../../lib/trazabilidad.js";
 import { crearSolicitud, subirAdjunto, moverA, ESTADOS } from "../compras/compras.js";
 import { tituloDelPaso } from "../compras/devueltas.js";
+import { pareceNombreDeArchivo } from "../compras/proveedorDeLaOrden.js";
 import { guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER } from "../compras/renglones.js";
 import { renglonesParaGuardar, pieParaGuardar } from "../compras/porRenglones.js";
 import { conservarDestinos } from "../compras/destinoDelRenglon.js";
@@ -236,7 +237,9 @@ async function ordenDeDondeVino(papel, tomadas) {
  */
 export async function mandarAOrden({ obra, titulo, elegido, otros = [], quien, nacenAprobadas, tomadas = new Set(), equipo = null }) {
   const { papel, ks, cuenta } = elegido;
-  const proveedor = texto(papel.proveedor) || null;
+  // EL NOMBRE DEL ARCHIVO NO ES UN PROVEEDOR: si NOVA no leyó de quién es y nadie
+  // lo escribió, la orden nace sin él y lo pide (compras/proveedorDeLaOrden.js).
+  const proveedor = papel.sinProveedor || pareceNombreDeArchivo(papel.proveedor, [papel.archivo_nombre]) ? null : texto(papel.proveedor) || null;
   const nota = notaDeLaOrden({ elegido, titulo, otros });
   try {
     const gente = equipo || await equipoParaPagos();
@@ -278,7 +281,7 @@ export async function mandarAOrden({ obra, titulo, elegido, otros = [], quien, n
       await borrarDecisiones(sol.id);
     }
 
-    const extra = { proforma_id: adjuntoId, proveedor };
+    const extra = { proforma_id: adjuntoId, proveedor: proveedor || sol.proveedor || null };
     const m = nacenAprobadas
       ? await moverA(sol, "aprobada", {
         quien, comentario: nota, paraQuien: gente.paraPagar,

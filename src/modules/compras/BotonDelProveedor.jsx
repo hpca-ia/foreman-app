@@ -14,10 +14,11 @@ import { loQuePaso } from "./transferencia.js";
  * @param correo   el del proveedor, o "" si no está puesto
  * @param manda    quien mira puede mandárselo
  * @param avisos   lo que ya se le mandó (compras_avisos_de_pago)
+ * @param lleva    { tono, texto }: si lleva el comprobante de pago (avisoDePago.js)
  * @param antes    async () => guardar lo que esté escrito, para que valgan el correo y el lugar que se ven
  * @param despues  async () => volver a leer los avisos
  */
-export default function BotonDelProveedor({ ordenId, correo = "", manda = false, avisos = [], antes = null, despues = null }) {
+export default function BotonDelProveedor({ ordenId, correo = "", manda = false, avisos = [], lleva = null, antes = null, despues = null }) {
   const [estado, setEstado] = useState("");
   const [dicho, setDicho] = useState(null);
   const ultimo = avisos.filter(a => a.estado === "enviado" && esExpediente(a.papel))
@@ -66,6 +67,8 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
       ) : (
         <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>Lo aprobado, a dónde se entrega, su cotización original y los comprobantes de pago. Nada más.</div>
       )}
+      {/* SI LLEVA EL COMPROBANTE, ANTES DE ABRIRLO O MANDARLO. */}
+      {lleva && <div className="lleva-el-comprobante" style={{ fontSize: 11.5, lineHeight: 1.45, color: { bien: colors.success, ojo: colors.warning }[lleva.tono] || colors.inkSoft }}>{lleva.texto}</div>}
     </div>
   );
 }

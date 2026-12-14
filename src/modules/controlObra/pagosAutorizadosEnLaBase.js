@@ -1,6 +1,6 @@
 import { supabase } from "../../lib/supabase";
 import { anotarCambio } from "../../lib/cambiosDeTR";
-import { anotar } from "../compras/compras";
+import { anotar, cerrarElAvisoDePagoDeLaFactura } from "../compras/compras";
 import {
   APROBADO, NO_APROBADO, POR_APROBAR, autorizadosDeLaFactura, tareasCumplidas,
   tituloDeLaTarea, notaAlPedir, notaAlResolver, plata,
@@ -195,6 +195,8 @@ export async function resolverPagoAutorizado(factura, fila, { aprobar, motivo = 
  * solas. Si no, a compras le queda en el tablero algo que ya hizo.
  */
 export async function cerrarAutorizadosPagados(facturaId) {
+  // El aviso de pago de su orden de compra, si la tiene (compras/avisoDePago.js).
+  await cerrarElAvisoDePagoDeLaFactura(facturaId);
   const { filas, pagos, sinTabla } = await autorizadosDeUnaFactura(facturaId);
   if (sinTabla || !filas.some(f => f.tarea_id != null && f.estado === APROBADO)) return;
   for (const t of tareasCumplidas(autorizadosDeLaFactura({ filas, pagos }))) {

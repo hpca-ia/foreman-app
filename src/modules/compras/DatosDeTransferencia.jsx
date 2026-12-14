@@ -195,14 +195,15 @@ function ElegirBanco({ valor, onPoner, onEscribir, onSalir, estilo }) {
  * @param edita      quien mira puede escribirlos; si no, los lee
  * @param papeles    los comprobantes que ya se ven en la orden: lo mandado con
  *                   otro papel —desde Proveedores— se cuenta acá
+ * @param proveedor  el casillero con su nombre, para quien puede escribirlo
  * @param expediente el botón de su expediente, si la orden ya está aprobada
  * @param servicio   un servicio no se entrega en ningún lado: no se reclama el lugar
  */
-export default function DatosDeTransferencia({ t, edita, papeles = [], expediente = null, servicio = false, lbl, mini }) {
+export default function DatosDeTransferencia({ t, edita, papeles = [], proveedor = null, expediente = null, servicio = false, lbl, mini }) {
   const [copiado, setCopiado] = useState("");
   const tiene = hayDatos(t.form), lugar = String(t.form.entrega || "").trim();
   const losVe = t.hay && (edita || tiene || !!lugar);
-  if (!losVe && !expediente) return null;
+  if (!losVe && !expediente && !proveedor) return null;
 
   const copiar = async (k, valor) => {
     try { await navigator.clipboard.writeText(valor); setCopiado(k); setTimeout(() => setCopiado(""), 2000); } catch { /* sin portapapeles se lee de la pantalla */ }
@@ -248,6 +249,7 @@ export default function DatosDeTransferencia({ t, edita, papeles = [], expedient
   return (
     <div className="datos-de-transferencia" style={{ display: "grid", gap: 8, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "10px 12px" }}>
       <label style={{ ...lbl, marginBottom: 0 }}>PARA EL PROVEEDOR</label>
+      {proveedor}
       {expediente}
       {falta && <div className="falta-para-mandarle" style={{ fontSize: 11.5, color: colors.warning, background: colors.warningSoft, borderRadius: 8, padding: "7px 10px", lineHeight: 1.45 }}>{falta}</div>}
       {losVe && (<>

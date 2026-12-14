@@ -46,7 +46,7 @@ function Explica({ children }) {
 
 const suma = (xs, f) => xs.reduce((t, x) => t + (Number(f(x)) || 0), 0);
 
-export default function PanelAlertas({ obra, planillas = [], facturas = [], asignaciones = [], pagos = [], solicitudes = [], adjuntos = [], rubros = [], currentUser, onCambio, onCambioPedidos, onVerTR = null, anuladas = [], actividades = [], porRubro = {} }) {
+export default function PanelAlertas({ obra, planillas = [], facturas = [], asignaciones = [], pagos = [], solicitudes = [], adjuntos = [], rubros = [], currentUser, onCambio, onCambioPedidos, onVerTR = null, anuladas = [], actividades = [], porRubro = {}, renglones = [] }) {
   const [trabajando, setTrabajando] = useState(null);
   const [error, setError] = useState("");
   // EL DOCUMENTO SE ABRE ACÁ MISMO (Hernán, 28/11/2026: «en Alertas, poder
@@ -92,7 +92,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
   const deMasRepetidas = suma(exactos, g => suma(g.facturas.slice(1), f => f.total));
   // Las mismas revisiones de abajo, juntadas por transacción.
   const resumen = resumenDeTR({ leadId: obra?.lead_id, facturas, solicitudes, gastos: deCaja.gastos, cajas: deCaja.cajas,
-    alertas: a, pendientes: pendientesDeOrdenes, anuladas });
+    alertas: a, pendientes: pendientesDeOrdenes, anuladas, renglones });
   const laAbierta = abierta ? facturas.find(f => Number(f.id) === Number(abierta)) || null : null;
   const resumenYDocumento = (
     <>

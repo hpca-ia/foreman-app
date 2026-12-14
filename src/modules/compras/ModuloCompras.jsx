@@ -4,7 +4,7 @@ import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { ESTADOS, ABIERTAS, cargarSolicitudes, veLaCompra, devueltasConCotizacionNueva, pagadoDeLasCompras, decisionesDeLasCompras,
-  anticiposDeLasCompras } from "./compras";
+  anticiposDeLasCompras, asignadasPorRenglones } from "./compras";
 import { anticiposDeLaOrden, paraLaLista } from "./anticipos.js";
 import { autorizadosDeLaFactura, paraLaListaDeOrdenes, pagoSinOrden, enLaFicha, esElPagoBuscado, plata, comoVaElPago, faltaHacerAlgo } from "../controlObra/pagosAutorizados.js";
 import { pagosAutorizadosParaCompras } from "../controlObra/pagosAutorizadosEnLaBase.js";
@@ -84,6 +84,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const [decisiones, setDecisiones] = useState({});
   // La traza de cada orden: su TR, y la caja y la planilla de su factura.
   const [trazas, setTrazas] = useState({});
+  const [porRenglones, setPorRenglones] = useState({});
   const [unidas, setUnidas] = useState({});
   const gestionaCompras = puede("compras.gestionar");
   const esDirector = currentUser?.role === "owner";
@@ -115,9 +116,11 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     const ids = (s || []).map(x => x.id);
     if (ids.length) {
       const { data: ad } = await supabase.from("compras_adjuntos")
-        .select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", ids);
+        .select("id,solicitud_id,monto,proveedor,tipo,nombre").in("solicitud_id", ids);
       setAdjuntos(ad || []);
     } else setAdjuntos([]);
+    // Las que no dicen su destino porque lo dicen sus renglones (migración 217).
+    asignadasPorRenglones(s || []).then(setPorRenglones, () => {});
     abiertosDe(ids).then(setPendientes, () => {});
     papelesDelControl((s || []).map(x => x.factura_id)).then(setPapeles, () => {});
     pagadoDeLasCompras(s || []).then(setPagos, () => setPagos({}));
@@ -508,7 +511,10 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                 {/* A QUIÉN, PRIMERO (Hernán, 14/12/2026: «agregá una columna del
                     proveedor y luego el concepto; ahora es difícil buscar»). */}
                 <div className="col-proveedor">
-                  {prov.nombre ? <div style={delProveedor} title={prov.nombre}>{prov.nombre}</div>
+                  {prov.nombre ? (<>
+                      <div style={{ ...delProveedor, ...(prov.dudoso ? { color: colors.muted } : {}) }} title={prov.nombre}>{prov.nombre}</div>
+                      {prov.dudoso && <div className="proveedor-dudoso" style={{ fontSize: 10.5, color: colors.warning, lineHeight: 1.35 }}>es el nombre del archivo: escribí el proveedor</div>}
+                    </>)
                     : <div className="sin-proveedor" style={{ ...enDosRenglones, fontSize: 12, color: colors.muted }}>
                         {prov.cotizan.length ? `sin elegir: ${prov.cotizan.join(" · ")}` : "sin proveedor"}
                       </div>}
@@ -543,6 +549,10 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                       <span style={{ color: colors.muted }}>
                         asignada{s.capitulo ? ` · ${s.capitulo}` : ""}
                       </span>
+                    ) : porRenglones[s.id] === "todos" ? (
+                      <span className="asignada-por-renglones" style={{ color: colors.muted }}>asignada por renglones</span>
+                    ) : porRenglones[s.id] ? (
+                      <span style={{ color: colors.warning }}>falta asignar una parte</span>
                     ) : (
                       <span style={{ color: colors.warning }}>sin asignar</span>
                     )}

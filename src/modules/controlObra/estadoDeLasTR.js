@@ -11,6 +11,7 @@
 // en los pendientes de la compra, en la lectura de la bodega—. Esto las junta
 // por transacción, que es como se busca un papel.
 
+import { loQueDicenSusRenglones } from "../compras/repartoDeLaCompra.js";
 import { codigoTR, codigoODC, traza as armarTraza } from "../../lib/trazabilidad.js";
 
 const n = v => Number(v) || 0;
@@ -61,11 +62,13 @@ const CON_NUMERO = ["factura", "nota_venta"];
  * @param cajas         esas cajas: { id, responsable_nombre }
  * @param alertas       lo que devuelve `alertasDeLaObra` (repetidas, sobreasignadas, sinAsignar)
  * @param pendientes    { solicitudId: [pendientes abiertos] }
+ * @param renglones     los de las cotizaciones de esas órdenes, con su rubro (migración 217)
  *
  * @returns { trs, cuenta } — `trs` ordenadas: primero las que tienen algo
  *   grave, después las demás con error, por número de TR.
  */
-export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], gastos = [], cajas = [], alertas = {}, pendientes = {}, anuladas = [] } = {}) {
+export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], gastos = [], cajas = [], alertas = {}, pendientes = {}, anuladas = [], renglones = [] } = {}) {
+  const porRenglones = loQueDicenSusRenglones(solicitudes, renglones);
   const grupos = new Map();
   const de = (tr, suelta) => {
     const k = Number(tr) > 0 ? `tr${Number(tr)}` : suelta;
@@ -100,8 +103,8 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       else if (!s.factura_id && COMPRADA.includes(s.estado)) pone("sin_factura", codigoODC(s.id));
       // Sin factura todavía, lo que la liga al control es el destino de la
       // orden. Con factura, manda lo asignado en el documento.
-      if (!g.facturas.length && !s.obra_rubro_id && !s.obra_actividad_id && !String(s.capitulo || "").trim()) {
-        pone("sin_asignar", `${codigoODC(s.id)} no dice contra qué rubro va`);
+      if (!g.facturas.length && !s.obra_rubro_id && !s.obra_actividad_id && !String(s.capitulo || "").trim() && porRenglones[s.id] !== "todos") {
+        pone("sin_asignar", `${codigoODC(s.id)} ${porRenglones[s.id] ? "tiene renglones sin su rubro" : "no dice contra qué rubro va"}`);
       }
       (pendientes[s.id] || []).forEach(p => pone("pendiente", [p.texto, p.para_nombre ? `lo resuelve ${p.para_nombre}` : ""].filter(Boolean).join(" · ")));
     });

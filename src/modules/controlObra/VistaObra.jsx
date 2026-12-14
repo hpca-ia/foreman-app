@@ -699,7 +699,7 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
                 solicitudes={solicitudes} adjuntos={adjuntos} currentUser={currentUser}
                 onCambio={cargar} onCambioPedidos={() => setReleerPedidos(v => v + 1)}
                 onVerTR={codigo => { setVerTexto(codigo); setTab("facturas"); }}
-                anuladas={anuladas} actividades={actividades} porRubro={porRubro} />
+                anuladas={anuladas} actividades={actividades} porRubro={porRubro} renglones={renglonesDeCompras} />
             </SiSeRompe>
           )}
           {tab === "exportar" && (

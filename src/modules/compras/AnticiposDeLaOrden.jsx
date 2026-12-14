@@ -84,7 +84,7 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
               <span style={{ color: e.color, fontSize: 11.5, fontWeight: 600 }}>{e.texto}</span>
               <span style={{ marginLeft: "auto", whiteSpace: "nowrap", fontWeight: 600,
                 textDecoration: a.estado === NO_APROBADO ? "line-through" : "none", color: a.estado === NO_APROBADO ? colors.muted : colors.ink }}>
-                {a.monto != null ? plata(a.monto) : a.pct != null ? `${a.pct} %` : ""}
+                {a.monto != null ? `${a.pct != null ? `${Number(a.pct).toLocaleString("es-EC", { maximumFractionDigits: 2 })} % · ` : ""}${plata(a.monto)}` : a.pct != null ? `${a.pct} %` : ""}
               </span>
             </div>
             {(a.nota || a.pidio || (a.quien && a.estado !== PROPUESTO)) && (

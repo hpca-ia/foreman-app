@@ -18,7 +18,7 @@ import { listarProveedores, parecidos, buscarOCrear, nucleo } from "../lib/prove
 
 export default function CampoProveedor({
   valor, onChange, ruc, onRuc, placeholder = "¿De qué proveedor?",
-  estilo, deshabilitado = false, registrar = true,
+  estilo, deshabilitado = false, registrar = true, onSalir = null,
 }) {
   const [lista, setLista] = useState([]);
   const [abierto, setAbierto] = useState(false);
@@ -48,11 +48,14 @@ export default function CampoProveedor({
     if (p.ruc && onRuc) onRuc(p.ruc);
     setElegido(true);
     setAbierto(false);
+    // Elegido de la lista, ya está dicho: no hace falta salir del casillero.
+    onSalir?.(p.nombre);
   }
 
   // Al salir del campo se guarda en la lista de proveedores, si es nuevo. Sin
   // esto la lista nunca crece y las sugerencias no sirven para la próxima.
   async function alSalir() {
+    onSalir?.(valor);
     if (!registrar || !(valor || "").trim()) return;
     const p = await buscarOCrear({ nombre: valor, ruc }, lista);
     if (p && !lista.some(x => x.id === p.id)) setLista(l => [...l, p]);
