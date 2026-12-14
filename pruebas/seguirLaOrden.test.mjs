@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  formularioDeLaOrden, partidasDeLaOrden, cambiosDeLaCabecera, planDePartidas, seTocoAlgo,
+  formularioDeLaOrden, partidasDeLaOrden, cambiosDeLaCabecera, planDePartidas, seTocoAlgo, loQueFaltaEnLaPartida,
 } from "../src/modules/controlObra/seguirLaOrden.js";
 import { partidasDeCotizacion } from "../src/modules/controlObra/cuentaOrdenCambio.js";
 
@@ -164,4 +164,32 @@ test("la ventana sirve para las dos cosas: crear y seguir una guardada", () => {
   // Solo una orden que se puede editar: en borrador. Una que ya salió se cambia con su modificación.
   assert.match(panel, /\{editable && !o\.anulada && \(\s*<div[^]*?setEnVentana\(o\.id\)/);
   assert.match(panel, /orden=\{o\} lineasGuardadas=\{lineas\[o\.id\] \|\| \[\]\}/);
+});
+
+// Hernán, 14/12/2026: «en órdenes de cambio, el botón de adición no funciona».
+// «Adición» ya venía marcada —tocarla no hacía nada— y el que agregaba quedaba
+// apagado sin decir que faltaba el precio.
+test("una adición incompleta dice qué le falta, y con todo entra", () => {
+  const nueva = { tipo: "aumenta", descripcion: "", cantidad: 1, precio_unitario: "", costo_unitario: "" };
+  assert.equal(loQueFaltaEnLaPartida(nueva), "Falta qué se adiciona.");
+  assert.equal(loQueFaltaEnLaPartida({ ...nueva, descripcion: "Muro nuevo" }), "Falta el precio al cliente.");
+  assert.equal(loQueFaltaEnLaPartida({ ...nueva, descripcion: "Muro nuevo", cantidad: "" }), "Falta la cantidad.");
+  // El caso que parecía un botón roto: solo el costo.
+  assert.match(loQueFaltaEnLaPartida({ ...nueva, descripcion: "Muro nuevo", costo_unitario: "40" }), /^Falta el precio al cliente: el costo es/);
+  assert.equal(loQueFaltaEnLaPartida({ ...nueva, descripcion: "Muro nuevo", precio_unitario: "50" }), "");
+
+  const baja = { tipo: "quita", obra_rubro_id: "", cantidad: 1, precio_unitario: "" };
+  assert.equal(loQueFaltaEnLaPartida(baja), "Elegí qué rubro del presupuesto se reduce.");
+  assert.equal(loQueFaltaEnLaPartida({ ...baja, obra_rubro_id: 8, precio_unitario: 12, cantidad: "" }), "Falta cuánto se reduce.");
+  assert.match(loQueFaltaEnLaPartida({ ...baja, obra_rubro_id: 8 }), /no tiene precio/);
+  assert.equal(loQueFaltaEnLaPartida({ ...baja, obra_rubro_id: 8, precio_unitario: 12 }), "");
+});
+
+test("en la orden desplegada, «Adición» y «Reducción» abren cada una lo suyo y su botón siempre responde", () => {
+  const panel = fuente("src/modules/controlObra/PanelOrdenesCambio.jsx");
+  assert.match(panel, /setAgregandoEn\(o\.id\); setLinea\(\{ \.\.\.LINEA_VACIA, tipo \}\)/);
+  assert.match(panel, /const falta = loQueFaltaEnLaPartida\(linea\);\s*setFaltaLinea\(falta\);\s*if \(falta\) return;/);
+  // Se queda en lo que se estaba agregando, y el error de la base sale al lado del botón.
+  assert.match(panel, /setLinea\(\{ \.\.\.LINEA_VACIA, tipo: linea\.tipo \}\)/);
+  assert.match(panel, /setFaltaLinea\(`No se pudo agregar: /);
 });

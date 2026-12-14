@@ -19,6 +19,28 @@ const dia = v => String(v || "").slice(0, 10);
 const igualesLasListas = (a = [], b = []) =>
   [...(a || [])].map(String).sort().join("|") === [...(b || [])].map(String).sort().join("|");
 
+/**
+ * Qué le falta a una adición o a una reducción para poder entrar, dicho en una
+ * frase; "" si está completa. Con el botón apagado y sin una palabra, la adición
+ * a la que solo se le puso el costo parecía un botón roto (Hernán, 14/12/2026:
+ * «el botón de adición no funciona»).
+ */
+export function loQueFaltaEnLaPartida(l = {}) {
+  if (l.tipo === "quita") {
+    if (!l.obra_rubro_id) return "Elegí qué rubro del presupuesto se reduce.";
+    if (!(Number(l.cantidad) > 0)) return "Falta cuánto se reduce.";
+    return Number(l.precio_unitario) ? "" : "Ese rubro no tiene precio en el presupuesto: no hay cuánto descontar.";
+  }
+  if (!texto(l.descripcion)) return "Falta qué se adiciona.";
+  if (!(Number(l.cantidad) > 0)) return "Falta la cantidad.";
+  if (!Number(l.precio_unitario)) {
+    return Number(l.costo_unitario)
+      ? "Falta el precio al cliente: el costo es lo que se le paga al proveedor y no sale en la orden."
+      : "Falta el precio al cliente.";
+  }
+  return "";
+}
+
 /** Lo que la ventana muestra de una orden guardada: los mismos campos con los que se crea. */
 export function formularioDeLaOrden(o = {}) {
   return {
