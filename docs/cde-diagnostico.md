@@ -506,15 +506,27 @@ Lo demás —la pestaña «Planos», los pines, el mark-up y los cambios al plan
 - **Del 11/12, el teléfono.** Las pestañas de a dos por fila, en vez de deslizarse o de acortarles el nombre, y su aspecto (un bloque gris con la elegida en blanco). Que el cambio sea hasta 480 de ancho. Que lo abierto sobre el plano tape la barra de arriba, y que «pantalla chica» sea menos de 760 de ancho o de 600 de alto.
 - **Del 10/12 (514).** «Observaciones» conserva su permiso propio: solo cambió de grupo en el menú y en la lista de permisos. La observación general cuelga de la revisión abierta de ese plano (se anota desde un plano, no suelta). El borrador saca enteras las formas que toca, salvo el lápiz; adentro de una nube no hay nada que borrar. El tamaño de la letra del mark-up era fijo (desde la 515 se elige). Cancelar un dibujo con cambios pregunta antes. El PDF trae lo que se está mirando, sin elegir hojas. Mandar es compartir desde el aparato: sin envío desde el servidor y sin registro de destinatarios. Los enlaces de WhatsApp y de correo llevan solo la lista en texto, sin destinatario.
 
-## 16. Módulo 3: consultas al diseñador (diseño aprobado el 12/12/2026; entrega 1 en PRUEBAS CDE)
+## 16. Módulo 3: consultas al diseñador (diseño aprobado el 12/12/2026; entrega 1 en PRUEBAS CDE, adentro de Observaciones desde el 14/12)
 
-**Dónde está.** Hernán aprobó el diseño el 12/12/2026: a «¿Programo la entrega 1 de Consultas con estas propuestas?» contestó «Ok». La **entrega 1 está programada y mandada a PRUEBAS CDE** (foreman-cde.vercel.app) ese mismo día. **No está publicada: falta su «publicá».** La migración 516 está corrida solo en foreman-cde. La entrega 2 no está empezada.
+**Dónde está.** Hernán aprobó el diseño el 12/12/2026: a «¿Programo la entrega 1 de Consultas con estas propuestas?» contestó «Ok». La **entrega 1 está programada y mandada a PRUEBAS CDE** (foreman-cde.vercel.app) ese mismo día, y el 14/12 se volvió a mandar **con Consultas adentro de Observaciones** (la A, abajo). **No está publicada: falta su «publicá».** La migración 516 está corrida solo en foreman-cde. La entrega 2 no está empezada.
 
-**Lo que quedó abierto (13/12/2026).** En vez de probarla, Hernán preguntó: «Consultas y observaciones son distintos?? Podrían se rio mismo no?» (se leyó: «¿podrían ser lo mismo?»). Se le contestó con tres ejemplos (una observación espera que alguien arregle algo en la obra y se cierra con la foto de cómo quedó; un cambio marcado sobre el plano espera que el diseñador corrija el dibujo; una consulta espera una respuesta escrita, que no se corrige y lleva su impacto) y con tres maneras de juntarlas: **A**, «Consultas» como una pestaña más adentro de Observaciones, sin entrada propia en el menú, y desde una observación «Consultar al diseñador»; **B**, una sola lista con las dos; **C**, como está, dos entradas en el menú. Se le recomendó la A. **No eligió todavía**: el 14/12 escribió «retomamos esto?». Mientras no elija no se programa nada de esto ni se publica la entrega 1.
+**Lo que quedó abierto (13/12/2026).** En vez de probarla, Hernán preguntó: «Consultas y observaciones son distintos?? Podrían se rio mismo no?» (se leyó: «¿podrían ser lo mismo?»). Se le contestó con tres ejemplos (una observación espera que alguien arregle algo en la obra y se cierra con la foto de cómo quedó; un cambio marcado sobre el plano espera que el diseñador corrija el dibujo; una consulta espera una respuesta escrita, que no se corrige y lleva su impacto) y con tres maneras de juntarlas: **A**, «Consultas» como una pestaña más adentro de Observaciones, sin entrada propia en el menú, y desde una observación «Consultar al diseñador»; **B**, una sola lista con las dos; **C**, como está, dos entradas en el menú. Se le recomendó la A. El 14/12 escribió «retomamos esto?», se le mandaron las tres dibujadas y contestó: **«La A y lleva lo pendiente a admin»**.
 
-**Con lo de ADMIN al día (14/12/2026).** Se trajo `main` (ddff49c, veinticinco cambios) a `cde`. Chocaban cuatro archivos y quedó lo de los dos: `api/aviso.js` (la puerta reparte también `pago`, `oficina` y `consulta`), `Sidebar.jsx`, `App.jsx` (el menú recibe el número de Oficina y el de Consultas) y la prueba del cajón «Más». El cajón del teléfono tiene ahora quince secciones (2, 3, 7 y 3): Oficina fue al lado de Tablero sin abrir fila, y con Consultas mide 544, **justo** lo que deja el teléfono más chico (320 × 568). La próxima sección que abra una fila ya no entra ahí sin deslizar; con la opción A, Consultas sale del menú y vuelve a sobrar una fila.
+**La A, programada (14/12/2026).**
 
-**Al publicar, primero la 516 y después el código.** La 516 solo agrega tablas y funciones: correrla antes no cambia nada de lo que ya anda. Al revés sí se nota: con el código publicado y sin la 516, cada vez que alguien con el CDE abre FOREMAN se pide el número del menú a una tabla que no existe, y en el FOREMAN de verdad eso es un aviso de error («falta una tabla») para Hernán. Por lo mismo, el número del menú se pide solo para quien tiene `cde.ver` (`conElCde` en `App.jsx`), no para todo el equipo.
+- **«Consultas» es una pestaña más de cada proyecto de Observaciones**, la última: Observaciones · Planos · Fotos de avance · Para aprobar · Consultas, con el número de las que esperan algo de quien mira en ese proyecto. Adentro, la misma lista y la misma ficha de antes, sin el título ni el selector de proyecto; «Nueva consulta» ya sabe de qué proyecto es.
+- **Salió del menú.** El número de «Observaciones» en el menú suma las observaciones que tiene encima la persona y las consultas que le esperan. El cajón «Más» del teléfono vuelve a tener catorce secciones (mide 500; al teléfono más chico le sobra una fila).
+- **En la primera pantalla de Observaciones**, cada proyecto dice cuántas consultas le esperan a quien mira («3 consultas te esperan»).
+- **«Consultar al diseñador», en cada observación abierta.** Arma la consulta con la observación puesta, el asunto con su título y, si la observación está marcada en un plano, sobre ese plano. La pregunta la escribe la persona.
+- **Cada una muestra a la otra.** La observación lista sus consultas (número, asunto, a quién, plazo y estado) y, sin abrirla, dice «CONSULTADA» mientras espera respuesta y «CON RESPUESTA» cuando el diseñador contestó y falta cerrarla. La consulta dice «Salió de la observación», con su estado de hoy y las fotos de cómo estaba, y «Ver la observación» lleva a ella (aunque esté cerrada).
+- **Lo que pidieron desde Documentos** («Consultar sobre este documento», o abrir una consulta de la ficha) cae en la pestaña «Consultas» de ese proyecto.
+- **En la base (516, corregida antes de correrla en producción):** `consultas.observacion_id`, unida a `obra_observaciones` con `on delete set null`, y `observacion_titulo`, el título copiado al nacer. Borrar la observación deja la consulta, que sigue diciendo de dónde vino. `consulta_nueva` recibe la observación y comprueba que sea de ese proyecto.
+
+**«Llevá lo pendiente a admin».** Se leyó así: cuando la A esté en PRUEBAS CDE, pasarle al chat de ADMIN la migración 516 para correrla en producción y preguntarle a Hernán por publicar Consultas. **No es un «publicá»**: nada va a `main` sin que lo diga después de verla. Si quería decir otra cosa, lo aclara él.
+
+**Con lo de ADMIN al día (14/12/2026).** Se trajo `main` (ddff49c, veinticinco cambios) a `cde`. Chocaban cuatro archivos y quedó lo de los dos: `api/aviso.js` (la puerta reparte también `pago`, `oficina` y `consulta`), `Sidebar.jsx`, `App.jsx` (el menú recibe el número de Oficina y el de Consultas) y la prueba del cajón «Más». El cajón del teléfono quedó con quince secciones (2, 3, 7 y 3): Oficina fue al lado de Tablero sin abrir fila, y con Consultas medía 544, **justo** lo que deja el teléfono más chico (320 × 568). Con la A, Consultas salió del menú: se ven catorce a la vez (2, 3, 7 y 2), mide 500 y vuelve a sobrar una fila.
+
+**Al publicar, primero la 516 y después el código.** La 516 solo agrega tablas y funciones: correrla antes no cambia nada de lo que ya anda. Al revés sí se nota: con el código publicado y sin la 516, cada vez que alguien con el CDE abre FOREMAN se pide el número del menú a una tabla que no existe, y en el FOREMAN de verdad eso es un aviso de error («falta una tabla») para Hernán. Por lo mismo, el número del menú se pide solo para quien tiene `cde.ver` (`conElCde` en `App.jsx`), no para todo el equipo. Con la A pasa lo mismo al entrar a un proyecto de Observaciones: quien tiene el CDE pide ahí las consultas de sus observaciones. Quien no lo tiene no pide nada de Consultas (comprobado en el navegador).
 
 **Lo que dijo Hernán.** «Siguiente punto del prompt», el 12/12, con el módulo 2 recién publicado. El punto que sigue en su prompt: «3. Consultas al diseñador (RFIs): pregunta, documento o rubro, responsable (puede ser externo), plazo, respuesta oficial e impacto estimado en costo y plazo». En el encargo del 1/12 agregaba: «Más adelante podrá generar una orden de cambio con el flujo de ADMIN».
 
@@ -555,9 +567,11 @@ Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta 
 
 ### Dónde se ve
 
-- En el menú, **«Consultas»**, en GESTIÓN TÉCNICA, con Documentos y Observaciones, detrás de `cde.ver`. Con una tercera sección ahí el cajón «Más» del teléfono abre una fila: entra justo en el teléfono más chico (la cuenta de `pruebas/cajonMasDelTelefono.test.mjs`).
-- Abre con las consultas de **todos los proyectos**, como Documentos. Arriba, fichas con su cuenta: Todas, Esperan respuesta (con cuántas vencidas), Respondidas por cerrar, Cerradas; y «Solo las mías».
-- **El número del menú:** las que esperan algo de quien mira: las que tiene que responder y las que preguntó y ya le respondieron.
+- **Adentro de Observaciones (la A, 14/12/2026):** en cada proyecto, la pestaña **«Consultas»**, detrás de `cde.ver`. Ya no tiene entrada propia en el menú. (Hasta el 14/12 era una sección más de GESTIÓN TÉCNICA, que abría con las de todos los proyectos.)
+- Arriba, fichas con su cuenta: Todas, Esperan respuesta (con cuántas vencidas), Respondidas por cerrar, Cerradas; y «Solo las mías».
+- **Las de todos los proyectos juntas:** un renglón al pie de la primera pantalla de Observaciones, «Consultas de todos los proyectos». Es la pantalla de antes, con su selector de proyecto.
+- **El número:** las que esperan algo de quien mira (las que tiene que responder y las que preguntó y ya le respondieron). Va en la pestaña, en cada proyecto de la primera pantalla y sumado al número de «Observaciones» del menú.
+- En cada observación: sus consultas, y «Consultar al diseñador».
 - En la ficha de un documento: sus consultas, y «Consultar sobre este documento».
 - **Se guarda solo:** lo que se escribe en una consulta nueva queda anotado en el aparato si se cierra a medio llenar; el impacto se guarda al tocarlo, sin botón.
 
@@ -575,13 +589,14 @@ Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta 
 
 ### Las tablas (migración 516, todas con `organizacion_id` y sus reglas)
 
-- `consultas`: el proyecto, el número y el código, el asunto y la pregunta; el documento y su revisión, con el código y la revisión copiados; el rubro, con su número y su nombre copiados; a quién (usuario, externo con enlace o nombre); la fecha; el estado; la respuesta en vigencia; el impacto; quién preguntó, quién cerró y, si se anuló, por qué.
+- `consultas`: el proyecto, el número y el código, el asunto y la pregunta; el documento y su revisión, con el código y la revisión copiados; el rubro, con su número y su nombre copiados; **la observación de la que salió, con su título copiado** (14/12); a quién (usuario, externo con enlace o nombre); la fecha; el estado; la respuesta en vigencia; el impacto; quién preguntó, quién cerró y, si se anuló, por qué.
 - `consulta_mensajes`: las aclaraciones y las respuestas, con quién la dio, por dónde y quién la anotó. Se agregan; no se cambian.
 - `consulta_archivos`: las fotos y los archivos de la pregunta y de cada respuesta.
 - `consulta_movimientos`: la historia.
 - **El equipo solo lee las tablas; todo lo que se escribe pasa por funciones de la base**, todo o nada, que firman con la persona de la sesión y comprueban que quien llama vea la consulta: `consulta_nueva`, `consulta_aclarar`, `consulta_responder`, `consulta_volver_a_preguntar`, `consulta_cerrar`, `consulta_reabrir`, `consulta_anular`, `consulta_cambiar_fecha`, `consulta_cambiar_responsable`, `consulta_impacto` y `consulta_adjuntar`. No hay disparadores: una copia de respaldo se puede volver a cargar tal cual.
-- No toca ninguna tabla de ADMIN ni las del cronograma. A `obra_rubros` solo la lee, y del rubro guarda el número y el nombre copiados.
-- El código: `src/modules/consultas/` (`reglas.js` las reglas, `datos.js` la base, `ModuloConsultas.jsx` la lista, `ConsultaNueva.jsx`, `FichaDeConsulta.jsx`, `ConsultasDelDocumento.jsx` y `constanciaPdf.js`), `api/_aviso-consulta.js` (el correo, por `api/aviso.js?de=consulta`) y `pruebas/consultas.test.mjs`.
+- No cambia ninguna tabla de ADMIN ni las del cronograma. A `obra_rubros` solo la lee, y del rubro guarda el número y el nombre copiados. A `obra_observaciones` la consulta queda unida, como ya lo están los pines de los planos (511): borrar una observación deja suelta a su consulta, y nada más.
+- **Mientras la 516 no esté corrida en producción se puede corregir** (así entró lo de la observación). En foreman-cde se vuelve a aplicar a mano, porque el programa de migraciones anota cada archivo una sola vez. Una vez corrida en producción, lo que siga va en la 517.
+- El código: `src/modules/consultas/` (`reglas.js` las reglas, `datos.js` la base, `ModuloConsultas.jsx` la lista, `ConsultaNueva.jsx`, `FichaDeConsulta.jsx`, `ConsultasDelDocumento.jsx`, `ConsultasDeLaObservacion.jsx`, `DeLaObservacion.jsx` y `constanciaPdf.js`), la pestaña y el botón en `src/modules/observaciones/ModuloObservaciones.jsx`, `api/_aviso-consulta.js` (el correo, por `api/aviso.js?de=consulta`) y `pruebas/consultas.test.mjs`.
 
 ### Lo que decidió Hernán (12/12/2026, «Ok» a las cuatro propuestas)
 
@@ -589,6 +604,8 @@ Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta 
 2. **La fecha que se propone:** a 3 días hábiles, sin contar sábado ni domingo.
 3. **Quién anota el impacto:** el equipo, al leer la respuesta; no el diseñador.
 4. **El cliente no ve las consultas.**
+
+**Y el 14/12/2026:** de las tres maneras dibujadas de juntar Consultas con Observaciones, **«La A»**.
 
 ### Decidido por Claude, sin confirmar
 
@@ -623,6 +640,23 @@ Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta 
 - **El proyecto del borrador** manda sobre el proyecto que se está mirando; «Consultar sobre este documento» pone el proyecto y el documento.
 - **Los archivos:** hasta 25 MB cada uno; una foto HEIC se reconoce por el nombre.
 
-**Probado antes de mandarlo.** La 516, en foreman-cde, dentro de una transacción que se deshace (quién puede y quién no, los estados que no pueden darse, la historia). Las pantallas, en un navegador de verdad con una base simulada: como dueño, como quien preguntó, como a quien se le preguntó sin entrar al proyecto y como quien solo mira; en computadora y en teléfono (también el de 320 × 568, donde el menú «Más» entra entero con la sección nueva). **Sin probar:** en un teléfono o un iPad de verdad, y el correo de aviso saliendo de verdad (desde PRUEBAS no sale).
+**Al programar la A (14/12/2026), también sin confirmar:**
+
+- **«Consultas de todos los proyectos»**, un renglón al pie de la primera pantalla de Observaciones. La lista de la A es de un proyecto por vez, y sin esto quedaban sin lugar las consultas de un proyecto que todavía no está en esa lista (un lead con documentos) y las que le hicieron a alguien en un proyecto a cuya obra no entra: tendría el número en el menú y nada que abrir.
+- **Quien tiene el CDE y no ve Observaciones** conserva «Consultas» en el menú, con la pantalla de antes: si no, no tendría por dónde entrar. Nunca salen las dos entradas juntas.
+- **El número de «Observaciones» en el menú** suma las observaciones que la persona tiene encima y las consultas que le esperan.
+- **«CONSULTADA» y «CON RESPUESTA»** en la observación sin abrir. Con la consulta cerrada o anulada no dice nada.
+- **«Consultar al diseñador» lo ve quien puede anotar en esa obra**, también en una observación ya cerrada, y se puede consultar más de una vez («Hacer otra consulta al diseñador»).
+- **El asunto sale con el título de la observación; la pregunta no se llena sola.**
+- **Las fotos de la observación no se copian a la consulta:** la consulta muestra las de «cómo estaba», como estén hoy. Un externo todavía no las ve (su entrada es de la entrega 2).
+- **Si se borra la observación,** la consulta queda y dice «esa observación ya no está en la lista».
+- **El correo de aviso** dice que está en Observaciones, en la pestaña «Consultas» de su proyecto o, si ese proyecto no le aparece, en «Consultas de todos los proyectos».
+- **De paso se corrigió un error que ya estaba:** la recorrida elegida en un proyecto seguía elegida al entrar a otro, y «+ Observación» podía anotar la observación de un proyecto en la recorrida de otro. Ahora al cambiar de proyecto no queda nada del anterior.
+
+**Lo que la A todavía no hace.** «Consultar al diseñador» está en la observación de la lista, no en la ficha que se abre sobre el plano: una observación sin pin que vive solo en la lista de su plano todavía no se puede consultar desde ahí. Y salir de la pestaña «Consultas» cierra el formulario o la ficha abierta: lo escrito queda guardado en el aparato, pero los archivos elegidos hay que volver a elegirlos.
+
+**Probado antes de mandar la A (14/12/2026).** La 516 corregida, en foreman-cde, dentro de una transacción que se deshace: una sola `consulta_nueva`; la observación de otro proyecto o inexistente se rechaza; borrar la observación —como dueño y como alguien del equipo— deja la consulta con el título. Las pantallas, en un navegador con una base simulada: ir de la observación a su consulta y volver (también a una observación cerrada y desde la lista de todos los proyectos), pedir desde Documentos, borrar la observación, cambiar de proyecto, en computadora y en teléfono (375 de ancho), como dueño, como quien no entra a un proyecto, como quien solo mira, sin el CDE (no pide nada de Consultas) y con el CDE sin Observaciones. **Sin probar:** en un teléfono o un iPad de verdad, y con las fotos de verdad de una observación (en la prueba eran dibujos).
+
+**Probado antes de mandarlo (12/12/2026).** La 516, en foreman-cde, dentro de una transacción que se deshace (quién puede y quién no, los estados que no pueden darse, la historia). Las pantallas, en un navegador de verdad con una base simulada: como dueño, como quien preguntó, como a quien se le preguntó sin entrar al proyecto y como quien solo mira; en computadora y en teléfono (también el de 320 × 568, donde el menú «Más» entra entero con la sección nueva). **Sin probar:** en un teléfono o un iPad de verdad, y el correo de aviso saliendo de verdad (desde PRUEBAS no sale).
 
 **Hallazgo para después, sin tocar.** Los disparadores que ya tiene el CDE (por ejemplo `observacion_marca_coherente` y `documento_cambio_coherente`, de la 512 y la 513) rechazarían o renumerarían filas escritas por `scripts/restaurar-respaldo.mjs`. Consultas no tiene disparadores, así que no suma a ese problema; lo de las tablas anteriores queda por revisar cuando se pruebe una restauración.

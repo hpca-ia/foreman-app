@@ -139,8 +139,11 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
     ["GESTIÓN TÉCNICA", [
       puede("cde.ver") && item("documentos", "Documentos", FolderOpen, "Docs"),
       puede("observaciones.ver") && item("observaciones", "Observaciones", ClipboardList, "Observ."),
-      // Las consultas al diseñador (Hernán, 12/12/2026). Su número: las que esperan algo de quien mira.
-      puede("cde.ver") && item("consultas", "Consultas", MessageCircleQuestion, "Consultas"),
+      // Las consultas al diseñador (Hernán, 12/12/2026) van adentro de Observaciones, como una pestaña
+      // más de cada proyecto (14/12/2026: de tres maneras dibujadas, «La A»): las que esperan algo de
+      // quien mira se suman al número de Observaciones. Esta entrada queda solo para quien tiene el
+      // CDE y no ve Observaciones: si no, no tendría por dónde entrar. Nunca salen las dos juntas.
+      puede("cde.ver") && !puede("observaciones.ver") && item("consultas", "Consultas", MessageCircleQuestion, "Consultas"),
     ]],
   ].map(([titulo, hijos]) => [titulo, hijos.filter(Boolean)]).filter(([, hijos]) => hijos.length);
 

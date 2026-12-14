@@ -6,6 +6,12 @@
 //
 // Una consulta mal fechada no se reclama a tiempo, y una respuesta que nadie
 // sabe quién dio no sirve para decidir. Por eso estas reglas no se dejan a ojo.
+//
+// DÓNDE SE VEN. Hernán, 13/12/2026: «Consultas y observaciones son distintos??
+// Podrían se rio mismo no?» (¿podrían ser lo mismo?). Se le dibujaron tres
+// maneras y el 14/12 eligió «La A»: Consultas va adentro de Observaciones,
+// como una pestaña más de cada proyecto, sin entrada propia en el menú; desde
+// una observación se le consulta al diseñador, y cada una muestra a la otra.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -15,7 +21,8 @@ import {
   MODOS, LO_ESCRITO_VACIO, claveDeLoEscrito, loEscritoLimpio, seAnotaDeOtro, alEmpezarADecir, porQueNoSeDice, paraDecir,
   SI_NO, costoDice, plazoDice, impactoDice, hayImpactoAnotado, montoDeTexto, diasDeTexto, impactoDeConsulta, impactoParaGuardar, cambioElImpacto,
   POR_DONDE, MEDIOS, firmaDelMensaje, hiloDe, archivosDeLaPregunta, movimientoDice,
-  BORRADOR_VACIO, claveDelBorrador, borradorLimpio, hayBorrador, aQuienDe, porQueNoSePregunta, avisosAlPreguntar, quePuedeHacer,
+  BORRADOR_VACIO, claveDelBorrador, borradorLimpio, hayBorrador, borradorAlAbrir, pedidoDesdeObservacion, aQuienDe, porQueNoSePregunta, avisosAlPreguntar, quePuedeHacer,
+  cuantasPorProyecto, teEsperanDice, enLaObservacionDice,
   TOPE_DE_ARCHIVO_MB, porQueNoSube, carpetaDe, rutaDelArchivo, esImagen, constanciaDeConsulta,
 } from "../src/modules/consultas/reglas.js";
 
@@ -137,13 +144,88 @@ test("quién la tiene se le dice a quien mira: «Vos» cuando le toca, y de un e
 });
 
 test("sobre qué es la consulta sale de lo copiado al preguntar", () => {
-  assert.deepEqual(sobreQue(consulta()), { documento: "", rubro: "" });
+  assert.deepEqual(sobreQue(consulta()), { documento: "", rubro: "", observacion: "" });
   assert.deepEqual(sobreQue(consulta({ documento_codigo: "RBG-EST-203", documento_titulo: "Losa nivel 2", documento_revision: "B", rubro_numero: "7.02", rubro_nombre: "Tablero de distribución" })),
-    { documento: "RBG-EST-203 · Losa nivel 2 · rev. B", rubro: "7.02 · Tablero de distribución" });
-  assert.deepEqual(sobreQue(consulta({ documento_codigo: "RBG-EST-203", rubro_nombre: "Acero" })), { documento: "RBG-EST-203", rubro: "Acero" });
+    { documento: "RBG-EST-203 · Losa nivel 2 · rev. B", rubro: "7.02 · Tablero de distribución", observacion: "" });
+  assert.deepEqual(sobreQue(consulta({ documento_codigo: "RBG-EST-203", rubro_nombre: "Acero" })), { documento: "RBG-EST-203", rubro: "Acero", observacion: "" });
   // El documento se borró: la consulta sigue diciendo sobre cuál era.
   assert.equal(sobreQue(consulta({ documento_id: null, documento_codigo: "RBG-EST-203", documento_titulo: "Losa", documento_revision: "0" })).documento, "RBG-EST-203 · Losa · rev. 0");
-  assert.deepEqual(sobreQue(null), { documento: "", rubro: "" });
+  // De qué observación salió; y si la observación se borró, lo sigue diciendo por el título copiado.
+  assert.equal(sobreQue(consulta({ observacion_id: 45, observacion_titulo: "  Fisura en la losa del 2° piso " })).observacion, "Fisura en la losa del 2° piso");
+  assert.equal(sobreQue(consulta({ observacion_id: null, observacion_titulo: "Fisura en la losa" })).observacion, "Fisura en la losa");
+  assert.deepEqual(sobreQue(null), { documento: "", rubro: "", observacion: "" });
+});
+
+// ── Consultas adentro de Observaciones ──
+
+test("la lista de proyectos de Observaciones dice cuántas consultas esperan en cada uno", () => {
+  // Las que esperan algo de quien mira (5): dos en el proyecto 40 y una en el 41.
+  const esperan = lasQueMeEsperan([consulta({ id: 1 }), consulta({ id: 2 }), consulta({ id: 3, lead_id: 41 }), consulta({ id: 4, lead_id: 41, estado: "cerrada" }), consulta({ id: 5, lead_id: 42, responsable_id: 9 })], 5);
+  assert.deepEqual(cuantasPorProyecto(esperan), { 40: 2, 41: 1 });
+  assert.deepEqual(cuantasPorProyecto([]), {});
+  assert.deepEqual(cuantasPorProyecto([{ id: 1 }, null, { id: 2, lead_id: null }]), {}, "una sin proyecto no se cuenta en ninguno");
+  assert.equal(teEsperanDice(1), "1 consulta te espera");
+  assert.equal(teEsperanDice(3), "3 consultas te esperan");
+  assert.equal(teEsperanDice(0), "", "con cero no dice nada: el proyecto queda con su nombre solo");
+  assert.equal(teEsperanDice(undefined), "");
+});
+
+test("una observación dice, sin abrirla, si se le consultó al diseñador y si ya respondió", () => {
+  assert.equal(enLaObservacionDice([]), null);
+  assert.equal(enLaObservacionDice(undefined), null);
+  assert.deepEqual(enLaObservacionDice([consulta()]), { dice: "Consultada", tono: "espera", pista: "Se le consultó al diseñador y todavía no respondió" });
+  assert.equal(enLaObservacionDice([consulta({ estado: "respondida" })]).dice, "Con respuesta");
+  assert.equal(enLaObservacionDice([consulta({ estado: "respondida" })]).tono, "respondida");
+  // Con una que todavía espera, eso es lo que hay que saber, aunque otra ya tenga respuesta.
+  assert.equal(enLaObservacionDice([consulta({ estado: "respondida" }), consulta({ id: 8 })]).dice, "Consultada");
+  // Cerradas o anuladas: ya no hay nada esperando. Se ven al abrir la observación.
+  assert.equal(enLaObservacionDice([consulta({ estado: "cerrada" }), consulta({ estado: "anulada" })]), null);
+});
+
+test("«Consultar al diseñador» arma la consulta con la observación, su proyecto y —si está en un plano— su plano", () => {
+  const obs = { id: 45, lead_id: 40, titulo: "  Fisura en la losa del 2° piso ", detalle: "Eje 3, de lado a lado", ubicacion: "Losa N+3,20" };
+  assert.deepEqual(pedidoDesdeObservacion(obs), { leadId: "40", fijo: true, observacionId: "45", observacionTitulo: "Fisura en la losa del 2° piso", asunto: "Fisura en la losa del 2° piso" });
+  assert.deepEqual(pedidoDesdeObservacion(obs, 77), { leadId: "40", fijo: true, observacionId: "45", observacionTitulo: "Fisura en la losa del 2° piso", asunto: "Fisura en la losa del 2° piso", documentoId: "77" });
+  // El detalle de la observación no se copia a la pregunta: la pregunta la escribe quien consulta.
+  assert.equal("pregunta" in pedidoDesdeObservacion(obs), false);
+  assert.equal(pedidoDesdeObservacion({ id: 1, lead_id: 2, titulo: "T".repeat(400) }).asunto.length, 200, "el asunto tiene su tope");
+  assert.equal(pedidoDesdeObservacion({ id: 1, lead_id: 2, titulo: "T".repeat(400) }).observacionTitulo.length, 300);
+});
+
+test("al abrir «Nueva consulta», lo escrito se acomoda a lo pedido y nunca se pisa", () => {
+  const pedida = pedidoDesdeObservacion({ id: 45, lead_id: 40, titulo: "Fisura en la losa" }, 77);
+  // Sin nada escrito: nace con el proyecto, la observación, su plano y el título de asunto.
+  const nueva = borradorAlAbrir(null, pedida);
+  assert.equal(nueva.recuperado, false);
+  assert.deepEqual(nueva.b, { ...BORRADOR_VACIO, leadId: "40", observacionId: "45", observacionTitulo: "Fisura en la losa", documentoId: "77", asunto: "Fisura en la losa" });
+  assert.notEqual(nueva.b, BORRADOR_VACIO, "no toca el vacío de todos");
+  assert.deepEqual(borradorAlAbrir(null, null).b, BORRADOR_VACIO);
+
+  // Con algo a medio escribir en el mismo proyecto: se recupera, el asunto escrito queda y la observación es la pedida.
+  const escrito = { ...BORRADOR_VACIO, leadId: "40", asunto: "Mi asunto", pregunta: "¿Se pica?", rubroId: "9", para: "x:4", observacionId: "12", observacionTitulo: "Otra" };
+  const mismo = borradorAlAbrir(escrito, pedida);
+  assert.equal(mismo.recuperado, true);
+  assert.equal(mismo.b.asunto, "Mi asunto", "lo escrito no se pisa con el título de la observación");
+  assert.equal(mismo.b.pregunta, "¿Se pica?");
+  assert.deepEqual([mismo.b.observacionId, mismo.b.observacionTitulo, mismo.b.documentoId, mismo.b.rubroId, mismo.b.para], ["45", "Fisura en la losa", "77", "9", "x:4"]);
+
+  // Lo a medio escribir era de OTRO proyecto: pasa a este y se suelta lo que era de aquel.
+  const deOtro = borradorAlAbrir({ ...escrito, leadId: "41", documentoId: "3" }, { leadId: "40", fijo: true });
+  assert.deepEqual([deOtro.b.leadId, deOtro.b.documentoId, deOtro.b.rubroId, deOtro.b.observacionId, deOtro.b.observacionTitulo, deOtro.b.para], ["40", "", "", "", "", ""]);
+  assert.equal(deOtro.b.pregunta, "¿Se pica?", "lo escrito sigue");
+  // A alguien del equipo se le puede preguntar en cualquier proyecto: no se suelta.
+  assert.equal(borradorAlAbrir({ ...escrito, leadId: "41", para: "u:5" }, { leadId: "40", fijo: true }).b.para, "u:5");
+  // Adentro del mismo proyecto, «Nueva consulta» deja todo como estaba.
+  assert.deepEqual(borradorAlAbrir(escrito, { leadId: "40", fijo: true }).b, escrito);
+
+  // Desde un documento (Documentos → «Consultar sobre este documento»): como siempre.
+  const desdeDocumento = borradorAlAbrir({ ...escrito, leadId: "41" }, { leadId: "40", documentoId: "88" });
+  assert.deepEqual([desdeDocumento.b.leadId, desdeDocumento.b.documentoId, desdeDocumento.b.rubroId, desdeDocumento.b.observacionId], ["40", "88", "", ""]);
+  // En la lista de todos los proyectos, el que se estaba mirando vale solo si lo escrito no tiene uno.
+  assert.equal(borradorAlAbrir(escrito, { leadId: "41" }).b.leadId, "40");
+  assert.equal(borradorAlAbrir(null, { leadId: "41" }).b.leadId, "41");
+  assert.equal(borradorAlAbrir(null, { leadId: "" }, { unicoProyecto: 7 }).b.leadId, "7", "con un solo proyecto, es ese");
+  assert.equal(borradorAlAbrir(null, { leadId: "" }).b.leadId, "");
 });
 
 // ── La lista ──
@@ -183,6 +265,8 @@ test("la lista se filtra por proyecto, por «solo las mías» y por lo que se es
   assert.deepEqual(filtrarConsultas(lista, { busca: "dagye", nombres }).map(c => c.id), [2], "también por el nombre del proyecto");
   assert.deepEqual(filtrarConsultas(lista, { busca: "con-003" }).map(c => c.id), [1, 3]);
   assert.deepEqual(filtrarConsultas(lista, { busca: "no existe" }), []);
+  // Y por la observación de la que salió.
+  assert.deepEqual(filtrarConsultas([...lista, consulta({ id: 4, asunto: "¿Se pica?", observacion_titulo: "Fisura en la losa del 2° piso" })], { busca: "fisura piso" }).map(c => c.id), [4]);
 });
 
 test("las que esperan respuesta van por fecha, la más atrasada primero; las demás, la más nueva primero", () => {
@@ -397,6 +481,12 @@ test("lo que se escribe en una consulta nueva queda en el aparato, y al leerlo e
   assert.deepEqual(borradorLimpio(null), BORRADOR_VACIO);
   assert.deepEqual(borradorLimpio("basura"), BORRADOR_VACIO);
   assert.deepEqual(borradorLimpio({ ...BORRADOR_VACIO, fecha: "2026-12-17", fechaTocada: true }).fechaTocada, true);
+  // De qué observación sale: va con su título o no va.
+  assert.deepEqual([limpio.observacionId, limpio.observacionTitulo], ["", ""]);
+  const conObservacion = borradorLimpio({ ...sucio, observacionId: 45, observacionTitulo: "Fisura en la losa" });
+  assert.deepEqual([conObservacion.observacionId, conObservacion.observacionTitulo], ["45", "Fisura en la losa"]);
+  assert.deepEqual([borradorLimpio({ observacionId: 45 }).observacionId, borradorLimpio({ observacionTitulo: "Suelta" }).observacionTitulo], ["", ""]);
+  assert.equal(borradorLimpio({ observacionId: 45, observacionTitulo: "   " }).observacionId, "");
 });
 
 // ── Decir algo en una consulta ──
@@ -546,6 +636,10 @@ test("la constancia dice lo que quedó guardado: la pregunta, lo que se dijo des
   assert.equal(k.bloques[2].vigente, true);
   assert.deepEqual(k.impacto, [["¿Cambia el costo?", "Sube $1.250,00"], ["¿Cambia el plazo?", "No cambia"], ["Nota", "Más acero"], ["Lo anotó", "Hernán Cueva · 14 dic 2026, 10:01"]]);
   assert.match(k.pie, /estimación que anotó el equipo/);
+  // Si salió de una observación, la constancia lo dice.
+  const deObservacion = constanciaDeConsulta({ consulta: { ...c, observacion_id: 45, observacion_titulo: "Fisura en la losa" }, mensajes, archivos, proyecto: "Residencia Banderas", hoy: HOY });
+  assert.deepEqual(deObservacion.datos.find(([etiqueta]) => etiqueta === "Sobre"), ["Sobre", "RBG-EST-203 · Losa nivel 2 · rev. B\nRubro 12 · Acero de refuerzo\nSalió de la observación «Fisura en la losa»"]);
+  assert.deepEqual(constanciaDeConsulta({ consulta: consulta({ observacion_titulo: "Fisura en la losa" }), hoy: HOY }).datos.find(([etiqueta]) => etiqueta === "Sobre"), ["Sobre", "Salió de la observación «Fisura en la losa»"]);
 });
 
 test("la constancia de una abierta no trae impacto, y dice si está vencida o anulada", () => {
@@ -606,6 +700,20 @@ test("la 516: el número lo da la base con candado, y la pregunta y la respuesta
   assert.match(sql, /plazo_dias is null or \(plazo = 'si' and plazo_dias <> 0\)/);
   // No ata nada de ADMIN: del rubro guarda el número y el nombre copiados.
   assert.doesNotMatch(sql, /references public\.(obra_rubros|usuarios|obras)\b/);
+  // A la observación de la que salió sí queda unida, como ya lo están los planos (511): si la
+  // observación se borra, la consulta queda suelta y sigue diciendo de dónde vino.
+  assert.match(sql, /alter table public\.consultas add column if not exists observacion_id bigint references public\.obra_observaciones\(id\) on delete set null;/);
+  assert.match(sql, /alter table public\.consultas add column if not exists observacion_titulo text;/);
+  assert.match(sql, /create index if not exists consultas_de_la_observacion on public\.consultas \(observacion_id\) where observacion_id is not null;/);
+  assert.match(sql, /observacion_titulo is null or length\(observacion_titulo\) <= 300/);
+  // La observación tiene que ser del mismo proyecto que la consulta, y eso lo mira la base.
+  assert.match(sql, /from public\.obra_observaciones o\s+where o\.id = p_observacion_id and o\.lead_id = p_lead_id;\s+if not found then raise exception 'Esa observación no es de este proyecto\.'; end if;/);
+  // La función vieja, de un dato menos, se va antes de crear la nueva: si no, quedarían dos con el mismo nombre.
+  const vieja = "drop function if exists public.consulta_nueva(bigint, text, text, date, bigint, bigint, bigint, bigint, text, text, bigint, text);";
+  assert.ok(sql.includes(vieja) && sql.indexOf(vieja) < sql.indexOf("create or replace function public.consulta_nueva("), "primero se va la vieja");
+  assert.match(sql, /p_autor_nombre\s+text\s+default null,\s+p_observacion_id\s+bigint default null\s+\) returns public\.consultas/, "el dato nuevo va al final: lo de antes no se mueve");
+  assert.match(sql, /revoke all on function public\.consulta_nueva\(bigint, text, text, date, bigint, bigint, bigint, bigint, text, text, bigint, text, bigint\) from public, anon;/);
+  assert.match(sql, /grant execute on function public\.consulta_nueva\(bigint, text, text, date, bigint, bigint, bigint, bigint, text, text, bigint, text, bigint\) to authenticated, service_role;/);
   assert.doesNotMatch(sql, /alter table public\.(leads|usuarios|obra_rubros|obras|documentos|documento_[a-z_]+)\b/, "no toca ninguna tabla que ya exista");
   assert.doesNotMatch(sql, /cronograma/);
 });
@@ -673,6 +781,12 @@ test("el aviso por correo: va a quien se le preguntó del equipo, lo manda quien
   assert.match(html, /para el <strong>17 de diciembre de 2026<\/strong>/);
   assert.match(html, /con el número RBG-CON-003/);
   assert.doesNotMatch(cuerpoDelAviso({ consulta: consulta() }), /Sobre:/, "sin documento ni rubro, esa línea no va");
+  // Dónde está: adentro de Observaciones, en la pestaña «Consultas» de su proyecto. Y si a quien responde ese
+  // proyecto no le aparece en la lista (todavía es un lead, o no entra a su obra), en la de todos los proyectos.
+  assert.match(html, /Está en «Observaciones», con el número RBG-CON-003: en la pestaña «Consultas» de Residencia &lt;Banderas&gt; o, si ese proyecto no te aparece en la lista, en «Consultas de todos los proyectos»\. Se responde ahí\./);
+  assert.match(cuerpoDelAviso({ consulta: consulta() }), /en la pestaña «Consultas» de su proyecto o, si ese proyecto no te aparece en la lista, en «Consultas de todos los proyectos»/);
+  // Si salió de una observación, lo dice; el título lo escribió una persona.
+  assert.match(cuerpoDelAviso({ consulta: consulta({ observacion_titulo: "Fisura <en> la losa" }) }), /Sobre: la observación «Fisura &lt;en&gt; la losa»/);
 
   const codigo = leer("../api/_aviso-consulta.js");
   // El correo sale de la ficha del equipo, pidiendo las columnas por su nombre: `usuarios` trae la huella del PIN.
@@ -757,27 +871,86 @@ test("la fecha se cambia con su botón, y la consulta se le pasa a cualquiera me
   assert.match(ficha, /const vigentes = externos\.filter\(a => estadoDelAcceso\(a, hoy\)\.vale && String\(a\.id\) !== String\(c\.acceso_id\)\);/);
 });
 
-test("Consultas va en Gestión técnica, detrás del permiso del CDE, y se carga recién al abrirla", () => {
+test("Consultas va adentro de Observaciones, detrás del permiso del CDE, y se carga recién al abrirla", () => {
   const app = leer("../src/App.jsx");
-  assert.match(app, /const ModuloConsultas = lazy\(\(\) => import\("\.\/modules\/consultas\/ModuloConsultas"\)\);/);
-  assert.match(app, /\{puede\("cde\.ver"\) && vista === "consultas" && \(\s+<ModuloConsultas /);
-  // El número del menú se pide solo para quien tiene el CDE: a los demás la sección no les
-  // sale, y en una base sin la 516 cada pedido sería un aviso de error para Hernán.
+  // El número se pide solo para quien tiene el CDE: a los demás no les sale nada de esto, y en
+  // una base sin la 516 cada pedido sería un aviso de error para Hernán.
   assert.match(app, /const conElCde = crearPuede\(usuario, permisos, permisosUsuario\)\("cde\.ver"\);/);
   assert.match(app, /if \(miId && conElCde\) misConsultas\(miId\)\.then\(setMisCons\)\.catch\(\(\) => \{\}\);\s+else setMisCons\(antes => \(antes\.length \? \[\] : antes\)\);\s+\}, \[miId, conElCde\]\);/);
   assert.equal((app.match(/misConsultas\(/g) || []).length, 1, "no se pide en ningún otro lado: tampoco al cargar la app para todos");
   assert.ok(app.indexOf("const conElCde =") < app.indexOf("if (!usuario) return <LoginScreen"), "los hooks van antes de la pantalla de ingreso");
-  assert.match(app, /consultas: misCons\.length \}\}/);
   assert.match(app, /const conCde = users\.filter\(u => crearPuede\(u, permisos, permisosUsuario\)\("cde\.ver"\)\);/, "del equipo se le pregunta a quien puede entrar a responder");
+
+  // «La A» (14/12/2026): quien ve Observaciones tiene las consultas ahí adentro. Pedir «consultas»
+  // —desde un documento, o porque ahí había quedado— lleva a Observaciones.
+  assert.match(app, /const consultasEnObservaciones = puede\("cde\.ver"\) && puede\("observaciones\.ver"\);/);
+  assert.match(app, /const vista = vistaQueToca === "consultas" && consultasEnObservaciones \? "observaciones" : vistaQueToca;/);
+  // Las que esperan se suman al número de Observaciones, que es por donde se entra.
+  assert.match(app, /observaciones: misObs\.length \+ \(consultasEnObservaciones \? misCons\.length : 0\)/);
+  // Observaciones recibe lo de las consultas solo si la persona tiene el CDE.
+  assert.match(app, /<ModuloObservaciones currentUser=\{usuario\} users=\{users\} puede=\{puede\} nivelProyecto=\{nivelObra\}\s+consultas=\{puede\("cde\.ver"\) \? \{\s+esperan: misCons, gente: conCde, nivel: nivelProyecto,\s+pedido: consultaPedida, onPedidoTomado: \(\) => setConsultaPedida\(null\), onCambio: refrescarConsultas,/);
+  // La pantalla suelta queda para quien tiene el CDE y no ve Observaciones: si no, no tendría por dónde entrar.
+  assert.match(app, /const ModuloConsultas = lazy\(\(\) => import\("\.\/modules\/consultas\/ModuloConsultas"\)\);/);
+  assert.match(app, /\{puede\("cde\.ver"\) && !consultasEnObservaciones && vista === "consultas" && \(\s+<ModuloConsultas /);
+
+  // En el menú, «Consultas» no sale junto con «Observaciones».
   const menu = leer("../src/components/Sidebar.jsx");
-  assert.match(menu, /puede\("cde\.ver"\) && item\("consultas", "Consultas", MessageCircleQuestion, "Consultas"\),\s+\]\],/);
+  assert.match(menu, /puede\("cde\.ver"\) && !puede\("observaciones\.ver"\) && item\("consultas", "Consultas", MessageCircleQuestion, "Consultas"\),\s+\]\],/);
+  assert.equal((menu.match(/item\("consultas"/g) || []).length, 1);
+
+  // En Observaciones: la pestaña, detrás del CDE, cargada recién al abrirla, con el proyecto puesto.
+  const obs = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
+  assert.match(obs, /const Consultas = lazy\(\(\) => import\("\.\.\/consultas\/ModuloConsultas"\)\);/);
+  assert.match(obs, /const ConsultasDeLaObservacion = lazy\(\(\) => import\("\.\.\/consultas\/ConsultasDeLaObservacion"\)\);/);
+  assert.doesNotMatch(obs, /^import .*consultas\/(ModuloConsultas|datos|ConsultasDeLaObservacion)/m, "del módulo de consultas, de entrada, solo las reglas: lo demás se carga al usarlo");
+  assert.match(obs, /const conConsultas = conPlanos && !!consultas;/);
+  assert.match(obs, /\.\.\.\(conConsultas \? \[\["consultas", "Consultas", esperanPor\[lead\.id\] \|\| 0\]\] : \[\]\)\]/, "la pestaña va al final, con las que esperan en este proyecto");
+  assert.match(obs, /\{solapa === "consultas" && conConsultas && \(\s+<Suspense fallback=\{cargandoConsultas\}>\s+<Consultas key=\{lead\.id\} proyecto=\{lead\} /);
+  // Quien no tiene el CDE no le pide nada a las tablas de consultas.
+  assert.match(obs, /if \(!leadId \|\| !conConsultas\) \{ setConsultasDe\(\{\}\); return; \}/);
+  assert.equal((obs.match(/consultasDeObservaciones\(/g) || []).length, 1);
+  // En la lista de proyectos: cuántas esperan en cada uno, y la lista de todos.
+  assert.match(obs, /\{esperanPor\[l\.id\] > 0 && \(\s+<span className="consultas-que-esperan"[^>]*>\s+\{teEsperanDice\(esperanPor\[l\.id\]\)\}/);
+  assert.match(obs, /const esperanPor = conConsultas \? cuantasPorProyecto\(consultas\.esperan \|\| \[\]\) : \{\};/);
+  assert.match(obs, /Consultas de todos los proyectos/);
+  // En cada observación: «Consultar al diseñador», con la observación y su plano.
+  assert.match(obs, /setPedidoDeConsulta\(\{ nueva: pedidoDesdeObservacion\(o, documentoId\) \}\);\s+setSolapa\("consultas"\);/);
+  assert.match(obs, /onAbrir=\{abrirConsulta\} onConsultar=\{puedeAnotar \? \(\) => consultarAlDisenador\(o\) : undefined\}/);
+  // Al cambiar de proyecto no queda la recorrida elegida en el anterior: era de aquella obra.
+  assert.match(obs, /const entrarA = useCallback\(proyecto => \{\s+setObservaciones\(\[\]\); setEnSuPlano\(\[\]\); setAbierta\(null\); setRecorridaSel\(null\); setNueva\(null\); setNuevaRec\(null\);/);
+  assert.equal((obs.match(/setLead\(/g) || []).length, 1, "se entra y se sale de un proyecto por un solo lugar");
+
+  // La lista, adentro de un proyecto: no pide la lista de proyectos, y trae solo las de ese.
+  const lista = leer("../src/modules/consultas/ModuloConsultas.jsx");
+  assert.match(lista, /const fijo = proyecto \? String\(proyecto\.id\) : "";\s+useEffect\(\(\) => \{\s+if \(fijo\) return;\s+supabase\.from\("leads"\)/);
+  assert.match(lista, /cargarConsultas\(ids \? ids\.split\(","\)\.map\(Number\) : \[\], fijo \? null : usuarioId\)/);
+  assert.match(lista, /\{!fijo && <div style=\{\{ fontSize: 20, fontWeight: 700, color: colors\.ink \}\}>Consultas<\/div>\}/);
+  assert.match(lista, /setNueva\(fijo \? \{ \.\.\.pedido\.nueva, leadId: fijo, fijo: true \} : pedido\.nueva\)/);
+  // La nueva: adentro de un proyecto no se elige otro, y la observación viaja hasta la base.
+  const nueva = leer("../src/modules/consultas/ConsultaNueva.jsx");
+  assert.match(nueva, /const fijo = !!pedida\?\.fijo && !!lead;/);
+  assert.match(nueva, /\{!fijo && \(\s+<label[^>]*><span style=\{etiqueta\}>Proyecto<\/span>/);
+  assert.match(nueva, /observacionId: b\.observacionId, aQuien, quien \}\);/);
+  assert.match(nueva, /onChange=\{e => poner\(\{ leadId: e\.target\.value, documentoId: "", rubroId: "", observacionId: "", observacionTitulo: "", para:/, "con otro proyecto, la observación se suelta");
+  const datos = leer("../src/modules/consultas/datos.js");
+  assert.match(datos, /\.\.\.\(numero\(observacionId\) \? \{ p_observacion_id: numero\(observacionId\) \} : \{\}\),/, "la que no sale de una observación se pide igual que siempre");
+  // La ficha: la observación con sus fotos, para quien ve Observaciones; a los demás, solo de cuál salió.
+  const ficha = leer("../src/modules/consultas/FichaDeConsulta.jsx");
+  assert.match(ficha, /const DeLaObservacion = lazy\(\(\) => import\("\.\/DeLaObservacion"\)\);/);
+  assert.match(ficha, /\{de\.observacion && \(c\.observacion_id && onVerObservacion \? \(/);
+  assert.match(leer("../src/modules/consultas/DeLaObservacion.jsx"), /observacionDeLaConsulta\(observacionId\)/);
+  assert.match(datos, /from\("observacion_fotos"\)\.select\("id,storage_path,descripcion,momento,created_at"\)\.eq\("observacion_id", observacionId\)\.eq\("momento", "problema"\)/, "las fotos de cómo estaba");
+
   // En la ficha de un documento: sus consultas, y «Consultar sobre este documento».
-  const ficha = leer("../src/modules/documentos/FichaDocumento.jsx");
-  assert.match(ficha, /const ConsultasDelDocumento = lazy\(\(\) => import\("\.\.\/consultas\/ConsultasDelDocumento"\)\);/);
-  assert.match(ficha, /\{onConsulta && <Suspense fallback=\{null\}><ConsultasDelDocumento documento=\{documento\} onConsulta=\{onConsulta\} \/><\/Suspense>\}/);
-  assert.match(leer("../src/modules/consultas/ConsultasDelDocumento.jsx"), /onConsulta\(\{ nueva: \{ leadId: documento\.lead_id, documentoId \} \}\)/);
-  // Ningún archivo del módulo pasa las 1.500 líneas.
-  for (const archivo of ["reglas.js", "datos.js", "ModuloConsultas.jsx", "ConsultaNueva.jsx", "FichaDeConsulta.jsx", "ConsultasDelDocumento.jsx", "constanciaPdf.js"]) {
+  const fichaDoc = leer("../src/modules/documentos/FichaDocumento.jsx");
+  assert.match(fichaDoc, /const ConsultasDelDocumento = lazy\(\(\) => import\("\.\.\/consultas\/ConsultasDelDocumento"\)\);/);
+  assert.match(fichaDoc, /\{onConsulta && <Suspense fallback=\{null\}><ConsultasDelDocumento documento=\{documento\} onConsulta=\{onConsulta\} \/><\/Suspense>\}/);
+  const delDocumento = leer("../src/modules/consultas/ConsultasDelDocumento.jsx");
+  assert.match(delDocumento, /onConsulta\(\{ nueva: \{ leadId: documento\.lead_id, documentoId \} \}\)/);
+  assert.match(delDocumento, /onClick=\{\(\) => onConsulta\(\{ abrir: c\.id, leadId: c\.lead_id \}\)\}/, "con su proyecto: así se abre en la pestaña de ese proyecto");
+  // Ningún archivo del módulo pasa las 1.500 líneas, ni Observaciones con lo nuevo.
+  for (const archivo of ["reglas.js", "datos.js", "ModuloConsultas.jsx", "ConsultaNueva.jsx", "FichaDeConsulta.jsx", "ConsultasDelDocumento.jsx", "ConsultasDeLaObservacion.jsx", "DeLaObservacion.jsx", "constanciaPdf.js"]) {
     assert.ok(leer(`../src/modules/consultas/${archivo}`).split("\n").length < 1500, archivo);
   }
+  assert.ok(obs.split("\n").length < 1500, "ModuloObservaciones.jsx");
 });

@@ -241,12 +241,13 @@ input, select, textarea { outline: none; font-family: var(--font); }
 }
 
 /* LAS PESTAÑAS DE OBSERVACIONES: Observaciones · Planos · Fotos de avance ·
-   Para aprobar.
+   Para aprobar · Consultas (la última, desde el 14/12/2026, con el número de
+   las que esperan algo de quien mira).
    En la computadora y en el iPad van en una fila, con la elegida subrayada.
    Si alguna vez no entran (la letra agrandada), la que sobra baja entera a
    otra fila: ninguna se sale de la pantalla ni se le parte el nombre.
    EN EL TELÉFONO NO ENTRAN (Hernán, 11/12/2026: «En móvil no se ve completo
-   el menú de opciones de observaciones»). Las cuatro piden unos 420 píxeles y
+   el menú de opciones de observaciones»). Las cuatro de entonces pedían unos 420 píxeles y
    un teléfono de 375 tiene 343: los nombres se partían en dos y tres
    renglones, y en uno de 360 o menos «Para aprobar» se salía de la pantalla.
    Ahí van de a dos por fila, cada una con su nombre entero y con alto para el
@@ -262,6 +263,11 @@ input, select, textarea { outline: none; font-family: var(--font); }
   cursor: pointer; white-space: nowrap;
 }
 .obs-solapas button[aria-current="true"] { border-bottom-color: var(--brand); color: var(--brand); font-weight: 600; }
+/* El número de lo que espera en una pestaña: hoy, las consultas al diseñador que esperan algo de quien mira. */
+.obs-solapas button .esperan {
+  display: inline-block; margin-left: 6px; min-width: 17px; padding: 0 5px; border-radius: 9px;
+  background: var(--brand); color: #fff; font-size: 10.5px; font-weight: 700; line-height: 17px; text-align: center;
+}
 
 @media (max-width: 480px) {
   .obs-solapas {
@@ -273,7 +279,7 @@ input, select, textarea { outline: none; font-family: var(--font); }
     border-radius: var(--radius-sm); font-size: 13px; text-align: center; white-space: normal;
   }
   .obs-solapas button[aria-current="true"] { background: var(--surface); box-shadow: 0 1px 2px rgba(17, 24, 39, 0.16); }
-  /* Sin «Planos» son tres: la última ocupa su fila entera, sin hueco al lado. */
+  /* Con el CDE son cinco («Planos» y «Consultas» van con su permiso) y sin él, tres: la última ocupa su fila entera, sin hueco al lado. */
   .obs-solapas button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 

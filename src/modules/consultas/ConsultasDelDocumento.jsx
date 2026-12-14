@@ -11,7 +11,8 @@ import { consultasDelDocumento } from "./datos";
 // respondió— antes de construir con ese plano. Desde acá también se pregunta:
 // la consulta nace con el documento y su revisión vigente ya puestos.
 //
-// @param onConsulta  ({ abrir: id } | { nueva: { leadId, documentoId } }) => void: lleva a Consultas.
+// @param onConsulta  ({ abrir: id, leadId } | { nueva: { leadId, documentoId } }) => void: lleva a la
+//                    pestaña «Consultas» de ese proyecto, en Observaciones.
 
 const COLOR_DEL_ESTADO = { abierta: colors.warning, respondida: colors.brand, cerrada: colors.success, anulada: colors.muted };
 const enlace = { background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font };
@@ -44,7 +45,7 @@ export default function ConsultasDelDocumento({ documento, onConsulta }) {
           const llego = comoLlegoLaRespuesta(c);
           return (
             <div key={c.id} className="consulta-del-documento" role="button" tabIndex={0} aria-label={`${c.codigo}: ${c.asunto}`}
-              onClick={() => onConsulta({ abrir: c.id })} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onConsulta({ abrir: c.id }); } }}
+              onClick={() => onConsulta({ abrir: c.id, leadId: c.lead_id })} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onConsulta({ abrir: c.id, leadId: c.lead_id }); } }}
               style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 0", borderTop: i ? `1px solid ${colors.neutralSoft}` : "none", cursor: "pointer", flexWrap: "wrap" }}>
               <b style={{ fontSize: 11.5, color: c.estado === "anulada" ? colors.muted : colors.brand, whiteSpace: "nowrap" }}>{c.codigo}</b>
               <span style={{ flex: "1 1 200px", minWidth: 0, fontSize: 12.5, color: colors.ink, lineHeight: 1.4 }}>

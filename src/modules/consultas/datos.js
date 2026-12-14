@@ -76,6 +76,39 @@ export async function consultasDelDocumento(documentoId) {
 }
 
 /**
+ * Las consultas de un proyecto que salieron de una observación, juntadas por
+ * observación: { [observacion_id]: [consulta] }, la más nueva primero. Es lo
+ * que muestra cada observación en su lista. Si la base todavía no las tiene,
+ * ninguna.
+ */
+export async function consultasDeObservaciones(leadId) {
+  const { data, error } = await supabase.from("consultas")
+    .select("id,lead_id,codigo,asunto,estado,aclaracion_pendiente,responsable_id,responsable_nombre,creado_por,creado_nombre,fecha_limite,respondida_at,observacion_id")
+    .eq("lead_id", leadId).not("observacion_id", "is", null).order("created_at", { ascending: false }).limit(1000);
+  const porObservacion = {};
+  for (const c of error ? [] : data || []) (porObservacion[c.observacion_id] = porObservacion[c.observacion_id] || []).push(c);
+  return porObservacion;
+}
+
+/**
+ * La observación de la que salió una consulta, como está hoy, con las fotos
+ * de cómo estaba. Para mostrarla en la consulta: la foto es lo que el
+ * diseñador necesita ver para responder.
+ * @returns { observacion, fotos: [{ id, descripcion, url }] } o null si ya no está
+ */
+export async function observacionDeLaConsulta(observacionId) {
+  if (!observacionId) return null;
+  const [o, f] = await Promise.all([
+    supabase.from("obra_observaciones").select("id,lead_id,titulo,detalle,ubicacion,estado,prioridad").eq("id", observacionId).maybeSingle(),
+    supabase.from("observacion_fotos").select("id,storage_path,descripcion,momento,created_at").eq("observacion_id", observacionId).eq("momento", "problema").order("created_at"),
+  ]);
+  if (o.error || !o.data) return null;
+  const lista = f.error ? [] : f.data || [];
+  const enlaces = lista.length ? await enlacesArchivos(lista.map(x => x.storage_path)) : [];
+  return { observacion: o.data, fotos: lista.map((x, i) => ({ id: x.id, descripcion: x.descripcion || "", url: enlaces[i] || "" })).filter(x => x.url) };
+}
+
+/**
  * Las que esperan algo de esta persona: las que tiene que responder y las que
  * preguntó y ya le respondieron o le pidieron aclarar. Para el número del menú.
  */
@@ -130,10 +163,11 @@ export async function cargarParaPreguntar(lead) {
 
 /**
  * Enviar una consulta. El número lo da la base.
- * @param aQuien  lo que devuelve reglas.aQuienDe
+ * @param aQuien         lo que devuelve reglas.aQuienDe
+ * @param observacionId  la observación de obra de la que sale, si sale de una
  * @returns { consulta } o { error }
  */
-export async function nuevaConsulta({ leadId, asunto, pregunta, fecha, documentoId = null, rubroId = null, aQuien, quien = null }) {
+export async function nuevaConsulta({ leadId, asunto, pregunta, fecha, documentoId = null, rubroId = null, observacionId = null, aQuien, quien = null }) {
   const porNombre = !aQuien?.responsableId && !aQuien?.accesoId;
   const r = await llamar("consulta_nueva", {
     p_lead_id: Number(leadId), p_asunto: asunto, p_pregunta: pregunta, p_fecha_limite: fecha,
@@ -141,6 +175,8 @@ export async function nuevaConsulta({ leadId, asunto, pregunta, fecha, documento
     p_responsable_id: aQuien?.responsableId ?? null, p_acceso_id: aQuien?.accesoId ?? null,
     p_responsable_nombre: porNombre ? aQuien?.nombre || null : null, p_responsable_empresa: porNombre ? aQuien?.empresa || null : null,
     ...firma(quien),
+    // Solo cuando sale de una: la que no, se pide igual que siempre.
+    ...(numero(observacionId) ? { p_observacion_id: numero(observacionId) } : {}),
   });
   return r.error ? r : { consulta: r.dato };
 }

@@ -25,8 +25,13 @@ const FichaDeConsulta = lazy(() => import("./FichaDeConsulta"));
 // ni cuándo. Acá cada una queda con su número, a quién se le hizo, para cuándo
 // y qué se respondió; y la que pasó su fecha sin respuesta se ve en rojo.
 //
-// Abre con las de todos los proyectos. Va detrás del permiso del CDE
-// (`cde.ver`), como Documentos.
+// DÓNDE VIVE (Hernán, 14/12/2026, «La A»): adentro de Observaciones, como una
+// pestaña más de cada proyecto, y no en el menú. Ahí recibe `proyecto` y
+// muestra solo las de ese proyecto, sin título ni lista de proyectos.
+//
+// Sin `proyecto` muestra las de todos: es lo que abre «Consultas de todos los
+// proyectos» en Observaciones, y la entrada del menú de quien tiene el CDE
+// pero no ve Observaciones. Va detrás del permiso del CDE (`cde.ver`).
 
 const TODOS = "todos";
 const esAprobado = l => l.resultado === "ganado" || !!l.obra_id || l.es_lead === false;
@@ -58,14 +63,22 @@ function useLugarAncho(minimo) {
   return [setCaja, ancha];
 }
 
-export default function ModuloConsultas({ currentUser, users = [], nivelProyecto = () => null, pedido = null, onPedidoTomado, onCambio, onVerDocumento }) {
-  const [todos, setTodos] = useState(null);
+/**
+ * @param proyecto             el proyecto en el que se está (dentro de Observaciones); sin él, las de todos
+ * @param pedido               { abrir: id } | { nueva: { … } }: lo que se pidió desde otro lado
+ * @param onVerObservacion     ({ leadId, observacionId }) => void: lleva a la observación de la que salió una
+ *                             consulta. Lo pasa Observaciones: sin él, la consulta dice solo de cuál salió.
+ * @param entraAObservaciones  leadId => ¿esta persona entra a las observaciones de ese proyecto?
+ */
+export default function ModuloConsultas({ currentUser, users = [], nivelProyecto = () => null, pedido = null, onPedidoTomado, onCambio, onVerDocumento,
+  proyecto = null, onVerObservacion, entraAObservaciones }) {
+  const [deLaBase, setDeLaBase] = useState(null);
   const [consultas, setConsultas] = useState([]);
   const [archivos, setArchivos] = useState({});
   const [cargando, setCargando] = useState(true);
   const [sinTablas, setSinTablas] = useState(false);
   const [aviso, setAviso] = useState("");
-  const [leadId, setLeadId] = useState(TODOS);
+  const [elegido, setElegido] = useState(TODOS);
   const [ficha, setFicha] = useState("todas");
   const [soloMias, setSoloMias] = useState(false);
   const [busca, setBusca] = useState("");
@@ -75,13 +88,19 @@ export default function ModuloConsultas({ currentUser, users = [], nivelProyecto
   // Con 840 de lugar, a la pregunta le quedan unos 250: menos que eso, se lee mal.
   const [dondeMedir, ancha] = useLugarAncho(840);
 
+  // Adentro de un proyecto no hace falta la lista de proyectos: es ese.
+  const fijo = proyecto ? String(proyecto.id) : "";
   useEffect(() => {
+    if (fijo) return;
     supabase.from("leads").select("id,nombre,resultado,obra_id,es_lead,created_by").order("nombre")
-      .then(({ data }) => setTodos((data || []).filter(x => x.resultado !== "perdido")));
-  }, []);
+      .then(({ data }) => setDeLaBase((data || []).filter(x => x.resultado !== "perdido")));
+  }, [fijo]);
 
-  // Los proyectos a los que esta persona entra; los aprobados primero.
-  const proyectos = (todos || []).filter(l => !!nivelProyecto(l.id)).sort((a, b) => Number(esAprobado(b)) - Number(esAprobado(a)) || a.nombre.localeCompare(b.nombre));
+  const todos = fijo ? [proyecto] : deLaBase;
+  const leadId = fijo || elegido;
+  // Los proyectos a los que esta persona entra; los aprobados primero. Adentro de uno, ese: ya entró.
+  const proyectos = fijo ? [proyecto]
+    : (todos || []).filter(l => !!nivelProyecto(l.id)).sort((a, b) => Number(esAprobado(b)) - Number(esAprobado(a)) || a.nombre.localeCompare(b.nombre));
   const ids = proyectos.map(p => p.id).join(",");
   const listo = todos !== null;
   const usuarioId = currentUser.id;
@@ -90,21 +109,23 @@ export default function ModuloConsultas({ currentUser, users = [], nivelProyecto
   const cargar = useCallback(async () => {
     // Solo vale la última respuesta: una que llega tarde no pisa a la nueva.
     const esta = ++vuelta.current;
-    const r = await cargarConsultas(ids ? ids.split(",").map(Number) : [], usuarioId);
+    // Adentro de un proyecto, solo las suyas: las propias de otro proyecto están en la lista de todos.
+    const r = await cargarConsultas(ids ? ids.split(",").map(Number) : [], fijo ? null : usuarioId);
     if (esta !== vuelta.current) return;
     setSinTablas(!!r.sinTablas);
     if (r.error && !r.sinTablas) setAviso(r.error);
     setConsultas(r.consultas);
     setArchivos(r.archivos || {});
     setCargando(false);
-  }, [ids, usuarioId]);
+  }, [ids, usuarioId, fijo]);
   useEffect(() => { if (listo) cargar(); }, [cargar, listo]);
 
-  // Lo que se pidió desde otro módulo: abrir una consulta, o preguntar sobre un documento.
+  // Lo que se pidió desde otro lado: abrir una consulta, o preguntar sobre un documento o por una observación.
   useEffect(() => {
     if (!pedido) return;
     if (pedido.abrir) { setNueva(null); setAbierta(pedido.abrir); }
-    else if (pedido.nueva) { setAbierta(null); setNueva(pedido.nueva); }
+    // Adentro de un proyecto, la nueva es de ese proyecto.
+    else if (pedido.nueva) { setAbierta(null); setNueva(fijo ? { ...pedido.nueva, leadId: fijo, fijo: true } : pedido.nueva); }
     onPedidoTomado?.();
   }, [pedido]);
 
@@ -127,7 +148,7 @@ export default function ModuloConsultas({ currentUser, users = [], nivelProyecto
   const laAbierta = abierta != null ? consultas.find(c => String(c.id) === String(abierta)) || { id: abierta } : null;
   const aMedias = !nueva && hayBorrador(borradorLimpio(loadFromStorage(claveDelBorrador(usuarioId), null)));
 
-  const empezar = (pedida = {}) => { setAviso(""); setAbierta(null); setNueva({ leadId: leadId === TODOS ? "" : String(leadId), ...pedida }); };
+  const empezar = (pedida = {}) => { setAviso(""); setAbierta(null); setNueva({ leadId: leadId === TODOS ? "" : String(leadId), ...(fijo ? { fijo: true } : {}), ...pedida }); };
 
   const chip = f => {
     const elegida = ficha === f.id;
@@ -152,15 +173,18 @@ export default function ModuloConsultas({ currentUser, users = [], nivelProyecto
     <div ref={dondeMedir} className="modulo-consultas" style={{ fontFamily: colors.font, maxWidth: 1040 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
         <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ fontSize: 20, fontWeight: 700, color: colors.ink }}>Consultas</div>
+          {/* Adentro de un proyecto el nombre lo dice la pestaña. */}
+          {!fijo && <div style={{ fontSize: 20, fontWeight: 700, color: colors.ink }}>Consultas</div>}
           <div style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>Las preguntas al diseñador: a quién se le hizo, para cuándo y qué contestó.</div>
         </div>
         {!nueva && !laAbierta && (
           <>
-            <select aria-label="Proyecto" value={leadId} onChange={e => setLeadId(e.target.value)} style={{ ...inputStyle, width: "auto", minWidth: 220, maxWidth: "100%", background: "#fff" }}>
-              <option value={TODOS}>Todos los proyectos</option>
-              {proyectos.map(l => <option key={l.id} value={l.id}>{l.nombre}{esAprobado(l) ? "" : " (lead)"}</option>)}
-            </select>
+            {!fijo && (
+              <select aria-label="Proyecto" value={leadId} onChange={e => setElegido(e.target.value)} style={{ ...inputStyle, width: "auto", minWidth: 220, maxWidth: "100%", background: "#fff" }}>
+                <option value={TODOS}>Todos los proyectos</option>
+                {proyectos.map(l => <option key={l.id} value={l.id}>{l.nombre}{esAprobado(l) ? "" : " (lead)"}</option>)}
+              </select>
+            )}
             {!!proyectos.length && (
               <Button variant="primary" size="md" onClick={() => empezar()}><Plus size={14} /> {aMedias ? "Seguir la consulta a medio escribir" : "Nueva consulta"}</Button>
             )}
@@ -181,7 +205,8 @@ export default function ModuloConsultas({ currentUser, users = [], nivelProyecto
       {laAbierta && !nueva && (
         <Suspense fallback={<div style={{ color: colors.muted, fontSize: 13, padding: "30px 0", textAlign: "center" }}>Cargando…</div>}>
           <FichaDeConsulta key={laAbierta.id} consultaId={laAbierta.id} proyectos={todos} usuarios={users} quien={currentUser} nivelDe={nivelDe}
-            onVolver={() => { setAbierta(null); setAviso(""); }} onCambio={alCambiar} onVerDocumento={onVerDocumento} />
+            onVolver={() => { setAbierta(null); setAviso(""); }} onCambio={alCambiar} onVerDocumento={onVerDocumento}
+            onVerObservacion={onVerObservacion} entraAObservaciones={entraAObservaciones} />
         </Suspense>
       )}
 
@@ -240,7 +265,7 @@ function Fila({ consulta: c, hoy, usuarioId, proyecto, archivos, ancha, columnas
   const tiene = laTieneDice(c, usuarioId);
   const de = sobreQue(c);
   const llego = comoLlegoLaRespuesta(c);
-  const sobre = [de.documento && `Sobre ${de.documento}`, de.rubro && `Rubro ${de.rubro}`].filter(Boolean).join(" · ");
+  const sobre = [de.documento && `Sobre ${de.documento}`, de.rubro && `Rubro ${de.rubro}`, de.observacion && `De la observación «${de.observacion}»`].filter(Boolean).join(" · ");
   const anulada = c.estado === "anulada";
   const chico = { fontSize: 10.5, color: colors.muted, marginTop: 1, lineHeight: 1.4 };
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ClipboardList, AlertTriangle } from "lucide-react";
+import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ChevronRight, ClipboardList, AlertTriangle, MessageCircleQuestion } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
@@ -17,11 +17,22 @@ import VisorFotos from "../../components/VisorFotos";
 import PanelAvance from "./PanelAvance";
 import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
+import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
 // Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
 const PlanosDelProyecto = lazy(() => import("./planos/PlanosDelProyecto"));
 const EnElPlano = lazy(() => import("./planos/EnElPlano"));
+
+// LAS CONSULTAS AL DISEÑADOR VAN ACÁ ADENTRO (Hernán, 13/12/2026: «Consultas y
+// observaciones son distintos?? Podrían se rio mismo no?»; y el 14/12, de tres
+// maneras dibujadas, «La A»): una pestaña más de cada proyecto, y sin entrada
+// propia en el menú. No son lo mismo —la observación es algo que hay que
+// arreglar en obra; la consulta, una pregunta al diseñador con su respuesta
+// oficial—, pero una sale de la otra: desde una observación se consulta, y
+// después cada una muestra a la otra. Es del CDE: va detrás de `cde.ver`.
+const Consultas = lazy(() => import("../consultas/ModuloConsultas"));
+const ConsultasDeLaObservacion = lazy(() => import("../consultas/ConsultasDeLaObservacion"));
 
 // Observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
 //
@@ -57,7 +68,12 @@ const fichaRec = (puesta, color) => ({
 const COLOR = { danger: colors.danger, warning: colors.warning, success: colors.success, brand: colors.brand, muted: colors.muted, inkSoft: colors.inkSoft };
 const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDateString("es-EC", { day: "numeric", month: "short" }) : "");
 
-export default function ModuloObservaciones({ currentUser, users = [], puede, nivelProyecto = () => null }) {
+/**
+ * @param consultas  lo de las consultas al diseñador, para quien tiene el CDE (si no, null):
+ *   { esperan: [las que esperan algo de quien mira], gente: [a quién se le puede preguntar],
+ *     nivel: leadId => nivel, pedido, onPedidoTomado, onCambio, onVerDocumento }
+ */
+export default function ModuloObservaciones({ currentUser, users = [], puede, nivelProyecto = () => null, consultas = null }) {
   const [proyectos, setProyectos] = useState([]);
   const [lead, setLead] = useState(null);
   const [observaciones, setObservaciones] = useState([]);
@@ -88,6 +104,13 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
   const [nota, setNota] = useState("");
+  // Las consultas al diseñador. Lo que se le pide a su lista —abrir una, o armar una nueva—;
+  // si se está mirando la de todos los proyectos; y las que salieron de cada observación.
+  const [pedidoDeConsulta, setPedidoDeConsulta] = useState(null);
+  const [consultasDeTodos, setConsultasDeTodos] = useState(false);
+  const [consultasDe, setConsultasDe] = useState({});
+  // La observación a la que se llega desde su consulta («Ver la observación»).
+  const [buscada, setBuscada] = useState(null);
   const camRef = useRef(null);
   // Sin `capture`: la galería o Archivos del teléfono, para la foto que ya se
   // sacó o la que mandaron por WhatsApp.
@@ -112,6 +135,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const puedeAnotar = entra;
   // El CDE: la pestaña «Planos» y, en cada observación, dónde está en el plano.
   const conPlanos = !!puede?.("cde.ver");
+  // Y las consultas al diseñador: su pestaña y, en cada observación, las suyas.
+  const conConsultas = conPlanos && !!consultas;
   const verAnteriores = currentUser?.role === "owner" || !!puede?.("cde.anteriores");
   const esMiObservacion = o => o?.responsable_id === currentUser.id
     || (responsables[o?.id] || []).some(r => String(r.usuario_id) === String(currentUser.id));
@@ -160,6 +185,85 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   }, [lead?.id, conPlanos]);
   useEffect(() => { cargar(); }, [cargar]);
 
+  // Las consultas que salieron de las observaciones de este proyecto. Van aparte: si no llegan,
+  // la lista de observaciones sale igual.
+  const leadId = lead?.id;
+  const cargarConsultasDe = useCallback(async () => {
+    if (!leadId || !conConsultas) { setConsultasDe({}); return; }
+    try {
+      const { consultasDeObservaciones } = await import("../consultas/datos");
+      setConsultasDe(await consultasDeObservaciones(leadId));
+    } catch { setConsultasDe({}); }
+  }, [leadId, conConsultas]);
+  useEffect(() => { cargarConsultasDe(); }, [cargarConsultasDe]);
+
+  // Entrar a un proyecto y salir de él. Al cambiar de proyecto no queda nada del anterior: ni la
+  // recorrida elegida —es de aquella obra— ni lo que se estaba por anotar.
+  const entrarA = useCallback(proyecto => {
+    setObservaciones([]); setEnSuPlano([]); setAbierta(null); setRecorridaSel(null); setNueva(null); setNuevaRec(null);
+    setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso("");
+    setConsultasDeTodos(false);
+    setLead(proyecto);
+  }, []);
+  const salir = () => entrarA(null);
+
+  // Lo que se pidió desde Documentos: abrir una consulta, o preguntar sobre un documento. Va a la
+  // pestaña «Consultas» de su proyecto; si el proyecto no está en esta lista, a la de todos.
+  const pedidoDeAfuera = conConsultas ? consultas.pedido || null : null;
+  useEffect(() => {
+    if (!pedidoDeAfuera || cargando) return;
+    const deCual = pedidoDeAfuera.leadId ?? pedidoDeAfuera.nueva?.leadId;
+    const proyecto = todos.find(l => String(l.id) === String(deCual) && !!nivelProyecto(l.id)) || null;
+    entrarA(proyecto);
+    if (proyecto) setSolapa("consultas"); else setConsultasDeTodos(true);
+    setPedidoDeConsulta(pedidoDeAfuera.abrir ? { abrir: pedidoDeAfuera.abrir } : { nueva: pedidoDeAfuera.nueva });
+    consultas.onPedidoTomado?.();
+  }, [pedidoDeAfuera, cargando, todos]);
+
+  // Llegar a una observación desde su consulta: que se vea aunque esté cerrada, abierta y a la vista.
+  useEffect(() => {
+    if (!buscada || !lead) return;
+    const es = o => String(o.id) === String(buscada);
+    const o = observaciones.find(es);
+    if (!o) {
+      // Sin pin y anotada en un plano: está en la lista de su plano.
+      if (enSuPlano.some(es)) { setSolapa("planos"); setBuscada(null); }
+      return;
+    }
+    if (!ABIERTAS_OBS.includes(o.estado)) setVerCerradas(true);
+    setRecorridaSel(null); setSolapa("observaciones"); setAbierta(o.id); setBuscada(null);
+    setTimeout(() => document.querySelector(`[data-observacion="${o.id}"]`)?.scrollIntoView({ block: "center" }), 80);
+  }, [buscada, lead, observaciones, enSuPlano]);
+
+  /** «Ver la observación», desde una consulta: va a su proyecto y la abre. */
+  const verObservacion = ({ leadId: deCual, observacionId }) => {
+    const proyecto = String(deCual) === String(lead?.id) ? lead : todos.find(l => String(l.id) === String(deCual) && !!nivelProyecto(l.id));
+    if (!proyecto) return;
+    if (proyecto !== lead) entrarA(proyecto);
+    setSolapa("observaciones");
+    setBuscada(observacionId);
+  };
+  /** ¿Esta persona entra a las observaciones de ese proyecto? Si no, la consulta no lleva a ella. */
+  const entraAObservaciones = deCual => todos.some(l => String(l.id) === String(deCual) && !!nivelProyecto(l.id));
+
+  /** «Consultar al diseñador»: arma la consulta con la observación puesta y, si está marcada en un plano, sobre ese plano. */
+  async function consultarAlDisenador(o) {
+    setOcupado(true);
+    let documentoId = null;
+    try {
+      const { dondeEstaLaObservacion } = await import("./planos/datosDePlanos");
+      documentoId = (await dondeEstaLaObservacion(o.id))?.documento?.id || null;
+    } catch { /* sin plano: la consulta se arma igual */ }
+    setOcupado(false);
+    setPedidoDeConsulta({ nueva: pedidoDesdeObservacion(o, documentoId) });
+    setSolapa("consultas");
+  }
+  const abrirConsulta = id => { setPedidoDeConsulta({ abrir: id }); setSolapa("consultas"); };
+  // Cambió una consulta: se vuelven a contar las que esperan (el menú y esta lista) y las de cada observación.
+  const alCambiarConsultas = useCallback(() => { consultas?.onCambio?.(); cargarConsultasDe(); }, [consultas?.onCambio, cargarConsultasDe]);
+  const esperanPor = conConsultas ? cuantasPorProyecto(consultas.esperan || []) : {};
+  const esperanEnTotal = conConsultas ? (consultas.esperan || []).length : 0;
+
   useEffect(() => {
     if (abierta) notasDe(abierta).then(setNotas); else setNotas([]);
   }, [abierta]);
@@ -178,8 +282,44 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>{texto}</span>
   );
 
+  const volver = { background: "none", border: "none", color: colors.inkSoft, fontSize: 12.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 4, padding: 0, marginBottom: 10 };
+  const cargandoConsultas = <div style={{ fontSize: 12, color: colors.muted, padding: 12 }}>Cargando…</div>;
+
+  // ── Las consultas de todos los proyectos ─────────────────────────────────
+  // La lista de un proyecto está en su pestaña. Esta es para lo que no entra ahí: mirarlas todas
+  // juntas, las de un proyecto que todavía no llegó a esta lista y las que le hicieron a esta
+  // persona en un proyecto al que no entra.
+  if (!lead && consultasDeTodos && conConsultas) {
+    return (
+      <div style={{ fontFamily: colors.font }}>
+        <button onClick={salir} style={volver}><ChevronLeft size={14} /> Observaciones</button>
+        <Suspense fallback={cargandoConsultas}>
+          <Consultas currentUser={currentUser} users={consultas.gente || []} nivelProyecto={consultas.nivel}
+            pedido={pedidoDeConsulta} onPedidoTomado={() => setPedidoDeConsulta(null)} onCambio={alCambiarConsultas}
+            onVerDocumento={consultas.onVerDocumento} onVerObservacion={verObservacion} entraAObservaciones={entraAObservaciones} />
+        </Suspense>
+      </div>
+    );
+  }
+
   // ── Elegir la obra ───────────────────────────────────────────────────────
   if (!lead) {
+    const deTodos = conConsultas && (
+      <button type="button" className="consultas-de-todos" onClick={() => setConsultasDeTodos(true)}
+        style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", padding: 12, marginTop: 10, textAlign: "left", cursor: "pointer", fontFamily: colors.font,
+          background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
+        <MessageCircleQuestion size={15} color={colors.muted} />
+        {/* En el teléfono no entran lado a lado: el número baja a su renglón, como en los proyectos de arriba. */}
+        <span style={{ flex: 1, minWidth: 0, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "5px 10px" }}>
+          <span style={{ flex: "1 1 200px", minWidth: 0 }}>
+            <span style={{ display: "block", fontSize: 13.5, fontWeight: 600, color: colors.ink }}>Consultas de todos los proyectos</span>
+            <span style={{ display: "block", fontSize: 11.5, color: colors.muted, marginTop: 1, lineHeight: 1.4 }}>Las de cada proyecto están adentro, en su pestaña «Consultas».</span>
+          </span>
+          {esperanEnTotal > 0 && <span className="consultas-que-esperan" style={{ fontSize: 11, fontWeight: 700, color: colors.brand, background: colors.brandSoft, borderRadius: 10, padding: "2px 8px", whiteSpace: "nowrap" }}>{teEsperanDice(esperanEnTotal)}</span>}
+        </span>
+        <ChevronRight size={15} color={colors.muted} style={{ flexShrink: 0 }} />
+      </button>
+    );
     return (
       <div style={{ fontFamily: colors.font }}>
         <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink, marginBottom: 4 }}>Observaciones de obra</div>
@@ -196,14 +336,21 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           ) : (
             <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
               {proyectos.map(l => (
-                <div key={l.id} onClick={() => setLead(l)}
-                  style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer" }}>
+                <div key={l.id} onClick={() => entrarA(l)}
+                  style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer", flexWrap: "wrap" }}>
                   <ClipboardList size={15} color={colors.muted} />
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 600, color: colors.ink }}>{l.nombre}</span>
+                  <span style={{ flex: "1 1 160px", minWidth: 0, fontSize: 13.5, fontWeight: 600, color: colors.ink }}>{l.nombre}</span>
+                  {/* Las consultas al diseñador que esperan algo de quien mira, en este proyecto. */}
+                  {esperanPor[l.id] > 0 && (
+                    <span className="consultas-que-esperan" style={{ fontSize: 11, fontWeight: 700, color: colors.brand, background: colors.brandSoft, borderRadius: 10, padding: "2px 8px", whiteSpace: "nowrap" }}>
+                      {teEsperanDice(esperanPor[l.id])}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
           )}
+        {!cargando && deTodos}
       </div>
     );
   }
@@ -211,7 +358,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   if (sinTablas) {
     return (
       <div style={{ fontFamily: colors.font }}>
-        <button onClick={() => setLead(null)} style={{ background: "none", border: "none", color: colors.inkSoft, fontSize: 12.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 4, padding: 0, marginBottom: 10 }}>
+        <button onClick={salir} style={volver}>
           <ChevronLeft size={14} /> Observaciones
         </button>
         <div style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: 14 }}>
@@ -233,8 +380,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
 
   return (
     <div style={{ fontFamily: colors.font }}>
-      <button onClick={() => { setLead(null); setObservaciones([]); setEnSuPlano([]); setAbierta(null); }}
-        style={{ background: "none", border: "none", color: colors.inkSoft, fontSize: 12.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 4, padding: 0, marginBottom: 10 }}>
+      <button onClick={salir} style={volver}>
         <ChevronLeft size={14} /> Observaciones
       </button>
 
@@ -374,14 +520,26 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
 
       {/* LAS PESTAÑAS. Cómo se acomodan en cada pantalla está en tokens.css (`.obs-solapas`): en el teléfono las
           cuatro no entran en una fila —se partían los nombres y «Para aprobar» se salía de la pantalla—, y ahí van
-          de a dos. Por eso no llevan estilo puesto acá: le ganaría a la regla del teléfono. */}
+          de a dos. Por eso no llevan estilo puesto acá: le ganaría a la regla del teléfono.
+          «Consultas» va al final, con el número de las que esperan algo de quien mira en este proyecto. */}
       <div className="obs-solapas">
-        {[["observaciones", "Observaciones"], ...(conPlanos ? [["planos", "Planos"]] : []), ["avance", "Fotos de avance"], ["entregas", "Para aprobar"]].map(([id, label]) => (
-          <button key={id} type="button" aria-current={solapa === id ? "true" : undefined} onClick={() => setSolapa(id)}>
+        {[["observaciones", "Observaciones"], ...(conPlanos ? [["planos", "Planos"]] : []), ["avance", "Fotos de avance"], ["entregas", "Para aprobar"],
+          ...(conConsultas ? [["consultas", "Consultas", esperanPor[lead.id] || 0]] : [])].map(([id, label, esperan]) => (
+          <button key={id} type="button" aria-current={solapa === id ? "true" : undefined} onClick={() => setSolapa(id)}
+            aria-label={esperan ? `${label}, ${teEsperanDice(esperan)}` : undefined}>
             {label}
+            {esperan > 0 && <span className="esperan">{esperan > 99 ? "99+" : esperan}</span>}
           </button>
         ))}
       </div>
+
+      {solapa === "consultas" && conConsultas && (
+        <Suspense fallback={cargandoConsultas}>
+          <Consultas key={lead.id} proyecto={lead} currentUser={currentUser} users={consultas.gente || []} nivelProyecto={consultas.nivel}
+            pedido={pedidoDeConsulta} onPedidoTomado={() => setPedidoDeConsulta(null)} onCambio={alCambiarConsultas}
+            onVerDocumento={consultas.onVerDocumento} onVerObservacion={verObservacion} entraAObservaciones={entraAObservaciones} />
+        </Suspense>
+      )}
 
       {solapa === "avance" && (
         <PanelAvance lead={lead} currentUser={currentUser} puedeSubir={puedeAnotar} />
@@ -504,9 +662,11 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         const delProblema = suyas.filter(f => f.momento === "problema");
         const deLaSolucion = suyas.filter(f => f.momento === "solucion");
         const dias = diasAbierta(o);
+        // Si se le consultó algo al diseñador y todavía no está cerrado, se ve sin abrirla.
+        const consultada = conConsultas ? enLaObservacionDice(consultasDe[o.id] || []) : null;
 
         return (
-          <div key={o.id} style={{ background: colors.surface, border: `1px solid ${vencida ? colors.warningBorder : colors.border}`,
+          <div key={o.id} data-observacion={o.id} style={{ background: colors.surface, border: `1px solid ${vencida ? colors.warningBorder : colors.border}`,
             borderRadius: colors.radiusMd, padding: "11px 13px", marginBottom: 8 }}>
             <div onClick={() => setAbierta(esta ? null : o.id)} style={{ display: "flex", gap: 10, cursor: "pointer", alignItems: "flex-start" }}>
               {delProblema[0] && enlaces[delProblema[0].id] && (
@@ -524,6 +684,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                 {chip(e.label.toUpperCase(), e.color, e.pista)}
                 {o.prioridad === "urgente" && chip("URGENTE", "danger")}
                 {vencida && chip(`VENCIÓ ${dia(o.fecha_limite)}`, "warning")}
+                {consultada && chip(consultada.dice.toUpperCase(), consultada.tono === "respondida" ? "brand" : "inkSoft", consultada.pista)}
               </div>
             </div>
 
@@ -587,6 +748,14 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                   <Suspense fallback={null}>
                     <EnElPlano observacion={o} fotos={suyas} enlaces={enlaces} lead={lead} users={users} quien={currentUser}
                       entra={entra} editable={editable} verAnteriores={verAnteriores} onCambio={cargar} />
+                  </Suspense>
+                )}
+
+                {/* «Consultar al diseñador», y las consultas que ya salieron de esta observación. */}
+                {conConsultas && (
+                  <Suspense fallback={null}>
+                    <ConsultasDeLaObservacion consultas={consultasDe[o.id] || []} ocupado={ocupado}
+                      onAbrir={abrirConsulta} onConsultar={puedeAnotar ? () => consultarAlDisenador(o) : undefined} />
                   </Suspense>
                 )}
 

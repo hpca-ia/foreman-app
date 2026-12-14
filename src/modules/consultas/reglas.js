@@ -10,6 +10,12 @@
 //
 // NINGÚN NÚMERO SALE DE ACÁ: el impacto lo escribe una persona. No se suma, no
 // se reparte y no se estima nada.
+//
+// DÓNDE SE VEN (Hernán, 13/12/2026: «Consultas y observaciones son distintos??
+// Podrían se rio mismo no?»; y el 14/12, de tres maneras dibujadas, «La A»):
+// adentro de Observaciones, como una pestaña más de cada proyecto, y sin
+// entrada propia en el menú. Una consulta puede salir de una observación
+// —«Consultar al diseñador»— y entonces cada una muestra a la otra.
 
 import { pelado } from "../../lib/buscarRubros.js";
 import { loVe } from "../documentos/reglas.js";
@@ -174,6 +180,33 @@ export const esMia = (consulta, usuarioId) => mismo(consulta?.creado_por, usuari
 
 export const lasQueMeEsperan = (consultas = [], usuarioId) => consultas.filter(c => laTengoYo(c, usuarioId));
 
+/**
+ * Cuántas hay en cada proyecto: { [lead_id]: cuántas }. Con las que esperan
+ * algo de quien mira, es el número que lleva cada proyecto en la lista de
+ * Observaciones.
+ */
+export function cuantasPorProyecto(consultas = []) {
+  const cuenta = {};
+  for (const c of consultas) if (c?.lead_id != null) cuenta[c.lead_id] = (cuenta[c.lead_id] || 0) + 1;
+  return cuenta;
+}
+
+/**
+ * Lo que dice una observación, sin abrirla, de las consultas que salieron de
+ * ella: «Consultada» mientras alguna espera la respuesta del diseñador, y
+ * «Con respuesta» cuando ya respondió y falta leerla y cerrarla. Con todas
+ * cerradas o anuladas no dice nada: ya no hay nada esperando.
+ * @returns null o { dice, tono: "espera" | "respondida", pista }
+ */
+export function enLaObservacionDice(consultas = []) {
+  if (consultas.some(c => c?.estado === "abierta")) return { dice: "Consultada", tono: "espera", pista: "Se le consultó al diseñador y todavía no respondió" };
+  if (consultas.some(c => c?.estado === "respondida")) return { dice: "Con respuesta", tono: "respondida", pista: "El diseñador respondió: falta leer la respuesta y cerrar la consulta" };
+  return null;
+}
+
+/** «1 consulta te espera» / «3 consultas te esperan»; con cero, nada. */
+export const teEsperanDice = n => (n > 0 ? (n === 1 ? "1 consulta te espera" : `${n} consultas te esperan`) : "");
+
 // ── La lista ──
 
 export const FICHAS = [
@@ -211,7 +244,7 @@ export function filtrarConsultas(consultas = [], { ficha = "todas", soloMias = f
     if (soloMias && !esMia(c, usuarioId)) return false;
     if (!palabras.length) return true;
     const donde = pelado([c.codigo, c.asunto, c.pregunta, c.responsable_nombre, c.responsable_empresa, c.creado_nombre,
-      c.documento_codigo, c.documento_titulo, c.rubro_nombre, nombres[c.lead_id]].filter(Boolean).join(" "));
+      c.documento_codigo, c.documento_titulo, c.rubro_nombre, c.observacion_titulo, nombres[c.lead_id]].filter(Boolean).join(" "));
     return palabras.every(p => donde.includes(p));
   });
 }
@@ -228,15 +261,17 @@ export function enOrden(consultas = [], ficha = "todas") {
 
 /**
  * Sobre qué es la consulta: el documento con la revisión que estaba en
- * vigencia ese día, y el rubro. Salen de lo copiado al preguntar: siguen
- * diciendo lo mismo aunque el documento cambie de revisión o se borre.
- * @returns { documento, rubro }: cada uno, su texto o ""
+ * vigencia ese día, el rubro, y la observación de obra de la que salió. Salen
+ * de lo copiado al preguntar: siguen diciendo lo mismo aunque el documento
+ * cambie de revisión o la observación se borre.
+ * @returns { documento, rubro, observacion }: cada uno, su texto o ""
  */
 export function sobreQue(consulta) {
   const c = consulta || {};
   return {
     documento: c.documento_codigo ? [texto(c.documento_codigo), texto(c.documento_titulo), c.documento_revision && `rev. ${texto(c.documento_revision)}`].filter(Boolean).join(" · ") : "",
     rubro: c.rubro_nombre ? [texto(c.rubro_numero), texto(c.rubro_nombre)].filter(Boolean).join(" · ") : "",
+    observacion: texto(c.observacion_titulo),
   };
 }
 
@@ -420,6 +455,8 @@ export function movimientoDice(m = {}, hoy = "") {
 /** Una consulta nueva, antes de enviarla. Se guarda en el aparato mientras se escribe. */
 export const BORRADOR_VACIO = {
   leadId: "", asunto: "", pregunta: "", documentoId: "", rubroId: "",
+  // De qué observación sale, si se llegó por «Consultar al diseñador».
+  observacionId: "", observacionTitulo: "",
   para: "", paraNombre: "", paraEmpresa: "", fecha: "", fechaTocada: false, avisar: false,
 };
 
@@ -432,6 +469,8 @@ export function borradorLimpio(b) {
   const t = (v, largo) => String(v ?? "").slice(0, largo);
   return {
     leadId: t(x.leadId, 20), asunto: t(x.asunto, 200), pregunta: t(x.pregunta, 6000), documentoId: t(x.documentoId, 20), rubroId: t(x.rubroId, 20),
+    // La observación va con su título o no va: sin él no se sabría decir de cuál sale.
+    observacionId: t(x.observacionTitulo, 300).trim() ? t(x.observacionId, 20) : "", observacionTitulo: t(x.observacionId, 20) ? t(x.observacionTitulo, 300) : "",
     para: t(x.para, 30), paraNombre: t(x.paraNombre, 200), paraEmpresa: t(x.paraEmpresa, 200),
     fecha: esFecha(x.fecha) ? x.fecha : "", fechaTocada: !!x.fechaTocada && esFecha(x.fecha), avisar: !!x.avisar,
   };
@@ -439,6 +478,62 @@ export function borradorLimpio(b) {
 
 /** ¿Hay algo escrito que valga la pena guardar o recuperar? */
 export const hayBorrador = b => !!b && !!(texto(b.asunto) || texto(b.pregunta));
+
+/**
+ * Lo que se pide al tocar «Consultar al diseñador» en una observación: la
+ * consulta nace en su proyecto, unida a ella, con su título de asunto y —si
+ * la observación está marcada en un plano— sobre ese plano.
+ * @param observacion  la fila de obra_observaciones
+ * @param documentoId  el plano donde está marcada, si lo está
+ */
+export function pedidoDesdeObservacion(observacion, documentoId = null) {
+  const o = observacion || {};
+  return {
+    leadId: String(o.lead_id ?? ""), fijo: true,
+    observacionId: String(o.id ?? ""), observacionTitulo: texto(o.titulo).slice(0, 300),
+    asunto: texto(o.titulo).slice(0, 200),
+    ...(documentoId ? { documentoId: String(documentoId) } : {}),
+  };
+}
+
+/**
+ * El borrador con el que abre «Nueva consulta»: lo que quedó escrito en el
+ * aparato, acomodado a lo que se pidió.
+ *
+ * - Con el proyecto puesto por el pedido (se está adentro de un proyecto, o se
+ *   viene de un documento o de una observación), lo escrito pasa a ese
+ *   proyecto y se suelta lo que era del otro: el documento, el rubro, la
+ *   observación y el externo.
+ * - El documento y la observación que trae el pedido reemplazan a los de antes.
+ * - El asunto del pedido vale solo si no había nada escrito: nunca pisa.
+ * - Sin proyecto puesto, el del pedido vale solo si lo escrito no tiene uno.
+ *
+ * @param guardado  lo leído del aparato (o null)
+ * @param pedida    { leadId, fijo, documentoId, observacionId, observacionTitulo, asunto }
+ * @returns { b, recuperado }
+ */
+export function borradorAlAbrir(guardado, pedida = null, { unicoProyecto = "" } = {}) {
+  const limpio = borradorLimpio(guardado);
+  const recuperado = hayBorrador(limpio);
+  const b = recuperado ? limpio : { ...BORRADOR_VACIO };
+  const p = pedida || {};
+  const pone = !!(p.fijo || p.documentoId || p.observacionId);
+  if (pone && texto(p.leadId)) {
+    if (String(p.leadId) !== b.leadId) {
+      Object.assign(b, { leadId: String(p.leadId), documentoId: "", rubroId: "", observacionId: "", observacionTitulo: "", para: b.para.startsWith("x:") ? "" : b.para });
+    }
+    if (p.documentoId) b.documentoId = String(p.documentoId);
+    if (p.observacionId && texto(p.observacionTitulo)) {
+      b.observacionId = String(p.observacionId);
+      b.observacionTitulo = texto(p.observacionTitulo).slice(0, 300);
+    }
+  } else if (!b.leadId && texto(p.leadId)) {
+    b.leadId = String(p.leadId);
+  }
+  if (!texto(b.asunto) && !texto(b.pregunta) && texto(p.asunto)) b.asunto = texto(p.asunto).slice(0, 200);
+  if (!b.leadId && unicoProyecto) b.leadId = String(unicoProyecto);
+  return { b, recuperado };
+}
 
 /**
  * A quién se le pregunta, según lo elegido en el formulario. `para` es
@@ -628,7 +723,7 @@ export const esImagen = a => /^image\//i.test(String(a?.tipo || "")) || /\.(jpe?
 export function constanciaDeConsulta({ consulta, mensajes = [], archivos = [], proyecto = "", hoy = "" }) {
   const c = consulta;
   const de = sobreQue(c);
-  const sobre = [de.documento, de.rubro && `Rubro ${de.rubro}`].filter(Boolean);
+  const sobre = [de.documento, de.rubro && `Rubro ${de.rubro}`, de.observacion && `Salió de la observación «${de.observacion}»`].filter(Boolean);
   const nombres = lista => lista.map(a => a.nombre).filter(Boolean);
   const estado = c.estado === "anulada" ? `Anulada el ${fechaYHora(c.anulada_at)}${c.anulada_nombre ? `, por ${c.anulada_nombre}` : ""}: ${texto(c.anulada_motivo)}`
     : c.estado === "cerrada" ? `Cerrada el ${fechaYHora(c.cerrada_at)}${c.cerrada_nombre ? `, por ${c.cerrada_nombre}` : ""}`

@@ -58,9 +58,19 @@
 -- El externo todavía no entra acá (eso es la entrega 2): no hay ninguna regla
 -- para `anon`.
 --
--- No toca ninguna tabla de ADMIN: a `leads`, `usuarios` y `obra_rubros` solo
--- los lee, y del rubro guarda el número y el nombre copiados, sin atarlo.
--- No borra nada. Se puede correr más de una vez.
+-- DE QUÉ OBSERVACIÓN SALIÓ (Hernán, 13/12/2026: «Consultas y observaciones son
+-- distintos?? Podrían se rio mismo no?» —¿podrían ser lo mismo?—; y el 14/12,
+-- de tres maneras dibujadas, «La A»). Consultas va adentro de Observaciones,
+-- como una pestaña más de cada proyecto, y desde una observación se le
+-- consulta al diseñador. La consulta guarda de cuál salió (`observacion_id`) y
+-- su título copiado: así cada una muestra a la otra, y si la observación se
+-- borra, la consulta sigue diciendo de dónde vino.
+--
+-- No cambia ninguna tabla de ADMIN: a `leads`, `usuarios` y `obra_rubros` solo
+-- los lee, y del rubro guarda el número y el nombre copiados, sin atarlo. A
+-- `obra_observaciones` la consulta queda unida, como ya lo están los planos
+-- (migración 511): borrar una observación deja suelta a su consulta, y nada
+-- más. No borra nada. Se puede correr más de una vez.
 
 -- ── 1. Las tablas ────────────────────────────────────────────────────────────
 
@@ -126,7 +136,13 @@ create table if not exists public.consultas (
   anulada_motivo       text,
   unique (lead_id, numero)
 );
+-- De qué observación de obra salió, si salió de una. Atada con «set null»:
+-- una observación se puede borrar, y la consulta queda con el título copiado.
+alter table public.consultas add column if not exists observacion_id bigint references public.obra_observaciones(id) on delete set null;
+alter table public.consultas add column if not exists observacion_titulo text;
+
 create index if not exists consultas_del_proyecto on public.consultas (lead_id, created_at desc);
+create index if not exists consultas_de_la_observacion on public.consultas (observacion_id) where observacion_id is not null;
 create index if not exists consultas_del_documento on public.consultas (documento_id) where documento_id is not null;
 create index if not exists consultas_de_quien_responde on public.consultas (responsable_id) where estado = 'abierta';
 create index if not exists consultas_de_quien_pregunto on public.consultas (creado_por) where estado in ('abierta', 'respondida');
@@ -139,7 +155,8 @@ alter table public.consultas add constraint consultas_textos check (
   and length(btrim(pregunta)) between 1 and 6000
   and length(btrim(responsable_nombre)) between 1 and 200
   and (anulada_motivo is null or length(anulada_motivo) <= 1000)
-  and (impacto_nota is null or length(impacto_nota) <= 1000));
+  and (impacto_nota is null or length(impacto_nota) <= 1000)
+  and (observacion_titulo is null or length(observacion_titulo) <= 300));
 -- Una sola persona.
 alter table public.consultas drop constraint if exists consultas_a_quien;
 alter table public.consultas add constraint consultas_a_quien check (responsable_id is null or acceso_id is null);
@@ -330,6 +347,10 @@ $$;
 
 -- ── 3. Preguntar ─────────────────────────────────────────────────────────────
 
+-- Antes de que la consulta supiera de qué observación salió, esta función tenía
+-- un dato menos. Dos con el mismo nombre confunden a quien llama: la vieja se va.
+drop function if exists public.consulta_nueva(bigint, text, text, date, bigint, bigint, bigint, bigint, text, text, bigint, text);
+
 create or replace function public.consulta_nueva(
   p_lead_id             bigint,
   p_asunto              text,
@@ -342,7 +363,8 @@ create or replace function public.consulta_nueva(
   p_responsable_nombre  text   default null,
   p_responsable_empresa text   default null,
   p_autor_id            bigint default null,
-  p_autor_nombre        text   default null
+  p_autor_nombre        text   default null,
+  p_observacion_id      bigint default null
 ) returns public.consultas
 language plpgsql security definer set search_path = public
 as $$
@@ -358,6 +380,7 @@ declare
   d_revision text;
   r_numero   text;
   r_nombre   text;
+  o_titulo   text;
 begin
   if length(btrim(coalesce(p_asunto, ''))) = 0 then raise exception 'Falta el asunto de la consulta.'; end if;
   if length(btrim(coalesce(p_pregunta, ''))) = 0 then raise exception 'Falta la pregunta.'; end if;
@@ -382,6 +405,13 @@ begin
      where r.id = p_obra_rubro_id and l.id = p_lead_id;
     if not found then raise exception 'Ese rubro no es de la obra de este proyecto.'; end if;
   end if;
+  -- De qué observación sale: tiene que ser de este mismo proyecto.
+  if p_observacion_id is not null then
+    select left(btrim(coalesce(o.titulo, '')), 300) into o_titulo
+      from public.obra_observaciones o
+     where o.id = p_observacion_id and o.lead_id = p_lead_id;
+    if not found then raise exception 'Esa observación no es de este proyecto.'; end if;
+  end if;
 
   select * into quien from public.consulta_a_quien(p_lead_id, p_responsable_id, p_acceso_id, p_responsable_nombre, p_responsable_empresa);
 
@@ -392,12 +422,14 @@ begin
 
   insert into public.consultas
     (lead_id, numero, codigo, asunto, pregunta, documento_id, revision_id, documento_codigo, documento_titulo, documento_revision,
-     obra_rubro_id, rubro_numero, rubro_nombre, responsable_id, acceso_id, responsable_nombre, responsable_empresa,
+     obra_rubro_id, rubro_numero, rubro_nombre, observacion_id, observacion_titulo,
+     responsable_id, acceso_id, responsable_nombre, responsable_empresa,
      fecha_limite, creado_por, creado_nombre)
   values
     (p_lead_id, n, coalesce(nullif(btrim(coalesce(la_sigla, '')), ''), 'PR' || p_lead_id) || '-CON-' || lpad(n::text, 3, '0'),
      btrim(p_asunto), btrim(p_pregunta), p_documento_id, d_rev_id, d_codigo, d_titulo, d_revision,
-     p_obra_rubro_id, r_numero, r_nombre, quien.o_responsable_id, quien.o_acceso_id, quien.o_nombre, quien.o_empresa,
+     p_obra_rubro_id, r_numero, r_nombre, p_observacion_id, nullif(o_titulo, ''),
+     quien.o_responsable_id, quien.o_acceso_id, quien.o_nombre, quien.o_empresa,
      p_fecha_limite, firma.id, firma.nombre)
   returning * into c;
 
@@ -773,7 +805,7 @@ grant execute on function public.consulta_anota(bigint, text, text, text, text, 
 grant execute on function public.consulta_mensaje_nuevo(public.consultas, text, text, text, text, text, bigint, text) to service_role;
 
 -- Las que llama la pantalla.
-revoke all on function public.consulta_nueva(bigint, text, text, date, bigint, bigint, bigint, bigint, text, text, bigint, text) from public, anon;
+revoke all on function public.consulta_nueva(bigint, text, text, date, bigint, bigint, bigint, bigint, text, text, bigint, text, bigint) from public, anon;
 revoke all on function public.consulta_aclarar(bigint, text, boolean, text, text, text, bigint, text) from public, anon;
 revoke all on function public.consulta_responder(bigint, text, text, text, text, bigint, text) from public, anon;
 revoke all on function public.consulta_volver_a_preguntar(bigint, text, date, bigint, text) from public, anon;
@@ -784,7 +816,7 @@ revoke all on function public.consulta_cambiar_fecha(bigint, date, bigint, text)
 revoke all on function public.consulta_cambiar_responsable(bigint, bigint, bigint, text, text, bigint, text) from public, anon;
 revoke all on function public.consulta_impacto(bigint, text, numeric, text, integer, text, bigint, text) from public, anon;
 revoke all on function public.consulta_adjuntar(bigint, text, text, bigint, text, bigint, bigint, text) from public, anon;
-grant execute on function public.consulta_nueva(bigint, text, text, date, bigint, bigint, bigint, bigint, text, text, bigint, text) to authenticated, service_role;
+grant execute on function public.consulta_nueva(bigint, text, text, date, bigint, bigint, bigint, bigint, text, text, bigint, text, bigint) to authenticated, service_role;
 grant execute on function public.consulta_aclarar(bigint, text, boolean, text, text, text, bigint, text) to authenticated, service_role;
 grant execute on function public.consulta_responder(bigint, text, text, text, text, bigint, text) to authenticated, service_role;
 grant execute on function public.consulta_volver_a_preguntar(bigint, text, date, bigint, text) to authenticated, service_role;

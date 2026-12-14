@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { ChevronLeft, FileDown, Paperclip, Check, RotateCcw, ExternalLink, X } from "lucide-react";
 import { loadFromStorage, saveToStorage } from "../../lib/storage";
 import { abrirArchivo } from "../../lib/archivos";
@@ -13,8 +13,15 @@ import { estadoDice, hoyEn, fechaCorta, fechaYHora, plazoDe, comoLlegoLaRespuest
   seAnotaDeOtro, alEmpezarADecir, porQueNoSeDice, paraDecir, aQuienDe, esFecha, porQueNoSube, esImagen } from "./reglas";
 import { cargarConsulta, externosDe, aclarar, responder, volverAPreguntar, cerrar, reabrir, anular, cambiarFecha, cambiarResponsable, anotarImpacto, adjuntarVarios, enlacesDeArchivos } from "./datos";
 
+// La observación de la que salió, con sus fotos: se carga solo si salió de una.
+const DeLaObservacion = lazy(() => import("./DeLaObservacion"));
+
 // UNA CONSULTA, ENTERA: la pregunta, lo que se dijo después, la respuesta
 // oficial y lo que cambia con ella.
+//
+// SI SALIÓ DE UNA OBSERVACIÓN (Hernán, 14/12/2026, «La A»), la muestra: su
+// estado de hoy y las fotos de cómo estaba, y lleva a ella. Eso lo ve quien ve
+// Observaciones (`onVerObservacion`); a los demás les dice solo de cuál salió.
 //
 // LA RESPUESTA OFICIAL NO SE CORRIGE NI SE BORRA (Hernán, 12/12/2026): si
 // cambia, se da otra, y la anterior queda a la vista como «Respuesta
@@ -47,7 +54,8 @@ const DECIR = {
   repregunta: { propio: ["¿Qué quedó sin responder?", "Volver a preguntar"], nota: "La consulta vuelve a quedar abierta, con fecha nueva. La respuesta de antes queda a la vista." },
 };
 
-export default function FichaDeConsulta({ consultaId, proyectos = [], usuarios = [], quien, nivelDe = () => null, onVolver, onCambio, onVerDocumento }) {
+export default function FichaDeConsulta({ consultaId, proyectos = [], usuarios = [], quien, nivelDe = () => null, onVolver, onCambio, onVerDocumento,
+  onVerObservacion, entraAObservaciones = () => true }) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState("");
   const [enlaces, setEnlaces] = useState({});
@@ -318,6 +326,16 @@ export default function FichaDeConsulta({ consultaId, proyectos = [], usuarios =
             {de.rubro && <div><span style={{ ...titulo, marginRight: 7 }}>RUBRO</span>{de.rubro}</div>}
           </div>
         )}
+        {de.observacion && (c.observacion_id && onVerObservacion ? (
+          <Suspense fallback={null}>
+            <DeLaObservacion consulta={c} onVer={entraAObservaciones(c.lead_id) ? () => onVerObservacion({ leadId: c.lead_id, observacionId: c.observacion_id }) : undefined} />
+          </Suspense>
+        ) : (
+          <div className="de-la-observacion" style={{ background: colors.bg, borderRadius: 8, padding: "7px 10px", marginBottom: 9, fontSize: 12.5, color: colors.ink, lineHeight: 1.5 }}>
+            <span style={{ ...titulo, marginRight: 7 }}>SALIÓ DE LA OBSERVACIÓN</span>{de.observacion}
+            {!c.observacion_id && <span style={{ color: colors.muted }}> · esa observación ya no está en la lista</span>}
+          </div>
+        ))}
         <Archivos lista={deLaPregunta} enlaces={enlaces} />
         {puede.adjuntarALaPregunta && <button type="button" style={{ ...enlace, marginTop: deLaPregunta.length ? 7 : 0 }} disabled={ocupado} onClick={() => pedirArchivos(null)}><Paperclip size={11} style={{ verticalAlign: -1 }} /> Agregar fotos o archivos a la pregunta</button>}
       </div>

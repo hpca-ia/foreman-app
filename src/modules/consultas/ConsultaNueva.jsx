@@ -8,7 +8,7 @@ import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { estadoDelAcceso, siglaDe, siglaLimpia, porDisciplina } from "../documentos/reglas";
 import { guardarSigla } from "../documentos/datos";
-import { BORRADOR_VACIO, claveDelBorrador, borradorLimpio, hayBorrador, aQuienDe, porQueNoSePregunta, avisosAlPreguntar, fechaPropuesta, hoyEn, fechaCorta,
+import { BORRADOR_VACIO, claveDelBorrador, borradorAlAbrir, hayBorrador, aQuienDe, porQueNoSePregunta, avisosAlPreguntar, fechaPropuesta, hoyEn, fechaCorta,
   DIAS_PARA_RESPONDER, porQueNoSube, TOPE_DE_ARCHIVO_MB } from "./reglas";
 import { cargarParaPreguntar, nuevaConsulta, adjuntarVarios, avisarLaConsulta } from "./datos";
 
@@ -21,6 +21,12 @@ const Presupuesto = lazy(() => import("../controlObra/PanelPresupuesto"));
 // de la obra, sobre los dos o sobre ninguno; se le hace a UNA persona —del
 // equipo, un externo con enlace, u otra por su nombre— y tiene fecha, que se
 // propone a 3 días hábiles.
+//
+// DESDE UNA OBSERVACIÓN («Consultar al diseñador», Hernán, 14/12/2026): nace
+// unida a ella, con su título de asunto y, si está marcada en un plano, sobre
+// ese plano. Sus fotos no se copian: se ven desde la consulta.
+//
+// ADENTRO DE UN PROYECTO (`pedida.fijo`) el proyecto no se elige: es ese.
 //
 // SE GUARDA SOLA MIENTRAS SE ESCRIBE (Hernán: lo que se escribe no se pierde
 // por cerrar). Lo escrito queda en este aparato hasta que se envía; cerrar el
@@ -37,21 +43,9 @@ const etiqueta = { fontSize: 11, fontWeight: 600, color: colors.inkSoft, marginB
 const enlace = { background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font };
 const alCostado = { position: "sticky", top: 0, display: "flex", height: "calc(90vh - 40px)", flex: "0 0 320px", maxWidth: "100%" };
 
-/** Lo que hay al abrir: lo que quedó escrito en el aparato, más lo que se pidió desde afuera. */
+/** Lo que hay al abrir: lo que quedó escrito en el aparato, acomodado a lo que se pidió (reglas → borradorAlAbrir). */
 function alAbrir(usuarioId, pedida, proyectos, hoy) {
-  const guardado = borradorLimpio(loadFromStorage(claveDelBorrador(usuarioId), null));
-  const recuperado = hayBorrador(guardado);
-  const b = recuperado ? guardado : { ...BORRADOR_VACIO };
-  if (pedida?.documentoId) {
-    // «Consultar sobre este documento»: el proyecto y el documento los pone el pedido.
-    // Si lo que estaba a medio escribir era de otro proyecto, se suelta lo que era de aquel.
-    if (String(pedida.leadId) !== b.leadId) Object.assign(b, { leadId: String(pedida.leadId), rubroId: "", para: b.para.startsWith("x:") ? "" : b.para });
-    b.documentoId = String(pedida.documentoId);
-  } else if (!b.leadId && pedida?.leadId) {
-    // El proyecto que se estaba mirando en la lista vale solo si lo escrito todavía no tiene uno.
-    b.leadId = String(pedida.leadId);
-  }
-  if (!b.leadId && proyectos.length === 1) b.leadId = String(proyectos[0].id);
+  const { b, recuperado } = borradorAlAbrir(loadFromStorage(claveDelBorrador(usuarioId), null), pedida, { unicoProyecto: proyectos.length === 1 ? proyectos[0].id : "" });
   // La fecha propuesta se calcula hoy: la de un borrador de la semana pasada ya no sirve.
   if (!b.fechaTocada) b.fecha = fechaPropuesta(hoy);
   return { b, recuperado };
@@ -108,6 +102,8 @@ export default function ConsultaNueva({ proyectos = [], pedida = null, usuarios 
   }, [leadId]);
 
   const lead = proyectos.find(p => String(p.id) === String(leadId)) || null;
+  // Adentro de un proyecto no se elige otro.
+  const fijo = !!pedida?.fijo && !!lead;
   const documentos = datos?.documentos || [];
   const rubros = datos?.rubros || [];
   const externos = (datos?.accesos || []).filter(a => estadoDelAcceso(a, hoy).vale);
@@ -142,7 +138,7 @@ export default function ConsultaNueva({ proyectos = [], pedida = null, usuarios 
       const e = await guardarSigla(lead.id, sigla);
       if (e) { setOcupado(false); setAviso(e); return; }
     }
-    const r = await nuevaConsulta({ leadId: lead.id, asunto: b.asunto, pregunta: b.pregunta, fecha: b.fecha, documentoId: b.documentoId, rubroId: b.rubroId, aQuien, quien });
+    const r = await nuevaConsulta({ leadId: lead.id, asunto: b.asunto, pregunta: b.pregunta, fecha: b.fecha, documentoId: b.documentoId, rubroId: b.rubroId, observacionId: b.observacionId, aQuien, quien });
     if (r.error) { setOcupado(false); setAviso(r.error); return; }
     // Ya está registrada: lo escrito deja de ser un borrador.
     enviada.current = true;
@@ -173,18 +169,24 @@ export default function ConsultaNueva({ proyectos = [], pedida = null, usuarios 
           {hayBorrador(b) && <> <button type="button" style={enlace} onClick={descartar}>Descartar lo escrito</button></>}
         </div>
 
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 9 }}>
-          <label style={{ flex: "1 1 240px", minWidth: 0 }}><span style={etiqueta}>Proyecto</span>
-            <select aria-label="Proyecto de la consulta" value={b.leadId} onChange={e => poner({ leadId: e.target.value, documentoId: "", rubroId: "", para: b.para.startsWith("x:") ? "" : b.para })} style={inputStyle}>
-              <option value="">Elegí…</option>
-              {proyectos.map(l => <option key={l.id} value={l.id}>{l.nombre}</option>)}
-            </select></label>
-          {/* La sigla se pide una sola vez por proyecto: con ella se numera (RBG-CON-001). */}
-          {faltaSigla && (
-            <label style={{ width: 150 }}><span style={etiqueta}>Sigla del proyecto</span>
-              <input aria-label="Sigla del proyecto" value={sigla} onChange={e => setSigla(siglaLimpia(e.target.value))} style={inputStyle} /></label>
-          )}
-        </div>
+        {(!fijo || faltaSigla) && (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 9 }}>
+            {!fijo && (
+              <label style={{ flex: "1 1 240px", minWidth: 0 }}><span style={etiqueta}>Proyecto</span>
+                {/* Con otro proyecto se suelta lo que era de aquel: el documento, el rubro, la observación y el externo. */}
+                <select aria-label="Proyecto de la consulta" value={b.leadId}
+                  onChange={e => poner({ leadId: e.target.value, documentoId: "", rubroId: "", observacionId: "", observacionTitulo: "", para: b.para.startsWith("x:") ? "" : b.para })} style={inputStyle}>
+                  <option value="">Elegí…</option>
+                  {proyectos.map(l => <option key={l.id} value={l.id}>{l.nombre}</option>)}
+                </select></label>
+            )}
+            {/* La sigla se pide una sola vez por proyecto: con ella se numera (RBG-CON-001). */}
+            {faltaSigla && (
+              <label style={{ width: 150 }}><span style={etiqueta}>Sigla del proyecto</span>
+                <input aria-label="Sigla del proyecto" value={sigla} onChange={e => setSigla(siglaLimpia(e.target.value))} style={inputStyle} /></label>
+            )}
+          </div>
+        )}
         {faltaSigla && <div style={{ fontSize: 11, color: colors.muted, margin: "-4px 0 9px", lineHeight: 1.5 }}>Con la sigla se numera: {siglaLimpia(sigla) || "…"}-CON-001. Se pide una sola vez por proyecto y sirve también para sus documentos.</div>}
 
         <label style={{ display: "block", marginBottom: 9 }}><span style={etiqueta}>Asunto</span>
@@ -196,6 +198,13 @@ export default function ConsultaNueva({ proyectos = [], pedida = null, usuarios 
 
         <span style={etiqueta}>¿Sobre qué es? <span style={{ fontWeight: 400, color: colors.muted }}>(si aplica)</span></span>
         <div className="sobre-que" style={{ border: `1px solid ${colors.border}`, borderRadius: 8, marginBottom: 9, background: colors.bg }}>
+          {/* De qué observación sale. No se elige acá: viene de «Consultar al diseñador». */}
+          {b.observacionId && (
+            <>
+              <Renglon titulo="Observación" articulo="la" elegido={b.observacionTitulo} onQuitar={() => poner({ observacionId: "", observacionTitulo: "" })} />
+              <div style={{ borderTop: `1px solid ${colors.border}` }} />
+            </>
+          )}
           <Renglon titulo="Documento" vacio={!lead ? "Elegí primero el proyecto." : !datos ? "Cargando…" : documentos.length ? "" : "Este proyecto todavía no tiene documentos."}
             elegido={documento ? <><b style={{ color: colors.brand }}>{documento.codigo}</b> · {documento.titulo}{documento.revision ? <span style={{ color: colors.muted }}> · rev. {documento.revision}</span> : null}</> : null}
             pedir="Elegir un documento" abierto={costado === "documento"}
@@ -206,6 +215,7 @@ export default function ConsultaNueva({ proyectos = [], pedida = null, usuarios 
             pedir="Elegir en el presupuesto" abierto={costado === "rubro"}
             onElegir={() => setCostado(c => (c === "rubro" ? null : "rubro"))} onQuitar={() => poner({ rubroId: "" })} />
         </div>
+        {b.observacionId && <div className="sale-de-la-observacion" style={{ fontSize: 11, color: colors.muted, margin: "-4px 0 9px", lineHeight: 1.5 }}>Sale de esa observación: quien responde ve sus fotos desde la consulta, y la observación muestra la consulta.</div>}
         {documento?.revision && <div style={{ fontSize: 11, color: colors.muted, margin: "-4px 0 9px", lineHeight: 1.5 }}>Queda anotado que la pregunta es sobre la revisión {documento.revision}, la que está en vigencia hoy.</div>}
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 9 }}>
@@ -283,16 +293,19 @@ export default function ConsultaNueva({ proyectos = [], pedida = null, usuarios 
   );
 }
 
-/** Un renglón de «¿sobre qué es?»: lo elegido, con «cambiar» y «quitar», o el botón para elegir. */
-function Renglon({ titulo, vacio, elegido, pedir, abierto, onElegir, onQuitar }) {
+/**
+ * Un renglón de «¿sobre qué es?»: lo elegido, con «cambiar» y «quitar», o el
+ * botón para elegir. Sin `onElegir` no se cambia desde acá: solo se quita.
+ */
+function Renglon({ titulo, articulo = "el", vacio, elegido, pedir, abierto, onElegir, onQuitar }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 10px", flexWrap: "wrap" }}>
       <span style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, width: 78 }}>{titulo.toUpperCase()}</span>
       {elegido ? (
         <>
-          <span style={{ flex: "1 1 200px", minWidth: 0, fontSize: 12.5, color: colors.ink, lineHeight: 1.4 }}>{elegido}</span>
-          <button type="button" style={enlace} aria-label={`Cambiar el ${titulo.toLowerCase()}`} onClick={onElegir}>{abierto ? "cerrar" : "cambiar"}</button>
-          <button type="button" style={{ ...enlace, color: colors.muted }} aria-label={`Quitar el ${titulo.toLowerCase()}`} onClick={onQuitar}>quitar</button>
+          <span style={{ flex: "1 1 200px", minWidth: 0, fontSize: 12.5, color: colors.ink, lineHeight: 1.4, overflowWrap: "anywhere" }}>{elegido}</span>
+          {onElegir && <button type="button" style={enlace} aria-label={`Cambiar ${articulo} ${titulo.toLowerCase()}`} onClick={onElegir}>{abierto ? "cerrar" : "cambiar"}</button>}
+          <button type="button" style={{ ...enlace, color: colors.muted }} aria-label={`Quitar ${articulo} ${titulo.toLowerCase()}`} onClick={onQuitar}>quitar</button>
         </>
       ) : vacio ? (
         <span style={{ flex: 1, fontSize: 12, color: colors.muted }}>{vacio}</span>

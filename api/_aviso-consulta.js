@@ -31,6 +31,8 @@ export function cuerpoDelAviso({ consulta, proyecto = "" }) {
   const sobre = [
     c.documento_codigo && `<strong>${esc(c.documento_codigo)}</strong>${c.documento_titulo ? ` · ${esc(c.documento_titulo)}` : ""}${c.documento_revision ? ` · rev. ${esc(c.documento_revision)}` : ""}`,
     c.rubro_nombre && `Rubro ${esc([c.rubro_numero, c.rubro_nombre].filter(Boolean).join(" · "))}`,
+    // Si salió de una observación de obra: sus fotos se ven desde la consulta.
+    c.observacion_titulo && `la observación «${esc(c.observacion_titulo)}»`,
   ].filter(Boolean);
   return `
       <p style="margin:0 0 12px">${esc(c.responsable_nombre || "")}: ${c.creado_nombre ? `<strong>${esc(c.creado_nombre)}</strong> te hizo` : "te hicieron"} una consulta${proyecto ? ` de <strong>${esc(proyecto)}</strong>` : ""}.</p>
@@ -39,7 +41,7 @@ export function cuerpoDelAviso({ consulta, proyecto = "" }) {
       ${sobre.length ? `<p style="margin:0 0 6px;color:#6B7280;font-size:13px">Sobre: ${sobre.join(" · ")}</p>` : ""}
       <p style="margin:0 0 14px">La respuesta se necesita para el <strong>${esc(fechaLarga(c.fecha_limite))}</strong>.</p>
       <p style="margin:0"><a href="${APP}" style="background:#0F3D3E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;display:inline-block">Abrir FOREMAN</a></p>
-      <p style="margin:10px 0 0;color:#6B7280;font-size:12.5px">Está en «Consultas», con el número ${esc(c.codigo || "")}. Se responde ahí.</p>`;
+      <p style="margin:10px 0 0;color:#6B7280;font-size:12.5px">Está en «Observaciones», con el número ${esc(c.codigo || "")}: en la pestaña «Consultas» ${proyecto ? `de ${esc(proyecto)}` : "de su proyecto"} o, si ese proyecto no te aparece en la lista, en «Consultas de todos los proyectos». Se responde ahí.</p>`;
 }
 
 export default async function handler(req, res) {

@@ -505,7 +505,13 @@ export default function App() {
     }
     return "tareas";
   };
-  const vista = vistaPedida === "tareas" && !puede("tareas.ver") ? primeraVista() : vistaPedida;
+  const vistaQueToca = vistaPedida === "tareas" && !puede("tareas.ver") ? primeraVista() : vistaPedida;
+  // LAS CONSULTAS AL DISEÑADOR VAN ADENTRO DE OBSERVACIONES (Hernán, 14/12/2026, «La A»): una
+  // pestaña más de cada proyecto, sin entrada propia en el menú. Quien pide «consultas» —desde un
+  // documento, o porque ahí había quedado— va a Observaciones. La pantalla suelta queda solo para
+  // quien tiene el CDE y no ve Observaciones: si no, no tendría por dónde entrar.
+  const consultasEnObservaciones = puede("cde.ver") && puede("observaciones.ver");
+  const vista = vistaQueToca === "consultas" && consultasEnObservaciones ? "observaciones" : vistaQueToca;
   // CAMBIAR DE MÓDULO CON UNA VERSIÓN NUEVA PUBLICADA: se recarga ahí, ya en el
   // módulo pedido. Lo que se deja atrás se iba a cerrar igual; si queda algo a
   // medio escribir, se cambia como siempre y el aviso de abajo sigue.
@@ -704,7 +710,8 @@ export default function App() {
 
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
-          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length }} />
+          pendientes={{ observaciones: misObs.length + (consultasEnObservaciones ? misCons.length : 0), compras: comprasQueMeTocan.length,
+            oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
           {puede("tareas.ver") && vista === "tareas" && (
@@ -788,7 +795,12 @@ export default function App() {
               <ModuloLibro currentUser={usuario} puede={puede} nivelProyecto={nivelLibro} />
             )}
             {puede("observaciones.ver") && vista === "observaciones" && (
-              <ModuloObservaciones currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra} />
+              <ModuloObservaciones currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra}
+                consultas={puede("cde.ver") ? {
+                  esperan: misCons, gente: conCde, nivel: nivelProyecto,
+                  pedido: consultaPedida, onPedidoTomado: () => setConsultaPedida(null), onCambio: refrescarConsultas,
+                  onVerDocumento: pedido => { setDocumentoPedido(pedido); setVista("documentos"); },
+                } : null} />
             )}
             {puede("actas.ver") && vista === "actas" && (
               <ModuloActas currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra} />
@@ -808,7 +820,8 @@ export default function App() {
                 abrir={documentoPedido} onAbierto={() => setDocumentoPedido(null)}
                 onConsulta={pedida => { setConsultaPedida(pedida); setVista("consultas"); }} />
             )}
-            {puede("cde.ver") && vista === "consultas" && (
+            {/* Solo para quien tiene el CDE y no ve Observaciones: los demás las tienen ahí adentro. */}
+            {puede("cde.ver") && !consultasEnObservaciones && vista === "consultas" && (
               <ModuloConsultas currentUser={usuario} users={conCde} nivelProyecto={nivelProyecto}
                 pedido={consultaPedida} onPedidoTomado={() => setConsultaPedida(null)}
                 onCambio={refrescarConsultas}

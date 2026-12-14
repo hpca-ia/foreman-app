@@ -1548,12 +1548,14 @@ test("en el teléfono las pestañas de Observaciones se ven completas: de a dos 
   // LA FILA. Lleva su clase y nada de estilo puesto a mano: uno puesto en el botón le gana a la clase, y la regla
   // del teléfono no se aplicaría. Cuál está elegida lo dice `aria-current`.
   const desde = modulo.indexOf('<div className="obs-solapas">');
-  const fila = modulo.slice(desde, modulo.indexOf('{solapa === "avance" && ('));
-  assert.ok(desde > 0 && fila.length > 0, "la fila de pestañas está, antes de lo que muestra cada una");
+  const fila = modulo.slice(desde, modulo.indexOf("</div>", desde));
+  assert.ok(desde > 0 && fila.length > 0 && modulo.indexOf('{solapa === "avance" && (') > desde, "la fila de pestañas está, antes de lo que muestra cada una");
   assert.doesNotMatch(fila, /style=/, "ni la fila ni sus botones llevan estilo puesto");
-  assert.match(fila, /<button key=\{id\} type="button" aria-current=\{solapa === id \? "true" : undefined\} onClick=\{\(\) => setSolapa\(id\)\}>\s*\{label\}\s*<\/button>/);
-  // Las cuatro, con su nombre entero y en su orden; «Planos», solo con el permiso del CDE.
-  assert.match(fila, /\[\["observaciones", "Observaciones"\], \.\.\.\(conPlanos \? \[\["planos", "Planos"\]\] : \[\]\), \["avance", "Fotos de avance"\], \["entregas", "Para aprobar"\]\]/);
+  // Cada botón: su nombre y, si algo espera ahí a quien mira, el número (dicho entero para quien no ve la pantalla).
+  assert.match(fila, /<button key=\{id\} type="button" aria-current=\{solapa === id \? "true" : undefined\} onClick=\{\(\) => setSolapa\(id\)\}\s*aria-label=\{esperan \? `\$\{label\}, \$\{teEsperanDice\(esperan\)\}` : undefined\}>\s*\{label\}\s*\{esperan > 0 && <span className="esperan">\{esperan > 99 \? "99\+" : esperan\}<\/span>\}\s*<\/button>/);
+  // Las cinco, con su nombre entero y en su orden; «Planos» y «Consultas» (la A, 14/12/2026), solo con el permiso del CDE.
+  assert.match(fila, /\[\["observaciones", "Observaciones"\], \.\.\.\(conPlanos \? \[\["planos", "Planos"\]\] : \[\]\), \["avance", "Fotos de avance"\], \["entregas", "Para aprobar"\],\s*\.\.\.\(conConsultas \? \[\["consultas", "Consultas", esperanPor\[lead\.id\] \|\| 0\]\] : \[\]\)\]/);
+  assert.match(modulo, /const conConsultas = conPlanos && !!consultas;/, "sin el CDE no hay pestaña «Consultas»");
   assert.equal(modulo.split('className="obs-solapas"').length, 2, "una sola fila de pestañas");
 
   // SUS REGLAS, en la hoja de la app.
@@ -1582,8 +1584,10 @@ test("en el teléfono las pestañas de Observaciones se ven completas: de a dos 
   assert.ok(Number(/min-height: (\d+)px;/.exec(boton)?.[1]) >= 38, "alto para acertarle con el dedo");
   assert.match(boton, /border-bottom: none;/, "en el teléfono no va subrayada");
   assert.match(regla(telefono, '.obs-solapas button[aria-current="true"]'), /background: var\(--surface\);/, "la elegida se distingue por su fondo");
-  // Sin «Planos» son tres: la última ocupa su fila entera.
+  // Con el CDE son cinco y sin él, tres: la última ocupa su fila entera.
   assert.match(regla(telefono, ".obs-solapas button:last-child:nth-child(odd)"), /grid-column: 1 \/ -1;/);
+  // El número de lo que espera en una pestaña va en su clase, no en un estilo puesto en el botón.
+  assert.match(regla(grande, ".obs-solapas button .esperan"), /background: var\(--brand\); color: #fff;/);
   // No se deslizan de lado: una fila que se desliza deja la última cortada, que era lo que no se veía completo.
   assert.doesNotMatch(reglas.replace(/\/\*[\s\S]*?\*\//g, ""), /overflow/);
 });
