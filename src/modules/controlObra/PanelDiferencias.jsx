@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
-import { FileText, Check, Trash2 } from "lucide-react";
+import { FileText, Check, Trash2, Minus } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
@@ -14,7 +14,10 @@ import {
   enlacesDeAnalisis, decisionesPara, comoSeLlama, comoVa, anotar, reEmparejar,
   recalcularContra, ponerPrecio, marcarEnOrden,
   fueraDelEmparejamiento, sacarDelRubro, lineasDeVarios, decidirVarias, vaALaOrden,
+  agregarBaja, cambiarBaja, sacarBaja,
 } from "./analisisDeDiferencias";
+// Lo del contrato que no se va a instalar, elegido acá mismo.
+import { esBaja, bajaDe } from "./bajasDelContrato.js";
 // Lo aprobado hoy de cada rubro, y las cuatro cosas que se pueden hacer con un renglón.
 import { contratoVigente, yaSalio, paraMedirBeneficios, precioFirmado, porQueEsaCantidad } from "./rubrosVigentes.js";
 import { laProximaOrden, segunLaOpcion, decisionDe, cambioDesdeQueSeLeyo, noHayDiferencia } from "./opcionesDeLaOrden.js";
@@ -200,7 +203,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     // cierra dejaría su descuento sin llegar nunca a Beneficios.
     pasarLasEficiencias(r.lineas || [], a);
     // (Una diferencia contra varios rubros no le da su costo a ninguno: no cuenta acá.)
-    const rs = (r.lineas || []).filter(l => rubrosDe(l).length <= 1 && l.decision !== "reemplaza").map(l => l.obra_rubro_id).filter(Boolean);
+    const rs = (r.lineas || []).filter(l => rubrosDe(l).length <= 1 && l.decision !== "reemplaza" && !esBaja(l)).map(l => l.obra_rubro_id).filter(Boolean);
     setSinCosto(rs.filter(id => {
       const rub = vivos.find(x => x.id === id);
       return rub && (rub.costo_unitario === null || rub.costo_unitario === undefined || rub.costo_unitario === "");
@@ -363,7 +366,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     const candidatos = lineas.filter(l => {
       if (!l.obra_rubro_id || !Number(l.cantidad)) return false;
       // Ni la que reemplaza a su rubro: ese rubro está por salir del contrato.
-      if (l.decision === "reemplaza") return false;
+      if (l.decision === "reemplaza" || esBaja(l)) return false;
       // Una diferencia contra varios rubros no le da su costo a ninguno: el
       // papel cotiza el grupo entero, no cuánto es de cada rubro.
       if (rubrosDe(l).length > 1) return false;
@@ -455,6 +458,45 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         + "No es una diferencia, así que no va a la orden.");
     }
     await pasarLasEficiencias(frescas);
+  }
+
+  // ── LO QUE NO SE VA A INSTALAR ──
+  // Se elige en el presupuesto, al costado, uno atrás de otro: el panel queda
+  // abierto. Sale entero, y en la tabla se escribe cuánto queda si es una parte.
+  const quitando = !!eligiendo?.quitar;
+  const guardandoBaja = useRef(new Set());
+  function elegirLoQueNoVa() {
+    setAviso(""); setError("");
+    if (quitando) { setEligiendo(null); if (eligiendo.cerrarDespues) setVerPresupuesto(false); return; }
+    setEligiendo({ quitar: true, cerrarDespues: !verPresupuesto,
+      texto: "Elegí lo que no se va a instalar. Sale entero; si queda una parte, escribís cuánto queda." });
+    setVerPresupuesto(true);
+  }
+  async function bajarRubro(rubro) {
+    const b = bajaDe(rubro);
+    if (b.error) { setError(b.error); return; }
+    // Dos toques seguidos sobre el mismo rubro son uno solo.
+    if (guardandoBaja.current.has(rubro.id)) return;
+    guardandoBaja.current.add(rubro.id);
+    setError("");
+    const r = await agregarBaja(abierto.id, b.campos, Math.max(-1, ...lineas.map(l => Number(l.orden) || 0)) + 1, currentUser);
+    guardandoBaja.current.delete(rubro.id);
+    if (r.error) { setError(r.error); return; }
+    setLineas(xs => [...xs, r.linea]);
+  }
+  /** @returns true si quedó guardado */
+  async function cuantoQueda(id, queda) {
+    const l = lineas.find(x => x.id === id), b = bajaDe(todos.find(r => Number(r.id) === Number(l?.obra_rubro_id)), queda);
+    const err = b.error || await cambiarBaja(id, b.campos);
+    setError(err || "");
+    if (err) return false;
+    setLineas(xs => xs.map(x => (x.id === id ? { ...x, cantidad: b.campos.cantidad, monto: b.campos.monto } : x)));
+    return true;
+  }
+  async function dejarEnElContrato(id) {
+    const err = await sacarBaja(id);
+    setError(err || "");
+    if (!err) setLineas(xs => xs.filter(x => x.id !== id));
   }
 
   /** Señalar en el presupuesto, al costado, el rubro de un renglón guardado. */
@@ -624,7 +666,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // Y tampoco lo que reemplaza a su rubro: ese rubro sale del contrato, y lo
       // que entra deja su margen cuando se aprueba la orden.
       ...frescas.filter(x => x.obra_rubro_id && x.hallazgo !== "nuevo" && x.decision !== "nuestro"
-        && x.decision !== "reemplaza").map(x => {
+        && x.decision !== "reemplaza" && !esBaja(x)).map(x => {
         // CONTRA VARIOS RUBROS: lo que cotiza el papel contra lo que suman.
         // Si queda a favor, es un beneficio del grupo, con todos sus rubros.
         if (rubrosDe(x).length > 1) {
@@ -705,7 +747,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     const { elegidas, van, sinArmar, partidas } = laProximaOrden(lineas, { rubros: todos, pct });
     if (!elegidas.length) { setError("Marcá primero qué diferencias van a la orden de cambio."); return; }
     if (sinArmar.length) {
-      setError(`No se armó la orden: «${String(sinArmar[0].texto_papel || sinArmar[0].descripcion).slice(0, 60)}» iba a reemplazar a `
+      setError(esBaja(sinArmar[0]) ? `No se armó la orden: del rubro «${sinArmar[0].descripcion.slice(0, 60)}» ya no queda nada en el contrato. Sacalo de la lista.`
+        : `No se armó la orden: «${String(sinArmar[0].texto_papel || sinArmar[0].descripcion).slice(0, 60)}» iba a reemplazar a `
         + "un rubro que ya no está en el contrato o no tiene precio, y sin ese número no se sabe cuánto se le quita. Cambiale la decisión.");
       return;
     }
@@ -1243,6 +1286,13 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     const bloques = EN_BLOQUE.map(([hallazgo, decision, dice]) => ({ decision, dice, cuales: porDecidir.filter(l => l.hallazgo === hallazgo) }))
       .filter(b => b.cuales.length > 1);
     const porId = id => lineas.find(l => l.id === id);
+    const bajarDelPresupuesto = (
+      <Button className="bajar-del-presupuesto" variant="secondary" size="sm" disabled={ocupado} onClick={elegirLoQueNoVa}>
+        {quitando ? <><Check size={13} /> Listo</> : <><Minus size={13} /> Quitar algo del presupuesto que no se va a instalar</>}
+      </Button>
+    );
+    // Lo que ya está en esta orden no se elige de nuevo: se cambia en su renglón.
+    const yaEnLaOrden = quitando ? Object.fromEntries(proxima.filas.filter(f => f.rubro).map(f => [f.rubro.id, { texto: "ya está en la orden", bloquea: true }])) : {};
     const tarjeta = l => l && (
       <RenglonGuardado key={l.id} linea={l} lineas={lineas} rubros={todos} pct={pctN} ocupado={ocupado}
         buscando={eligiendo?.id !== l.id ? null : eligiendo.paraPrecio ? "precio" : eligiendo.opcion ? null : "otro"}
@@ -1298,6 +1348,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         {!lineas.length && (
           <div style={{ ...caja, fontSize: 12.5, color: colors.success }}>
             Esta cotización no trae diferencias contra lo aprobado: no hace falta una orden de cambio.
+            <div style={{ marginTop: 8 }}>{bajarDelPresupuesto}</div>
           </div>
         )}
 
@@ -1321,24 +1372,32 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         )}
 
         {/* LA ORDEN. */}
-        {(proxima.elegidas.length > 0 || porDecidir.length > 0 || noVan.length > 0) && (
+        {lineas.length > 0 && (
           <div className="la-orden" style={{ ...caja, borderLeft: `3px solid ${colors.brand}` }}>
             {!proxima.elegidas.length ? (
               <div style={{ fontSize: 12, color: colors.muted }}>
                 {porDecidir.length ? "Todavía no hay nada para la orden de cambio." : yaSalieron.length ? "No queda nada para otra orden de cambio."
                   : "Con lo que elegiste no hace falta una orden de cambio: al cliente no le cambia nada."}
+                <div style={{ marginTop: 8 }}>{bajarDelPresupuesto}</div>
               </div>
             ) : (
               <>
-                <AsiQuedaLaOrden orden={proxima} abierta={cambiando} onCambiar={setCambiando} detalle={id => tarjeta(porId(id))} avisoDe={avisoDe} />
-                {proxima.sinArmar.map(l => (
+                <AsiQuedaLaOrden orden={proxima} abierta={cambiando} onCambiar={setCambiando} detalle={id => tarjeta(porId(id))} avisoDe={avisoDe}
+                  onQueda={cuantoQueda} onDejar={dejarEnElContrato} ocupado={ocupado} />
+                <div style={{ marginBottom: 12 }}>{bajarDelPresupuesto}</div>
+                {proxima.sinArmar.map(l => (esBaja(l) ? (
+                  <div key={l.id} style={{ fontSize: 11.5, color: colors.warning, marginBottom: 8 }}>
+                    De «{l.descripcion}» ya no queda nada en el contrato: otra orden lo sacó.{" "}
+                    <button onClick={() => dejarEnElContrato(l.id)} disabled={ocupado} style={enlace}>sacarlo de la lista</button>
+                  </div>
+                ) : (
                   <div key={l.id} style={{ marginBottom: 6 }}>
                     <div style={{ fontSize: 11.5, color: colors.warning, marginBottom: 4 }}>
                       Este iba a reemplazar a un rubro que ya no está en el contrato o no tiene precio. Elegí otra opción para poder armar la orden.
                     </div>
                     {tarjeta(l)}
                   </div>
-                ))}
+                )))}
                 <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
                   <Button variant="primary" size="sm" disabled={ocupado} onClick={armarLaOrden}>
                     <Check size={13} /> {ocupado ? "Armando…" : "Armar la orden de cambio"}
@@ -1420,10 +1479,11 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
         )}
       </div>
       {verPresupuesto && (
-        <Presupuesto rubros={todos} busca={buscaRubro} onBusca={setBuscaRubro} marcas={losQueSalieron} debajo={loQueMovieron}
+        <Presupuesto rubros={todos} busca={buscaRubro} onBusca={setBuscaRubro} marcas={{ ...losQueSalieron, ...yaEnLaOrden }} debajo={loQueMovieron}
           eligiendo={eligiendo}
           onElegir={r => {
             const cual = eligiendo;
+            if (cual.quitar) { bajarRubro(r); return; }
             if (cual.cerrarDespues) setVerPresupuesto(false);
             if (cual.paraPrecio) fijarPrecio(cual, precioFirmado(r) || 0, r.id);
             else usarRubro(porId(cual.id) || cual, r, { opcion: cual.opcion || null });

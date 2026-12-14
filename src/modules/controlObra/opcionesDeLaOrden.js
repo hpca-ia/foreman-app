@@ -20,6 +20,7 @@
 import { decisionesPara, vaALaOrden, recalcularContra } from "./cuentaDiferencias.js";
 import { partidasParaOrden } from "./extraParaCobrar.js";
 import { abrirReemplazos } from "./reemplazoEnLaOrden.js";
+import { esBaja, abrirBaja } from "./bajasDelContrato.js";
 import { unidadesDistintas, globalMultiplicado } from "./desconfiarDeNova.js";
 import { loAprobado, precioFirmado } from "./rubrosVigentes.js";
 import { rubrosDe } from "./variosRubros.js";
@@ -143,7 +144,7 @@ export const segunLaOpcion = item => (item?.opcion === "nuevo" ? { ...item, rubr
  *   vigente (null: ya no hay diferencia)
  */
 export function cambioDesdeQueSeLeyo(linea, rubro) {
-  if (!linea || linea.orden_cambio_id || linea.hallazgo === "nuevo" || linea.monto_papel == null) return null;
+  if (!linea || linea.orden_cambio_id || linea.hallazgo === "nuevo" || linea.monto_papel == null || esBaja(linea)) return null;
   if (!rubro?._movido || rubrosDe(linea).length > 1) return null;
   const hoy = recalcularContra(linea, rubro, precioFirmado(rubro));
   if (hoy && hoy.hallazgo === linea.hallazgo && Math.abs(n(hoy.cantidad) - n(linea.cantidad)) <= 0.01) return null;
@@ -181,11 +182,16 @@ function comoPartida(l, rubros) {
  *   `filas`: una por partida, en el mismo orden: { partida, antes, cambio,
  *   queda } con { cantidad, unitario, total }. Lo nuevo no tiene `antes`. En
  *   un reemplazo, la que entra dice `enLugarDe` qué y la que sale `loReemplaza`.
+ *   `delPresupuesto`: la eligió una persona, la cotización no la trae.
  *   `deLinea` es el renglón del análisis del que salió: ahí se cambia.
  */
 export function laProximaOrden(lineas = [], { rubros = [], pct = 0 } = {}) {
   const elegidas = lineas.filter(l => vaALaOrden(l) && !l.orden_cambio_id);
-  const { lineas: van, sinArmar } = abrirReemplazos(elegidas, { rubros });
+  // Lo que no se va a instalar (bajasDelContrato.js): sale de lo que queda hoy.
+  const bajas = new Map(elegidas.filter(esBaja).map(l => [l.id, abrirBaja(l, rubros)]));
+  const { lineas: van, sinArmar: sinAbrir } = abrirReemplazos(elegidas.filter(l => !bajas.has(l.id) || bajas.get(l.id))
+    .map(l => bajas.get(l.id) || l), { rubros });
+  const sinArmar = [...sinAbrir, ...elegidas.filter(l => bajas.has(l.id) && !bajas.get(l.id))];
   // Primero lo que suma y después lo que resta, como las numera la orden.
   const suman = van.filter(l => l.hallazgo !== "menos_cantidad"), restan = van.filter(l => l.hallazgo === "menos_cantidad");
   const partidas = partidasParaOrden({
@@ -194,7 +200,8 @@ export function laProximaOrden(lineas = [], { rubros = [], pct = 0 } = {}) {
   const deDonde = [...suman, ...restan];
   const reemplazo = i => {
     const l = deDonde.length === partidas.length ? deDonde[i] : null;
-    return { deLinea: l?.deLinea ?? l?.id ?? null, ...(l?.enLugarDe ? { enLugarDe: l.enLugarDe } : {}), ...(l?.loReemplaza ? { loReemplaza: l.loReemplaza } : {}) };
+    return { deLinea: l?.deLinea ?? l?.id ?? null, ...(l?.enLugarDe ? { enLugarDe: l.enLugarDe } : {}), ...(l?.loReemplaza ? { loReemplaza: l.loReemplaza } : {}),
+      ...(l?.delPresupuesto ? { delPresupuesto: true } : {}) };
   };
   // Dos partidas sobre el mismo rubro parten una de donde lo dejó la otra.
   const quedo = new Map();
@@ -215,4 +222,25 @@ export function laProximaOrden(lineas = [], { rubros = [], pct = 0 } = {}) {
   const de = signo => c2(filas.filter(f => f.cambio.total * signo > 0).reduce((t, f) => t + Math.abs(f.cambio.total), 0));
   const suma = de(1), resta = de(-1);
   return { elegidas, van, sinArmar, partidas, filas, suma, resta, neto: c2(suma - resta) };
+}
+
+/** Los cuatro grupos en que se lee la orden antes de crearla. */
+export const GRUPOS_DE_LA_ORDEN = [
+  ["nuevo", "Se agrega", "no está en el contrato"],
+  ["sube", "Sube la cantidad", "al precio del contrato"],
+  ["reemplaza", "Se reemplaza", "entra uno y sale el otro"],
+  ["baja", "Baja o sale del contrato", "se le descuenta al cliente"],
+];
+
+/**
+ * Las filas de la próxima orden, por lo que pasa con cada una y con su plata.
+ *
+ * @returns [{ id, titulo, dice, filas, total }] — solo los que tienen algo
+ */
+export function porLoQuePasa(filas = []) {
+  const de = f => (f.enLugarDe || f.loReemplaza ? "reemplaza" : !f.rubro ? "nuevo" : f.cambio.cantidad > 0 ? "sube" : "baja");
+  return GRUPOS_DE_LA_ORDEN.map(([id, titulo, dice]) => {
+    const suyas = filas.filter(f => de(f) === id);
+    return { id, titulo, dice, filas: suyas, total: c2(suyas.reduce((t, f) => t + f.cambio.total, 0)) };
+  }).filter(g => g.filas.length);
 }

@@ -300,6 +300,35 @@ export async function marcarEnOrden(ids = [], ordenId) {
     ? "Falta correr la migración 159 para armar la orden por partes." : error.message) : null;
 }
 
+/**
+ * LO QUE NO SE VA A INSTALAR: un rubro del contrato que la cotización no trae y
+ * se baja o se saca en la misma orden (bajasDelContrato.js).
+ *
+ * @param campos los de bajaDe()
+ * @returns { linea } o { error }
+ */
+export async function agregarBaja(analisisId, campos, orden, quien) {
+  const ahora = new Date().toISOString();
+  const { data, error } = await supabase.from("obra_analisis_lineas").insert({ analisis_id: analisisId, ...campos, orden,
+    decidido_por: quien?.id ?? null, decidido_nombre: quien?.name || null, decidido_at: ahora,
+    revisado_at: ahora, revisado_por: quien?.id ?? null, revisado_nombre: quien?.name || null }).select().single();
+  return error ? { error: falta(error) ? SIN_145 : error.message } : { linea: data };
+}
+
+/** Cuánto baja, cuando queda una parte. Solo si todavía no salió en una orden. */
+export async function cambiarBaja(lineaId, { cantidad, monto }) {
+  const { error } = await supabase.from("obra_analisis_lineas").update({ cantidad, monto })
+    .eq("id", lineaId).eq("cantidad_papel", 0).is("orden_cambio_id", null);
+  return error ? error.message : null;
+}
+
+/** Se queda en el contrato como estaba. Solo lo que se eligió a mano: lo que trajo la cotización no se borra. */
+export async function sacarBaja(lineaId) {
+  const { error } = await supabase.from("obra_analisis_lineas").delete()
+    .eq("id", lineaId).eq("cantidad_papel", 0).is("orden_cambio_id", null);
+  return error ? error.message : null;
+}
+
 /** Lo que se anotó sobre un renglón, que se puede escribir en cualquier momento. */
 export async function anotar(lineaId, nota) {
   const { error } = await supabase.from("obra_analisis_lineas")

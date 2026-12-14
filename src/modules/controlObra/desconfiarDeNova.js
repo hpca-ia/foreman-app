@@ -192,9 +192,8 @@ export function precioNoSeParece(linea, rubro, tolerancia = 2) {
   if (!(puPapel > 0) || !(puRubro > 0)) return null;
   const razon = puPapel / puRubro;
   if (razon <= tolerancia && razon >= 1 / tolerancia) return null;
-  const c2 = v => Math.round(v * 100) / 100;
-  return `El papel lo cotiza a $${c2(puPapel)} y el rubro vale $${c2(puRubro)} sin IVA: `
-    + (razon > 1 ? `${c2(razon)} veces más` : `${c2(1 / razon)} veces menos`) + ". Casi seguro no es el mismo trabajo.";
+  const plata = v => `$${v.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `Fijate que sea lo mismo: la cotización lo trae a ${plata(puPapel)} y en el contrato está a ${plata(puRubro)}, sin IVA.`;
 }
 
 /**

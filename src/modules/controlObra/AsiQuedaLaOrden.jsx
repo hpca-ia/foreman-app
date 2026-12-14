@@ -1,31 +1,32 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { colors } from "../../theme/colors";
+import { inputStyle } from "../../components/ui/Input";
 import { fmt } from "./calculos";
 import { porQueEsaCantidad } from "./rubrosVigentes.js";
+import { porLoQuePasa } from "./opcionesDeLaOrden.js";
 
 // LA ORDEN DE CAMBIO, ANTES DE CREARLA.
 //
 // El botón decía «3 diferencias · $904,14 de costo» y la orden salía sin que
-// nadie hubiera visto qué iba a decir. Acá está renglón por renglón: lo aprobado
-// hoy, lo que cambia y en cuánto queda, con cantidad y unitario de cada lado.
-// Son las mismas partidas que se guardan (laProximaOrden).
+// nadie hubiera visto qué iba a decir. Son las mismas partidas que se guardan
+// (laProximaOrden).
+//
+// SE LEE POR LO QUE PASA: lo que se agrega, lo que sube, lo que se reemplaza y
+// lo que baja. Era una lista corrida con nueve números por renglón —cantidad,
+// unitario y total de lo aprobado, de lo que cambia y de lo que queda— y Hernán
+// no la entendió (14/12/2026: «no entiendo este resumen de la orden»). Quedan
+// cuatro: cuánto hay hoy, cuánto queda, a qué precio, y cuánto es para el cliente.
 //
 // Y DESDE ACÁ SE CAMBIA: cada renglón tiene su «cambiar», que abre debajo la
-// misma tarjeta donde se lo decidió. No hay otra lista con las mismas cosas.
+// misma tarjeta donde se lo decidió. Lo que se eligió en el presupuesto porque
+// no se va a instalar (bajasDelContrato.js) dice cuánto queda en un casillero.
 
-// El dibujo de la tabla está en tokens.css (.asi-queda-la-orden): en el teléfono
-// cada renglón se lee de arriba abajo, sin desplazar hacia el costado para ver
-// la plata.
+// El dibujo de la tabla está en tokens.css (.asi-queda-la-orden).
 
-function Cantidades({ que, clase = "", cantidad, unidad, unitario, total, signo = false, color }) {
-  const delante = signo ? (cantidad < 0 ? "−" : "+") : "";
-  return (
-    <td data-que={que} className={clase} style={{ color: color || colors.ink }}>
-      <span className="cuenta" style={{ color: color || colors.inkSoft }}>{delante}{fmt(Math.abs(cantidad))} {unidad || ""} × ${fmt(unitario)}</span>
-      <strong style={{ fontWeight: 600 }}>{delante}${fmt(Math.abs(total))}</strong>
-    </td>
-  );
-}
+const cant = v => (Number(v) || 0).toLocaleString("es-EC", { maximumFractionDigits: 2 });
+const conUnidad = (v, unidad) => `${cant(v)} ${unidad || ""}`.trim();
+const conSigno = v => `${v < 0 ? "−" : "+"}$${fmt(Math.abs(v))}`;
+const colorDe = v => (v < 0 ? colors.success : colors.ink);
 
 /** Lo que sale, debajo de lo que entra en su lugar: la orden los numera lejos uno del otro y así se leen juntos. */
 function comoSeLeen(filas) {
@@ -38,60 +39,99 @@ function comoSeLeen(filas) {
   return [...juntas, ...salen.filter(s => !puestas.has(s))];
 }
 
+/** Cuánto se instala igual de algo que se baja. Se guarda al salir del casillero. */
+function CuantoQueda({ queda, unidad, que, ocupado, onQueda }) {
+  const [texto, setTexto] = useState(String(queda));
+  useEffect(() => { setTexto(String(queda)); }, [queda]);
+  const guardar = async () => {
+    if (String(texto).trim() === "" || Number(texto) === queda) { setTexto(String(queda)); return; }
+    // Si no se puede —más de lo que hay—, vuelve el que estaba y arriba se lee por qué.
+    if (!(await onQueda(texto))) setTexto(String(queda));
+  };
+  return (
+    <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+      <input className="cuanto-queda" type="number" step="any" min="0" value={texto} disabled={ocupado} aria-label={`cuánto queda de ${que}`}
+        onChange={e => setTexto(e.target.value)} onBlur={guardar} onKeyDown={e => e.key === "Enter" && e.currentTarget.blur()}
+        style={{ ...inputStyle, padding: "3px 6px", fontSize: 12, width: 62, textAlign: "right" }} />
+      {unidad}
+    </span>
+  );
+}
+
 /**
  * @param orden     lo que devuelve laProximaOrden()
  * @param abierta   el id del renglón que se está cambiando
  * @param onCambiar (id) => void; sin esto la tabla es solo de lectura
  * @param detalle   (id) => la tarjeta de ese renglón
  * @param avisoDe   (id) => algo que hay que mirar antes de mandarla, o null
+ * @param onQueda   (id, cuánto) => true si se guardó: cuánto queda de lo que no se instala
+ * @param onDejar   (id) => ese rubro se queda en el contrato como estaba
  */
-export default function AsiQuedaLaOrden({ orden, abierta = null, onCambiar = null, detalle = null, avisoDe = null }) {
+export default function AsiQuedaLaOrden({ orden, abierta = null, onCambiar = null, detalle = null, avisoDe = null, onQueda = null, onDejar = null, ocupado = false }) {
   if (!orden?.filas.length) return null;
+  const grupos = porLoQuePasa(orden.filas);
+  const enlace = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11, color: colors.brand, textDecoration: "underline" };
   return (
     <div className="asi-queda-la-orden">
       <table>
         <thead>
           <tr>
-            <th>ASÍ QUEDA LA ORDEN</th><th>APROBADO HOY</th><th>EN ESTA ORDEN</th><th>QUEDA</th>
+            <th>ASÍ QUEDA LA ORDEN</th><th>HOY</th><th>QUEDA</th><th>PRECIO</th><th>AL CLIENTE</th>
           </tr>
         </thead>
-        <tbody>
-          {comoSeLeen(orden.filas).map(({ partida: p, rubro, antes, cambio, queda, enLugarDe, loReemplaza, deLinea }, i) => {
-            const suya = deLinea != null && !loReemplaza, estaAbierta = suya && abierta === deLinea, aviso = suya ? avisoDe?.(deLinea) : null;
-            return (
-            <Fragment key={i}>
-            <tr>
-              <td className={loReemplaza ? "que-es sale" : "que-es"}>
-                <div style={{ color: colors.ink }}>{rubro ? `${rubro.numero ?? ""} ${rubro.descripcion || p.descripcion}`.trim() : p.descripcion}</div>
-                <div style={{ fontSize: 10, color: colors.muted }}>
-                  {enLugarDe ? `Reemplaza a ${enLugarDe}` : loReemplaza ? `Sale del contrato: lo reemplaza «${loReemplaza.slice(0, 60)}»`
-                    : !rubro ? "Trabajo nuevo" : queda.cantidad <= 0 ? "Sale del contrato" : p.tipo === "quita" ? "Baja la cantidad" : "Sube la cantidad"}
-                  {rubro?._movido && ` · ${porQueEsaCantidad(rubro, fmt)}`}
-                  {suya && onCambiar && <>{" · "}
-                    <button className="cambiar-renglon" aria-expanded={estaAbierta} onClick={() => onCambiar(estaAbierta ? null : deLinea)}
-                      style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11, color: colors.brand, textDecoration: "underline" }}>
-                      {estaAbierta ? "cerrar" : "cambiar"}</button></>}
-                </div>
-                {aviso && <div className="mirar-antes" style={{ fontSize: 10.5, color: colors.danger, lineHeight: 1.4 }}>{aviso}</div>}
-              </td>
-              {antes ? <Cantidades que="Aprobado hoy" {...antes} /> : <td className="vacia">—</td>}
-              <Cantidades que="En esta orden" {...cambio} unidad={rubro?.unidad || p.unidad} signo color={cambio.total < 0 ? colors.success : colors.brand} />
-              {queda && queda.cantidad <= 0 ? <td data-que="Queda" className="sale-del-contrato">sale</td>
-                : queda ? <Cantidades que="Queda" {...queda} unidad={rubro.unidad} /> : <Cantidades clase="vacia" {...cambio} unidad={p.unidad} />}
+        {grupos.map(g => (
+          <tbody key={g.id} className={`grupo-${g.id}`}>
+            <tr className="grupo">
+              <td colSpan={4} className="que-es"><strong>{g.titulo}</strong> <span style={{ color: colors.muted }}>· {g.dice}</span></td>
+              {/* Con un solo grupo, su total ya es el de abajo. */}
+              <td className="al-cliente" style={{ color: colorDe(g.total), fontWeight: 700 }}>{grupos.length > 1 ? conSigno(g.total) : ""}</td>
             </tr>
-            {estaAbierta && detalle && (
-              <tr className="detalle"><td colSpan={4}>{detalle(deLinea)}</td></tr>
-            )}
-            </Fragment>
-            );
-          })}
-        </tbody>
+            {comoSeLeen(g.filas).map((f, i) => {
+              const { partida: p, rubro, antes, cambio, queda, loReemplaza, delPresupuesto, deLinea } = f;
+              const suya = deLinea != null && !loReemplaza, estaAbierta = suya && abierta === deLinea;
+              const aviso = suya && !delPresupuesto ? avisoDe?.(deLinea) : null;
+              const unidad = rubro?.unidad || p.unidad || "", nada = queda && queda.cantidad <= 0;
+              const nombre = rubro ? `${rubro.numero ?? ""} ${rubro.descripcion || p.descripcion}`.trim() : p.descripcion;
+              return (
+                <Fragment key={i}>
+                  <tr>
+                    <td className={loReemplaza ? "que-es sale" : "que-es"}>
+                      <div style={{ color: colors.ink }}>
+                        {g.id === "reemplaza" && <span style={{ color: colors.muted }}>{loReemplaza ? "Sale: " : "Entra: "}</span>}{nombre}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: colors.muted }}>
+                        {rubro?._movido && <>{porQueEsaCantidad(rubro, cant)}{suya ? " · " : ""}</>}
+                        {suya && delPresupuesto && onDejar ? (
+                          <button className="dejar-en-el-contrato" disabled={ocupado} onClick={() => onDejar(deLinea)} style={enlace}>dejarlo como estaba</button>
+                        ) : suya && !delPresupuesto && onCambiar ? (
+                          <button className="cambiar-renglon" aria-expanded={estaAbierta} onClick={() => onCambiar(estaAbierta ? null : deLinea)} style={enlace}>
+                            {estaAbierta ? "cerrar" : "cambiar"}</button>
+                        ) : null}
+                      </div>
+                      {aviso && <div className="mirar-antes" style={{ fontSize: 10.5, color: colors.warning, lineHeight: 1.4 }}>{aviso}</div>}
+                    </td>
+                    <td data-que="Hoy">{antes ? conUnidad(antes.cantidad, unidad) : "—"}</td>
+                    <td data-que="Queda" className="queda">
+                      {delPresupuesto && onQueda ? (
+                        <CuantoQueda queda={queda.cantidad} unidad={unidad} que={nombre} ocupado={ocupado} onQueda={v => onQueda(deLinea, v)} />
+                      ) : nada ? "nada" : conUnidad(queda ? queda.cantidad : cambio.cantidad, unidad)}
+                    </td>
+                    <td data-que="Precio">${fmt(cambio.unitario)}</td>
+                    <td className="al-cliente" style={{ color: colorDe(cambio.total) }}>{conSigno(cambio.total)}</td>
+                  </tr>
+                  {estaAbierta && detalle && (
+                    <tr className="detalle"><td colSpan={5}>{detalle(deLinea)}</td></tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        ))}
         <tfoot>
           <tr>
-            <td colSpan={4}>
-              Suma ${fmt(orden.suma)} · resta ${fmt(orden.resta)} ·{" "}
-              <strong>{Math.abs(orden.neto) < 0.005 ? "el cliente paga lo mismo"
-                : `${orden.neto < 0 ? "al cliente se le descuentan" : "el cliente paga de más"} $${fmt(Math.abs(orden.neto))}`}</strong>
+            <td colSpan={5}>
+              <strong>{Math.abs(orden.neto) < 0.005 ? "El cliente paga lo mismo"
+                : `${orden.neto < 0 ? "Al cliente se le descuentan" : "El cliente paga de más"} $${fmt(Math.abs(orden.neto))}`}</strong>
               <span style={{ color: colors.muted }}>, sin IVA ni honorarios</span>
             </td>
           </tr>

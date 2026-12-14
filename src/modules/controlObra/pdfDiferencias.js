@@ -6,6 +6,7 @@ import { logoEmpresa } from "../../lib/marca";
 import { respaldoDeLoQueNoSePaga } from "./cuentaDiferencias.js";
 import { baseSinIva } from "./contratoDeLaObra.js";
 import { rubrosDe, grupoDe } from "./variosRubros.js";
+import { esBaja } from "./bajasDelContrato.js";
 
 // EL ANÁLISIS DE DIFERENCIAS, EN PAPEL.
 //
@@ -37,6 +38,8 @@ const GRUPOS = [
   ["nuevo", "NO ESTÁ EN EL CONTRATO", "Trabajo que el presupuesto no cubre. Hay que ponerle precio."],
   ["mas_cantidad", "MÁS CANTIDAD QUE LA CONTRATADA", "El rubro existe y su precio ya está acordado: se cobra la diferencia."],
   ["menos_cantidad", "MENOS CANTIDAD QUE LA CONTRATADA", "Trabajo contratado que no se hizo: se le devuelve al cliente."],
+  // Lo eligió una persona en el presupuesto: la cotización no lo trae (bajasDelContrato.js).
+  ["no_se_instala", "NO SE VA A INSTALAR", "Está en el contrato y no se hace: se le descuenta al cliente, al precio del contrato."],
   ["subio_precio", "EL MISMO RUBRO, MÁS CARO QUE EL COSTO CARGADO",
     "Cambió el costo, no la cantidad. El precio del cliente no se mueve: esto va contra nuestro margen."],
   ["bajo_precio", "EL MISMO RUBRO, MÁS BARATO: ES EFICIENCIA",
@@ -79,7 +82,7 @@ export async function pdfDiferencias({ analisis, lineas = [], rubros = [], obra,
   const n = v => Number(v) || 0;
 
   for (const [clave, titulo, pista] of GRUPOS) {
-    const suyas = lineas.filter(l => l.hallazgo === clave);
+    const suyas = lineas.filter(l => (esBaja(l) ? "no_se_instala" : l.hallazgo) === clave);
     if (!suyas.length) continue;
 
     const suma = suyas.reduce((t, l) => t + n(l.monto), 0);
@@ -89,7 +92,7 @@ export async function pdfDiferencias({ analisis, lineas = [], rubros = [], obra,
     // el título con el encabezado y una fila, va todo a la hoja siguiente.
     if (y > doc.internal.pageSize.getHeight() - 110) { doc.addPage(); y = 44; }
     doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(...TINTA);
-    doc.text(`${titulo}  ·  ${suyas.length}  ·  $${plata(suma)} de costo`, M, y);
+    doc.text(`${titulo}  ·  ${suyas.length}  ·  $${plata(suma)} ${clave === "no_se_instala" ? "al precio del contrato" : "de costo"}`, M, y);
     doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...GRIS);
     doc.text(pista, M, y + 10);
     y += 18;
@@ -114,7 +117,7 @@ export async function pdfDiferencias({ analisis, lineas = [], rubros = [], obra,
         // SIN IVA, como en la pantalla: el total del rubro lo lleva adentro, y
         // al lado va el costo de la propuesta, que no lo tiene.
         const pu = r && n(r.cantidad) ? baseSinIva(r) / n(r.cantidad) : null;
-        const cu = n(l.cantidad) ? n(l.monto) / n(l.cantidad) : null;
+        const cu = n(l.cantidad) && !esBaja(l) ? n(l.monto) / n(l.cantidad) : null;
         return [
           l.descripcion,
           plata(l.cantidad), l.unidad || "",
@@ -151,12 +154,14 @@ export async function pdfDiferencias({ analisis, lineas = [], rubros = [], obra,
 
   // El total de lo que está en discusión, al pie: es el número de la reunión.
   const enJuego = lineas.filter(l => l.hallazgo !== "menos_cantidad").reduce((t, l) => t + n(l.monto), 0);
-  const devolver = lineas.filter(l => l.hallazgo === "menos_cantidad").reduce((t, l) => t + n(l.monto), 0);
+  const devolver = lineas.filter(l => l.hallazgo === "menos_cantidad" && !esBaja(l)).reduce((t, l) => t + n(l.monto), 0);
+  const noSeInstala = lineas.filter(esBaja).reduce((t, l) => t + n(l.monto), 0);
   if (y > doc.internal.pageSize.getHeight() - 70) { doc.addPage(); y = 44; }
   doc.setFont("helvetica", "bold").setFontSize(9).setTextColor(...NEGRO);
   const resp = respaldoDeLoQueNoSePaga(lineas);
   doc.text(`En discusión: $${plata(enJuego)} de costo a cobrar`
     + (devolver ? `  ·  $${plata(devolver)} a devolver` : "")
+    + (noSeInstala ? `  ·  $${plata(noSeInstala)} que no se instala, al precio del contrato` : "")
     + (resp.total ? `  ·  de eso, $${plata(resp.total)} no se paga: el detalle va en la hoja siguiente` : ""), M, y);
   doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...GRIS);
   doc.text("Los precios son de costo, sin IVA. Lo que se le cobre al cliente sale de una orden de cambio,"
