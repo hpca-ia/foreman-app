@@ -43,7 +43,7 @@ const GRUPOS = [
     "Lo cotizan por debajo de lo presupuestado. Al cliente no se le cobra ni se le devuelve nada: queda a favor de la obra."],
 ];
 
-const DICE = { cobrar: "SE COBRA", incluido: "YA ESTABA", nuestro: "ES NUESTRO",
+const DICE = { cobrar: "SE COBRA", reemplaza: "ENTRA ENTERO, SALE EL DEL CONTRATO", incluido: "YA ESTABA", nuestro: "ES NUESTRO",
   no_se_paga: "NO SE PAGA", eficiencia: "A FAVOR", pendiente: "" };
 
 /**

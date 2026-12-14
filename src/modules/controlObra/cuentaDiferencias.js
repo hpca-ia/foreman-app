@@ -10,6 +10,13 @@ export const DECISIONES = {
     label: "Se le cobra al cliente",
     pista: "Entra en la orden de cambio que el cliente firma y paga",
   },
+  // EL MISMO RUBRO CUESTA MÁS: el segundo camino (Hernán, 14/12/2026). El
+  // primero, que lo pague el contrato, es «Lo pagamos nosotros», más abajo. La
+  // cuenta vive en reemplazoEnLaOrden.js.
+  reemplaza: {
+    label: "Va entero a la orden de cambio",
+    pista: "Entra por su valor total y sale el rubro del contrato contra el que se comparó: el cliente paga la diferencia",
+  },
   // LAS DOS QUE NO SE LE COBRAN AL CLIENTE, Y QUE NO SON LO MISMO.
   //
   //   · YA ESTABA INCLUIDO es una respuesta AL PROVEEDOR: eso que está
@@ -72,32 +79,40 @@ export const DECISIONES = {
  * opción de más: es la respuesta equivocada al alcance de un clic.
  */
 export function decisionesPara(hallazgo) {
-  const todas = Object.keys(DECISIONES).filter(k => k !== "pendiente");
+  // REEMPLAZAR ES PARA LO QUE YA ESTÁ EN EL CONTRATO Y CUESTA MÁS. Lo nuevo no
+  // tiene qué sacar, y por lo que vino de menos o más barato no hay qué cobrar.
+  const reemplazable = hallazgo === "subio_precio" || hallazgo === "mas_cantidad";
+  const todas = Object.keys(DECISIONES).filter(k => k !== "pendiente" && (k !== "reemplaza" || reemplazable));
   // "NO SE PAGA" ES UN NO A PLATA QUE EL PROVEEDOR PIDE DE MÁS. Donde la
   // diferencia ya es a favor —lo cotiza más barato, o trae menos cantidad— no
   // hay nada que negarle, y el botón ahí solo serviría para equivocarse.
   if (hallazgo === "bajo_precio") return todas.filter(k => k !== "cobrar" && k !== "no_se_paga");
   if (hallazgo === "menos_cantidad") return todas.filter(k => k !== "eficiencia" && k !== "no_se_paga");
-  // UNA SUBIDA DE PRECIO DEL PROVEEDOR ES UNA ALERTA, NO UN ADICIONAL. A la
-  // orden de cambio va lo que no estaba en el contrato y lo que cambió de
-  // cantidad; el precio que firmó el cliente no se mueve porque el proveedor
-  // haya subido el suyo. Esto se conversa con él, y lo que salga de esa
-  // conversación es una de dos: no se le paga, o lo pagamos nosotros.
+  // UNA SUBIDA DE PRECIO NO SE COBRA SUELTA. «Subió $400» no es un trabajo que
+  // el cliente pueda aprobar, y el precio que firmó no se mueve porque el
+  // proveedor haya subido el suyo. Se conversa con él y no se le paga; o lo
+  // paga el contrato, con la plata de ese rubro; o va entero a la orden de
+  // cambio y sale el rubro contra el que se comparó.
   if (hallazgo === "subio_precio") return todas.filter(k => k !== "eficiencia" && k !== "cobrar");
   return todas.filter(k => k !== "eficiencia");
 }
 
+/** ¿Este renglón va a la orden de cambio? Cobrado, o reemplazando a su rubro. */
+export const vaALaOrden = l => l?.decision === "cobrar" || l?.decision === "reemplaza";
+
 /** Cómo va un análisis, para poder tener varios abiertos sin perderse. */
 export function comoVa(lineas = []) {
   const sinDecidir = lineas.filter(l => l.decision === "pendiente").length;
-  const aCobrar = lineas.filter(l => l.decision === "cobrar");
+  const aCobrar = lineas.filter(vaALaOrden);
   // LO QUE SE DEVUELVE NO SE SUMA CON LO QUE SE COBRA.
   //
   // Un renglón con menos cantidad decidido "se cobra" quiere decir que entra en
   // la orden —como reducción—, no que le sumamos plata al cliente. Contarlo en
   // el mismo total deja el titular diciendo que se le cobran $500 cuando se le
   // cobran $300 y se le devuelven $200, que es otra conversación.
-  const suma = ls => Math.round(ls.reduce((t, l) => t + (Number(l.monto) || 0), 0) * 100) / 100;
+  // Lo que reemplaza a su rubro entra por lo que cotiza el papel, no por la diferencia.
+  const loQueEntra = l => Number(l.decision === "reemplaza" ? l.monto_papel ?? l.monto : l.monto) || 0;
+  const suma = ls => Math.round(ls.reduce((t, l) => t + loQueEntra(l), 0) * 100) / 100;
   const seCobran = aCobrar.filter(l => l.hallazgo !== "menos_cantidad");
   const seDevuelven = aCobrar.filter(l => l.hallazgo === "menos_cantidad");
   // Lo que quedó a favor nuestro se cuenta aparte de lo que se le cobra al
@@ -121,6 +136,7 @@ export function comoVa(lineas = []) {
     aDevolver: seDevuelven.length,
     montoDevuelto: suma(seDevuelven),
     enLaOrden: aCobrar.length,
+    reemplazos: aCobrar.filter(l => l.decision === "reemplaza").length,
     eficiencias: eficiencias.length,
     noSePagan: noSePagan.length,
     montoNoSePaga: suma(noSePagan),

@@ -52,9 +52,10 @@ export function insumosDeOrden({ analisis = {}, lineas = [], rubros = [], obra =
       descripcion: String(l.descripcion || "").trim(),
       unidad: l.unidad || r?.unidad || "u",
       hallazgo: l.hallazgo || "nuevo",
-      quePaso: QUE_PASO[l.hallazgo] || QUE_PASO.nuevo,
+      // Un reemplazo trae dicho lo suyo: qué rubro sale y qué entra en su lugar.
+      quePaso: l.quePaso || QUE_PASO[l.hallazgo] || QUE_PASO.nuevo,
       cantidad,
-      costoUnitario: cantidad ? c2(costo / cantidad) : null,
+      costoUnitario: cantidad && l.monto != null ? c2(costo / cantidad) : null,
       costo: c2(costo),
       rubro: r ? { codigo: String(r.numero ?? r.codigo ?? ""), descripcion: r.descripcion || "", cantidad: Number(r.cantidad) || null, unidad: r.unidad || "", precioUnitario: puContrato } : null,
       papel: { texto: l.texto_papel || null, cantidad: l.cantidad_papel ?? null, monto: l.monto_papel ?? null },

@@ -14,8 +14,9 @@ import {
   enlacesDeAnalisis, DECISIONES, decisionesPara, comoVa, marcarRevisada, anotar, reEmparejar,
   queNoSePaga,
   recalcularContra, ponerPrecio, marcarEnOrden, queSaleDe,
-  fueraDelEmparejamiento, sacarDelRubro, lineasDeVarios, decidirVarias,
+  fueraDelEmparejamiento, sacarDelRubro, lineasDeVarios, decidirVarias, vaALaOrden,
 } from "./analisisDeDiferencias";
+import { reemplazoDe, reemplazosPendientes, abrirReemplazos, yaQuitado } from "./reemplazoEnLaOrden.js";
 import { sincronizarEficiencias, eficienciaContraVarios, loQuePagamosNosotros, deDondeSaleLoNuestro, cargarCostosDeRubros } from "./beneficios";
 // Un renglón del papel puede ir contra varios rubros: el total contra la suma.
 import { rubrosDe, paraGuardar, grupoDe, comoSeLlaman } from "./variosRubros.js";
@@ -64,7 +65,7 @@ import DiferenciasDeCantidad from "./DiferenciasDeCantidad";
 // misma conversación por segunda vez.
 
 const COLOR_DECISION = {
-  pendiente: colors.muted, cobrar: colors.brand, incluido: colors.inkSoft, nuestro: colors.danger,
+  pendiente: colors.muted, cobrar: colors.brand, reemplaza: colors.brand, incluido: colors.inkSoft, nuestro: colors.danger,
   no_se_paga: colors.warning, eficiencia: colors.success,
 };
 
@@ -82,8 +83,9 @@ const GRUPOS = [
   // resto. Los sobreprecios los busca todo el mundo; las eficiencias no las
   // registra nadie, y son las que dicen si la obra compra bien.
   ["subio_precio", "ALERTA: EL MISMO RUBRO, MÁS CARO DE LO QUE VALE PARA LA OBRA",
-    "Cambió el costo, no la cantidad. El precio que firmó el cliente no se mueve, así que esto no va a la "
-    + "orden de cambio: se conversa con el proveedor. Lo que no se le reconozca, marcalo «No se paga» y anotá por qué."],
+    "Cambió el costo, no la cantidad. Dos caminos: que lo pague el contrato («Lo pagamos nosotros»), o que vaya "
+    + "entero a la orden de cambio y salga el rubro contra el que se comparó. Y lo que no se le reconozca al "
+    + "proveedor, «No se paga», con su porqué."],
   ["bajo_precio", "EL MISMO RUBRO, MÁS BARATO: ES BENEFICIO",
     "Lo cotizan por debajo de lo que vale para la obra. Al cliente no se le cobra ni se le devuelve nada "
     + "—paga el precio que firmó—: esta plata queda a favor del proyecto y se registra en Beneficios."],
@@ -143,7 +145,7 @@ function Cuenta({ que, cantidad, unidad, unitario, total, color, base, fuerte })
 // quince puntos.
 const unitario = r => (Number(r.cantidad) ? baseSinIva(r) / Number(r.cantidad) : 0);
 
-export default function PanelDiferencias({ obra, rubros = [], currentUser, onCambio, modalidad = null, apruebaCompras = false }) {
+export default function PanelDiferencias({ obra, rubros = [], currentUser, onCambio, modalidad = null, apruebaCompras = false, quitas = null }) {
   const [lista, setLista] = useState([]);
   const [enlaces, setEnlaces] = useState({});
   const [avance, setAvance] = useState({});
@@ -196,6 +198,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   // TODO EL CONTRATO VIGENTE, no solo el original: una propuesta nueva puede
   // mover un rubro que ya cambió una orden anterior.
   const vivos = rubros.filter(r => !r.oculto && !r.anulado_por_oc);
+  // Lo que otras órdenes ya le sacaron a cada rubro, para no sacarlo dos veces.
+  const quitado = yaQuitado(quitas || {});
 
   const cargar = useCallback(async () => {
     const r = await analisisDe(obra.id);
@@ -391,6 +395,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   async function cargarLosCostos() {
     const candidatos = lineas.filter(l => {
       if (!l.obra_rubro_id || !Number(l.cantidad)) return false;
+      // Ni la que reemplaza a su rubro: ese rubro está por salir del contrato.
+      if (l.decision === "reemplaza") return false;
       // Una diferencia contra varios rubros no le da su costo a ninguno: el
       // papel cotiza el grupo entero, no cuánto es de cada rubro.
       if (rubrosDe(l).length > 1) return false;
@@ -455,10 +461,15 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     const campos = re
       ? { obra_rubro_id: rubro?.id || null, rubros: null, hallazgo: re.hallazgo, cantidad: re.cantidad, monto: re.monto }
       : { obra_rubro_id: rubro?.id || null, rubros: null };
+    // Iba a reemplazar al rubro de antes: contra uno que no cuesta más, esa
+    // decisión ya no tiene sentido y se vuelve a tomar.
+    const aDecidir = linea.decision === "reemplaza" && re && !decisionesPara(re.hallazgo).includes("reemplaza");
+    if (aDecidir) campos.decision = "pendiente";
     const frescas = lineas.map(x => (x.id === linea.id ? { ...x, ...campos } : x));
     setLineas(frescas);
     setEligiendo(null);
-    const err = await reEmparejar(linea.id, rubro?.id || null, re);
+    let err = await reEmparejar(linea.id, rubro?.id || null, re);
+    if (!err && aDecidir) err = await decidir(linea.id, "pendiente", undefined, currentUser);
     if (err) { setError(err); return; }
     if (!re && rubro) {
       setAviso(`Contra el rubro ${rubro.numero ?? ""} ese renglón calza: misma cantidad y mismo precio. `
@@ -615,7 +626,10 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // es lo que esta propuesta MEJORA ese costo, porque el margen entre el
       // precio y el costo Beneficios ya lo cuenta desde el rubro. Contra el
       // precio aprobado cuando no lo tiene.
-      ...frescas.filter(x => x.obra_rubro_id && x.hallazgo !== "nuevo" && x.decision !== "nuestro").map(x => {
+      // Y tampoco lo que reemplaza a su rubro: ese rubro sale del contrato, y lo
+      // que entra deja su margen cuando se aprueba la orden.
+      ...frescas.filter(x => x.obra_rubro_id && x.hallazgo !== "nuevo" && x.decision !== "nuestro"
+        && x.decision !== "reemplaza").map(x => {
         // CONTRA VARIOS RUBROS: lo que cotiza el papel contra lo que suman.
         // Si queda a favor, es un beneficio del grupo, con todos sus rubros.
         if (rubrosDe(x).length > 1) {
@@ -691,8 +705,15 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     // manda lo eléctrico porque el cliente lo necesita el lunes, y la
     // albañilería sale la semana que viene. Antes armar la orden cerraba el
     // análisis entero y los que quedaban se volvían de lectura.
-    const van = lineas.filter(l => l.decision === "cobrar" && !l.orden_cambio_id);
-    if (!van.length) { setError("Marcá primero qué diferencias se le cobran al cliente."); return; }
+    const elegidas = lineas.filter(l => vaALaOrden(l) && !l.orden_cambio_id);
+    if (!elegidas.length) { setError("Marcá primero qué diferencias se le cobran al cliente."); return; }
+    // Lo que reemplaza a su rubro son dos partidas: entra entero y sale el del contrato.
+    const { lineas: van, sinArmar } = abrirReemplazos(elegidas, { rubros: vivos, quitado });
+    if (sinArmar.length) {
+      setError(`No se armó la orden: «${String(sinArmar[0].texto_papel || sinArmar[0].descripcion).slice(0, 60)}» iba a reemplazar a `
+        + "un rubro que ya no está en el contrato o no tiene precio, y sin ese número no se sabe cuánto se le quita. Cambiale la decisión.");
+      return;
+    }
     setOcupado(true); setError("");
 
     // NOVA REDACTA; EL CÓDIGO PONE LOS NÚMEROS. Los hechos de cada partida
@@ -736,9 +757,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       if (rl.error) { setOcupado(false); setError(rl.error); return; }
       puestas.push(rl.linea);
     }
-    const err = await marcarEnOrden(van.map(l => l.id), r.orden.id);
+    const err = await marcarEnOrden(elegidas.map(l => l.id), r.orden.id);
     if (err) { setOcupado(false); setError(err); return; }
-    setLineas(xs => xs.map(x => (van.some(v => v.id === x.id) ? { ...x, orden_cambio_id: r.orden.id } : x)));
+    setLineas(xs => xs.map(x => (elegidas.some(v => v.id === x.id) ? { ...x, orden_cambio_id: r.orden.id } : x)));
     setOcupado(false);
     await cargar();
     const quedan = lineas.filter(l => l.decision === "pendiente").length;
@@ -756,7 +777,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   function comoPartida(l) {
     const rubro = vivos.find(r => r.id === l.obra_rubro_id);
     const cant = Number(l.cantidad) || 1;
-    const costoUnitario = Math.round((Number(l.monto) || 0) / cant * 10000) / 10000;
+    // Sin monto no se sabe cuánto cuesta —el rubro que sale sin costo cargado—, y no es cero.
+    const costoUnitario = l.monto == null ? null : Math.round((Number(l.monto) || 0) / cant * 10000) / 10000;
     // EL PRECIO DEL CONTRATO SE RESPETA. Volver a ponerle precio a un rubro que
     // el cliente ya firmó es abrir una negociación que no hacía falta.
     // EL PRECIO DEL CONTRATO SOLO VALE PARA LA CANTIDAD. Una diferencia de
@@ -1348,7 +1370,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   // ── UN ANÁLISIS ABIERTO ───────────────────────────────────────────────────
   if (abierto) {
     const porDecidir = lineas.filter(l => l.decision === "pendiente").length;
-    const aCobrar = lineas.filter(l => l.decision === "cobrar");
+    const aCobrar = lineas.filter(vaALaOrden);
+    const reemplazos = reemplazosPendientes(lineas, vivos, { pct: Number(pct) || 0, quitado });
     const va = comoVa(lineas);
     // POR DÓNDE VOY. Cincuenta renglones no se miran de una sentada, y lo que
     // hace falta al volver es saber dónde se quedó uno, no cuántos faltan.
@@ -1510,8 +1533,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
               {clave === "subio_precio" && (
                 <div style={{ fontSize: 11, color: colors.danger, marginBottom: 6, fontWeight: 600 }}>
                   Hay ${fmt(suma)} en juego y la conversación es con
-                  {" "}{abierto.proveedor || "el proveedor"}: el precio que firmó el cliente no se mueve,
-                  así que esto sale de nuestro margen.
+                  {" "}{abierto.proveedor || "el proveedor"}. Si no baja, hay dos caminos: lo paga el contrato
+                  («Lo pagamos nosotros») y sale de nuestro margen, o va entero a la orden de cambio y sale el
+                  rubro del contrato contra el que se comparó.
                 </div>
               )}
               {clave === "bajo_precio" && (
@@ -1917,6 +1941,47 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
                             </div>
                           );
                         })()}
+                        {/* QUÉ ENTRA Y QUÉ SALE, con los dos números a la vista
+                            (Hernán, 14/12/2026). El precio del que entra se
+                            puede escribir: si no, es costo más el porcentaje. */}
+                        {l.decision === "reemplaza" && !l.orden_cambio_id && (() => {
+                          const x = reemplazos.get(l.id);
+                          if (!x) return (
+                            <div className="reemplazo" style={{ fontSize: 10.5, marginTop: 3, color: colors.warning, lineHeight: 1.5 }}>
+                              Ese rubro ya no está en el contrato o no tiene precio: no se sabe cuánto sale. Cambiale la decisión.
+                            </div>
+                          );
+                          return (
+                            <div className="reemplazo" style={{ fontSize: 11, marginTop: 5, lineHeight: 1.6, color: colors.ink,
+                              background: colors.bg, borderRadius: colors.radiusSm, padding: "6px 9px" }}>
+                              <div className="lo-que-entra">
+                                <strong>Entra</strong> {fmt(x.entra.cantidad)} {x.entra.unidad} a{" "}
+                                <input type="number" step="0.01" aria-label="precio al cliente de lo que entra"
+                                  defaultValue={l.precio_unitario ?? ""} key={`r${l.id}-${l.precio_unitario ?? ""}-${pct}`}
+                                  placeholder={String(x.entra.precioUnitario)}
+                                  onClick={e => e.stopPropagation()}
+                                  onBlur={e => String(e.target.value) !== String(l.precio_unitario ?? "") && fijarPrecio(l, e.target.value, null)}
+                                  style={{ ...inputStyle, padding: "2px 6px", fontSize: 11, width: 86, textAlign: "right" }} />
+                                {" "}= <strong>${fmt(x.entra.precio)}</strong>{" "}
+                                <span style={{ color: colors.muted }}>
+                                  (cuesta ${fmt(x.entra.costo)}{x.entra.precioAMano ? ", precio puesto a mano" : ` + ${Number(pct) || 0} %`})
+                                </span>
+                              </div>
+                              {x.sale.map(s => (
+                                <div key={s.rubro.id} className="lo-que-sale">
+                                  <strong>Sale</strong> del contrato {s.rubro.numero ?? ""} {String(s.rubro.descripcion || "").slice(0, 60)}
+                                  {" "}= <strong>−${fmt(s.precio)}</strong>
+                                  {s.porque && <span style={{ color: colors.warning }}> · {s.porque}</span>}
+                                </div>
+                              ))}
+                              <div className="lo-que-paga-el-cliente">
+                                {x.diferencia < 0 ? "Al cliente se le descuentan " : "El cliente paga de más "}
+                                <strong>${fmt(Math.abs(x.diferencia))}</strong>
+                                <span style={{ color: colors.muted }}>, sin IVA ni honorarios</span>
+                              </div>
+                            </div>
+                          );
+                        })()}
                         {l.orden_cambio_id && (
                           <div style={{ fontSize: 10.5, color: colors.success, marginTop: 2, fontWeight: 600 }}>
                             Ya salió en una orden de cambio: no vuelve a entrar en la próxima.
@@ -1931,7 +1996,10 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
                     </div>
                     {!l.orden_cambio_id && (
                       <div style={{ display: "flex", gap: 4, marginTop: 7, flexWrap: "wrap" }}>
-                        {decisionesPara(l.hallazgo).map(k => DECISIONES[k] && [k, DECISIONES[k]]).filter(Boolean).map(([k, d]) => (
+                        {decisionesPara(l.hallazgo)
+                          // Reemplazar, solo si se sabe qué entra y qué sale.
+                          .filter(k => k !== "reemplaza" || l.decision === k || reemplazoDe(l, vivos))
+                          .map(k => DECISIONES[k] && [k, DECISIONES[k]]).filter(Boolean).map(([k, d]) => (
                           <button key={k} onClick={() => marcar(l, k)} disabled={ocupado} title={d.pista}
                             style={{ border: `1px solid ${l.decision === k ? COLOR_DECISION[k] : colors.border}`,
                               background: l.decision === k ? COLOR_DECISION[k] : "#fff",
@@ -2042,6 +2110,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
                   {" "}· y {va.aDevolver} {va.aDevolver === 1 ? "se le devuelve" : "se le devuelven"},
                   ${fmt(va.montoDevuelto)}
                 </span>
+              )}
+              {va.reemplazos > 0 && (
+                <span> · {va.reemplazos === 1 ? "una entra entera y sale su rubro" : `${va.reemplazos} entran enteras y salen sus rubros`} del contrato</span>
               )}
               {porDecidir > 0 && <span style={{ color: colors.warning }}> · faltan {porDecidir} por decidir</span>}
             </div>
