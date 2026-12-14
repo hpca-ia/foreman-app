@@ -119,3 +119,19 @@ test("la ventana y el papel de la orden muestran la lista, y el papel se arma co
   assert.match(c, /pedirElVistoPorCorreo\(\{ \.\.\.solicitud, \.\.\.campos \}, tarea, siguientes\)/);
   assert.match(c, /items: renglones\?\.items \|\| \[\]/);
 });
+
+test("LA TARJETA Y LA SUMA SON LAS DE LO ESCOGIDO, no las del papel entero (Hernán, 14/12/2026)", () => {
+  // «La suma está mal, la suma debe aparecer lo escogido, no el total de la proforma».
+  const m = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
+  assert.match(m, /const loEscogido = elegida && soloParte && Number\(enJuego\?\.id\) === Number\(a\.id\) \? seCompra : null;/);
+  // Se vea editable o solo para leer, el monto de la tarjeta es el mismo.
+  assert.equal(m.split("plataDeRenglon(loEscogido.cuenta.total)").length - 1, 2);
+  assert.match(m, /escogido=\{loEscogido\}/);
+  // Al pie de los renglones, los mismos totales que el cuadro «Qué se compra».
+  const r = codigoDe("../src/modules/compras/RenglonesDeCotizacion.jsx");
+  assert.match(r, /escogido && !marcando && \(/);
+  assert.match(r, /escogido\.totales\.map/);
+  // Y al volver a leer esa cotización para pagar, o al decir que es la factura, el total del papel no reemplaza lo escogido.
+  assert.match(m, /const dejado = quedaLoEscogido\(yaEsta, leido\.monto\);/);
+  assert.match(m, /const dejado = quedaLoEscogido\(adjunto, leido\.monto\);/);
+});

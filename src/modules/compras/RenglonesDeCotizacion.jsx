@@ -43,6 +43,8 @@ const botonChico = {
  * @param marcando    si quien mira decide por renglón: muestra las casillas
  * @param fuera       Set con los id de los renglones sin marcar
  * @param cuenta      la cuenta de lo marcado (porRenglones.cuentaDeLoAprobado)
+ * @param escogido    lo que la orden le compra a este papel (porRenglones.loQueSeCompra),
+ *                    cuando no es la cotización entera como vino; si no, null
  * @param asignar     a qué rubro va cada renglón (migración 217), o null:
  *                    { opciones, onDestino(item, destino), onProponer(), proponiendo, aviso,
  *                      onElegir(item): abre el presupuesto al costado para ese renglón,
@@ -51,6 +53,7 @@ const botonChico = {
 export default function RenglonesDeCotizacion({
   cotizacion, items = [], leyendo = null, error = "", puedeLeer = false, onLeer,
   marcando = false, fuera = new Set(), onMarcar, onTodos, cuenta = null, ocupado = false, asignar = null,
+  escogido = null,
 }) {
   const [abierto, setAbierto] = useState(null);
   const pie = cotizacion?.lectura || null;
@@ -102,7 +105,8 @@ export default function RenglonesDeCotizacion({
   const c = comprobar(items, pie);
   // Las cantidades que se corrigieron en Diferencias: la orden pide una cosa y el papel dice otra.
   const corregidos = items.filter(x => delPapelDe(x, pie)).length;
-  const colorDeLaCuenta = c.quedo === "cuadra" ? colors.success : c.quedo === "no-cuadra" ? colors.warning : colors.muted;
+  // Con una parte escogida, que el papel entero cuadre es una referencia: la suma que vale es la de lo escogido.
+  const colorDeLaCuenta = c.quedo === "cuadra" ? (escogido ? colors.muted : colors.success) : c.quedo === "no-cuadra" ? colors.warning : colors.muted;
   const delPie = [
     pie?.subtotal != null && `subtotal ${plata(pie.subtotal)}`,
     pie?.descuento ? `descuento ${plata(pie.descuento)}` : null,
@@ -181,13 +185,36 @@ export default function RenglonesDeCotizacion({
         );
       })}
 
+      {/* LA SUMA ES LA DE LO ESCOGIDO (Hernán, 14/12/2026: «la suma debe aparecer
+          lo escogido, no el total de la proforma»). Al pie de la lista la única
+          suma era la del papel entero, con lo tachado adentro. Mientras se
+          marca, la dice la cuenta de más abajo. */}
+      {escogido && !marcando && (
+        <div className="suma-de-lo-escogido" style={{ borderTop: `1px solid ${colors.ink}`, marginTop: 2, padding: "6px 0 4px" }}>
+          <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, marginBottom: 2 }}>
+            LO ESCOGIDO{escogido.noVan.length ? ` · ${escogido.renglones.length} DE ${n} RENGLONES` : ""}
+          </div>
+          {escogido.totales.map(([rotulo, monto], k) => {
+            const ultimo = k === escogido.totales.length - 1;
+            return (
+              <div key={rotulo} className={ultimo ? "total-de-lo-escogido" : undefined}
+                style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "1px 0", fontSize: ultimo ? 13 : 12,
+                  fontWeight: ultimo ? 700 : 400, color: ultimo ? colors.ink : colors.inkSoft }}>
+                <span>{rotulo}</span><span style={{ whiteSpace: "nowrap" }}>{plata(monto)}</span>
+              </div>
+            );
+          })}
+          {escogido.nota && <div style={{ fontSize: 11, color: colors.warning, lineHeight: 1.45, marginTop: 2 }}>{escogido.nota}</div>}
+        </div>
+      )}
+
       {/* LA CUENTA DE LO LEÍDO CONTRA EL PAPEL, y el pie tal como el papel lo trae. */}
       <div className={`renglones-comprobacion renglones-${c.quedo}`} role={c.quedo === "no-cuadra" ? "alert" : undefined}
         style={{ fontSize: 11, color: colorDeLaCuenta, lineHeight: 1.45, marginTop: 4, display: "flex", gap: 5, alignItems: "flex-start" }}>
         {c.quedo === "cuadra" && <Check size={12} style={{ flexShrink: 0, marginTop: 2 }} />}
         {c.quedo === "no-cuadra" && <AlertTriangle size={12} style={{ flexShrink: 0, marginTop: 2 }} />}
         <span>
-          {dichoDeLaComprobacion(c, n)}
+          {escogido ? "La cotización entera, como referencia: " : ""}{dichoDeLaComprobacion(c, n)}
           {corregidos ? ` Esa suma es con las cantidades del papel: ${corregidos === 1 ? "una se corrigió" : `${corregidos} se corrigieron`} en Diferencias.` : ""}
           {pie?.cortado ? " NOVA no llegó al final del papel: puede faltar algún renglón." : ""}
           {delPie.length ? <span style={{ color: colors.muted }}> El pie del papel: {delPie.join(" · ")}.</span> : null}

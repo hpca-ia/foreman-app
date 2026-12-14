@@ -954,13 +954,27 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // la orden con su marca: es lo que se aprueba, y compras la carga al pagar.
   const vaDirectoAlControl = !!viva?.lead_id && (estado === "comprada" || estado === "recibida");
 
+  /**
+   * AL VOLVER A LEER LA COTIZACIÓN DE LA QUE SE COMPRA UNA PARTE, QUEDA LO
+   * ESCOGIDO. Su total es el del papel entero: «Leer el del pedido» lo ponía en
+   * «Pagar y cargar al control», y la compra entraba por todo lo cotizado.
+   * Null si el papel es otro (la factura de verdad) o se compra entero.
+   */
+  const quedaLoEscogido = (papel, delPapel) => {
+    if (!papel || !soloParte || Number(papel.id) !== Number(enJuego?.id)) return null;
+    const total = seCompra.cuenta.total;
+    return { total, aviso: Number(delPapel) > 0 && Math.abs(Number(delPapel) - total) > 0.005
+      ? `Ese papel es la cotización entera, de ${plataDeRenglon(delPapel)}: queda lo escogido, ${plataDeRenglon(total)}.` : "" };
+  };
+
   /** NOVA lee la factura y deja lo leído a la vista, sin guardar nada en el control. */
   async function leerLaFacturaQueLlego(archivo, adjunto) {
     setLlego({ leyendo: true, adjunto, datos: {}, aviso: "" });
     const leido = await leerDocumentoDeCompra(archivo, { rubros }).catch(e => ({ error: e.message }));
     const canon = !leido.error && leido.proveedor ? await proveedorCanonico(leido).catch(() => ({})) : {};
-    const faltan = leido.error ? [] : [!leido.numero && "el número", !leido.fecha && "la fecha", leido.monto == null && "el total"].filter(Boolean);
-    const total = leido.monto != null ? String(leido.monto) : adjunto?.monto != null ? String(adjunto.monto) : "";
+    const dejado = quedaLoEscogido(adjunto, leido.monto);
+    const faltan = leido.error ? [] : [!leido.numero && "el número", !leido.fecha && "la fecha", leido.monto == null && !dejado && "el total"].filter(Boolean);
+    const total = dejado ? String(dejado.total) : leido.monto != null ? String(leido.monto) : adjunto?.monto != null ? String(adjunto.monto) : "";
     setLlego({
       leyendo: false, adjunto,
       datos: {
@@ -970,11 +984,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         fecha: leido.fecha || new Date().toISOString().slice(0, 10),
         total,
       },
-      aviso: leido.error ? `NOVA no pudo leerla (${leido.error}). Completá los datos a mano.`
-        : faltan.length ? `Revisá ${faltan.join(" y ")}: no se leyó del papel.` : "",
+      aviso: [dejado?.aviso, leido.error ? `NOVA no pudo leerla (${leido.error}). Completá los datos a mano.`
+        : faltan.length ? `Revisá ${faltan.join(" y ")}: no se leyó del papel.` : ""].filter(Boolean).join(" "),
     });
     // Sus renglones, cada uno con el rubro que propone NOVA (Hernán, 11/12/2026).
-    usarLoLeido(leido.error ? [] : renglonesLeidos(leido), Number(total) || 0);
+    usarLoLeido(leido.error || dejado ? [] : renglonesLeidos(leido), Number(total) || 0);
   }
 
   /** Cerrar la factura que llegó sin cargarla: sus renglones y su reparto se van con ella. */
@@ -1447,7 +1461,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // estructura e instalaciones. Cada uno con el rubro que propone NOVA, a la
     // vista para cambiarlo.
     // Un papel nuevo: lo repartido con los renglones del anterior ya no vale.
-    usarLoLeido(renglonesLeidos(leido), leido.monto != null ? leido.monto : compra.monto);
+    // Y si es la cotización de la que se compra una parte, sus renglones y su
+    // total son los del papel entero: queda lo escogido.
+    const dejado = quedaLoEscogido(yaEsta, leido.monto);
+    usarLoLeido(dejado ? [] : renglonesLeidos(leido), dejado ? dejado.total : leido.monto != null ? leido.monto : compra.monto);
     setCompra(c => ({
       ...c,
       clase: leido.clase || c.clase,
@@ -1455,7 +1472,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       ruc: leido.ruc || canon.ruc || c.ruc,
       numero: leido.numero || c.numero,
       fecha: leido.fecha || c.fecha,
-      monto: leido.monto != null ? String(leido.monto) : c.monto,
+      monto: dejado ? String(dejado.total) : leido.monto != null ? String(leido.monto) : c.monto,
       // Con qué papel entra al control: este.
       ...(yaEsta ? { archivo_url: yaEsta.storage_path, archivo_nombre: yaEsta.nombre } : { archivo_url: undefined, archivo_nombre: undefined }),
     }));
@@ -1473,8 +1490,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       }
     }
     setLeyendoDoc(false);
-    const faltan = [!leido.numero && "el número", !leido.fecha && "la fecha", !leido.monto && "el total"].filter(Boolean);
-    setAvisoDoc(faltan.length ? `Revisá ${faltan.join(" y ")}: no se leyó del papel.` : "");
+    const faltan = [!leido.numero && "el número", !leido.fecha && "la fecha", !leido.monto && !dejado && "el total"].filter(Boolean);
+    setAvisoDoc([dejado?.aviso, faltan.length ? `Revisá ${faltan.join(" y ")}: no se leyó del papel.` : ""].filter(Boolean).join(" "));
   }
 
   // El documento que ya está en el pedido, traído del depósito para leerlo.
@@ -1742,6 +1759,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const elegida = viva?.proforma_id != null && Number(viva.proforma_id) === Number(a.id);
     const susRenglones = renglones.items.filter(x => Number(x.adjunto_id) === Number(a.id));
     const seMarcaAca = decidePorRenglon && Number(enJuego?.id) === Number(a.id);
+    // EL MONTO ES EL DE LO ESCOGIDO (Hernán, 14/12/2026: «la suma está mal, la
+    // suma debe aparecer lo escogido, no el total de la proforma»). Cuando la
+    // orden le compra a este papel una parte, o con otras cantidades, en la
+    // tarjeta va lo que se compra. Es una cuenta y no se escribe: cambia al
+    // marcar renglones. Con la cotización entera, el monto es el del papel.
+    const loEscogido = elegida && soloParte && Number(enJuego?.id) === Number(a.id) ? seCompra : null;
     return (
       <Fragment key={a.id}>
       <div className={elegida ? "cotizacion cotizacion-elegida" : "cotizacion"}
@@ -1756,13 +1779,21 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               <input defaultValue={a.proveedor || ""} placeholder="¿De qué proveedor?"
                 onBlur={async ev => { await actualizarAdjunto(a.id, { proveedor: ev.target.value, monto: a.monto }); cargarPapeles(); }}
                 style={{ ...mini, padding: "5px 7px", fontSize: 12 }} />
-              <input defaultValue={a.monto ?? ""} type="number" step="0.01" placeholder="Monto"
-                onBlur={async ev => { await actualizarAdjunto(a.id, { proveedor: a.proveedor, monto: ev.target.value }); cargarPapeles(); }}
-                style={{ ...mini, padding: "5px 7px", fontSize: 12 }} />
+              {loEscogido ? (
+                <div className="monto-de-lo-escogido" title="Lo escogido de esta cotización"
+                  style={{ fontSize: 13.5, fontWeight: 700, color: colors.ink, textAlign: "right", alignSelf: "center", whiteSpace: "nowrap" }}>
+                  {plataDeRenglon(loEscogido.cuenta.total)}
+                </div>
+              ) : (
+                <input defaultValue={a.monto ?? ""} type="number" step="0.01" placeholder="Monto"
+                  onBlur={async ev => { await actualizarAdjunto(a.id, { proveedor: a.proveedor, monto: ev.target.value }); cargarPapeles(); }}
+                  style={{ ...mini, padding: "5px 7px", fontSize: 12 }} />
+              )}
             </div>
           ) : (
             <div style={{ fontSize: 12.5, fontWeight: 600, color: colors.ink, overflowWrap: "anywhere" }}>
-              {a.proveedor || a.nombre}{a.monto ? ` · $${Number(a.monto).toFixed(2)}` : ""}
+              {a.proveedor || a.nombre}{loEscogido ? ` · ${plataDeRenglon(loEscogido.cuenta.total)}`
+                : a.monto ? ` · $${Number(a.monto).toFixed(2)}` : ""}
             </div>
           )}
           <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 2, overflowWrap: "anywhere" }}>
@@ -1779,13 +1810,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               </button>
             )}
           </div>
-          {/* El monto de arriba es el del papel entero. Si la orden le compra una
-              parte, acá se dice cuánto es lo de la orden: lo ve también quien
-              compra, que no tiene la línea «Se compra con». */}
-          {elegida && soloParte && !conCualSeCompra && Number(enJuego?.id) === Number(a.id) && (
+          {/* El número de arriba es el de la orden: acá se dice de dónde sale, y
+              cuánto era el papel entero, con su nombre. */}
+          {loEscogido && (
             <div className="lo-escogido-de-la-cotizacion" style={{ fontSize: 11, color: colors.ink, marginTop: 3, lineHeight: 1.4 }}>
-              De esta cotización se compran <strong>{plataDeRenglon(seCompra.cuenta.total)}</strong>: {enMinuscula(dichoDeLoQueSeCompra(seCompra))}
-              {Number(a.monto) > 0 ? ` ${plataDeRenglon(a.monto)} es la cotización entera.` : ""}
+              Es lo escogido: {enMinuscula(dichoDeLoQueSeCompra(loEscogido))}
+              {Number(a.monto) > 0 ? ` La cotización entera es de ${plataDeRenglon(a.monto)}.` : ""}
             </div>
           )}
         </div>
@@ -1811,7 +1841,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       {/* SUS RENGLONES, debajo: lo que NOVA leyó del papel, y las casillas
           para quien da el visto. Sin la migración 208 no se muestra nada. */}
       {renglones.sinTabla === false && (
-        <RenglonesDeCotizacion cotizacion={a} items={susRenglones}
+        <RenglonesDeCotizacion cotizacion={a} items={susRenglones} escogido={loEscogido}
           leyendo={a.id in leyendoRenglones ? leyendoRenglones[a.id] : null} error={noSeLeyo[a.id] || ""}
           puedeLeer={puedeLeerRenglones} onLeer={forzar => leerRenglones(a, { forzar })}
           marcando={seMarcaAca} fuera={seMarcaAca ? fuera : undefined} cuenta={seMarcaAca ? cuenta : null}
@@ -2332,8 +2362,6 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               Se compra con <strong className="valor-de-lo-escogido" style={{ color: colors.ink }}>{conCualSeCompra.proveedor || conCualSeCompra.nombre}{
                 soloParte ? ` · ${plataDeRenglon(seCompra.cuenta.total)}`
                   : conCualSeCompra.monto ? ` · $${Number(conCualSeCompra.monto).toFixed(2)}` : ""}</strong>.
-              {soloParte && ` Es lo escogido: ${enMinuscula(dichoDeLoQueSeCompra(seCompra))}${
-                Number(conCualSeCompra.monto) > 0 ? ` La cotización entera es de ${plataDeRenglon(conCualSeCompra.monto)}.` : ""}`}
               {estado === "pendiente_aprobacion" && " Falta tu visto: tocá «Aprobar», más abajo."}
             </div>
           )}
