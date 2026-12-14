@@ -126,11 +126,10 @@ test("LA TARJETA Y LA SUMA SON LAS DE LO ESCOGIDO, no las del papel entero (Hern
   assert.match(m, /const loEscogido = elegida && soloParte && Number\(enJuego\?\.id\) === Number\(a\.id\) \? seCompra : null;/);
   // Se vea editable o solo para leer, el monto de la tarjeta es el mismo.
   assert.equal(m.split("plataDeRenglon(loEscogido.cuenta.total)").length - 1, 2);
-  assert.match(m, /escogido=\{loEscogido\}/);
-  // Al pie de los renglones, los mismos totales que el cuadro «Qué se compra».
+  // Y la suma está una sola vez, al pie de «Qué se compra»: la tarjeta de esa cotización no repite sus renglones.
+  assert.match(m, /arriba=\{!!seCompra && Number\(enJuego\.id\) === Number\(a\.id\)\}/);
   const r = codigoDe("../src/modules/compras/RenglonesDeCotizacion.jsx");
-  assert.match(r, /escogido && !marcando && \(/);
-  assert.match(r, /escogido\.totales\.map/);
+  assert.ok(r.indexOf("if (arriba) {") > 0 && r.indexOf("if (arriba) {") < r.indexOf('className="ver-renglones"'));
   // Y al volver a leer esa cotización para pagar, o al decir que es la factura, el total del papel no reemplaza lo escogido.
   assert.match(m, /const dejado = quedaLoEscogido\(yaEsta, leido\.monto\);/);
   assert.match(m, /const dejado = quedaLoEscogido\(adjunto, leido\.monto\);/);

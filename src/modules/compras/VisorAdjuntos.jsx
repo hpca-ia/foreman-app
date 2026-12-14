@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { ChevronLeft, ChevronRight, FileText, Download, Maximize2, X, ExternalLink } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
@@ -40,7 +40,13 @@ export const queEsElPapel = p => (p?.tipo === "pago" ? "Comprobante de pago"
 // `escogido`: { [id del adjunto]: lo que esta orden le compra }, solo cuando no
 // es la cotización entera. El monto del papel, suelto debajo de la miniatura,
 // se leía como lo que había que comprar (Hernán, 14/12/2026).
-export default function VisorAdjuntos({ solicitudId, proformas = [], lista = null, titulo = "", escogido = null }) {
+//
+// `sinTira`: la ventana de la orden ya lista sus papeles, cada uno en su
+// tarjeta; la tira de miniaturas encima los mostraba dos veces (Hernán,
+// 14/12/2026: «revisa toda la hoja, que no haya redundancias»). Queda la
+// pantalla completa, que se abre con `mirar`: { ruta, vez }.
+// `anexos`: los archivos anexos, si quien lo usa ya los leyó.
+export default function VisorAdjuntos({ solicitudId, proformas = [], lista = null, titulo = "", escogido = null, sinTira = false, mirar = null, anexos = null }) {
   const [papeles, setPapeles] = useState([]);
   const deEste = p => (p?.adjuntoId != null && escogido?.[p.adjuntoId] != null ? Number(escogido[p.adjuntoId]) : null);
   const [i, setI] = useState(0);
@@ -65,8 +71,6 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
       return;
     }
     if (!solicitudId) return;
-    // Las proformas cuelgan de la solicitud; los anexos, de la carpeta que usa
-    // InlineFiles. Dos lugares por historia, un solo visor por sentido común.
     // Cada papel dice lo que es: una factura subida a la orden no es una
     // cotización, y el comprobante de un pago tampoco (Hernán, 11/12/2026).
     const deProformas = proformas.map(p => {
@@ -77,11 +81,7 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
         monto: p.monto, adjuntoId: p.id,
       };
     });
-    const { data: sueltos } = await supabase.storage.from("task-files")
-      .list(`task-compra-${solicitudId}/`, { sortBy: { column: "created_at", order: "asc" } });
-    const deAnexos = (sueltos || [])
-      .filter(f => f.name && f.name !== ".emptyFolderPlaceholder")
-      .map(f => ({ clave: `a${f.name}`, ruta: `task-compra-${solicitudId}/${f.name}`, nombre: f.name, etiqueta: "Anexo" }));
+    const deAnexos = (anexos || []).map(f => ({ clave: `a${f.ruta}`, ruta: f.ruta, nombre: f.nombre, etiqueta: "Anexo" }));
 
     const todos = [...deProformas, ...deAnexos];
     if (!todos.length) { setPapeles([]); return; }
@@ -89,8 +89,18 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
     const { data: firmados } = await supabase.storage.from("task-files")
       .createSignedUrls(todos.map(x => x.ruta), 3600);
     setPapeles(todos.map((x, k) => ({ ...x, url: firmados?.[k]?.signedUrl || null })));
-  }, [solicitudId, proformas, lista]);
+  }, [solicitudId, proformas, lista, anexos]);
   useEffect(() => { cargar(); }, [cargar]);
+  // Abrir el que se tocó en su tarjeta, una vez por toque: si la lista se
+  // vuelve a leer después, el que ya se cerró no se abre solo.
+  const abierto = useRef(null);
+  useEffect(() => {
+    if (!mirar || abierto.current === mirar.vez) return;
+    const k = papeles.findIndex(p => p.ruta === mirar.ruta);
+    if (k < 0) return;
+    abierto.current = mirar.vez;
+    setI(k); setGrande(true);
+  }, [mirar, papeles]);
 
   const actual = papeles[Math.min(i, papeles.length - 1)];
   const mover = d => setI(k => (k + d + papeles.length) % papeles.length);
@@ -109,11 +119,12 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
     return () => window.removeEventListener("keydown", tecla);
   }, [grande, papeles.length]);
 
-  if (!papeles.length) return null;
+  if (!papeles.length || (sinTira && !grande)) return null;
 
   return (
-    <div style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden", background: colors.surface }}>
+    <div style={sinTira ? undefined : { border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden", background: colors.surface }}>
       {/* La tira: de un vistazo cuántos papeles hay y cuál se está mirando. */}
+      {!sinTira && (<>
       <div style={{ display: "flex", gap: 5, padding: 7, overflowX: "auto", borderBottom: `1px solid ${colors.neutralSoft}` }}>
         {papeles.map((p, k) => {
           const puesto = k === i;
@@ -159,6 +170,7 @@ export default function VisorAdjuntos({ solicitudId, proformas = [], lista = nul
       <div style={{ fontSize: 10.5, color: colors.muted, padding: "0 9px 7px" }}>
         Tocá un papel para leerlo a pantalla completa{papeles.length > 1 ? "; con las flechas se pasa de uno al otro" : ""}.
       </div>
+      </>)}
 
       {/* Pantalla completa, por encima del modal. El documento ocupa todo lo
           que hay, que es lo que hace falta para leer una proforma. */}

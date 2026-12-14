@@ -57,7 +57,7 @@ test("la ventana: con la factura en el control el botón dice «Autorizar otro p
   assert.match(caja, /\{conFactura \? "ANTICIPOS Y ABONOS" : "ANTICIPOS"\}/);
   assert.match(caja, /nombreDe\(a, \{ conFactura \}\)/);
   const ventana = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
-  assert.match(ventana, /conFactura=\{!!facturaDeLaOrden\} \/>/);
+  assert.match(ventana, /conFactura=\{!!facturaDeLaOrden\} cambiar=/);
   assert.match(ventana, /paraPagar: personaDeCompras\(\),\s+conFactura: !!facturaDeLaOrden \}\);/);
   const compras = codigoDe("../src/modules/compras/compras.js");
   // La lista sabe si el documento ya es la factura, con los mismos datos que usa esACuenta.

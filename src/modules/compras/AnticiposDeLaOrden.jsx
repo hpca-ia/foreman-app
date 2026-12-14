@@ -39,8 +39,12 @@ function enQueEsta(a) {
  * @param conFactura   la factura de la orden ya está en el control: lo que se
  *                     pide ahora es un abono a esa factura, no un anticipo
  *                     (Hernán, 11/12/2026: «Autorizar otro pago»)
+ * @param dentro       va adentro de «La plata de esta compra»: sin su propio recuadro
+ * @param cambiar      lo de «cuánto se paga al comprar», para quien todavía lo puede
+ *                     cambiar; se abre al tocar «Cambiarlo». null si no se puede.
  */
-export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir = false, apruebo = false, ocupado = false, onPedir, onResolver, mini = {}, conFactura = false }) {
+export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir = false, apruebo = false, ocupado = false, onPedir, onResolver, mini = {}, conFactura = false, dentro = false, cambiar = null }) {
+  const [cambiando, setCambiando] = useState(false);
   const [pidiendo, setPidiendo] = useState(false);
   const [monto, setMonto] = useState("");
   const [nota, setNota] = useState("");
@@ -68,7 +72,8 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
   };
 
   return (
-    <div className="anticipos-de-la-orden" style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 5 }}>
+    <div className="anticipos-de-la-orden" style={dentro ? { display: "grid", gap: 5, borderTop: `1px solid ${colors.neutralSoft}`, paddingTop: 7, marginTop: 3 }
+      : { border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 5 }}>
       <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>{conFactura ? "ANTICIPOS Y ABONOS" : "ANTICIPOS"}</div>
       {lista.map(a => {
         const e = enQueEsta(a);
@@ -117,6 +122,13 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
           <span>Saldo, se paga después</span><span style={{ whiteSpace: "nowrap" }}>{plata(anticipos.despues)}</span>
         </div>
       )}
+
+      {cambiar && lista.length > 0 && !pidiendo && (cambiando ? cambiar : (
+        <button type="button" className="cambiar-el-anticipo" onClick={() => setCambiando(true)} disabled={ocupado}
+          style={{ justifySelf: "start", background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 11, cursor: "pointer", fontFamily: colors.font }}>
+          Cambiar cuánto se paga al comprar
+        </button>
+      ))}
 
       {puedePedir && (pidiendo ? (
         <div className="otro-anticipo" style={{ display: "grid", gap: 6, background: colors.bg, borderRadius: 8, padding: "8px 9px", marginTop: 2 }}>
