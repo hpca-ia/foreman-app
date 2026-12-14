@@ -52,7 +52,8 @@ import Traza from "../../components/Traza";
 import BotonExpediente from "../../components/BotonExpediente";
 import { trazasDeCompras } from "../../lib/origenes";
 import RenglonesDeCotizacion from "./RenglonesDeCotizacion";
-import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego, montoAlAprobarEntera } from "./porRenglones.js";
+import QueSeCompra from "./QueSeCompra";
+import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego, montoAlAprobarEntera, loQueSeCompra, plata as plataDeRenglon } from "./porRenglones.js";
 import { renglonesDe, leerYGuardar, guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER,
   guardarDestino, proponerRubros } from "./renglones";
 
@@ -477,6 +478,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     ? cuentaDeLoAprobado({ items: renglonesEnJuego, fuera, pie: enJuego.lectura || null, montoDelPapel: enJuego.monto })
     : null;
   const puedeLeerRenglones = editando && renglones.sinTabla === false && SE_PUEDE_LEER.includes(estado) && (puedeSubirPapeles || apruebo);
+  // QUÉ SE COMPRA, CON SUS CANTIDADES (Hernán, 14/12/2026). Cuando la orden ya
+  // dice con qué cotización se compra y sus renglones están leídos. Sigue lo
+  // que se está marcando: quien da el visto ve arriba lo que va a aprobar.
+  const seCompra = viva?.proforma_id != null && enJuego && Number(enJuego.id) === Number(viva.proforma_id)
+    && renglones.sinTabla === false && renglonesEnJuego.length > 0
+    ? loQueSeCompra({ items: renglonesEnJuego, fuera, pie: enJuego.lectura || null, montoDelPapel: enJuego.monto })
+    : null;
+  const tituloDeLoQueSeCompra = SE_PUEDE_LEER.includes(estado) ? "Qué se pide comprar" : "Qué se compra";
 
   // EL PRESUPUESTO, PARA APROBAR MIRÁNDOLO. Lo ve quien da el visto: cuánto
   // tenía ese rubro o esa agrupación, cuánto se lleva gastado, cuánto ya está
@@ -2028,6 +2037,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             disabled={!puedeEditarPedido} />
         </div>)}
 
+        {/* QUÉ SE COMPRA, antes que el papel: los renglones que entran, con
+            la cantidad que se pide y el total de la orden. */}
+        {seCompra && estado !== "anulada" && (
+          <QueSeCompra compra={seCompra} proveedor={enJuego.proveedor || viva.proveedor || ""} pedido={SE_PUEDE_LEER.includes(estado)} />
+        )}
+
         {/* Sin obra no hay rubro contra el cual apuntarlo, así que se dice en
             palabras en qué se carga. Texto libre: las categorías de la oficina
             las va a descubrir el uso. */}
@@ -2293,6 +2308,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             <div className="que-se-eligio" role="status" style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45, margin: "2px 0 6px" }}>
               <Check size={12} color={colors.brand} style={{ verticalAlign: "-2px", marginRight: 4 }} />
               Se compra con <strong style={{ color: colors.ink }}>{conCualSeCompra.proveedor || conCualSeCompra.nombre}{conCualSeCompra.monto ? ` · $${Number(conCualSeCompra.monto).toFixed(2)}` : ""}</strong>.
+              {/* Ese es el total de su papel. Si no se le compra todo, o se corrigió una cantidad, se dice cuánto es lo de esta orden. */}
+              {seCompra?.cuenta.parcial && seCompra.cuenta.total > 0
+                && ` De eso, esta orden le compra ${plataDeRenglon(seCompra.cuenta.total)}: la lista está arriba, en «${tituloDeLoQueSeCompra}».`}
               {estado === "pendiente_aprobacion" && " Falta tu visto: tocá «Aprobar», más abajo."}
             </div>
           )}

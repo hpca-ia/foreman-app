@@ -6,6 +6,7 @@ import { logoEmpresa } from "../../lib/marca";
 import { medible, partirTexto, tandasDeRenglones } from "../../lib/textoDelPdf.js";
 import { montoDelVisto } from "./montoDelVisto.js";
 import { anticipoDe, anticipoEnPalabras } from "./anticipo.js";
+import { compraDeLaOrden, dichoDeLoQueSeCompra } from "./porRenglones.js";
 
 // La solicitud de compra en una hoja: lo que se lee para decidir.
 //
@@ -19,7 +20,11 @@ import { anticipoDe, anticipoEnPalabras } from "./anticipo.js";
 // el visto. Es lo que se adjunta a la factura cuando alguien pregunta, meses
 // más tarde, por qué se compró eso.
 //
-// Una hoja y nada más: si no entra en una hoja, no se lee en el teléfono.
+// Una hoja, salvo por la lista de lo que se compra (Hernán, 14/12/2026: «la
+// ODC debe especificar qué ítems comprar y enseñar las cantidades»). Antes el
+// papel decía «… y 7 cosas más» y mandaba a leer la cotización adjunta, que
+// trae todo lo que el proveedor ofreció y con las cantidades de él. La lista
+// va entera aunque pase de hoja: es lo que se aprueba y lo que se compra.
 
 const TINTA = [15, 61, 62];
 const NEGRO = [17, 24, 39];
@@ -30,11 +35,14 @@ const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`)
   .toLocaleDateString("es-EC", { day: "numeric", month: "long", year: "numeric" }) : "");
 const plata = v => `$${(Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+const cant = v => Number(v).toLocaleString("es-EC", { maximumFractionDigits: 2 });
+
 /**
- * @param modo  "base64" para adjuntarlo al correo, "abrir" para mirarlo,
+ * @param items  los renglones de sus cotizaciones (compras_items), si se leyeron
+ * @param modo   "base64" para adjuntarlo al correo, "abrir" para mirarlo,
  *   "bajar" para guardarlo.
  */
-export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adjuntos = [] }, modo = "base64") {
+export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adjuntos = [], items = [] }, modo = "base64") {
   const { jsPDF } = await cargarPDF();
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const ANCHO = doc.internal.pageSize.getWidth();
@@ -125,7 +133,86 @@ export async function pdfSolicitud({ solicitud, obra, pidio, historial = [], adj
     y += 4;
   }
 
+  // QUÉ SE COMPRA, RENGLÓN POR RENGLÓN: solo lo que entra, con la cantidad que
+  // se pide. Es la misma lista y la misma cuenta que muestra la orden en la
+  // pantalla (porRenglones.loQueSeCompra).
+  const compra = compraDeLaOrden(solicitud, adjuntos, items);
+  if (compra?.renglones.length) {
+    const DER = ANCHO - M;                       // donde termina el total
+    const X_UNIT = DER - 26, X_CANT = DER - 52;  // donde terminan el unitario y la cantidad
+    const X_QUE = M + 8, ANCHO_QUE = X_CANT - 30 - X_QUE;
+    const cabecera = () => {
+      doc.setFont("helvetica", "bold"); doc.setFontSize(7.5); doc.setTextColor(...GRIS);
+      doc.text("N°", M, y); doc.text("QUÉ", X_QUE, y);
+      doc.text("CANTIDAD", X_CANT, y, { align: "right" });
+      doc.text("P. UNITARIO", X_UNIT, y, { align: "right" });
+      doc.text("TOTAL", DER, y, { align: "right" });
+      y += 2; doc.setDrawColor(...GRIS); doc.setLineWidth(0.2); doc.line(M, y, DER, y); y += 4.5;
+    };
+    if (y > ALTO - 50) { doc.addPage(); y = 18; }
+    doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...GRIS);
+    doc.text(solicitud.estado === "pendiente_aprobacion" || solicitud.estado === "borrador" || solicitud.estado === "requiere_info"
+      ? "QUÉ SE PIDE COMPRAR" : "QUÉ SE COMPRA", M, y);
+    y += 5;
+    const aQuien = `${compra.proveedor ? `A ${compra.proveedor}. ` : ""}${dichoDeLoQueSeCompra(compra)} Sin IVA en cada renglón.`;
+    const dichas = partirTexto(doc, aQuien, ANCHO - M * 2, "normal", 9, medible);
+    doc.setTextColor(...NEGRO);
+    dichas.forEach(l => { doc.text(l, M, y); y += 4.4; });
+    y += 2.5;
+    cabecera();
+
+    compra.renglones.forEach((r, k) => {
+      const lineas = partirTexto(doc, r.descripcion, ANCHO_QUE, "normal", 9, medible);
+      const corregida = r.delPapel
+        ? `Cantidad corregida: su cotización dice ${cant(r.delPapel.cantidad)}${r.unidad ? ` ${r.unidad}` : ""}, ${plata(r.delPapel.monto)}` : "";
+      const alto = lineas.length * 4.2 + (corregida ? 3.8 : 0) + 2.2;
+      // El renglón entero en una hoja: partido, la cantidad queda lejos de su texto.
+      if (y + alto > ALTO - 16) { doc.addPage(); y = 18; cabecera(); }
+      doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(...GRIS);
+      doc.text(String(k + 1), M, y);
+      doc.setTextColor(...NEGRO);
+      doc.text(r.unitario ? plata(r.unitario) : "—", X_UNIT, y, { align: "right" });
+      doc.setFont("helvetica", "bold");
+      doc.text(r.cantidad ? `${cant(r.cantidad)}${r.unidad ? ` ${medible(r.unidad)}` : ""}` : "—", X_CANT, y, { align: "right" });
+      doc.text(plata(r.monto), DER, y, { align: "right" });
+      doc.setFont("helvetica", "normal");
+      lineas.forEach(l => { doc.text(l, X_QUE, y); y += 4.2; });
+      if (corregida) {
+        doc.setFontSize(7.5); doc.setTextColor(...AMBAR);
+        doc.text(corregida, X_QUE, y - 0.4); y += 3.8;
+      }
+      y += 2.2;
+    });
+
+    if (y + compra.totales.length * 5 + 4 > ALTO - 16) { doc.addPage(); y = 18; }
+    doc.setDrawColor(...NEGRO); doc.setLineWidth(0.3); doc.line(M, y - 2, DER, y - 2); y += 2.5;
+    compra.totales.forEach(([rotulo, monto], k) => {
+      const ultimo = k === compra.totales.length - 1;
+      doc.setFont("helvetica", ultimo ? "bold" : "normal"); doc.setFontSize(ultimo ? 10.5 : 9); doc.setTextColor(...(ultimo ? TINTA : NEGRO));
+      doc.text(rotulo, X_UNIT, y, { align: "right" });
+      doc.text(plata(monto), DER, y, { align: "right" });
+      y += 5;
+    });
+    if (compra.nota) {
+      const notas = partirTexto(doc, compra.nota, ANCHO - M * 2, "normal", 8.5, medible);
+      doc.setTextColor(...AMBAR);
+      notas.forEach(l => { doc.text(l, M, y); y += 4.2; });
+    }
+    if (compra.noVan.length) {
+      const fuera = `De su cotización no ${compra.noVan.length === 1 ? "se compra" : "se compran"}: `
+        + `${compra.noVan.map(r => `«${r.descripcion.length > 70 ? `${r.descripcion.slice(0, 69).trimEnd()}…` : r.descripcion}» (${plata(r.monto)})`).join("; ")}.`;
+      const lineas = partirTexto(doc, fuera, ANCHO - M * 2, "normal", 8.5, medible);
+      doc.setTextColor(...GRIS);
+      tandasDeRenglones({ cuantos: lineas.length, y, paso: 4.2, techo: 18, piso: ALTO - 15 }).forEach(t => {
+        if (t.hojaNueva) { doc.addPage(); y = 18; }
+        lineas.slice(t.desde, t.hasta).forEach(l => { doc.text(l, M, y); y += 4.2; });
+      });
+    }
+    y += 5;
+  }
+
   if (adjuntos.length) {
+    if (y > ALTO - 30) { doc.addPage(); y = 18; }
     doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.setTextColor(...GRIS);
     doc.text("RESPALDOS", M, y); y += 5;
     doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...NEGRO);

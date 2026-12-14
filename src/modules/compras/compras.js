@@ -897,7 +897,11 @@ export async function moverA(solicitud, estado, { quien, comentario, paraQuien, 
   if (tarea?.id && estado === "pendiente_aprobacion" && sinCorreo) {
     // nada: ya está mirándola
   } else if (tarea?.id && estado === "pendiente_aprobacion") {
-    await pedirElVistoPorCorreo(solicitud, tarea, siguientes);
+    // Con lo que se acaba de guardar: con qué cotización se compra y por
+    // cuánto. El papel adjunto se armaba con la copia de antes del paso, y en
+    // una orden recién salida de Diferencias decía el total de la cotización
+    // entera en vez de lo que se pide.
+    await pedirElVistoPorCorreo({ ...solicitud, ...campos }, tarea, siguientes);
   } else if (tarea?.id) {
     fetch("/api/aviso?de=tarea", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -930,17 +934,20 @@ export async function moverA(solicitud, estado, { quien, comentario, paraQuien, 
 async function pedirElVistoPorCorreo(solicitud, tarea, siguientes) {
   let adjunto = null;
   try {
-    const [{ pdfSolicitud }, lead, historial, adjuntos] = await Promise.all([
+    const [{ pdfSolicitud }, lead, historial, adjuntos, renglones] = await Promise.all([
       import("./pdfSolicitud"),
       solicitud.lead_id
         ? supabase.from("leads").select("nombre").eq("id", solicitud.lead_id).maybeSingle()
         : Promise.resolve({ data: null }),
       historialDe(solicitud.id),
       adjuntosDe(solicitud.id),
+      // Los renglones de su cotización: el papel lista qué se pide y cuánto de cada cosa.
+      // Si no se pueden traer, el papel sale como antes, sin la lista.
+      import("./renglones.js").then(m => m.renglonesDe(solicitud.id)).catch(() => ({ items: [] })),
     ]);
     adjunto = await pdfSolicitud({
       solicitud, obra: lead?.data?.nombre || null,
-      pidio: solicitud.solicitante_nombre, historial, adjuntos,
+      pidio: solicitud.solicitante_nombre, historial, adjuntos, items: renglones?.items || [],
     }, "base64");
   } catch { /* sin PDF el correo sale igual: el resumen va en el cuerpo */ }
 
