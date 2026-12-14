@@ -20,15 +20,17 @@ const susFacturas = async facturaId => [facturaId,
   ...(await traer(supabase.from("obra_facturas").select("id").eq("facturada_con_id", facturaId))).map(f => f.id)];
 
 async function juntar(ordenId) {
-  const [[orden], adjuntos, renglones] = await Promise.all([
+  const [[orden], adjuntos, renglones, [datos]] = await Promise.all([
     traer(supabase.from("compras_solicitudes").select("id,descripcion,proveedor,estado,monto,monto_estimado,proforma_id,factura_id,aprobado_at").eq("id", ordenId)),
     traer(supabase.from("compras_adjuntos").select("*").eq("solicitud_id", ordenId).order("created_at")),
     traer(supabase.from("compras_items").select("id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,unitario,monto,aprobado")
       .eq("solicitud_id", ordenId).order("adjunto_id").order("orden")),
+    traer(supabase.from("compras_transferencias").select("*").eq("solicitud_id", ordenId)),
   ]);
   const pagos = orden?.factura_id
     ? await traer(supabase.from("obra_pagos").select("*").in("factura_id", await susFacturas(orden.factura_id)).order("fecha")) : [];
-  return { orden, adjuntos, renglones, pagos };
+  // De sus datos, solo a dónde entrega: la cuenta no va en ningún papel.
+  return { orden, adjuntos, renglones, pagos, entrega: datos?.entrega || "" };
 }
 
 /** @returns { e, doc, faltan } — `faltan`: los papeles que no se pudieron traer — o { error } */

@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Send } from "lucide-react";
+import { FileText, Send } from "lucide-react";
+import Button from "../../components/ui/Button";
+import { colors } from "../../theme/colors";
 import { esExpediente } from "./expedienteDelProveedor.js";
 import { loQuePaso } from "./transferencia.js";
 
@@ -7,15 +9,12 @@ import { loQuePaso } from "./transferencia.js";
 // para mandarlo por WhatsApp, o que FOREMAN se lo mande por correo para que
 // despache. Con cada pago le llega solo, con su comprobante.
 
-const enlace = ocupado => ({ display: "inline-flex", alignItems: "center", gap: 4, background: "none", border: "none", padding: 0,
-  cursor: ocupado ? "default" : "pointer", fontFamily: "var(--font)", fontSize: 11, color: "var(--brand)", textDecoration: ocupado ? "none" : "underline" });
-
 /**
  * @param ordenId  la orden, ya aprobada
  * @param correo   el del proveedor, o "" si no está puesto
  * @param manda    quien mira puede mandárselo
  * @param avisos   lo que ya se le mandó (compras_avisos_de_pago)
- * @param antes    async () => guardar lo que esté escrito, para que valga el correo que se ve
+ * @param antes    async () => guardar lo que esté escrito, para que valgan el correo y el lugar que se ven
  * @param despues  async () => volver a leer los avisos
  */
 export default function BotonDelProveedor({ ordenId, correo = "", manda = false, avisos = [], antes = null, despues = null }) {
@@ -31,6 +30,8 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
     setEstado("");
   };
   const abrir = () => hacer("Armando…", async () => {
+    const noGuardo = await antes?.();
+    if (noGuardo) return { tono: "mal", texto: `No se guardaron los datos del proveedor: ${noGuardo}` };
     const { abrirExpedienteDelProveedor } = await import("./expedienteDelProveedorEnLaBase.js");
     const r = await abrirExpedienteDelProveedor(ordenId, { onProgreso: setEstado });
     return r.error ? { tono: "mal", texto: r.error } : r.aviso ? { tono: "ojo", texto: r.aviso } : null;
@@ -45,23 +46,26 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
   });
 
   return (
-    <span className="boton-del-proveedor" style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-      <button className="expediente-del-proveedor" onClick={abrir} disabled={!!estado} style={enlace(!!estado)}
-        title="Solo su cotización, lo aprobado y los comprobantes de pago. Es el que se le manda al proveedor.">
-        <Send size={11} /> {estado || "Para el proveedor"}
-      </button>
-      {manda && correo && !estado && (
-        <button className="mandar-para-despacho" onClick={mandar} title={`A ${correo}`} style={enlace(false)}>
-          {ultimo ? "mandárselo de nuevo" : "mandárselo"}
-        </button>
-      )}
+    <div className="boton-del-proveedor" style={{ display: "grid", gap: 5 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <Button variant="outline" size="md" className="expediente-del-proveedor" onClick={abrir} disabled={!!estado}>
+          <FileText size={13} /> {estado || "Expediente del proveedor"}
+        </Button>
+        {manda && correo && !estado && (
+          <Button size="md" className="mandar-para-despacho" onClick={mandar} title={`A ${correo}`}>
+            <Send size={13} /> {ultimo ? "Mandárselo de nuevo" : "Mandárselo por correo"}
+          </Button>
+        )}
+      </div>
       {dicho ? (
-        <span className="dicho-del-proveedor" style={{ fontSize: 10.5, color: { bien: "var(--success)", mal: "var(--danger)", ojo: "var(--warning)" }[dicho.tono] }}>{dicho.texto}</span>
+        <div className="dicho-del-proveedor" style={{ fontSize: 11.5, lineHeight: 1.45, color: { bien: colors.success, mal: colors.danger, ojo: colors.warning }[dicho.tono] }}>{dicho.texto}</div>
       ) : ultimo ? (
-        <span className="mandada-para-despacho" style={{ fontSize: 10.5, color: "var(--success)" }}>
-          Se le mandó el {new Date(ultimo.enviado_at).toLocaleDateString("es-EC", { day: "numeric", month: "short", timeZone: "America/Guayaquil" })}
-        </span>
-      ) : null}
-    </span>
+        <div className="mandada-para-despacho" style={{ fontSize: 11.5, color: colors.success }}>
+          Se le mandó el {new Date(ultimo.enviado_at).toLocaleDateString("es-EC", { day: "numeric", month: "short", timeZone: "America/Guayaquil" })} a {ultimo.correo}.
+        </div>
+      ) : (
+        <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>Lo aprobado, a dónde se entrega, su cotización original y los comprobantes de pago. Nada más.</div>
+      )}
+    </div>
   );
 }

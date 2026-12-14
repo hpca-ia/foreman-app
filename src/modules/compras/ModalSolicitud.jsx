@@ -567,6 +567,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // el correo sale solo cuando el pago lo registra compras o quien da el visto.
   const registraPagos = gestionaCompras || apruebo;
   const transferencia = useTransferencia({ solicitud: viva, quien: currentUser, ruc: compra.ruc,
+    leadId: viva ? viva.lead_id : form.lead_id === SIN_PROYECTO ? null : form.lead_id || null,
     proveedor: viva?.proveedor || compra.proveedor || (proformas.length === 1 ? proformas[0].proveedor : "") || "" });
   const mandarElComprobante = async (adjunto, sol = null) => {
     if (!registraPagos || !adjunto?.id) return null;
@@ -2040,6 +2041,17 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     </>
   );
 
+  // SU EXPEDIENTE, A DÓNDE ENTREGA, SU CORREO Y SU BANCO, en un solo lugar
+  // (Hernán, 14/12/2026). El expediente, recién con la orden aprobada.
+  const paraElProveedor = (
+    <DatosDeTransferencia t={transferencia} edita={(puedeSubirPapeles || apruebo) && estado !== "anulada"}
+      papeles={papelesCierre.map(a => a.storage_path)} servicio={(viva?.clase || form.clase) === "servicio"} lbl={lbl} mini={mini}
+      expediente={estaAutorizada(viva) ? (
+        <BotonDelProveedor ordenId={viva.id} correo={transferencia.correo} manda={registraPagos} avisos={transferencia.avisos}
+          antes={() => transferencia.guardar()} despues={transferencia.releer} />
+      ) : null} />
+  );
+
   return (
     <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 920 : 560} enteraEnTelefono>
       <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
@@ -2060,11 +2072,6 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 historial={historial} adjuntos={papelesEnOrden} items={renglones.items} />
               {/* Toda su historia en un PDF: el pedido, quién lo aprobó, la factura, los pagos y los papeles. */}
               {laTraza && <BotonExpediente tr={viva.tr} texto="Nuestro expediente" />}
-              {/* El que se le manda a él: solo su cotización, lo aprobado y los comprobantes. */}
-              {estaAutorizada(viva) && (
-                <BotonDelProveedor ordenId={viva.id} correo={transferencia.correo} manda={registraPagos} avisos={transferencia.avisos}
-                  antes={() => transferencia.guardar()} despues={transferencia.releer} />
-              )}
             </div>
           )}
         </div>
@@ -2173,6 +2180,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             placeholder="En qué se va a usar y por qué ahora" style={{ ...mini, resize: "vertical" }}
             disabled={!puedeEditarPedido} />
         </div>)}
+
+        {/* APROBADA, LO DEL PROVEEDOR VA ARRIBA: es lo que queda por hacer con
+            ella —mandársela, decirle a dónde entrega y pagarle—. */}
+        {estaAutorizada(viva) && paraElProveedor}
 
         {/* QUÉ SE COMPRA, antes que el papel: los renglones que entran, con
             la cantidad que se pide y el total de la orden. */}
@@ -2577,9 +2588,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           )}
         </div>
 
-        {/* A DÓNDE SE LE TRANSFIERE, y el correo al que le llega cada comprobante. */}
-        <DatosDeTransferencia t={transferencia} edita={(puedeSubirPapeles || apruebo) && estado !== "anulada"}
-          papeles={papelesCierre.map(a => a.storage_path)} lbl={lbl} mini={mini} />
+        {/* Mientras se pide y se aprueba, el lugar de entrega y sus datos van
+            después de los papeles; aprobada, están arriba. */}
+        {!estaAutorizada(viva) && paraElProveedor}
 
         {/* YA ESTÁ PAGADA, O YA ESTÁ EN EL CONTROL, Y NO SE ENCONTRARON.
             El pedido figura pagado y el control no tiene su documento —o lo

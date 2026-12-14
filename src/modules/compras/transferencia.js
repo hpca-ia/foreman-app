@@ -14,27 +14,57 @@ export const CAMPOS = [
   { k: "correo", etiqueta: "CORREO", ejemplo: "A dónde va el comprobante", tipo: "email", seCopia: true },
 ];
 
-export const VACIA = Object.fromEntries(CAMPOS.map(c => [c.k, ""]));
+// EL LUGAR DE ENTREGA (Hernán, 14/12/2026: «lugar de entrega o despacho, a
+// dónde»). Se escribe y se guarda con los demás, pero es de la obra y no del
+// proveedor: «usar los de su última orden» no lo trae.
+export const ENTREGA = { k: "entrega", etiqueta: "LUGAR DE ENTREGA", ejemplo: "Dirección y quién recibe, o «se retira en el local»" };
+const TODOS = [ENTREGA, ...CAMPOS];
+
+export const VACIA = Object.fromEntries(TODOS.map(c => [c.k, ""]));
 
 const texto = v => String(v ?? "").trim();
 
 /** Lo escrito, listo para guardar: sin espacios de más, y lo vacío como vacío. */
 export function paraGuardar(datos = {}) {
-  return Object.fromEntries(CAMPOS.map(({ k }) => {
+  return Object.fromEntries(TODOS.map(({ k }) => {
     const v = texto(datos?.[k]);
     return [k, v ? (k === "correo" ? v.toLowerCase() : v) : null];
   }));
 }
 
 /** La fila de la base, para el formulario. */
-export const paraElFormulario = fila => Object.fromEntries(CAMPOS.map(({ k }) => [k, texto(fila?.[k])]));
+export const paraElFormulario = fila => Object.fromEntries(TODOS.map(({ k }) => [k, texto(fila?.[k])]));
 
+/** ¿Hay algo del proveedor? El lugar de entrega no cuenta: es de la obra. */
 export const hayDatos = datos => CAMPOS.some(({ k }) => !!texto(datos?.[k]));
 
 export const sonIguales = (a, b) => {
   const x = paraGuardar(a || {}), y = paraGuardar(b || {});
-  return CAMPOS.every(({ k }) => x[k] === y[k]);
+  return TODOS.every(({ k }) => x[k] === y[k]);
 };
+
+/** Lo que queda en el historial al guardarlos: qué cambió, sin escribir los números. */
+export function dichoDelCambio(antes, datos) {
+  const a = paraGuardar(antes || {}), b = paraGuardar(datos || {});
+  const partes = [];
+  if (CAMPOS.some(({ k }) => a[k] !== b[k])) {
+    partes.push(!hayDatos(a) ? "Cargó los datos para la transferencia"
+      : !hayDatos(b) ? "Borró los datos para la transferencia"
+      : a.cuenta !== b.cuenta || a.banco !== b.banco || a.identificacion !== b.identificacion ? "Cambió la cuenta para la transferencia"
+      : "Cambió el contacto o el correo del proveedor");
+  }
+  if (a.entrega !== b.entrega) partes.push(!a.entrega ? `Puso el lugar de entrega: ${b.entrega}` : !b.entrega ? "Borró el lugar de entrega" : `Cambió el lugar de entrega: ${b.entrega}`);
+  return partes.join(" · ");
+}
+
+/** Lo que falta para poder mandarle la orden, en una línea; "" si está todo. */
+export function loQueFalta(datos, { pideEntrega = true } = {}) {
+  const sinCorreo = !correoDelProveedor(datos), sinLugar = pideEntrega && !texto(datos?.entrega);
+  if (sinCorreo && sinLugar) return "Faltan su correo y el lugar de entrega: sin el correo no le llega nada, y el expediente no dice a dónde despachar.";
+  if (sinCorreo) return "Falta su correo: sin él no le llegan ni la orden ni los comprobantes de pago.";
+  if (sinLugar) return "Falta el lugar de entrega: el expediente no dice a dónde despachar.";
+  return "";
+}
 
 /** Un correo entero: uno a medio escribir no recibe ningún comprobante. */
 export const esCorreo = c => /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/.test(texto(c));
@@ -77,6 +107,21 @@ export function delMismoProveedor({ filas = [], ordenes = [], proveedor = "", ru
     return !!suyo && !!otro && nucleo(otro) === suyo;
   }).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
   return sirven[0] ? { fila: sirven[0], solicitudId: sirven[0].solicitud_id } : null;
+}
+
+/**
+ * EL LUGAR DE ENTREGA DE LA ÚLTIMA ORDEN DE ESE PROYECTO, para ofrecerlo: se
+ * despacha casi siempre a la misma obra. Tampoco se llena solo.
+ *
+ * @param ordenes  { id, lead_id } de esas filas
+ * @returns { entrega, solicitudId } | null
+ */
+export function delMismoProyecto({ filas = [], ordenes = [], leadId = null, excepto = null }) {
+  if (!leadId) return null;
+  const suyas = new Set(ordenes.filter(o => String(o.lead_id) === String(leadId)).map(o => String(o.id)));
+  const f = filas.filter(x => texto(x.entrega) && suyas.has(String(x.solicitud_id)) && (excepto == null || String(x.solicitud_id) !== String(excepto)))
+    .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))[0];
+  return f ? { entrega: texto(f.entrega), solicitudId: f.solicitud_id } : null;
 }
 
 /** Cómo se nombra lo que se ofrece: «Pichincha, cuenta terminada en 4321». */

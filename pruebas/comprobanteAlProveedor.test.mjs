@@ -5,8 +5,7 @@
 // base, un depósito y un correo de mentira. Todos los datos son inventados.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paraGuardar, sonIguales, hayDatos, esCorreo, correoDelProveedor, cuentaEnCorto, delMismoProveedor, enUnaLinea,
-  montoDeEstePago, montoDelQueLlegaDespues, loQuePaso, estadoDelComprobante } from "../src/modules/compras/transferencia.js";
+import { paraGuardar, sonIguales, hayDatos, esCorreo, correoDelProveedor, cuentaEnCorto, delMismoProveedor, enUnaLinea, montoDeEstePago, montoDelQueLlegaDespues, loQuePaso, estadoDelComprobante, delMismoProyecto, dichoDelCambio, loQueFalta } from "../src/modules/compras/transferencia.js";
 
 process.env.SUPABASE_SECRET_KEY = "sb_secret_de_prueba";
 process.env.RESEND_API_KEY = "re_de_prueba";
@@ -18,7 +17,7 @@ const { default: avisoDePago, puedePagar, correoDelPago, expedienteDeLaOrden } =
 
 test("se guarda lo escrito sin espacios de más, y lo vacío como vacío", () => {
   assert.deepEqual(paraGuardar({ banco: " Banco de Prueba ", cuenta: "", correo: " Ventas@Proveedor.Invalid " }),
-    { banco: "Banco de Prueba", cuenta: null, identificacion: null, contacto: null, correo: "ventas@proveedor.invalid" });
+    { entrega: null, banco: "Banco de Prueba", cuenta: null, identificacion: null, contacto: null, correo: "ventas@proveedor.invalid" });
   assert.equal(sonIguales({ banco: "A " }, { banco: "A", cuenta: null }), true);
   assert.equal(sonIguales({ banco: "A" }, null), false);
   assert.equal(hayDatos({ banco: "  " }), false);
@@ -345,4 +344,49 @@ test("para despacho no sale si no está aprobada, si no abre el documento o si l
   assert.match(loQuePaso({ ok: false, sinCorreo: true, despacho: true }).texto, /falta el correo/);
   assert.match(loQuePaso({ ok: false, vistaPrevia: true, correo: "a@b.ec", despacho: true }).texto, /En PRUEBAS no sale ningún correo.*esta orden/);
   assert.equal(loQuePaso({ ok: true, correo: "a@b.ec", despacho: true }).tono, "bien");
+});
+
+// ── El lugar de entrega (Hernán, 14/12/2026: «lugar de entrega o despacho, a dónde») ──
+
+test("el lugar de entrega sale en el correo de despacho, y nunca como código", async () => {
+  base(); tablas.compras_transferencias[0].entrega = "Calle de Prueba 123 <b>piso 2</b>";
+  await pedir({ solicitudId: 60, expediente: EXPEDIENTE });
+  assert.match(correos[0].html, /Lugar de entrega:<\/strong> Calle de Prueba 123 &lt;b&gt;piso 2/);
+  base();
+  await pedir({ solicitudId: 60, expediente: EXPEDIENTE });
+  assert.ok(!correos[0].html.includes("Lugar de entrega"));
+});
+
+test("solo el lugar no es «tener sus datos»: los del proveedor se siguen ofreciendo", () => {
+  assert.equal(hayDatos({ entrega: "Calle de Prueba 123" }), false);
+  assert.equal(sonIguales({ entrega: "A" }, { entrega: "B" }), false);
+});
+
+test("el lugar que se ofrece es el de la última orden de ESE proyecto", () => {
+  const filas = [
+    { solicitud_id: 70, entrega: "Obra vieja", updated_at: "2026-12-01" }, { solicitud_id: 71, entrega: "Obra nueva", updated_at: "2026-12-10" },
+    { solicitud_id: 72, entrega: "La de OTRO proyecto", updated_at: "2026-12-12" }, { solicitud_id: 73, entrega: " ", updated_at: "2026-12-13" }];
+  const ordenes = [{ id: 70, lead_id: 5 }, { id: 71, lead_id: 5 }, { id: 72, lead_id: 6 }, { id: 73, lead_id: 5 }];
+  assert.deepEqual(delMismoProyecto({ filas, ordenes, leadId: "5" }), { entrega: "Obra nueva", solicitudId: 71 });
+  assert.deepEqual(delMismoProyecto({ filas, ordenes, leadId: 5, excepto: 71 }), { entrega: "Obra vieja", solicitudId: 70 });
+  assert.equal(delMismoProyecto({ filas, ordenes, leadId: 9 }), null);
+  assert.equal(delMismoProyecto({ filas, ordenes, leadId: null }), null);
+});
+
+test("el historial dice qué cambió, sin escribir la cuenta", () => {
+  const datos = { banco: "Banco de Prueba", cuenta: "2200123456", entrega: "Calle de Prueba 123" };
+  assert.equal(dichoDelCambio(null, datos), "Cargó los datos para la transferencia · Puso el lugar de entrega: Calle de Prueba 123");
+  assert.equal(dichoDelCambio(datos, { ...datos, entrega: "Bodega de Prueba" }), "Cambió el lugar de entrega: Bodega de Prueba");
+  assert.equal(dichoDelCambio(datos, { ...datos, entrega: "" }), "Borró el lugar de entrega");
+  assert.equal(dichoDelCambio(datos, { ...datos, cuenta: "2200999999" }), "Cambió la cuenta para la transferencia");
+  assert.equal(dichoDelCambio(datos, { ...datos, contacto: "Persona de Prueba" }), "Cambió el contacto o el correo del proveedor");
+});
+
+test("lo que falta para mandársela se dice, y a un servicio no se le pide lugar", () => {
+  const correo = "ventas@proveedor.invalid";
+  assert.match(loQueFalta({}), /^Faltan su correo y el lugar/);
+  assert.match(loQueFalta({ entrega: "Calle" }), /^Falta su correo/);
+  assert.match(loQueFalta({ correo }), /^Falta el lugar de entrega/);
+  assert.equal(loQueFalta({ correo }, { pideEntrega: false }), "");
+  assert.equal(loQueFalta({ correo, entrega: "Calle" }), "");
 });

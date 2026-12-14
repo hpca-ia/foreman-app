@@ -5,6 +5,9 @@
 // llegaría por correo o le enviamos para despacho. Este expediente solo tiene
 // la cotización original, el listado de lo aprobado y el comprobante de pago».
 //
+// Y A DÓNDE SE DESPACHA, desde su respuesta del mismo día: «sí, lugar de
+// entrega o despacho, a dónde».
+//
 // SOLO TIENE ESO. No lleva la historia, los comentarios, quién pidió, para qué,
 // a qué rubro va, el proyecto, lo que falta pagar ni nuestros códigos: el
 // nuestro (lib/armarExpediente.js) sí, y por eso son dos documentos.
@@ -58,13 +61,13 @@ export function suCotizacion(orden, adjuntos = [], nucleo = limpio) {
 }
 
 /**
- * @param h  { orden, adjuntos, renglones, pagos }
+ * @param h  { orden, adjuntos, renglones, pagos, entrega }
  *   pagos: los del control con su comprobante, si se registraron allá
  * @returns { vacio, porque } si todavía no está aprobada, o
  *   { titulo, nombreArchivo, subtitulo, resumen, bloques, papeles, pie, sinCotizacion }
  *   papeles: [{ ruta, titulo, que: "cotizacion" | "comprobante" }]
  */
-export function armarExpedienteDelProveedor({ orden, adjuntos = [], renglones = [], pagos = [] } = {}, { nucleo } = {}) {
+export function armarExpedienteDelProveedor({ orden, adjuntos = [], renglones = [], pagos = [], entrega = "" } = {}, { nucleo } = {}) {
   if (!orden?.id) return { vacio: true, porque: "No se encontró la orden." };
   if (!estaAutorizada(orden)) return { vacio: true, porque: "La orden todavía no está aprobada: no hay nada que mandarle al proveedor." };
 
@@ -112,7 +115,8 @@ export function armarExpedienteDelProveedor({ orden, adjuntos = [], renglones = 
       ...(valor != null ? [{ label: "Valor aprobado", valor: plata(valor) }] : []),
       ...(comprobantes ? [{ label: comprobantes === 1 ? "Comprobante de pago" : "Comprobantes de pago", valor: comprobantes === 1 ? "Va detrás" : `${comprobantes}, van detrás` }] : []),
     ],
-    bloques: [bloque], papeles, sinCotizacion: porque || null,
+    // A dónde va, antes que el listado: es lo primero que mira quien despacha.
+    bloques: [...(limpio(entrega) ? [{ titulo: "Lugar de entrega", columnas: ["Dónde y quién recibe"], filas: [[limpio(entrega)]] }] : []), bloque], papeles, sinCotizacion: porque || null,
     pie: { elemento: titulo, proyecto: "" },
   };
 }

@@ -1,7 +1,7 @@
 import { supabase } from "../../lib/supabase";
 import { nucleo } from "../../lib/proveedores";
 import { anotar } from "./compras";
-import { paraGuardar, hayDatos, sonIguales, delMismoProveedor } from "./transferencia.js";
+import { paraGuardar, sonIguales, delMismoProveedor, delMismoProyecto, dichoDelCambio } from "./transferencia.js";
 
 // Los datos para transferirle al proveedor, en la base (migración 220), y el
 // pedido al servidor de que le mande el comprobante. Las reglas, en
@@ -10,10 +10,16 @@ import { paraGuardar, hayDatos, sonIguales, delMismoProveedor } from "./transfer
 const falta = e => /relation|does not exist|schema cache|could not find/i.test(e?.message || "");
 export const SIN_MIGRACION_220 = "Falta correr la migración 220 en Supabase para guardar los datos de la transferencia.";
 
-/** ¿La base ya los tiene? Sin la 220 la orden se ve como siempre. */
+/**
+ * ¿La base ya los tiene? Sin la 220 la orden se ve como siempre; sin la 221,
+ * sin el lugar de entrega.
+ * @returns { hay, entrega }
+ */
 export async function hayTransferencias() {
+  const con = await supabase.from("compras_transferencias").select("solicitud_id,entrega").limit(1);
+  if (!con.error) return { hay: true, entrega: true };
   const { error } = await supabase.from("compras_transferencias").select("solicitud_id").limit(1);
-  return !error;
+  return { hay: !error, entrega: false };
 }
 
 /** @returns { fila, avisos } */
@@ -29,21 +35,19 @@ export async function transferenciaDe(solicitudId) {
  * Guardarlos. En el historial queda quién los puso o los cambió —cambiarle la
  * cuenta a un proveedor es justo lo que después se pregunta—, sin escribir los
  * números: el historial lo lee todo el equipo.
+ *
+ * @param conEntrega  la base tiene la columna del lugar de entrega (221)
  */
-export async function guardarTransferencia(solicitud, datos, antes, quien) {
+export async function guardarTransferencia(solicitud, datos, antes, quien, { conEntrega = true } = {}) {
   if (sonIguales(datos, antes)) return { fila: antes || null };
   const fila = {
     solicitud_id: solicitud.id, ...paraGuardar(datos),
     actualizado_por: quien?.id ?? null, actualizado_nombre: quien?.name || null, updated_at: new Date().toISOString(),
   };
+  if (!conEntrega) delete fila.entrega;
   const { data, error } = await supabase.from("compras_transferencias").upsert(fila, { onConflict: "solicitud_id" }).select().single();
   if (error) return { error: falta(error) ? SIN_MIGRACION_220 : error.message };
-  const a = paraGuardar(antes || {}), b = paraGuardar(datos);
-  const que = !hayDatos(antes) ? "Cargó los datos para la transferencia"
-    : !hayDatos(datos) ? "Borró los datos para la transferencia"
-    : a.cuenta !== b.cuenta || a.banco !== b.banco || a.identificacion !== b.identificacion ? "Cambió la cuenta para la transferencia"
-    : "Cambió el contacto o el correo del proveedor";
-  await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, que);
+  await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, dichoDelCambio(antes, datos));
   return { fila: data || fila };
 }
 
@@ -54,6 +58,16 @@ export async function buscarLosDelProveedor({ proveedor, ruc, excepto }) {
   if (error || !filas?.length) return null;
   const { data: ordenes } = await supabase.from("compras_solicitudes").select("id,proveedor").in("id", filas.map(f => f.solicitud_id));
   return delMismoProveedor({ filas, ordenes: ordenes || [], proveedor, ruc, excepto, nucleo });
+}
+
+/** El lugar de entrega de la última orden de ese proyecto, para ofrecerlo. */
+export async function buscarElLugarDelProyecto({ leadId, excepto }) {
+  if (!leadId) return null;
+  const { data: filas, error } = await supabase.from("compras_transferencias").select("solicitud_id,entrega,updated_at")
+    .not("entrega", "is", null).order("updated_at", { ascending: false }).limit(300);
+  if (error || !filas?.length) return null;
+  const { data: ordenes } = await supabase.from("compras_solicitudes").select("id,lead_id").in("id", filas.map(f => f.solicitud_id));
+  return delMismoProyecto({ filas, ordenes: ordenes || [], leadId, excepto });
 }
 
 /**

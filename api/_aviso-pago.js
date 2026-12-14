@@ -100,7 +100,7 @@ export function correoDelPago({ orden, datos, monto = null, fecha = null, factur
 
 /** La orden aprobada, para que despache. No lleva montos en el texto: están en el documento. */
 export function correoDeDespacho({ orden, datos, quien = null }) {
-  const contacto = String(datos?.contacto || "").trim();
+  const contacto = String(datos?.contacto || "").trim(), entrega = String(datos?.entrega || "").trim();
   return {
     asunto: `Orden de compra N° ${orden.id}`,
     html: plantilla({
@@ -110,6 +110,7 @@ export function correoDeDespacho({ orden, datos, quien = null }) {
         <p style="margin:0 0 12px">${contacto ? `Estimado/a ${esc(contacto)}:` : "Buen día:"}</p>
         <p style="margin:0 0 14px">HCA Studio aprobó esta orden de compra${orden.proveedor ? ` para <strong>${esc(orden.proveedor)}</strong>` : ""}. El documento adjunto dice qué se aprobó y en qué cantidades.</p>
         <p style="margin:0 0 14px">Por favor, despachar y facturar según ese listado.</p>
+        ${entrega ? `<p style="margin:0 0 14px"><strong>Lugar de entrega:</strong> ${esc(entrega)}</p>` : ""}
         <p style="margin:16px 0 0">Si algo no coincide, responda a este correo${quien?.nombre ? `: le llega a ${esc(quien.nombre)}` : ""}.</p>`,
       pie: "Correo automático de FOREMAN · HCA Studio.",
     }),

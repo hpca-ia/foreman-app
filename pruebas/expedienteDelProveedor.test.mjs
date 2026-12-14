@@ -97,3 +97,10 @@ test("la ruta del que se manda se reconoce, y un papel cualquiera no", () => {
   assert.equal(esExpediente(rutaDelExpediente(60)), true);
   for (const r of ["compra-60/alfa.pdf", "compra-60/1-expediente-proveedor.pdf", "", null]) assert.equal(esExpediente(r), false, String(r));
 });
+
+test("a dónde se despacha va primero, antes que el listado; sin lugar puesto, no se inventa", () => {
+  const e = armar({ entrega: " Calle de Prueba 123. Recibe RESIDENTE DE PRUEBA " });
+  assert.deepEqual(e.bloques.map(b => b.titulo), ["Lugar de entrega", "Lo aprobado"]);
+  assert.deepEqual(e.bloques[0].filas, [["Calle de Prueba 123. Recibe RESIDENTE DE PRUEBA"]]);
+  for (const entrega of ["", "  ", null, undefined]) assert.deepEqual(armar({ entrega }).bloques.map(b => b.titulo), ["Lo aprobado"]);
+});
