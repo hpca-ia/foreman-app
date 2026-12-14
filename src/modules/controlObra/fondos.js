@@ -35,6 +35,12 @@ export const CLASES_FONDO = [
   { id: "traspaso",         label: "Traspaso a otra cuenta", entra: false },
 ];
 
+// Lo que anota solo un pago de Oficina: no se elige en el formulario.
+const AUTOMATICAS = { personal_oficina: "Sueldos de oficina" };
+
+/** Cómo se llama un movimiento de la caja, también el que se anota solo. */
+export const nombreDeLaClase = id => AUTOMATICAS[id] || CLASES_FONDO.find(c => c.id === id)?.label || id;
+
 export const FORMAS = ["transferencia", "cheque", "efectivo", "tarjeta"];
 
 const n = v => Number(v) || 0;

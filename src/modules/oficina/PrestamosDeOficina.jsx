@@ -273,7 +273,7 @@ function FormularioDePrestamo({ form, pon, archivo, onArchivo, proyectos, cuenta
 function FilaDePrestamo({ p, primero, cuentas, dev, setDev, porBorrar, guardando, onCorregir, onDevolver, onGuardarDev, onCerrar, onPreguntar, onBorrar }) {
   const cuenta = id => cuentas.find(c => Number(c.id) === Number(id))?.texto;
   const sale = cuenta(p.cuenta_salida_id), entra = cuenta(p.cuenta_entrada_id);
-  const detalle = [p.fecha, p.forma_pago, p.documento, p.concepto, sale && `sale de ${sale}`, entra && `entra a ${entra}`, p.creado_nombre].filter(Boolean).join(" · ");
+  const detalle = [p.fecha, p.forma_pago, p.documento, p.concepto, sale && `sale de ${sale}`, entra && `entra a ${entra}`, p.oficina_pago_id ? "se anotó solo con el pago" : p.creado_nombre].filter(Boolean).join(" · ");
   const abonos = p.devoluciones.length;
   return (
     <div className="oficina-prestamo" data-prestamo={p.id} style={{ borderTop: primero ? "none" : `1px solid ${colors.neutralSoft}`, padding: "10px 12px" }}>
@@ -298,8 +298,8 @@ function FilaDePrestamo({ p, primero, cuentas, dev, setDev, porBorrar, guardando
         </div>
         <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
           {!p.saldado && <Button variant="outline" size="sm" onClick={() => onDevolver()}><Undo2 size={12} /> Anotar abono</Button>}
-          <button onClick={onCorregir} title="Corregir" aria-label="Corregir el préstamo" style={icono}><Pencil size={13} /></button>
-          <button onClick={() => onPreguntar({ tipo: "prestamo", id: p.id })} title="Borrar" aria-label="Borrar el préstamo" style={icono}><Trash2 size={13} /></button>
+          {!p.oficina_pago_id && <button onClick={onCorregir} title="Corregir" aria-label="Corregir el préstamo" style={icono}><Pencil size={13} /></button>}
+          {!p.oficina_pago_id && <button onClick={() => onPreguntar({ tipo: "prestamo", id: p.id })} title="Borrar" aria-label="Borrar el préstamo" style={icono}><Trash2 size={13} /></button>}
         </span>
       </div>
 

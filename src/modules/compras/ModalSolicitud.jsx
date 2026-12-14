@@ -926,7 +926,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
    */
   async function asegurarSolicitud() {
     if (viva) return viva;
-    if (!form.lead_id) { setAvisoPapel("Elegí el proyecto —o gasto de oficina— antes de adjuntar."); return null; }
+    if (!form.lead_id) { setAvisoPapel("Elegí el proyecto antes de adjuntar."); return null; }
     if (!form.descripcion?.trim()) { setAvisoPapel("Escribí qué hace falta antes de adjuntar."); return null; }
     const r = await crearSolicitud(form, currentUser);
     if (r.error) { setAvisoPapel(r.error); return null; }
@@ -1253,7 +1253,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   };
 
   const guardarYMandar = () => hacer(async () => {
-    if (!form.lead_id) return { error: "Elegí el proyecto, o marcá que es un gasto de oficina." };
+    if (!form.lead_id) return { error: "Elegí el proyecto." };
     if (!form.descripcion?.trim()) return { error: "Escribe qué hace falta." };
     const ant = anticipoListo(baseDelAnticipo);
     if (ant?.error) return { error: ant.error };
@@ -1295,7 +1295,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   });
 
   const soloGuardar = () => hacer(async () => {
-    if (!form.lead_id) return { error: "Elegí el proyecto, o marcá que es un gasto de oficina." };
+    if (!form.lead_id) return { error: "Elegí el proyecto." };
     if (!form.descripcion?.trim()) return { error: "Escribe qué hace falta." };
     let sol = viva;
     if (!sol) {
@@ -2293,11 +2293,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             onChange={ev => (editando ? cambiarProyecto(ev.target.value) : inp("lead_id", ev.target.value))}>
             <option value="">Elegí el proyecto…</option>
             {proyectos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-            {/* Lo que no es de ninguna obra: papel, el mantenimiento de la
-                camioneta, una herramienta del taller. Sigue el mismo camino
-                —lo aprueba quien aprueba— y no le ensucia un rubro a nadie. */}
-            <option value={SIN_PROYECTO}>— Sin proyecto · gasto de oficina</option>
+            {/* Lo que no es de ninguna obra va en su módulo: Oficina → Gastos
+                (Hernán, 12/12/2026: «No se mezcla con órdenes de compra de
+                proyectos»). Acá solo lo dice la orden que ya nació así. */}
+            {form.lead_id === SIN_PROYECTO && <option value={SIN_PROYECTO}>— Sin proyecto · gasto de oficina</option>}
           </select>
+          {!editando && puede("oficina.ver") && (
+            <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 3 }}>Lo que es de la oficina y no de una obra va en Oficina → Gastos.</div>
+          )}
           {editando && puedeMover && (
             <div style={{ fontSize: 10, color: colors.muted, marginTop: 3 }}>
               Cambiarlo mueve el pedido de obra y borra el capítulo: hay que elegirlo de nuevo.

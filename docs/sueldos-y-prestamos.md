@@ -12,8 +12,8 @@ Este diseño sale de lo que pidió Hernán el 12/12/2026 («PRECISIONES IMPORTAN
 
 **Aprobado por Hernán el 13/12/2026 («Si»).** Va por tandas; cada una pasa por PRUEBAS y espera su «publicá».
 
-- Tanda 1 (Oficina, cuentas y préstamos): programada, con la migración 219.
-- Tanda 2 (gastos generales) y tanda 3 (sueldos): sin empezar.
+- Tanda 1 (Oficina, cuentas y préstamos): publicada el 14/12/2026, con la migración 219.
+- Tandas 2 (gastos generales) y 3 (sueldos): programadas juntas («haz las dos», 14/12/2026), con la migración 223.
 
 ## Lo que ya existe y se reusa
 
@@ -34,7 +34,8 @@ Lo ven solo el director y la administración, con un permiso nuevo. Tiene cuatro
 Por ejemplo: arriendo, luz, internet, contador, compras de oficina o movilización.
 
 - **Es otro módulo y no se mezcla.** Las órdenes de oficina se piden, se aprueban y se ven en Oficina → Gastos. **No aparecen en Órdenes de compra**, y las órdenes de los proyectos no aparecen acá.
-- **Por dentro, el mismo motor.** Usan la tabla de las órdenes de compra con el proyecto «Oficina», que ya existe. Así heredan la aprobación, los avisos, los papeles y la lectura de NOVA, sin otro registro aparte.
+- **Por dentro, tabla propia** (`oficina_gastos`). El diseño decía usar la de las órdenes de compra, pero esa la lee todo el equipo, y un gasto de la oficina lo ven solo el director y la administración. La lectura de NOVA es la misma.
+- **Una orden de compra nueva ya no ofrece «Sin proyecto · gasto de oficina»**: eso va en Oficina → Gastos.
 - **El camino:**
   1. Alguien pide el gasto: concepto, categoría, proveedor, monto y la cotización o factura.
   2. **Vos lo aprobás y decís de dónde se paga.** Puede ser una cuenta de HCARQ o un proyecto, o repartido entre varios.
@@ -45,7 +46,8 @@ Por ejemplo: arriendo, luz, internet, contador, compras de oficina o movilizaci�
 ## 3 · Sueldos de oficina
 
 - **El empleado:** nombre, cargo y sueldo.
-- **Su dedicación:** qué % de su tiempo va a cada proyecto. Lo que falta para el 100 % es oficina.
+- **Su dedicación:** qué % de su tiempo va a cada proyecto. Lo que falta para el 100 % es oficina. Puede ser un proyecto que todavía no tiene obra; pagar, solo paga uno que ya tiene caja.
+- **El sueldo es lo que se le paga al mes**, escrito a mano. FOREMAN no calcula IESS, décimos ni retenciones.
 - **El rol del mes:**
   1. La administración lo arma.
   2. **Vos lo aprobás y decís de qué cuenta o de qué proyecto se paga cada sueldo.** Puede ser repartido entre varios.
@@ -68,7 +70,11 @@ Cada proyecto se queda con el gasto de su parte, y la diferencia con lo que pag�
 
 - **El gasto entra a la caja del proyecto**, en la tabla que ya usan sus salidas (`proyecto_fondos`), como «sueldo de oficina». **No entra al Control de obra.**
 - **En la caja de cada proyecto se ve «Personal: costo asignado vs. pagado desde el proyecto»**, por mes.
-- **Si se anula el pago, se anulan su gasto y sus préstamos automáticos.**
+- **Si se anula el pago, se anulan su gasto y sus préstamos automáticos.** Si alguno ya tiene abonos, primero se borran los abonos.
+- **Lo que se anota solo no se corrige a mano** en la caja, en Préstamos ni en Cuentas: se anula el pago.
+- **En la caja de un proyecto entra la suma del mes, sin nombres.** Cuánto gana cada uno se ve solo en Oficina. Si en un proyecto trabaja una sola persona, esa suma es su parte.
+- **Aprueba solo el Director**, y la base lo comprueba. Lo aprobado no se puede cambiar sin volver a aprobarlo.
+- **Avisos por correo:** al Director, lo que hay que aprobar; a la administración, lo que hay que pagar; a quien lo pidió, lo devuelto. El de los sueldos dice el mes y el total, nunca lo de cada uno.
 
 ## 4 · Préstamos
 

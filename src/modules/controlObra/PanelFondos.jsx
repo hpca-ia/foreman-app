@@ -4,10 +4,12 @@ import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { fmt } from "./calculos";
-import { CLASES_FONDO, FORMAS, cargarFondos, guardarFondo, borrarFondo, estadoDeCaja, porPlanilla,
+import { CLASES_FONDO, FORMAS, nombreDeLaClase, cargarFondos, guardarFondo, borrarFondo, estadoDeCaja, porPlanilla,
   cargarPrestamos, cargarContrapartes } from "./fondos";
 import { prestamosDelProyecto, cuentaDePrestamos, movimientosDePrestamos } from "./cuentasDePrestamos.js";
 import PrestamosDeLaCaja from "./PrestamosDeLaCaja";
+import PersonalDelProyecto from "./PersonalDelProyecto";
+import { personalDelProyecto } from "../oficina/gastosYSueldos.js";
 import { supabase } from "../../lib/supabase";
 
 // La caja del proyecto: con qué plata se está haciendo la obra.
@@ -73,6 +75,10 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
       devoluciones: prestamos.devoluciones, nombreDe: id => nombres.get(id) });
   }, [obra.lead_id, prestamos, contrapartes]);
   const caja = estadoDeCaja({ fondos, facturas, pagos, prestamos: cuentaDePrestamos(vistos) });
+  // LOS SUELDOS DE LA OFICINA QUE SON DE ESTE PROYECTO, aparte de lo devuelto:
+  // los dos salen de la caja, pero uno es trabajo y el otro es plata que vuelve.
+  const personal = personalDelProyecto({ leadId: obra.lead_id, fondos, prestamos: prestamos.prestamos });
+  const enPersonal = personal.reduce((t, x) => t + x.costo, 0);
   // El corte por planilla cuenta toda la plata que entró y salió, también la
   // de los préstamos.
   const cortes = porPlanilla({ planillas, facturas, fondos: [...fondos, ...movimientosDePrestamos(vistos)], pagos });
@@ -117,7 +123,8 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 10, marginBottom: 16 }}>
         <Tarjeta label="Recibido del cliente" valor={caja.entrado} />
         <Tarjeta label={caja.seLlevanPagos ? "Pagado" : "Gastado en obra"} valor={caja.gastado} color={colors.ink} />
-        {caja.salido > 0 && <Tarjeta label="Devuelto o traspasado" valor={caja.salido} color={colors.ink} />}
+        {enPersonal > 0.005 && <Tarjeta label="Sueldos de oficina" valor={enPersonal} color={colors.ink} />}
+        {caja.salido - enPersonal > 0.005 && <Tarjeta label="Devuelto o traspasado" valor={caja.salido - enPersonal} color={colors.ink} />}
         {caja.prestamosEntra > 0.005 && <Tarjeta label="Entró por préstamos" valor={caja.prestamosEntra} />}
         {caja.prestamosSale > 0.005 && <Tarjeta label="Salió por préstamos" valor={caja.prestamosSale} color={colors.ink} />}
         <Tarjeta label="Queda en caja" valor={caja.saldo} color={caja.saldo < 0 ? colors.danger : colors.success} />
@@ -209,6 +216,8 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
         puedeEditar={puedeEditar} currentUser={currentUser} onCambio={cargar} sinTabla={prestamos.sinTabla} />
       {prestamos.error && <div style={{ color: colors.danger, fontSize: 12, margin: "-10px 0 12px" }}>No se pudieron leer los préstamos: {prestamos.error}</div>}
 
+      <PersonalDelProyecto meses={personal} />
+
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
         <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink }}>Lo que entró y salió de la caja</div>
         {puedeEditar && !form && (
@@ -279,7 +288,6 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
           {fondos.map(f => {
             const entra = Number(f.monto) > 0;
-            const clase = CLASES_FONDO.find(c => c.id === f.clase);
             return (
               <div key={f.id} style={{ display: "grid", gridTemplateColumns: "minmax(140px,2fr) minmax(90px,1fr) 110px auto", gap: 8, alignItems: "center", ...celda }}>
                 <div style={{ minWidth: 0 }}>
@@ -287,7 +295,7 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
                     {f.concepto}
                   </div>
                   <div style={{ fontSize: 10.5, color: colors.muted }}>
-                    {clase?.label || f.clase}{f.documento ? ` · ${f.documento}` : ""}{f.creado_nombre ? ` · ${f.creado_nombre}` : ""}
+                    {nombreDeLaClase(f.clase)}{f.documento ? ` · ${f.documento}` : ""}{f.creado_nombre ? ` · ${f.creado_nombre}` : ""}
                   </div>
                 </div>
                 <span style={{ fontSize: 11.5, color: colors.muted }}>{f.fecha}</span>
@@ -295,7 +303,8 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
                   {entra ? "+" : "−"}${fmt(Math.abs(f.monto))}
                 </span>
                 <span style={{ display: "flex", gap: 4 }}>
-                  {puedeEditar && (
+                  {/* Lo que anotó un pago de Oficina se corrige allá, anulándolo. */}
+                  {f.oficina_pago_id ? <span style={{ fontSize: 10.5, color: colors.muted }}>Se anotó solo</span> : puedeEditar && (
                     <>
                       <button onClick={() => setForm({ ...f, monto: Math.abs(f.monto) })} title="Corregir"
                         style={{ background: "none", border: "none", color: colors.muted, cursor: "pointer", display: "flex", padding: 2 }}>

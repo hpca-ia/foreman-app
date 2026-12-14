@@ -203,7 +203,7 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
       ) : (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
           {vistos.map((p, i) => {
-            const detalle = [p.fecha, p.forma_pago, p.documento, p.concepto, p.creado_nombre].filter(Boolean).join(" · ");
+            const detalle = [p.fecha, p.forma_pago, p.documento, p.concepto, p.oficina_pago_id ? "se anotó solo con un pago de Oficina" : p.creado_nombre].filter(Boolean).join(" · ");
             const borrandoEste = porBorrar?.tipo === "prestamo" && porBorrar.id === p.id;
             return (
               <div key={p.id} className="caja-prestamo" style={{ borderTop: i ? `1px solid ${colors.neutralSoft}` : "none", padding: "9px 10px" }}>
@@ -234,9 +234,12 @@ export default function PrestamosDeLaCaja({ leadId, vistos = [], proyectos = [],
                           <Undo2 size={12} /> Anotar devolución
                         </Button>
                       )}
-                      <button onClick={() => abrir(p)} title="Corregir" aria-label="Corregir el préstamo" style={icono}><Pencil size={12} /></button>
-                      <button onClick={() => { setForm(null); setDev(null); setError(""); setPorBorrar({ tipo: "prestamo", id: p.id }); }}
-                        title="Borrar" aria-label="Borrar el préstamo" style={icono}><Trash2 size={12} /></button>
+                      {/* Lo que anotó un pago de Oficina se corrige allá, anulándolo. */}
+                      {!p.oficina_pago_id && <>
+                        <button onClick={() => abrir(p)} title="Corregir" aria-label="Corregir el préstamo" style={icono}><Pencil size={12} /></button>
+                        <button onClick={() => { setForm(null); setDev(null); setError(""); setPorBorrar({ tipo: "prestamo", id: p.id }); }}
+                          title="Borrar" aria-label="Borrar el préstamo" style={icono}><Trash2 size={12} /></button>
+                      </>}
                     </span>
                   )}
                 </div>

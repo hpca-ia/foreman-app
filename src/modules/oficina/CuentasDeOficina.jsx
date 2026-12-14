@@ -10,8 +10,9 @@ import { prestamosDeLaCentral, cuentaDePrestamos } from "../controlObra/cuentasD
 import { Confirmar } from "../controlObra/PiezasDelPrestamo";
 import { guardarCuenta, guardarMovimiento, borrarMovimiento } from "./oficina";
 import {
-  CLASES_CENTRAL, MOVIMIENTO_VACIO, claseCentral, filaDelMovimiento, problemaDelMovimiento, problemaDeLaCuenta, filaDeLaCuenta,
+  CLASES_CENTRAL, MOVIMIENTO_VACIO, filaDelMovimiento, problemaDelMovimiento, problemaDeLaCuenta, filaDeLaCuenta,
 } from "./cuentaCentral.js";
+import { nombreDelMovimiento } from "./gastosYSueldos.js";
 
 // LA CUENTA CENTRAL: cuánta plata tiene HCARQ y cuánta está libre.
 //
@@ -37,6 +38,9 @@ export default function CuentasDeOficina({ datos, cuentas, nombreDe, currentUser
   const caja = useMemo(() => estadoDeCaja({ fondos: movimientos, facturas: [], pagos: [],
     prestamos: cuentaDePrestamos(prestamosDeLaCentral({ prestamos, devoluciones, nombreDe })) }),
   [movimientos, prestamos, devoluciones, nombreDe]);
+
+  // Con lo que se anota solo, sin haber dicho con cuánto arranca, tampoco hay un «queda».
+  const conSaldo = movimientos.some(m => !m.oficina_pago_id);
 
   function cerrarTodo() { setCuenta(null); setMov(null); setPorBorrar(null); setError(""); }
   async function escribir(hacer) {
@@ -64,7 +68,7 @@ export default function CuentasDeOficina({ datos, cuentas, nombreDe, currentUser
     <div>
       {/* Sin nada anotado no hay un «queda»: con los préstamos solos daría un
           número que no es el de ninguna cuenta. */}
-      {movimientos.length === 0 ? (
+      {!conSaldo ? (
         <div className="central-sin-saldo" style={{ fontSize: 12, color: colors.inkSoft, background: colors.surface, border: `1px solid ${colors.border}`,
           borderRadius: colors.radiusMd, padding: "12px 14px", marginBottom: 16, lineHeight: 1.5 }}>
           Para saber cuánto queda en la cuenta central, anotá primero con cuánto arranca: abajo, en «Lo que entró y salió».
@@ -81,7 +85,7 @@ export default function CuentasDeOficina({ datos, cuentas, nombreDe, currentUser
           {caja.leDeben > 0.005 && <Tarjeta label="Prestado a otros, por cobrar" valor={caja.leDeben} color={colors.inkSoft} />}
         </div>
       )}
-      {movimientos.length > 0 && caja.leDeben > 0.005 && (
+      {conSaldo && caja.leDeben > 0.005 && (
         <div style={{ fontSize: 11, color: colors.muted, margin: "-8px 0 14px", lineHeight: 1.45 }}>
           Lo prestado a otros no se cuenta como disponible hasta que vuelva.
         </div>
@@ -130,8 +134,8 @@ export default function CuentasDeOficina({ datos, cuentas, nombreDe, currentUser
       ) : !cuenta && <div style={{ fontSize: 12, color: colors.muted, marginBottom: 18 }}>Todavía no hay ninguna.</div>}
 
       <Titulo texto="Lo que entró y salió" boton="Anotar" oculto={!!mov}
-        onClick={() => { cerrarTodo(); setMov({ ...MOVIMIENTO_VACIO, clase: movimientos.length ? "honorarios" : "saldo_inicial", fecha: hoy }); }} />
-      <div style={{ fontSize: 10.5, color: colors.muted, marginBottom: 8 }}>Los préstamos no van acá: se anotan en «Préstamos» y se suman o restan solos.</div>
+        onClick={() => { cerrarTodo(); setMov({ ...MOVIMIENTO_VACIO, clase: conSaldo ? "honorarios" : "saldo_inicial", fecha: hoy }); }} />
+      <div style={{ fontSize: 10.5, color: colors.muted, marginBottom: 8 }}>Los préstamos, los gastos y los sueldos no van acá: se anotan en su solapa y se suman o restan solos.</div>
       {mov && (
         <div className="oficina-movimiento-form" style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: 12, marginBottom: 10, display: "grid", gap: 8 }}>
           <div style={columnas(140)}>
@@ -191,16 +195,17 @@ export default function CuentasDeOficina({ datos, cuentas, nombreDe, currentUser
                 <div style={{ flex: "1 1 200px", minWidth: 0 }}>
                   <div style={{ fontSize: 12.5, fontWeight: 600, color: colors.ink }}>{m.concepto}</div>
                   <div style={{ fontSize: 10.5, color: colors.muted }}>
-                    {[m.fecha, claseCentral(m.clase).label !== m.concepto && claseCentral(m.clase).label, textoDeCuenta(m.cuenta_id), m.forma_pago, m.documento, m.creado_nombre].filter(Boolean).join(" · ")}
+                    {[m.fecha, nombreDelMovimiento(m.clase) !== m.concepto && nombreDelMovimiento(m.clase), textoDeCuenta(m.cuenta_id), m.forma_pago, m.documento, m.creado_nombre].filter(Boolean).join(" · ")}
                   </div>
                 </div>
                 <span style={{ fontWeight: 700, fontSize: 12.5, color: entra ? colors.success : colors.danger }}>{entra ? "+" : "−"}${fmt(Math.abs(m.monto))}</span>
-                <span style={{ display: "flex", gap: 4 }}>
+                {/* Lo que anotó un pago de Gastos o de Sueldos se corrige allá, anulándolo. */}
+                {m.oficina_pago_id ? <span style={{ fontSize: 10.5, color: colors.muted }}>Se anotó solo</span> : <span style={{ display: "flex", gap: 4 }}>
                   <button title="Corregir" aria-label="Corregir el movimiento" style={icono}
                     onClick={() => { cerrarTodo(); setMov({ id: m.id, clase: m.clase, concepto: m.concepto || "", monto: String(Math.abs(m.monto)), fecha: m.fecha || "",
                       cuenta_id: m.cuenta_id ? String(m.cuenta_id) : "", forma_pago: m.forma_pago || "transferencia", documento: m.documento || "" }); }}><Pencil size={13} /></button>
                   <button title="Borrar" aria-label="Borrar el movimiento" style={icono} onClick={() => { cerrarTodo(); setPorBorrar(m.id); }}><Trash2 size={13} /></button>
-                </span>
+                </span>}
                 {porBorrar === m.id && (
                   <Confirmar texto={`¿Borrar «${m.concepto}»?`} ocupado={guardando} onNo={cerrarTodo} onSi={() => escribir(() => borrarMovimiento(m.id))} />
                 )}

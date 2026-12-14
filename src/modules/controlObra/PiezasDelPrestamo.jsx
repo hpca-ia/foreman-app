@@ -99,12 +99,12 @@ export function VerRespaldo({ prestamo }) {
   );
 }
 
-export function Confirmar({ texto, onSi, onNo, ocupado }) {
+export function Confirmar({ texto, onSi, onNo, ocupado, si = "Sí, borrar" }) {
   return (
     <div className="caja-confirmar" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12, color: colors.danger,
       background: colors.dangerSoft, borderRadius: colors.radiusMd, padding: "7px 10px", flexBasis: "100%" }}>
       <span style={{ flex: "1 1 200px" }}>{texto}</span>
-      <Button variant="outline" size="sm" onClick={onSi} disabled={ocupado}>Sí, borrar</Button>
+      <Button variant="outline" size="sm" onClick={onSi} disabled={ocupado}>{si}</Button>
       <Button variant="outline" size="sm" onClick={onNo}>No</Button>
     </div>
   );

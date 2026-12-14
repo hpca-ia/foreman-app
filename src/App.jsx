@@ -148,6 +148,15 @@ export default function App() {
   // en algún lado, o se enteran cuando alguien pregunta por WhatsApp.
   const [misObs, setMisObs] = useState([]);
   const [misCompras, setMisCompras] = useState([]);
+  // Lo que espera a esta persona en Oficina: aprobar, pagar o corregir. Sin el
+  // permiso, la base contesta vacío.
+  const [deOficina, setDeOficina] = useState(0);
+  const contarOficina = useCallback(() => {
+    if (!usuario) return;
+    import("./modules/oficina/oficina").then(m => m.pendientesDeOficina({ aprueba: usuario.role === "owner" }))
+      .then(setDeOficina).catch(() => {});
+  }, [usuario]);
+  useEffect(contarOficina, [contarOficina]);
   // Lo que los demás módulos tienen para avisar: órdenes de cambio, las dos
   // revisiones de Control, alquileres y actas. Se trae después de dibujar.
   const [avisosDeModulos, setAvisosDeModulos] = useState(null);
@@ -671,7 +680,7 @@ export default function App() {
 
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
-          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length }} />
+          pendientes={{ observaciones: misObs.length, compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0 }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
           {puede("tareas.ver") && vista === "tareas" && (
@@ -768,7 +777,7 @@ export default function App() {
               <ModuloManoDeObra currentUser={usuario} puede={puede} nivelProyecto={nivelObra} />
             )}
             {puede("oficina.ver") && vista === "oficina" && (
-              <ModuloOficina currentUser={usuario} />
+              <ModuloOficina currentUser={usuario} onCambio={contarOficina} />
             )}
             {puede("cde.ver") && vista === "documentos" && (
               <ModuloDocumentos currentUser={usuario} nivelProyecto={nivelProyecto} puede={puede} />
