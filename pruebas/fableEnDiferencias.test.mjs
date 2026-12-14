@@ -63,6 +63,9 @@ test("si Fable no puede, se repite el pedido de siempre, sin tocar, con el respa
     [mal(429, { error: { type: "rate_limit_error" } }), "limite"],
     [mal(529, { error: { type: "overloaded_error" } }), "caida"],
     [bien("", { stop_reason: "refusal", content: [] }), "negativa"],
+    // Pensó hasta quedarse sin lugar y no escribió nada: vacía no sirve.
+    [bien("", { stop_reason: "max_tokens", content: [{ type: "thinking", thinking: "" }] }), "vacia"],
+    [bien("   ", { stop_reason: "max_tokens" }), "vacia"],
   ]) {
     const deSiempre = [];
     const r = await pedirConRespaldo(pedido, {

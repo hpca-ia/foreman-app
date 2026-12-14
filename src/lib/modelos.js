@@ -233,6 +233,10 @@ export function porQueNoPudo({ res, data } = {}, entera = false) {
   if (e >= 500) return "caida";
   if (data?.stop_reason === "refusal") return "negativa";
   if (entera && data?.cortadoPorTiempo) return "tiempo";
+  // SE QUEDÓ SIN LUGAR ANTES DE ESCRIBIR UNA LETRA. Lo que piensa también
+  // cuenta dentro de su techo. Una respuesta vacía se tomaba por buena, y el
+  // paso de emparejar dejaba todos los renglones sin rubro sin avisar.
+  if (data?.stop_reason === "max_tokens" && !textoDeNova(data).trim()) return "vacia";
   return "";
 }
 
@@ -305,6 +309,7 @@ const POR_QUE = {
   limite: "está en su límite de pedidos",
   caida: "su servicio falló",
   negativa: "no quiso contestar ese pedido",
+  vacia: "se quedó sin lugar antes de escribir",
   conexion: "se cortó la conexión",
 };
 
