@@ -7,19 +7,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BANCOS, estaEnLaLista } from "../src/modules/compras/bancos.js";
-import { paraGuardar, sonIguales, hayDatos, esCorreo, correoDelProveedor, cuentaEnCorto, delMismoProveedor, enUnaLinea, montoDeEstePago, montoDelQueLlegaDespues, loQuePaso, estadoDelComprobante, delMismoProyecto, dichoDelCambio, loQueFalta, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, paraElFormulario } from "../src/modules/compras/transferencia.js";
+import { paraGuardar, sonIguales, hayDatos, esCorreo, correoDelProveedor, cuentaEnCorto, delMismoProveedor, enUnaLinea, montoDeEstePago, montoDelQueLlegaDespues, loQuePaso, estadoDelComprobante, delMismoProyecto, dichoDelCambio, loQueFalta, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, avisoDelTelefono, paraElFormulario, CAMPOS } from "../src/modules/compras/transferencia.js";
 
 process.env.SUPABASE_SECRET_KEY = "sb_secret_de_prueba";
 process.env.RESEND_API_KEY = "re_de_prueba";
 delete process.env.VERCEL_ENV;
 delete process.env.SUPABASE_URL;
-const { default: avisoDePago, puedePagar, correoDelPago, expedienteDeLaOrden } = await import("../api/_aviso-pago.js");
+const { default: avisoDePago, puedePagar, correoDelPago, correoDeDespacho, expedienteDeLaOrden } = await import("../api/_aviso-pago.js");
 
 // ── Las reglas ──
 
 test("se guarda lo escrito sin espacios de más, y lo vacío como vacío", () => {
   assert.deepEqual(paraGuardar({ banco: " Banco de Prueba ", cuenta: "", correo: " Ventas@Proveedor.Invalid " }),
-    { entrega: null, banco: "Banco de Prueba", cuenta: null, identificacion: null, contacto: null, correo: "ventas@proveedor.invalid", tipo_cuenta: null, tipo_identificacion: null });
+    { entrega: null, banco: "Banco de Prueba", cuenta: null, titular: null, identificacion: null, contacto: null, correo: "ventas@proveedor.invalid", tipo_cuenta: null, tipo_identificacion: null });
   assert.equal(sonIguales({ banco: "A " }, { banco: "A", cuenta: null }), true);
   assert.equal(sonIguales({ banco: "A" }, null), false);
   assert.equal(hayDatos({ banco: "  " }), false);
@@ -381,11 +381,11 @@ test("el historial dice qué cambió, sin escribir la cuenta", () => {
   assert.equal(dichoDelCambio(datos, { ...datos, entrega: "Bodega de Prueba" }), "Cambió el lugar de entrega: Bodega de Prueba");
   assert.equal(dichoDelCambio(datos, { ...datos, entrega: "" }), "Borró el lugar de entrega");
   assert.equal(dichoDelCambio(datos, { ...datos, cuenta: "2200999999" }), "Cambió la cuenta para la transferencia");
-  assert.equal(dichoDelCambio(datos, { ...datos, contacto: "Persona de Prueba" }), "Cambió el contacto o el correo del proveedor");
+  assert.equal(dichoDelCambio(datos, { ...datos, contacto: "Persona de Prueba" }), "Cambió el teléfono o el correo del proveedor");
 });
 
 test("lo que falta para mandársela se dice, y a un servicio no se le pide lugar", () => {
-  const suyo = { correo: "ventas@proveedor.invalid", banco: "Banco de Prueba", cuenta: "2200123456" };
+  const suyo = { correo: "ventas@proveedor.invalid", banco: "Banco de Prueba", cuenta: "2200123456", identificacion: "0100000000" };
   assert.match(loQueFalta({ ...suyo, correo: "", entrega: "Calle" }), /^Falta su correo/);
   assert.equal(loQueFalta(suyo), "Falta el lugar de entrega.");
   assert.equal(loQueFalta(suyo, { pideEntrega: false }), "");
@@ -413,6 +413,34 @@ test("AHORROS O CORRIENTE, RUC O CÉDULA: lo elegido, y lo que ya dice el númer
   // Cambiar de ahorros a corriente es cambiar la cuenta, y así queda en el historial.
   assert.equal(dichoDelCambio({ ...fila }, { ...fila, cuenta: "2200123456", tipo_cuenta: "corriente" }), "Cambió la cuenta para la transferencia");
   assert.match(correoDelPago({ orden: { id: 1 }, datos: { banco: "Banco de Prueba", cuenta: "2200123456", tipo_cuenta: "ahorros" }, monto: 10 }).html, /Banco de Prueba, cuenta de ahorros terminada en 3456/);
+});
+
+test("EL TITULAR Y SU NÚMERO VAN APARTE: «falta el campo para poner el número de cédula o RUC» (Hernán, 14/12/2026)", () => {
+  assert.deepEqual(CAMPOS.map(c => c.k), ["correo", "titular", "identificacion", "contacto", "banco", "cuenta"], "en el orden que pidió");
+  // Lo que se escribió cuando había un solo casillero: el nombre, donde iba el número.
+  const vieja = { banco: "Banco de Prueba", cuenta: "2200123456", identificacion: "Persona de Prueba", tipo_identificacion: "cedula", correo: "a@proveedor.invalid" };
+  const form = paraElFormulario(vieja);
+  assert.deepEqual([form.titular, form.identificacion, form.tipo_identificacion], ["Persona de Prueba", "", "cedula"]);
+  assert.equal(sonIguales(form, vieja), true, "abrirla no guarda nada");
+  assert.equal(loQueFalta(form, { pideEntrega: false }), "Falta el número de cédula.");
+  // Con el número puesto quedan los dos.
+  const ya = paraGuardar({ ...form, identificacion: "0100000000" });
+  assert.deepEqual([ya.titular, ya.identificacion], ["Persona de Prueba", "0100000000"]);
+  assert.equal(loQueFalta(ya, { pideEntrega: false }), "");
+  assert.equal(dichoDelCambio(vieja, ya), "Cambió la cuenta para la transferencia");
+  // Con el titular puesto, otro texto en el lugar del número no se pierde: se avisa.
+  const mal = { titular: "Persona de Prueba", identificacion: "Otra Persona" };
+  assert.equal(paraGuardar(mal).identificacion, "Otra Persona");
+  assert.match(avisoDeIdentificacion(mal), /va el número/);
+  assert.equal(loQueFalta({ ...vieja, identificacion: "", tipo_identificacion: "" }, { pideEntrega: false }), "Falta el número de RUC o cédula.");
+});
+
+test("CONTACTO ES EL TELÉFONO: no se lo saluda por su número, y se avisa si no sirve para WhatsApp", () => {
+  const saludo = contacto => [correoDelPago({ orden: { id: 1 }, datos: { contacto }, monto: 10 }).html, correoDeDespacho({ orden: { id: 1 }, datos: { contacto } }).html];
+  for (const html of saludo("0990000000")) { assert.match(html, /Buen día:/); assert.doesNotMatch(html, /0990000000/); }
+  for (const html of saludo("Persona de Prueba")) assert.match(html, /Estimado\/a Persona de Prueba:/);
+  for (const bien of ["", "0990000000", "099 000 0000", "+593 99 000 0000"]) assert.equal(avisoDelTelefono({ contacto: bien }), "");
+  for (const raro of ["09900", "022000000", "Persona de Prueba"]) assert.match(avisoDelTelefono({ contacto: raro }), /celular de 10 números/);
 });
 
 test("lo que falta para poder pagarle y mandarle la orden, en una línea", () => {

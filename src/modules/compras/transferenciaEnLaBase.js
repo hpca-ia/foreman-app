@@ -12,14 +12,16 @@ export const SIN_MIGRACION_220 = "Falta correr la migración 220 en Supabase par
 
 /**
  * ¿La base ya los tiene? Sin la 220 la orden se ve como siempre; sin la 221,
- * sin el lugar de entrega ni de qué son la cuenta y el número del titular.
- * @returns { hay, entrega }
+ * sin el lugar de entrega ni de qué son la cuenta y el número del titular; sin
+ * la 222, sin el nombre del titular.
+ * @returns { hay, entrega, titular }
  */
 export async function hayTransferencias() {
-  const con = await supabase.from("compras_transferencias").select("solicitud_id,entrega,tipo_cuenta,tipo_identificacion").limit(1);
-  if (!con.error) return { hay: true, entrega: true };
-  const { error } = await supabase.from("compras_transferencias").select("solicitud_id").limit(1);
-  return { hay: !error, entrega: false };
+  const deLa221 = "solicitud_id,entrega,tipo_cuenta,tipo_identificacion";
+  const lee = async columnas => !(await supabase.from("compras_transferencias").select(columnas).limit(1)).error;
+  if (await lee(`${deLa221},titular`)) return { hay: true, entrega: true, titular: true };
+  if (await lee(deLa221)) return { hay: true, entrega: true, titular: false };
+  return { hay: await lee("solicitud_id"), entrega: false, titular: false };
 }
 
 /** @returns { fila, avisos } */
@@ -37,14 +39,17 @@ export async function transferenciaDe(solicitudId) {
  * números: el historial lo lee todo el equipo.
  *
  * @param conEntrega  la base tiene las columnas de la 221
+ * @param conTitular  y la de la 222
  */
-export async function guardarTransferencia(solicitud, datos, antes, quien, { conEntrega = true } = {}) {
+export async function guardarTransferencia(solicitud, datos, antes, quien, { conEntrega = true, conTitular = true } = {}) {
   if (sonIguales(datos, antes)) return { fila: antes || null };
   const fila = {
     solicitud_id: solicitud.id, ...paraGuardar(datos),
     actualizado_por: quien?.id ?? null, actualizado_nombre: quien?.name || null, updated_at: new Date().toISOString(),
   };
   if (!conEntrega) ["entrega", "tipo_cuenta", "tipo_identificacion"].forEach(k => delete fila[k]);
+  // Sin su columna, un nombre escrito donde va el número se queda donde estaba.
+  if (!conTitular) { fila.identificacion = fila.identificacion || fila.titular; delete fila.titular; }
   const { data, error } = await supabase.from("compras_transferencias").upsert(fila, { onConflict: "solicitud_id" }).select().single();
   if (error) return { error: falta(error) ? SIN_MIGRACION_220 : error.message };
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, dichoDelCambio(antes, datos));

@@ -5,13 +5,21 @@
 // transferencia: banco, cuenta, RUC o cédula, contacto, correo. Una vez
 // [compras] o admin haga la transferencia y ponga pagado, sea parcial o total,
 // FOREMAN envía un correo con el comprobante al proveedor».
+import { paraWhatsApp } from "../leads/aprobaciones.js";
 
+// EN ESTE ORDEN Y CON ESTOS NOMBRES (Hernán, 14/12/2026): «correo: a quien se
+// envía; nombre de persona o empresa; RUC o cédula: número; teléfono: número
+// para eventualmente enviar a WP; banco; cuenta corriente o ahorros; N° de
+// cuenta». Antes el nombre y su número compartían un solo casillero, «Titular»,
+// y el número se quedaba sin lugar. El teléfono se guarda en `contacto`.
 export const CAMPOS = [
+  { k: "correo", etiqueta: "CORREO", ejemplo: "A quién se le envía", tipo: "email", seCopia: true },
+  { k: "titular", etiqueta: "NOMBRE DE LA PERSONA O EMPRESA", ejemplo: "A nombre de quién está la cuenta", seCopia: true },
+  // Con los botones al lado, «Número de: RUC | Cédula».
+  { k: "identificacion", etiqueta: "RUC O CÉDULA", conBotones: "NÚMERO DE", ejemplo: "El número", seCopia: true, numeros: true },
+  { k: "contacto", etiqueta: "TELÉFONO", ejemplo: "Su celular, para WhatsApp", tipo: "tel", seCopia: true },
   { k: "banco", etiqueta: "BANCO", ejemplo: "Qué banco es" },
-  { k: "cuenta", etiqueta: "CUENTA", ejemplo: "El número de la cuenta", seCopia: true, numeros: true },
-  { k: "identificacion", etiqueta: "TITULAR", ejemplo: "El número del titular", seCopia: true, numeros: true },
-  { k: "contacto", etiqueta: "CONTACTO", ejemplo: "Con quién se habla" },
-  { k: "correo", etiqueta: "CORREO", ejemplo: "A dónde va el comprobante", tipo: "email", seCopia: true },
+  { k: "cuenta", etiqueta: "N° DE CUENTA", ejemplo: "El número de la cuenta", seCopia: true, numeros: true },
 ];
 
 // EL LUGAR DE ENTREGA (Hernán, 14/12/2026: «lugar de entrega o despacho, a
@@ -23,7 +31,7 @@ export const ENTREGA = { k: "entrega", etiqueta: "LUGAR DE ENTREGA", ejemplo: "D
 // 14/12/2026: «escoger si es cuenta de ahorros o corriente», «escoger si es RUC
 // o cédula, con su número»). El banco los pide los dos para transferir.
 export const TIPOS = {
-  cuenta: { k: "tipo_cuenta", opciones: [["ahorros", "Ahorros"], ["corriente", "Corriente"]] },
+  cuenta: { k: "tipo_cuenta", opciones: [["corriente", "Corriente"], ["ahorros", "Ahorros"]] },
   identificacion: { k: "tipo_identificacion", opciones: [["ruc", "RUC"], ["cedula", "Cédula"]] },
 };
 const TODOS = [ENTREGA, ...CAMPOS, TIPOS.cuenta, TIPOS.identificacion];
@@ -49,10 +57,24 @@ export function tipoDeIdentificacion(datos) {
 /** El número no tiene el largo de lo que dice ser: en una línea, o "". No traba: se avisa. */
 export function avisoDeIdentificacion(datos) {
   const n = soloDigitos(datos?.identificacion).length;
-  if (!n) return "";
+  if (!n) return texto(datos?.identificacion) ? "En RUC o cédula va el número: el nombre va en su casillero." : "";
   const tipo = tipoDeIdentificacion(datos), largo = { ruc: 13, cedula: 10 }[tipo];
   if (!largo) return `Tiene ${n} números: un RUC lleva 13 y una cédula 10.`;
   return n === largo ? "" : `${tipo === "ruc" ? "Un RUC" : "Una cédula"} lleva ${largo} números: este tiene ${n}.`;
+}
+
+/** El teléfono no sirve para WhatsApp: en una línea, o "". No traba: puede ser un fijo. */
+export function avisoDelTelefono(datos) {
+  return !texto(datos?.contacto) || paraWhatsApp(datos.contacto) ? "" : "Para WhatsApp hace falta un celular de 10 números, como 0991234567.";
+}
+
+/**
+ * Quién es el titular y cuál es su número. Hasta la 222 el nombre se escribía
+ * donde iba el número: sin titular puesto, un texto sin ningún número es él.
+ */
+function titularYNumero(datos) {
+  const titular = texto(datos?.titular), numero = texto(datos?.identificacion);
+  return !titular && numero && !soloDigitos(numero) ? { titular: numero, identificacion: "" } : { titular, identificacion: numero };
 }
 
 /** El número solo: «Ahorros 2200-123» ya dice aparte que es de ahorros. */
@@ -60,9 +82,10 @@ const numeroDeCuenta = v => (/ahorro|corriente/i.test(texto(v)) ? texto((texto(v
 
 /** Lo escrito, listo para guardar: sin espacios de más, y lo vacío como vacío. */
 export function paraGuardar(datos = {}) {
+  const suyo = titularYNumero(datos);
   return Object.fromEntries(TODOS.map(({ k }) => {
     const v = k === "cuenta" ? numeroDeCuenta(datos?.cuenta) : k === "tipo_cuenta" ? tipoDeCuenta(datos)
-      : k === "tipo_identificacion" ? tipoDeIdentificacion(datos) : texto(datos?.[k]);
+      : k === "tipo_identificacion" ? tipoDeIdentificacion(datos) : k in suyo ? suyo[k] : texto(datos?.[k]);
     return [k, v ? (k === "correo" ? v.toLowerCase() : v) : null];
   }));
 }
@@ -88,8 +111,8 @@ export function dichoDelCambio(antes, datos) {
   if ([...CAMPOS, TIPOS.cuenta, TIPOS.identificacion].some(({ k }) => a[k] !== b[k])) {
     partes.push(!hayDatos(a) ? "Cargó los datos para la transferencia"
       : !hayDatos(b) ? "Borró los datos para la transferencia"
-      : ["cuenta", "banco", "identificacion", "tipo_cuenta", "tipo_identificacion"].some(k => a[k] !== b[k]) ? "Cambió la cuenta para la transferencia"
-      : "Cambió el contacto o el correo del proveedor");
+      : ["cuenta", "banco", "titular", "identificacion", "tipo_cuenta", "tipo_identificacion"].some(k => a[k] !== b[k]) ? "Cambió la cuenta para la transferencia"
+      : "Cambió el teléfono o el correo del proveedor");
   }
   if (a.entrega !== b.entrega) partes.push(!a.entrega ? `Puso el lugar de entrega: ${b.entrega}` : !b.entrega ? "Borró el lugar de entrega" : `Cambió el lugar de entrega: ${b.entrega}`);
   return partes.join(" · ");
@@ -97,8 +120,11 @@ export function dichoDelCambio(antes, datos) {
 
 /** Lo que falta para poder mandarle la orden, en una línea; "" si está todo. */
 export function loQueFalta(datos, { pideEntrega = true } = {}) {
-  const sinCorreo = !correoDelProveedor(datos);
-  const faltan = [sinCorreo && "su correo", (!texto(datos?.banco) || !texto(datos?.cuenta)) && "su cuenta del banco",
+  const sinCorreo = !correoDelProveedor(datos), sinCuenta = !texto(datos?.banco) || !texto(datos?.cuenta);
+  // Sin el número del titular el banco no deja transferir.
+  const sinNumero = !sinCuenta && !soloDigitos(datos?.identificacion);
+  const cual = { ruc: "RUC", cedula: "cédula" }[tipoDeIdentificacion(datos)] || "RUC o cédula";
+  const faltan = [sinCorreo && "su correo", sinCuenta && "su cuenta del banco", sinNumero && `el número de ${cual}`,
     pideEntrega && !texto(datos?.entrega) && "el lugar de entrega"].filter(Boolean);
   if (!faltan.length) return "";
   const lista = faltan.length === 1 ? faltan[0] : `${faltan.slice(0, -1).join(", ")} y ${faltan[faltan.length - 1]}`;

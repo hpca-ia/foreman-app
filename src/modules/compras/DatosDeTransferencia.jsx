@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { colors } from "../../theme/colors";
-import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta } from "./transferencia.js";
+import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, avisoDelTelefono, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta } from "./transferencia.js";
 import { BANCOS, estaEnLaLista } from "./bancos.js";
 import { esExpediente } from "./expedienteDelProveedor.js";
 import { hayTransferencias, transferenciaDe, guardarTransferencia, buscarLosDelProveedor, buscarElLugarDelProyecto, avisarAlProveedor } from "./transferenciaEnLaBase.js";
@@ -29,6 +29,8 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   const [hay, setHay] = useState(null);
   // La base ya tiene lo de la 221: el lugar de entrega y de qué son la cuenta y el número del titular.
   const [conEntrega, setConEntrega] = useState(false);
+  // Y lo de la 222: el nombre del titular.
+  const [conTitular, setConTitular] = useState(false);
   const [lugar, setLugar] = useState(null);
   const [form, setForm] = useState(VACIA);
   const [fila, setFila] = useState(null);
@@ -37,12 +39,12 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   const [estado, setEstado] = useState({ guardando: false, error: "" });
   // Lo último escrito y lo último guardado, para guardar al cerrar la ventana.
   const ahora = useRef({ form: VACIA, fila: null, solicitud: null, hay: null });
-  ahora.current = { ...ahora.current, form, solicitud, quien, hay, conEntrega };
+  ahora.current = { ...ahora.current, form, solicitud, quien, hay, conEntrega, conTitular };
   const enCurso = useRef(null);
 
   useEffect(() => {
     let vivo = true;
-    hayTransferencias().then(r => { if (vivo) { setConEntrega(r.entrega); setHay(r.hay); } }, () => { if (vivo) setHay(false); });
+    hayTransferencias().then(r => { if (vivo) { setConEntrega(r.entrega); setConTitular(r.titular); setHay(r.hay); } }, () => { if (vivo) setHay(false); });
     return () => { vivo = false; };
   }, []);
 
@@ -87,7 +89,7 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
     const a = ahora.current, orden = sol || a.solicitud, escrito = datos || a.form;
     if (!a.hay || !orden?.id || sonIguales(escrito, a.fila)) return null;
     setEstado({ guardando: true, error: "" });
-    const trabajo = guardarTransferencia(orden, escrito, a.fila, a.quien, { conEntrega: a.conEntrega }).catch(e => ({ error: e.message }));
+    const trabajo = guardarTransferencia(orden, escrito, a.fila, a.quien, { conEntrega: a.conEntrega, conTitular: a.conTitular }).catch(e => ({ error: e.message }));
     enCurso.current = trabajo;
     const r = await trabajo;
     enCurso.current = null;
@@ -134,7 +136,7 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   const releer = async () => { if (id) await transferenciaDe(id).then(x => { if (!x.error) setAvisos(x.avisos); }, () => {}); };
 
   return {
-    releer, hay: hay === true, conEntrega, lugar, usarElLugar, form, fila, avisos, sugerida, estado, correo: hay ? correoDelProveedor(form) : "",
+    releer, hay: hay === true, conEntrega, conTitular, lugar, usarElLugar, form, fila, avisos, sugerida, estado, correo: hay ? correoDelProveedor(form) : "",
     cambiar: (k, v) => setForm(f => ({ ...f, [k]: v })), poner, guardar, usar, avisar,
     avisoDe: papel => avisos.find(a => a.papel === papel) || null,
   };
@@ -222,14 +224,14 @@ export default function DatosDeTransferencia({ t, edita, papeles = [], proveedor
     return (
       <div key={c.k} style={{ minWidth: 0, alignSelf: "end" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, marginBottom: tipo && edita ? 4 : 2 }}>
-          {c.etiqueta}{!edita && enPalabras ? ` · ${enPalabras.toUpperCase()}` : ""}
+          {tipo && edita ? c.conBotones || c.etiqueta : enPalabras ? (c.conBotones ? enPalabras.toUpperCase() : `${c.etiqueta} · ${enPalabras.toUpperCase()}`) : c.etiqueta}
           {tipo && edita && <DeQueEs clase={tipo.k.replace("_", "-")} rotulo={c.k === "cuenta" ? "Ahorros o corriente" : "RUC o cédula"} opciones={tipo.opciones} puesto={puesto} onElegir={v => t.poner(tipo.k, v)} />}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           {edita && c.k === "banco" ? (
             <ElegirBanco valor={valor} onPoner={v => t.poner("banco", v)} onEscribir={v => t.cambiar("banco", v)} onSalir={() => t.guardar()} estilo={{ ...mini, width: "100%", minWidth: 0 }} />
           ) : edita ? (
-            <input className={`transferencia-${c.k}`} type={c.tipo || "text"} inputMode={c.numeros ? "numeric" : undefined} value={valor} placeholder={c.ejemplo} aria-label={c.etiqueta}
+            <input className={`transferencia-${c.k}`} type={c.tipo || "text"} inputMode={c.numeros ? "numeric" : c.tipo === "tel" ? "tel" : undefined} value={valor} placeholder={c.ejemplo} aria-label={c.etiqueta}
               autoComplete="off" autoCapitalize={c.tipo === "email" ? "none" : undefined}
               onChange={e => t.cambiar(c.k, e.target.value)} onBlur={() => t.guardar()} style={{ ...mini, flex: 1, minWidth: 0 }} />
           ) : (
@@ -265,12 +267,13 @@ export default function DatosDeTransferencia({ t, edita, papeles = [], proveedor
           </Ofrecido>
         )}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8 }}>
-          {["correo", "contacto", "banco", "cuenta", "identificacion"].map(k => CAMPOS.find(c => c.k === k))
+          {CAMPOS.filter(c => c.k !== "titular" || t.conTitular)
             .filter(c => edita || String(t.form[c.k] || "").trim()).map(campo)}
         </div>
         {edita && avisoDeIdentificacion(t.form) && (
           <div className="identificacion-rara" style={{ fontSize: 11, color: colors.warning }}>{avisoDeIdentificacion(t.form)}</div>
         )}
+        {edita && avisoDelTelefono(t.form) && <div className="telefono-raro" style={{ fontSize: 11, color: colors.warning }}>{avisoDelTelefono(t.form)}</div>}
         {malCorreo && <div className="correo-incompleto" style={{ fontSize: 11, color: colors.warning }}>Ese correo está incompleto: así no le llega nada.</div>}
         {t.estado.error && <div className="transferencia-sin-guardar" style={{ fontSize: 11, color: colors.danger }}>No se guardó: {t.estado.error}</div>}
         <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.5 }}>

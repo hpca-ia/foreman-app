@@ -63,6 +63,9 @@ export function puedePagar({ usuario, delRol = [], propios = [] }) {
   });
 }
 
+/** A quién se saluda. «Contacto» es el teléfono (222): solo si ahí hay un nombre, y nunca «Estimado/a 099…». */
+const aQuienSaluda = datos => (/\d/.test(String(datos?.contacto || "")) ? "" : String(datos?.contacto || "").trim());
+
 /** Lo que le llega al proveedor. Sin red, para poder probarlo y mirarlo. */
 export function correoDelPago({ orden, datos, monto = null, fecha = null, factura = "", quien = null, conExpediente = false }) {
   const digitos = String(datos?.cuenta || "").replace(/\D/g, "");
@@ -75,7 +78,7 @@ export function correoDelPago({ orden, datos, monto = null, fecha = null, factur
       <td style="padding:6px 14px 6px 0;border-top:1px solid #F3F4F6;color:#6B7280;white-space:nowrap;vertical-align:top">${esc(k)}</td>
       <td style="padding:6px 0;border-top:1px solid #F3F4F6;color:#111827">${esc(v)}</td>
     </tr>` : "");
-  const contacto = String(datos?.contacto || "").trim();
+  const contacto = aQuienSaluda(datos);
   return {
     asunto: `Comprobante de pago${hayMonto ? ` por ${plata(monto)}` : ""} · Orden de compra N° ${orden.id}`,
     html: plantilla({
@@ -101,7 +104,7 @@ export function correoDelPago({ orden, datos, monto = null, fecha = null, factur
 
 /** La orden aprobada, para que despache. No lleva montos en el texto: están en el documento. */
 export function correoDeDespacho({ orden, datos, quien = null }) {
-  const contacto = String(datos?.contacto || "").trim(), entrega = String(datos?.entrega || "").trim();
+  const contacto = aQuienSaluda(datos), entrega = String(datos?.entrega || "").trim();
   return {
     asunto: `Orden de compra N° ${orden.id}`,
     html: plantilla({
