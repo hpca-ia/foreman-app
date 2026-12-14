@@ -1203,7 +1203,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       });
       // Si no se pudo aprobar, la marca no queda escrita sobre un pedido que sigue esperando.
       if (m.error) { await borrarDecisiones(viva.id); await cargarRenglones(); return m; }
-      avisarAprobacionPorRenglones(viva.id, nota, currentUser);
+      // El aviso es por lo que NO se aprobó: con todo adentro —cantidades corregidas— no hay nada que avisar.
+      if (cuenta.no.length) avisarAprobacionPorRenglones(viva.id, nota, currentUser);
       return m;
     }
     // ENTERA. Si antes se había aprobado una parte —volvió de compras, o se
@@ -2920,7 +2921,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         {editando && estado === "pendiente_aprobacion" && apruebo && (!esMia || currentUser?.role === "owner") && (
           <>
             <Button className="aprobar-compra" variant="primary" onClick={aprobar} disabled={ocupado}>
-              <Check size={13} /> {cuenta?.parcial ? `Aprobar lo marcado${cuenta.total > 0 ? ` · ${plata(cuenta.total)}` : ""}` : "Aprobar"}
+              <Check size={13} /> {cuenta?.parcial ? `${cuenta.no.length ? "Aprobar lo marcado" : "Aprobar"}${cuenta.total > 0 ? ` · ${plata(cuenta.total)}` : ""}` : "Aprobar"}
             </Button>
             <Button variant="outline" onClick={devolver} disabled={ocupado}><X size={13} /> Devolver</Button>
             {/* Ni aprobar ni devolver: decir algo y que siga donde está. */}

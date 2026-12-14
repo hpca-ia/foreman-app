@@ -26,7 +26,7 @@ import { guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_P
 import { renglonesParaGuardar, pieParaGuardar } from "../compras/porRenglones.js";
 import { conservarDestinos } from "../compras/destinoDelRenglon.js";
 import { equipoParaPagos } from "./pagosAutorizadosEnLaBase.js";
-import { descripcionDeLaOrden, notaDeLaOrden, totalDelPapel, pieDelPapel } from "./cotizacionesLadoALado.js";
+import { descripcionDeLaOrden, notaDeLaOrden, totalDelPapel, pieDelPapel, renglonesQueSePiden, cantidadesDelPapel } from "./cotizacionesLadoALado.js";
 
 const BUCKET = "task-files";
 const falta = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");
@@ -131,8 +131,8 @@ async function archivoDelPapel(papel) {
   return new File([data], nombre, { type: data.type || "" });
 }
 
-/** Los renglones del papel como los guarda Compras, cada uno con su número de orden (= su índice + 1). */
-const comoRenglonesDeCompras = papel => renglonesParaGuardar((papel.renglones || []).map(r => ({
+/** Los renglones del papel como los guarda Compras, cada uno con su número de orden (= su índice + 1). Los elegidos, con la cantidad que se pide. */
+const comoRenglonesDeCompras = (papel, ks) => renglonesParaGuardar(renglonesQueSePiden(papel, ks).map(r => ({
   descripcion: r.descripcion, cantidad: r.cantidad, unidad: r.unidad, unitario: r.precio_unitario, monto: r.total,
 })));
 
@@ -145,10 +145,13 @@ const comoRenglonesDeCompras = papel => renglonesParaGuardar((papel.renglones ||
  * leído acá, igual que «Leer de nuevo» en la orden: el renglón que dice lo
  * mismo que antes conserva su rubro (migración 217).
  *
+ * Con una cantidad corregida los montos ya no son los del papel: se guarda lo
+ * que se pide, y en la `lectura` queda lo que el papel decía de ese renglón.
+ *
  * @returns { items: [{ id, orden }] } o { error }
  */
-async function renglonesEnCompras({ papel, adjuntoId, solicitudId }) {
-  const nuevos = comoRenglonesDeCompras(papel);
+async function renglonesEnCompras({ papel, ks, adjuntoId, solicitudId }) {
+  const nuevos = comoRenglonesDeCompras(papel, ks);
   const { data: antes, error: e0 } = await supabase.from("compras_items")
     .select("id,orden,descripcion,monto,obra_rubro_id,obra_actividad_id,capitulo").eq("adjunto_id", adjuntoId).order("orden");
   if (e0) return { error: e0.message };
@@ -166,8 +169,11 @@ async function renglonesEnCompras({ papel, adjuntoId, solicitudId }) {
     }
   }
   // El pie del papel, para que Compras haga la cuenta del IVA igual que acá.
-  const pie = pieParaGuardar({ items: nuevos, totales: papel.totales || {}, descuento: pieDelPapel(papel).descuento }, new Date().toISOString());
-  await supabase.from("compras_adjuntos").update({ lectura: pie }).eq("id", adjuntoId);
+  const cantidades = cantidadesDelPapel(papel, ks);
+  const pie = { ...pieParaGuardar({ items: nuevos, totales: papel.totales || {}, descuento: pieDelPapel(papel).descuento }, new Date().toISOString()), ...cantidades };
+  const { error: e4 } = await supabase.from("compras_adjuntos").update({ lectura: pie }).eq("id", adjuntoId);
+  // Con cantidades corregidas el pie no puede faltar: sin él, la orden volvería a valer lo del papel.
+  if (e4 && cantidades.cantidades) return { error: e4.message };
   const { data: items, error: e3 } = await supabase.from("compras_items").select("id,orden").eq("adjunto_id", adjuntoId).order("orden");
   if (e3) return { error: e3.message };
   return { items: items || [] };
@@ -226,7 +232,7 @@ export async function mandarAOrden({ obra, titulo, elegido, otros = [], quien, n
     tomadas.add(Number(sol.id));
 
     // SUS RENGLONES, y lo elegido marcado.
-    const r = await renglonesEnCompras({ papel, adjuntoId, solicitudId: sol.id });
+    const r = await renglonesEnCompras({ papel, ks, adjuntoId, solicitudId: sol.id });
     if (r.error) return { error: `La orden N° ${sol.id}: ${r.error}`, solicitud: sol };
     const items = r.items;
     const elegidosDeCompras = new Set(ks.map(k => k + 1));
@@ -250,7 +256,9 @@ export async function mandarAOrden({ obra, titulo, elegido, otros = [], quien, n
         quien, comentario: nota, paraQuien: gente.paraAprobar,
         titulo: tituloDelPaso("Aprobar compra", sol),
         siguientes: { ok: gente.paraPagar, no: sol.solicitante_id },
-        extra,
+        // Si lo que se pide no es el papel entero tal cual, el pedido ya dice su
+        // monto: quien da el visto desde el correo ve —y aprueba— ese número.
+        extra: { ...extra, ...(cuenta.parcial ? { monto: cuenta.total } : {}) },
       });
     if (m.error) {
       if (parcial) await borrarDecisiones(sol.id);

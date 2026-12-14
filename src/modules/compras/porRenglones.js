@@ -15,6 +15,13 @@
 // todo su subtotal—: ahí la cuenta por renglón es la misma del papel. Si no es
 // parejo, o hay un descuento sobre el total, no se reparte: lo aprobado queda
 // en la suma de sus renglones y se dice.
+//
+// CON CANTIDADES CORREGIDAS (Hernán, 13/12/2026: «poder ajustar cantidades,
+// unos proveedores envían más o menos cantidad que la realidad»). Se corrigen
+// en Diferencias, al elegir a quién se le compra. La orden llega con la
+// cantidad que se pide, y en la `lectura` de la cotización queda lo que decía
+// el papel: `cantidades: { [orden]: { cantidad, monto } }`. Con eso, aunque se
+// apruebe todo, el monto no es el total del papel: es la suma de lo pedido.
 
 import { revisarLectura, comoQuedo } from "../lectura/aritmetica.js";
 
@@ -64,7 +71,11 @@ export function pieParaGuardar(leida = {}, cuando = null) {
  *            suman, esperado, falta, malos, contra }
  */
 export function comprobar(items = [], pie = null) {
-  const filas = (items || []).map(x => ({ descripcion: x.descripcion, cantidad: x.cantidad, unitario: x.unitario, monto: x.monto }));
+  // La lectura se comprueba con las cantidades del papel, no con las corregidas.
+  const filas = (items || []).map(x => {
+    const papel = delPapelDe(x, pie);
+    return { descripcion: x.descripcion, cantidad: papel ? papel.cantidad : x.cantidad, unitario: x.unitario, monto: papel ? papel.monto : x.monto };
+  });
   if (!filas.length) return { quedo: "sin-renglones", suman: 0, esperado: null, falta: null, malos: [], contra: null };
   const descuento = Number(pie?.descuento) || 0;
   let contra = "subtotal";
@@ -76,6 +87,9 @@ export function comprobar(items = [], pie = null) {
   return { quedo: comoQuedo(r), suman: r.suman, esperado: r.esperado, falta: r.falta, malos: r.malos || [],
     contra: r.esperado == null ? null : contra };
 }
+
+/** Lo que decía el papel de un renglón con la cantidad corregida: { cantidad, monto }, o null si va como lo cotizó. */
+export const delPapelDe = (item, pie = null) => pie?.cantidades?.[item?.orden] || null;
 
 /** La comprobación, dicha para quien mira la pantalla. */
 export function dichoDeLaComprobacion(c, n = 0) {
@@ -168,13 +182,15 @@ export function cuentaDeLoAprobado({ items = [], fuera = new Set(), pie = null, 
   const si = (items || []).filter(x => !fuera.has(x.id));
   const no = (items || []).filter(x => fuera.has(x.id));
   const subtotal = c2(si.reduce((t, x) => t + (Number(x.monto) || 0), 0));
-  if (!no.length) return { parcial: false, si, no, subtotal, iva: null, pct: null, total: num(montoDelPapel), comoVa: "entera" };
+  // Con alguna cantidad corregida, lo que se pide ya no es el total del papel: se suma, aunque vaya todo.
+  const corregidos = si.filter(x => delPapelDe(x, pie)).length;
+  if (!no.length && !corregidos) return { parcial: false, si, no, subtotal, iva: null, pct: null, total: num(montoDelPapel), comoVa: "entera" };
   const elIva = ivaDelPapel(pie);
   if (elIva.tipo === "parejo") {
     const iva = c2(subtotal * elIva.pct / 100);
-    return { parcial: true, si, no, subtotal, iva, pct: elIva.pct, total: c2(subtotal + iva), comoVa: "con-iva" };
+    return { parcial: true, si, no, corregidos, subtotal, iva, pct: elIva.pct, total: c2(subtotal + iva), comoVa: "con-iva" };
   }
-  return { parcial: true, si, no, subtotal, iva: null, pct: null, total: subtotal,
+  return { parcial: true, si, no, corregidos, subtotal, iva: null, pct: null, total: subtotal,
     comoVa: elIva.tipo === "no-se-reparte" ? `sin-repartir-${elIva.porque}` : elIva.tipo,
     ...(elIva.descuento ? { descuento: elIva.descuento } : {}) };
 }
@@ -183,7 +199,8 @@ export function cuentaDeLoAprobado({ items = [], fuera = new Set(), pie = null, 
 export function dichoDeLaCuenta(cuenta) {
   if (!cuenta?.parcial) return "";
   const n = cuenta.si.length + cuenta.no.length;
-  const cabeza = `Se ${cuenta.si.length === 1 ? "aprueba" : "aprueban"} ${cuenta.si.length} de ${n} renglones`;
+  const cabeza = `Se ${cuenta.si.length === 1 ? "aprueba" : "aprueban"} ${cuenta.si.length} de ${n} renglones`
+    + (cuenta.corregidos ? `, ${cuenta.corregidos} con la cantidad corregida` : "");
   if (!cuenta.si.length) return "No hay ningún renglón marcado: si no se aprueba nada, devolvela.";
   if (cuenta.comoVa === "con-iva") return `${cabeza}: ${plata(cuenta.subtotal)} + IVA ${cuenta.pct} % ${plata(cuenta.iva)} = ${plata(cuenta.total)}.`;
   if (cuenta.comoVa === "sin-repartir-iva") return `${cabeza}: ${plata(cuenta.subtotal)}, sin IVA. El IVA de este papel no es parejo y no se puede sacar por renglón.`;
@@ -197,6 +214,8 @@ export function faltaParaAprobar(cuenta, comentario = "") {
   if (!cuenta?.parcial) return null;
   if (!cuenta.si.length) return "No hay ningún renglón marcado: si no se aprueba nada, devolvela.";
   if (!(cuenta.total > 0)) return "Los renglones marcados no tienen monto: no hay qué aprobar.";
+  // Nada quedó afuera: son las cantidades corregidas, y eso ya está dicho en el historial.
+  if (!cuenta.no.length) return null;
   if (!String(comentario || "").trim()) return "Escribí en el comentario por qué no se aprueba lo que queda afuera: es lo que va a leer quien la pidió.";
   return null;
 }
@@ -218,9 +237,9 @@ export function notaDeLaAprobacion({ cuenta, proveedor = "", comentario = "" }) 
     ? `${plata(cuenta.total)} (${plata(cuenta.subtotal)} + IVA ${cuenta.pct} %)`
     : cuenta.comoVa.startsWith("sin-repartir") ? `${plata(cuenta.total)} sin IVA` : plata(cuenta.total);
   return [
-    `Aprobada por renglones: ${cuenta.si.length} de ${n}${proveedor ? ` de la cotización de ${proveedor}` : ""}, por ${plataDe}.`,
+    `Aprobada ${cuenta.no.length ? "por renglones" : "con las cantidades corregidas"}: ${cuenta.si.length} de ${n}${proveedor ? ` de la cotización de ${proveedor}` : ""}, por ${plataDe}.`,
     `Se aprueba: ${lista(cuenta.si)}.`,
-    `No se aprueba: ${lista(cuenta.no)}.`,
+    cuenta.no.length ? `No se aprueba: ${lista(cuenta.no)}.` : "",
     String(comentario || "").trim(),
   ].filter(Boolean).join(" ");
 }

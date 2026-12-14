@@ -26,6 +26,14 @@
 //     (compras/porRenglones.js): el IVA parejo del papel se suma; un IVA que
 //     no es parejo, o un descuento sobre el total, no se reparte por renglón.
 //
+//   · LA CANTIDAD DE LO ELEGIDO SE CORRIGE. Hernán, 13/12/2026: «a la elegida
+//     poder ajustar cantidades, unos proveedores envían más o menos cantidad
+//     que la realidad». Lo corregido queda en el renglón (`pedir`), al lado de
+//     lo que dice su papel, que no se toca: la matriz sigue comparando lo que
+//     cada uno cotizó, y lo que se pide —la cuenta de abajo, la orden y la
+//     comparación con el presupuesto— va con la cantidad corregida, al precio
+//     unitario de ese proveedor.
+//
 // Sin base ni pantalla: se puede probar (pruebas/cotizacionesLadoALado.test.mjs).
 
 import { matrizDeCotizaciones, elegir, totalDelRenglon, filasParaUbicar } from "../presupuestos/matrizDeCotizaciones.js";
@@ -108,10 +116,56 @@ export function totalDelPapel(papel) {
 }
 
 /**
+ * ¿ESTE RENGLÓN TIENE UNA CANTIDAD QUE SE PUEDA CORREGIR? El que dio un solo
+ * total por un trabajo —«1 global»— no: no se sabe qué sería pedirle la mitad.
+ */
+export function seAjusta(r, esSuma = false) {
+  const q = n(r?.cantidad);
+  return totalDelRenglon(r) > 0 && q > 0 && (!esSuma || q !== 1);
+}
+
+/** La cantidad corregida de un renglón, o null si se le pide la de su papel. */
+export function cantidadCorregida(r) {
+  const pide = n(r?.pedir), q = n(r?.cantidad) || 1;
+  return pide > 0 && Math.abs(pide - q) > 0.00005 ? pide : null;
+}
+
+/**
+ * EL RENGLÓN COMO SE PIDE: con la cantidad corregida, al unitario de su papel.
+ * Si el unitario escrito por la cantidad no da el total del renglón —un
+ * descuento en esa línea, un redondeo grande—, el precio es el que sale de su
+ * total: es lo que de verdad cobra por cada uno.
+ */
+export function comoSePide(r) {
+  const pide = cantidadCorregida(r);
+  if (pide == null) return r;
+  const q = n(r.cantidad) || 1, total = totalDelRenglon(r), escrito = n(r.precio_unitario);
+  const unitario = escrito > 0 && Math.abs(escrito * q - total) <= Math.max(0.02, total * 0.005)
+    ? escrito : Math.round(total / q * 1e6) / 1e6;
+  return { ...r, cantidad: pide, precio_unitario: unitario, total: r2(unitario * pide) };
+}
+
+/**
+ * Corregir la cantidad de un renglón. Vacía, o la misma de su papel, vuelve a
+ * la del papel. @returns los papeles, con ese renglón cambiado
+ */
+export function ponerCantidad(papeles = [], papelId, k, cantidad) {
+  return (papeles || []).map(p => (String(p.id) !== String(papelId) ? p : {
+    ...p, renglones: (p.renglones || []).map((r, i) => {
+      if (i !== k) return r;
+      const { pedir, ...delPapel } = r;
+      const nueva = { ...delPapel, pedir: Math.round(n(cantidad) * 1e4) / 1e4 };
+      return cantidadCorregida(nueva) == null ? delPapel : nueva;
+    }),
+  }));
+}
+
+/**
  * LO ELEGIDO DE CADA PROVEEDOR: qué renglones de su papel, y por cuánto va
  * su orden de compra.
  *
- * @returns [{ papel, ks: [índice del renglón en su papel], filas, n, todos, cuenta, sinPrecio }]
+ * @returns [{ papel, ks: [índice del renglón en su papel], filas, n, todos, ajustados, cuenta, sinPrecio }]
+ *   `ajustados` son los elegidos con la cantidad corregida: [{ k, descripcion, unidad, papel, pide }].
  *   `cuenta` es la de Compras al aprobar por renglones: { parcial, subtotal, iva, pct, total, comoVa }.
  *   Solo los papeles con algo elegido.
  */
@@ -121,11 +175,35 @@ export function loElegido({ matriz, elegidos = {}, papeles = [] } = {}) {
     const filas = Object.keys(vigentes).filter(f => String(vigentes[f]) === String(papel.id));
     const ks = [...new Set(filas.map(f => matriz.celdaDe(f, papel.id)?.renglon).filter(k => k != null))].sort((a, b) => a - b);
     const renglones = papel.renglones || [];
-    const items = renglones.map((r, k) => ({ id: k, monto: totalDelRenglon(r), descripcion: texto(r.descripcion) }));
+    const items = renglonesQueSePiden(papel, ks).map((r, k) => ({ id: k, orden: k + 1, monto: totalDelRenglon(r), descripcion: texto(r.descripcion) }));
     const fuera = new Set(items.filter(x => !ks.includes(x.id)).map(x => x.id));
-    const cuenta = cuentaDeLoAprobado({ items, fuera, pie: pieDelPapel(papel), montoDelPapel: totalDelPapel(papel) });
-    return { papel, ks, filas, n: renglones.length, todos: ks.length === renglones.length, cuenta, sinPrecio: !(cuenta.total > 0) };
+    const ajustados = ks.filter(k => cantidadCorregida(renglones[k]) != null).map(k => ({
+      k, descripcion: texto(renglones[k].descripcion), unidad: texto(renglones[k].unidad),
+      papel: n(renglones[k].cantidad) || 1, pide: cantidadCorregida(renglones[k]),
+    }));
+    const pie = { ...pieDelPapel(papel), ...cantidadesDelPapel(papel, ks) };
+    const cuenta = cuentaDeLoAprobado({ items, fuera, pie, montoDelPapel: totalDelPapel(papel) });
+    return { papel, ks, filas, n: renglones.length, todos: ks.length === renglones.length, ajustados, cuenta, sinPrecio: !(cuenta.total > 0) };
   }).filter(x => x.ks.length);
+}
+
+/** Los renglones del papel, con la cantidad corregida en los elegidos. Los que no se piden quedan como los cotizó. */
+export const renglonesQueSePiden = (papel, ks = []) =>
+  (papel?.renglones || []).map((r, k) => (ks.includes(k) ? comoSePide(r) : r));
+
+/**
+ * Lo que decía el papel de los renglones que se corrigieron, como lo guarda
+ * Compras en la `lectura` de la cotización (compras/porRenglones.js): con eso
+ * la orden dice las dos cantidades y comprueba la lectura contra el papel.
+ * @returns { cantidades: { [orden]: { cantidad, monto } } } o {} si no se corrigió ninguno
+ */
+export function cantidadesDelPapel(papel, ks = []) {
+  const corregidos = ks.filter(k => cantidadCorregida(papel?.renglones?.[k]) != null);
+  if (!corregidos.length) return {};
+  return { cantidades: Object.fromEntries(corregidos.map(k => {
+    const r = papel.renglones[k];
+    return [k + 1, { cantidad: n(r.cantidad) || 1, monto: totalDelRenglon(r) }];
+  })) };
 }
 
 /** Cómo se dice el monto de la orden de un proveedor, con su IVA o por qué no lo lleva. */
@@ -154,7 +232,7 @@ export function descripcionDeLaOrden(papel, ks = []) {
  * su cotización entra.
  */
 export function notaDeLaOrden({ elegido, titulo = "", otros = [] }) {
-  const { papel, ks, n: total, cuenta } = elegido;
+  const { papel, ks, n: total, cuenta, ajustados = [] } = elegido;
   const quien = texto(papel.proveedor) || "este proveedor";
   const deDonde = `Sale de Diferencias${titulo ? `, «${titulo}»` : ""}`
     + (otros.length ? `: se comparó con ${otros.join(" y ")}.` : ".");
@@ -162,7 +240,18 @@ export function notaDeLaOrden({ elegido, titulo = "", otros = [] }) {
     ? ` Se elige toda la cotización de ${quien}, por ${dichoDelMonto(cuenta)}.`
     : ` Se eligen ${ks.length} de ${total} renglones de la cotización de ${quien}, por ${dichoDelMonto(cuenta)}.`
       + " Los demás quedan afuera: se compran a otro proveedor o no se compran.";
-  return deDonde + que;
+  return deDonde + que + dichoDeLasCantidades(ajustados);
+}
+
+const cuanto = v => n(v).toLocaleString("es-EC", { maximumFractionDigits: 4 });
+
+/** Qué cantidades se corrigieron, para quien compra: su papel adjunto dice otra cosa. */
+export function dichoDeLasCantidades(ajustados = [], tope = 12) {
+  if (!ajustados.length) return "";
+  const corto = s => (s.length > 60 ? `${s.slice(0, 59).trimEnd()}…` : s);
+  const dichos = ajustados.slice(0, tope).map(a => `«${corto(a.descripcion)}», ${cuanto(a.pide)}${a.unidad ? ` ${a.unidad}` : ""} en vez de ${cuanto(a.papel)}`);
+  if (ajustados.length > tope) dichos.push(`y ${ajustados.length - tope} más`);
+  return ` ${ajustados.length === 1 ? "Cantidad corregida" : "Cantidades corregidas"}, distinta${ajustados.length === 1 ? "" : "s"} de la de su cotización: ${dichos.join("; ")}.`;
 }
 
 /** Las órdenes que todavía no salieron: la de un papel que ya tiene una viva no sale dos veces. */
@@ -213,7 +302,7 @@ export function planillaDeLoElegido({ matriz, elegidos = [] } = {}) {
   for (const e of elegidos || []) {
     const deMatriz = (matriz?.empresas || []).find(x => String(x.id) === String(e.papel.id));
     for (const k of e.ks) {
-      const r = deMatriz?.renglones?.find(x => x.k === k) || e.papel.renglones[k];
+      const r = comoSePide(deMatriz?.renglones?.find(x => x.k === k) || e.papel.renglones[k]);
       const total = totalDelRenglon(r);
       const cantidad = n(r.cantidad) || 1;
       suma += total;

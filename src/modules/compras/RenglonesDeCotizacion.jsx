@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { Check, X, Sparkles, RotateCcw, AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
 import { colors } from "../../theme/colors";
-import { comprobar, dichoDeLaComprobacion, comoSeDecidio, dichoDeLaCuenta, plata } from "./porRenglones.js";
+import { comprobar, dichoDeLaComprobacion, comoSeDecidio, dichoDeLaCuenta, delPapelDe, plata } from "./porRenglones.js";
 import { destinoDe } from "./destinoDelRenglon.js";
 import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
 
@@ -100,6 +100,8 @@ export default function RenglonesDeCotizacion({
   // Con casilla, toda la fila la marca: en el iPad el dedo no acierta a un cuadrado de 18 px.
   const Fila = marcando ? "label" : "div";
   const c = comprobar(items, pie);
+  // Las cantidades que se corrigieron en Diferencias: la orden pide una cosa y el papel dice otra.
+  const corregidos = items.filter(x => delPapelDe(x, pie)).length;
   const colorDeLaCuenta = c.quedo === "cuadra" ? colors.success : c.quedo === "no-cuadra" ? colors.warning : colors.muted;
   const delPie = [
     pie?.subtotal != null && `subtotal ${plata(pie.subtotal)}`,
@@ -142,6 +144,7 @@ export default function RenglonesDeCotizacion({
 
       {ver && items.map((x, k) => {
         const noVa = marcando ? fuera.has(x.id) : x.aprobado === false;
+        const papel = delPapelDe(x, pie);
         const detalle = [comoSeCobra(x), noVa && !marcando ? "no aprobado" : ""].filter(Boolean).join(" · ");
         return (
           <Fragment key={x.id}>
@@ -160,6 +163,7 @@ export default function RenglonesDeCotizacion({
               <div style={{ fontSize: 12, color: colors.ink, lineHeight: 1.35, overflowWrap: "anywhere",
                 textDecoration: noVa ? "line-through" : "none" }}>{x.descripcion}</div>
               {detalle && <div style={{ fontSize: 10.5, color: noVa && !marcando ? colors.danger : colors.muted, marginTop: 1 }}>{detalle}</div>}
+              {papel && <div className="cantidad-corregida" style={{ fontSize: 10.5, color: colors.warning, marginTop: 1 }}>Cantidad corregida: el papel dice {cant(papel.cantidad)}{x.unidad ? ` ${x.unidad}` : ""}, {plata(papel.monto)}</div>}
             </div>
             <div style={{ fontSize: 12, fontWeight: 600, color: colors.ink, whiteSpace: "nowrap", opacity: noVa ? 0.55 : 1,
               textDecoration: noVa ? "line-through" : "none" }}>{plata(x.monto)}</div>
@@ -184,6 +188,7 @@ export default function RenglonesDeCotizacion({
         {c.quedo === "no-cuadra" && <AlertTriangle size={12} style={{ flexShrink: 0, marginTop: 2 }} />}
         <span>
           {dichoDeLaComprobacion(c, n)}
+          {corregidos ? ` Esa suma es con las cantidades del papel: ${corregidos === 1 ? "una se corrigió" : `${corregidos} se corrigieron`} en Diferencias.` : ""}
           {pie?.cortado ? " NOVA no llegó al final del papel: puede faltar algún renglón." : ""}
           {delPie.length ? <span style={{ color: colors.muted }}> El pie del papel: {delPie.join(" · ")}.</span> : null}
         </span>
@@ -203,7 +208,8 @@ export default function RenglonesDeCotizacion({
             <Check size={11} /> Marcar todos
           </button>
         )}
-        {puedeLeer && (
+        {/* Leerlo de nuevo volvería a las cantidades del papel: las corregidas se perderían. */}
+        {puedeLeer && !corregidos && (
           <button className="leer-renglones" disabled={ocupado} onClick={() => onLeer?.(true)} style={{ ...botonChico, color: colors.muted }}
             title="NOVA vuelve a leer el papel y reemplaza estos renglones">
             <RotateCcw size={11} /> Leer de nuevo

@@ -8,15 +8,24 @@
 // mandarlo a Órdenes de compra—.
 //
 // SE GUARDA SOLO. Cada toque queda guardado; no hay un «Guardar».
+//
+// LA CANTIDAD DE LO ELEGIDO SE CORRIGE, Y SE VE CUÁNTO SE LE PIDE A CADA UNO.
+// Hernán, 13/12/2026: «a la elegida poder ajustar cantidades, unos proveedores
+// envían más o menos cantidad que la realidad» y «ver total de lo que se está
+// pidiendo de cada uno de los proveedores». La casilla sale en la fila elegida;
+// lo que decía el papel queda al lado y con un toque se vuelve a eso. El total
+// de cada uno va debajo de su nombre y, con su IVA, al pie de su columna.
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { ArrowLeft, Check, FileText, Send } from "lucide-react";
 import { colors } from "../../theme/colors";
 import { plata } from "../compras/porRenglones.js";
 import { nombreParaOtra } from "../presupuestos/matrizDeCotizaciones.js";
+import { calcular } from "../presupuestos/calculadora.js";
 import {
   MAXIMO, papelesDe, siguienteId, matrizDe, filasDe, dondeUbicar, elegirEn, elegidosVigentes, loElegido,
   dichoDelMonto, porMandar, ordenViva, planillaDeLoElegido, nombreDeLaPlanilla,
+  seAjusta, cantidadCorregida, comoSePide, ponerCantidad,
 } from "./cotizacionesLadoALado.js";
 import {
   leerParaComparar, agregarPapel, guardarComparacion, enlacesDePapeles, estadosDeOrdenes, mandarAOrden,
@@ -25,7 +34,43 @@ import {
 import { cotizacionesDeCompras, bajarCotizacion } from "./cotizacionesDeCompras.js";
 
 const cantidad = v => Number(v || 0).toLocaleString("es-EC", { maximumFractionDigits: 2 });
+/** El subtotal y el IVA de lo que se pide. Con la cotización entera, los de su papel. `iva` null: no se sabe o no lleva. */
+function desglose({ cuenta, papel }) {
+  if (cuenta.parcial) return { subtotal: cuenta.subtotal, iva: cuenta.iva, pct: cuenta.pct };
+  const iva = Number(papel.totales?.iva) || 0, total = Number(cuenta.total) || 0;
+  return iva > 0 ? { subtotal: total - iva, iva, pct: null } : { subtotal: total, iva: null, pct: null };
+}
+const llevaIva = e => desglose(e).iva > 0;
 const enlace = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11, color: colors.brand, textDecoration: "underline" };
+
+/**
+ * LA CANTIDAD QUE SE LE PIDE, en la fila elegida. El total se rehace mientras
+ * se escribe y se guarda al salir. También acepta una cuenta: «28+42», cuando
+ * un proveedor partió en dos lo que otro puso junto. Vacía vuelve a la del papel.
+ */
+function CantidadAPedir({ valor, unidad, quien, disabled, onCambio, onSalir }) {
+  const escrito = v => Number(v || 0).toLocaleString("es-EC", { maximumFractionDigits: 4, useGrouping: false });
+  const [texto, setTexto] = useState(null);
+  const leida = t => (String(t).trim() === "" ? null : calcular(t)?.valor);
+  return (
+    <label className="cantidad-a-pedir" style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 5, fontSize: 10.5, color: colors.inkSoft, padding: "3px 6px 0" }}>
+      pedir
+      <input value={texto ?? escrito(valor)} inputMode="decimal" disabled={disabled} aria-label={`Cantidad a pedirle a ${quien}`}
+        onFocus={e => e.target.select()}
+        onChange={e => {
+          const t = e.target.value; setTexto(t);
+          const v = leida(t);
+          // Cero o a medio escribir todavía no es una cantidad: se espera a que termine.
+          if (v === null || v > 0) onCambio(v);
+        }}
+        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } }}
+        onBlur={() => { const v = texto == null ? undefined : leida(texto); setTexto(null); onSalir(v === 0); }}
+        style={{ width: 58, textAlign: "right", fontFamily: colors.font, fontSize: 12.5, fontWeight: 700, color: colors.ink, background: "#fff",
+          border: `1px solid ${colors.brand}`, borderRadius: colors.radiusSm, padding: "4px 6px", fontVariantNumeric: "tabular-nums" }} />
+      {unidad}
+    </label>
+  );
+}
 
 export default function VariasCotizaciones({ analisis, obra, currentUser, nacenAprobadas = false, avisoInicial = "", onCambio, onVolver, onCompararConPresupuesto }) {
   const [a, setA] = useState(analisis);
@@ -38,6 +83,8 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
   const [deCompras, setDeCompras] = useState(null);
   // Los guardados van en fila: dos toques seguidos no se pisan al llegar.
   const cola = useRef(Promise.resolve());
+  // Una cantidad recién escrita, por guardar: { id, papeles, reloj }.
+  const porGuardar = useRef(null);
 
   useEffect(() => { setA(analisis); }, [analisis]);
   const papeles = papelesDe(a);
@@ -60,12 +107,38 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
   const enSuOrden = papel => `${codigoODC(papel.orden.solicitud_id)}, «${nombreDelEstado(estados[papel.orden.solicitud_id])}»`;
 
   function guardar(campos) {
+    // Lo que se guarda ahora ya trae las cantidades escritas: la espera no puede pisarlo después.
+    if (campos.papeles && porGuardar.current) { clearTimeout(porGuardar.current.reloj); porGuardar.current = null; }
     cola.current = cola.current.then(async () => {
       const r = await guardarComparacion(a.id, campos);
       if (r.error) setError(r.error);
       return r;
     });
     return cola.current;
+  }
+
+  // LA CANTIDAD: en la pantalla al instante, en la base un momento después o al salir de la casilla.
+  function guardarLoEscrito() {
+    const p = porGuardar.current;
+    if (!p) return cola.current;
+    clearTimeout(p.reloj); porGuardar.current = null;
+    cola.current = cola.current.then(async () => {
+      const r = await guardarComparacion(p.id, { papeles: p.papeles });
+      if (r.error) setError(r.error);
+      return r;
+    });
+    return cola.current;
+  }
+  const alSalir = useRef(null);
+  alSalir.current = guardarLoEscrito;
+  useEffect(() => () => { alSalir.current?.(); }, []);
+
+  function corregir(papelId, k, valor) {
+    const nuevos = ponerCantidad(papeles, papelId, k, valor);
+    setError(""); setAviso("");
+    setA(x => ({ ...x, papeles: nuevos }));
+    if (porGuardar.current) clearTimeout(porGuardar.current.reloj);
+    porGuardar.current = { id: a.id, papeles: nuevos, reloj: setTimeout(() => alSalir.current?.(), 900) };
   }
 
   function tocar(papelId, que) {
@@ -94,6 +167,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
   // OTRA COTIZACIÓN: NOVA la lee y pone cada renglón en la fila de lo mismo.
   async function agregar(file, origen = {}, nombreDeCompras = "") {
     setLeyendo("leyendo"); setError(""); setAviso("");
+    guardarLoEscrito();
     const leida = await leerParaComparar(file, dondeUbicar(matriz), p => setLeyendo(String(p || "leyendo").replace(/…$/, "")));
     if (leida.error) { setLeyendo(""); setError(`${file.name}: ${leida.error}`); return; }
     const leido = String(nombreDeCompras || "").trim() || leida.proveedor || file.name.replace(/\.[a-z0-9]+$/i, "");
@@ -137,6 +211,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
   async function mandar() {
     if (mandando || !faltan.length) return;
     setMandando(true); setError(""); setAviso("");
+    await guardarLoEscrito();
     const hechas = [], problemas = [];
     let ps = papeles;
     const tomadas = new Set(Object.entries(estados).filter(([, e]) => e !== "anulada" && e !== "no-esta").map(([id]) => Number(id)));
@@ -187,6 +262,8 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
   const caja = { background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "10px 12px", marginBottom: 10 };
   const th = { textAlign: "left", verticalAlign: "top", padding: "7px 9px", borderBottom: `1px solid ${colors.border}`, background: colors.bg, fontWeight: 600 };
   const td = { verticalAlign: "top", padding: "5px 7px", borderBottom: `1px solid ${colors.neutralSoft}` };
+  const pieDeTabla = { ...td, textAlign: "right", background: colors.bg, borderTop: `2px solid ${colors.border}`, borderBottom: "none",
+    padding: "8px 13px", lineHeight: 1.5, fontVariantNumeric: "tabular-nums" };
   const sinElegir = filas.filter(f => elegidos[f.clave] == null).length;
   const totalDeTodo = lo.reduce((t, e) => t + (Number(e.cuenta.total) || 0), 0);
   const ocupado = mandando || !!leyendo;
@@ -199,7 +276,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
       <div style={{ fontSize: 15, fontWeight: 700, color: colors.ink }}>{a.titulo || "Cotizaciones"}</div>
       <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5, margin: "3px 0 10px" }}>
         Cada fila es el mismo trabajo en los papeles; cada columna, un proveedor. <strong>Tocá en cada fila el precio del que se lo comprás</strong>,
-        o «Elegir todo» para todo lo que cotizó uno. El que dio un solo total va por su total, en su propia fila.
+        o «Elegir todo» para todo lo que cotizó uno. Si la cantidad no es la real, corregila en la fila elegida. El que dio un solo total va por su total, en su propia fila.
         Lo elegido de cada proveedor sale como una orden de compra.
       </div>
 
@@ -212,6 +289,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
                 const papel = papelDe(emp.id);
                 const suyas = filas.filter(f => f.celdas[emp.id]);
                 const todo = suyas.length > 0 && suyas.every(f => String(elegidos[f.clave]) === String(emp.id));
+                const suyo = lo.find(e => e.papel.id === papel.id);
                 return (
                   <th key={emp.id} className="columna-del-proveedor" data-papel={emp.id} style={{ ...th, minWidth: 150 }}>
                     {/* El nombre se cambia escribiendo encima; uno largo se parte en dos líneas. */}
@@ -222,8 +300,13 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
                       style={{ width: "100%", border: "none", borderBottom: `1px dashed ${colors.border}`, background: "transparent", resize: "none",
                         fontFamily: colors.font, fontSize: 12, fontWeight: 700, color: colors.ink, padding: "1px 0", lineHeight: 1.3 }} />
                     <div style={{ fontSize: 10.5, color: colors.muted, fontWeight: 400, marginTop: 2 }}>
-                      cotizó {plata(emp.cotizado)}{emp.descuento > 0 ? ` · con su descuento de ${cantidad(emp.descuento)} % ya restado` : ""}
+                      cotizó {plata(emp.cotizado)}{Number(papel.totales?.iva) > 0 ? " + IVA" : ""}{emp.descuento > 0 ? ` · con su descuento de ${cantidad(emp.descuento)} % ya restado` : ""}
                     </div>
+                    {suyo && (
+                      <div className="se-le-pide" style={{ fontSize: 11.5, color: colors.brand, fontWeight: 700, margin: "2px 0", fontVariantNumeric: "tabular-nums" }}>
+                        se le pide {plata(suyo.cuenta.total)}{llevaIva(suyo) ? " con IVA" : ""}
+                      </div>
+                    )}
                     {enlaces[papel.id] && <a href={enlaces[papel.id]} target="_blank" rel="noreferrer" style={{ fontSize: 10.5, color: colors.brand, fontWeight: 400 }}>ver el papel</a>}
                     {papel.incompleta && <div style={{ fontSize: 10.5, color: colors.warning, fontWeight: 400 }}>NOVA no llegó al final de este papel: revisalo</div>}
                     {cerrado(papel)
@@ -253,6 +336,11 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
                   if (!c) return <td key={emp.id} style={{ ...td, color: colors.border, textAlign: "center" }}>—</td>;
                   const elegida = String(elegidos[f.clave]) === String(emp.id);
                   const menor = String(f.menor) === String(emp.id);
+                  // LO QUE SE PIDE de esta fila: con la cantidad corregida, si la tiene. Sin elegir, lo que cotizó.
+                  const r = emp.renglones.find(x => x.k === c.renglon);
+                  const corregida = elegida ? cantidadCorregida(r) : null;
+                  const pide = corregida == null ? null : comoSePide(r);
+                  const trabada = cerrado(papelDe(emp.id));
                   return (
                     <td key={emp.id} style={td}>
                       <button className="celda" data-fila={f.clave} data-papel={emp.id} aria-pressed={elegida} onClick={() => tocar(emp.id, { fila: f.clave })}
@@ -261,15 +349,35 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
                           border: `1px solid ${elegida ? colors.brand : "transparent"}`, borderRadius: colors.radiusSm,
                           background: elegida ? colors.brandSoft : "transparent", padding: "4px 6px" }}>
                         <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 4, fontWeight: 700, color: colors.ink, fontVariantNumeric: "tabular-nums" }}>
-                          {elegida && <Check size={12} color={colors.brand} />}{plata(c.total)}
+                          {elegida && <Check size={12} color={colors.brand} />}{plata(pide ? pide.total : c.total)}
                         </div>
-                        {c.tipo === "rubro" && (
+                        {(c.tipo === "rubro" || pide) && (
                           <div style={{ fontSize: 10, color: colors.muted, fontVariantNumeric: "tabular-nums" }}>
-                            {cantidad(c.cantidad)} × {plata(c.unitario)}{c.otraCantidad ? " · otra cantidad" : ""}
+                            {cantidad(pide ? pide.cantidad : c.cantidad)} × {plata(pide ? pide.precio_unitario : c.unitario)}{!pide && c.otraCantidad ? " · otra cantidad" : ""}
                           </div>
                         )}
                         {menor && <div style={{ fontSize: 10, color: colors.success, fontWeight: 700 }}>el menor</div>}
                       </button>
+                      {/* Afuera del botón: escribir la cantidad no puede soltar la fila. */}
+                      {elegida && !trabada && seAjusta(r, c.tipo === "suma") && (
+                        <CantidadAPedir valor={pide ? pide.cantidad : c.cantidad} unidad={c.unidad} quien={papelDe(emp.id).proveedor} disabled={ocupado}
+                          onCambio={v => corregir(emp.id, c.renglon, v)}
+                          onSalir={enCero => {
+                            guardarLoEscrito();
+                            if (!enCero) return;
+                            tocar(emp.id, { fila: f.clave });
+                            setAviso(`Con cantidad 0 no se le pide: «${c.descripcion}» quedó sin elegir.`);
+                          }} />
+                      )}
+                      {pide && (
+                        <div className="lo-del-papel" style={{ textAlign: "right", fontSize: 10, color: colors.warning, padding: "2px 6px 0", lineHeight: 1.4 }}>
+                          su papel dice {cantidad(c.cantidad)} · {plata(c.total)}
+                          {!trabada && (
+                            <button className="volver-al-papel" disabled={ocupado} onClick={() => { corregir(emp.id, c.renglon, null); guardarLoEscrito(); }}
+                              style={{ ...enlace, fontSize: 10, display: "block", marginLeft: "auto" }}>volver a {cantidad(c.cantidad)}</button>
+                          )}
+                        </div>
+                      )}
                     </td>
                   );
                 })}
@@ -279,6 +387,31 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
               <tr><td colSpan={1 + papeles.length} style={{ ...td, color: colors.muted }}>Ninguna cotización tiene renglones leídos.</td></tr>
             )}
           </tbody>
+          {/* CUÁNTO SE LE PIDE A CADA UNO, debajo de su columna y con su IVA. */}
+          {lo.length > 0 && (
+            <tfoot>
+              <tr className="lo-que-se-pide">
+                <td style={{ ...pieDeTabla, textAlign: "left" }}>
+                  <div style={{ fontWeight: 700, color: colors.ink }}>Lo que se le pide a cada uno</div>
+                  <div style={{ color: colors.inkSoft }}>Entre todos: <strong style={{ color: colors.ink }}>{plata(totalDeTodo)}</strong></div>
+                </td>
+                {papeles.map(p => {
+                  const e = lo.find(x => x.papel.id === p.id);
+                  if (!e) return <td key={p.id} className="pedido-a" data-papel={p.id} style={{ ...pieDeTabla, color: colors.muted }}>nada</td>;
+                  const { subtotal, iva, pct } = desglose(e);
+                  return (
+                    <td key={p.id} className="pedido-a" data-papel={p.id} style={pieDeTabla}>
+                      <div style={{ fontSize: 10.5, color: colors.muted }}>{e.ks.length} de {e.n} {e.n === 1 ? "renglón" : "renglones"}</div>
+                      {iva != null && <div style={{ color: colors.inkSoft }}>{plata(subtotal)}</div>}
+                      {iva != null && <div style={{ color: colors.inkSoft }}>+ IVA{pct ? ` ${pct} %` : ""} {plata(iva)}</div>}
+                      <div style={{ fontSize: 14, fontWeight: 700, color: colors.ink }}>{e.sinPrecio ? "sin monto" : plata(e.cuenta.total)}</div>
+                      {String(e.cuenta.comoVa).startsWith("sin-repartir") && <div style={{ fontSize: 10, color: colors.warning }}>sin IVA: ver abajo</div>}
+                    </td>
+                  );
+                })}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
 
@@ -320,6 +453,7 @@ export default function VariasCotizaciones({ analisis, obra, currentUser, nacenA
             {lo.map(e => (
               <div key={e.papel.id} className="elegido-de" data-papel={e.papel.id} style={{ fontSize: 12, color: colors.ink, lineHeight: 1.5, marginBottom: 3 }}>
                 <strong>{e.papel.proveedor}</strong>: {e.todos ? "toda su cotización" : `${e.ks.length} de ${e.n} renglones`} · {e.sinPrecio ? "sin monto: no se manda" : dichoDelMonto(e.cuenta)}
+                {e.ajustados.length > 0 && <span className="cuantas-corregidas" style={{ color: colors.warning }}> · {e.ajustados.length === 1 ? "1 cantidad corregida" : `${e.ajustados.length} cantidades corregidas`}</span>}
                 {cerrado(e.papel) && <span style={{ color: colors.success }}> · en la orden {enSuOrden(e.papel)}</span>}
               </div>
             ))}
