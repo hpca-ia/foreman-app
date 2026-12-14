@@ -352,6 +352,22 @@ input, select, textarea { outline: none; font-family: var(--font); }
   .pasos-de-la-orden > div { min-width: 0 !important; }
 }
 
+/* El listado de órdenes: proveedor, concepto, proyecto, en qué está y monto.
+   En una pantalla angosta no entran de lado: el proveedor va arriba con su
+   monto, abajo el concepto y después el proyecto y en qué está. */
+.fila-de-orden { display: grid; grid-template-columns: minmax(130px, 1.15fr) minmax(160px, 2fr) minmax(100px, 1fr) 170px 122px; gap: 10px; align-items: center; }
+.fila-de-orden > div { min-width: 0; }
+@media (max-width: 900px) {
+  .fila-de-orden { grid-template-columns: minmax(0, 11fr) minmax(0, 6fr) 122px; gap: 4px 10px; align-items: start;
+    grid-template-areas: "proveedor proveedor monto" "concepto concepto concepto" "proyecto estado estado"; }
+  .fila-de-orden > .col-proveedor { grid-area: proveedor; }
+  .fila-de-orden > .col-concepto { grid-area: concepto; }
+  .fila-de-orden > .col-proyecto { grid-area: proyecto; }
+  .fila-de-orden > .col-estado { grid-area: estado; }
+  .fila-de-orden > .col-monto { grid-area: monto; }
+  .fila-de-orden.encabezado-de-ordenes { display: none; }
+}
+
 /* Exportar presupuesto: las opciones a la izquierda y cómo va a salir a la
    derecha; en el teléfono, la vista previa va abajo. */
 .exportar-pres { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; }

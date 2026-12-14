@@ -11,6 +11,7 @@ import { pagosAutorizadosParaCompras } from "../controlObra/pagosAutorizadosEnLa
 import ModalPagoDeFactura from "./ModalPagoDeFactura";
 import { decisionEnPalabras } from "./cuandoSeDecidio.js";
 import { enQueEsta } from "./enQueEsta.js";
+import { proveedorDeLaOrden } from "./proveedorDeLaOrden.js";
 import { montoDelVisto } from "./montoDelVisto.js";
 import { numeroDeCompra, numeroBuscado, leTocaReactivarla } from "./devueltas.js";
 import { esAdmin } from "../../lib/roles";
@@ -290,8 +291,14 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   // total que no era la suma de lo que se veía. Se busca sobre una copia con
   // ese monto puesto y se vuelve al pedido, que es el que se dibuja.
   const montoDe = s => montoDeSolicitud(s, adjuntos).monto || 0;
-  const conSuMonto = pedidos => pedidos.map(s => ({ ...s, monto: montoDe(s), monto_estimado: null, _pedido: s }));
-  const camposDeTexto = ["proveedor", "descripcion", "solicitante_nombre", "destino"];
+  // Y EL PROVEEDOR, TAMBIÉN EL QUE MUESTRA SU FILA: la mayoría de las aprobadas
+  // lo tiene solo en su cotización, y buscándolas por él no salían.
+  const aQuien = s => proveedorDeLaOrden(s, adjuntos);
+  const conSuMonto = pedidos => pedidos.map(s => {
+    const p = aQuien(s);
+    return { ...s, monto: montoDe(s), monto_estimado: null, proveedor: p.nombre || null, cotizan: p.cotizan.join(" "), _pedido: s };
+  });
+  const camposDeTexto = ["proveedor", "cotizan", "descripcion", "solicitante_nombre", "destino"];
   const porTexto = (codigos
     ? filtrarGastos(conSuMonto(base.filter(s => esLaBuscada(trazas[s.id], codigos, unidas))), { ...busca, texto: codigos.resto }, camposDeTexto)
     : filtrarGastos(conSuMonto(base), busca, camposDeTexto)).map(x => x._pedido);
@@ -309,7 +316,17 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
     + pagosSinOrden.filter(tocaElPago).length - pagosDelElegido.filter(tocaElPago).length;
   const filtrando = !!(busca?.texto || "").trim() || !!busca?.min || !!busca?.max;
 
-  const fila = { display: "grid", gridTemplateColumns: "minmax(160px,2fr) minmax(110px,1fr) 170px 90px", gap: 10, alignItems: "center", padding: "10px 12px", borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer" };
+  // Las columnas están en tokens.css (.fila-de-orden): en el teléfono se
+  // acomodan en tres renglones, que de lado no entran.
+  const fila = { padding: "10px 12px", borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer" };
+  const enDosRenglones = { display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere", lineHeight: 1.3 };
+  const delProveedor = { ...enDosRenglones, fontSize: 13, fontWeight: 700, color: colors.ink };
+  const delConcepto = { ...enDosRenglones, fontSize: 12.5, color: colors.ink };
+  const encabezado = (
+    <div className="fila-de-orden encabezado-de-ordenes" style={{ padding: "8px 12px 6px", fontSize: 10, fontWeight: 700, letterSpacing: 0.4, color: colors.muted }}>
+      <div>PROVEEDOR</div><div>CONCEPTO</div><div>PROYECTO</div><div>EN QUÉ ESTÁ</div><div style={{ textAlign: "right" }}>MONTO</div>
+    </div>
+  );
 
   return (
     <div style={{ fontFamily: colors.font }}>
@@ -445,21 +462,19 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
               PAGOS DE FACTURAS SIN ORDEN DE COMPRA
             </div>
             {pagosDeLaFicha.map(p => (
-              <div key={p.clave} className="pago-sin-orden" style={fila} onClick={() => setPagoAbierto(p)}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.proveedor}</div>
-                  <div style={{ fontSize: 11, color: colors.muted }}>
-                    {p.factura.numero_factura ? `factura ${p.factura.numero_factura}` : "factura sin número"}
-                  </div>
+              <div key={p.clave} className="pago-sin-orden fila-de-orden" style={fila} onClick={() => setPagoAbierto(p)}>
+                <div className="col-proveedor"><div style={delProveedor}>{p.proveedor}</div></div>
+                <div className="col-concepto" style={delConcepto}>
+                  {p.factura.numero_factura ? `factura ${p.factura.numero_factura}` : "factura sin número"}
                 </div>
-                <div style={{ fontSize: 12, color: colors.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div className="col-proyecto" style={{ fontSize: 12, color: colors.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {p.obra?.nombre || (p.leadId != null ? nombreProyecto(p.leadId) : "—")}
                   <div style={{ fontSize: 10.5, lineHeight: 1.4 }}>
                     <span style={{ color: colors.success }}>en el control de obra</span>
                   </div>
                   {Number(p.factura.tr) > 0 && <div style={{ fontSize: 10.5, fontWeight: 700, color: colors.inkSoft }}>TR{Number(p.factura.tr)}</div>}
                 </div>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: colors.ink }}>
+                <div className="col-estado" style={{ fontSize: 11.5, fontWeight: 700, color: colors.ink }}>
                   {p.esperaVisto ? (
                     <>
                       <span style={{ color: ESTADOS.pendiente_aprobacion.color }}>Espera el visto</span>
@@ -472,7 +487,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                     </>
                   )}
                 </div>
-                <div style={{ textAlign: "right", fontSize: 12, whiteSpace: "nowrap", color: colors.inkSoft }}>
+                <div className="col-monto" style={{ textAlign: "right", fontSize: 12, whiteSpace: "nowrap", color: colors.inkSoft }}>
                   {plata(p.monto)}
                   {tocaElPago(p) && <AlertTriangle size={12} color={colors.warning} style={{ marginLeft: 6, verticalAlign: "middle" }} />}
                 </div>
@@ -482,14 +497,24 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
         )}
         {listas.length > 0 && (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
+          {encabezado}
           {listas.map(s => {
             const e = ESTADOS[s.estado] || ESTADOS.borrador;
+            const prov = aQuien(s);
             const q = estaEn(s);
             const conVisto = YA_APROBADAS.includes(s.estado);
             return (
-              <div key={s.id} style={fila} onClick={() => setAbierta(solicitudes.find(x => x.id === s.id) || s)}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <div key={s.id} className="fila-de-orden" style={fila} onClick={() => setAbierta(solicitudes.find(x => x.id === s.id) || s)}>
+                {/* A QUIÉN, PRIMERO (Hernán, 14/12/2026: «agregá una columna del
+                    proveedor y luego el concepto; ahora es difícil buscar»). */}
+                <div className="col-proveedor">
+                  {prov.nombre ? <div style={delProveedor} title={prov.nombre}>{prov.nombre}</div>
+                    : <div className="sin-proveedor" style={{ ...enDosRenglones, fontSize: 12, color: colors.muted }}>
+                        {prov.cotizan.length ? `sin elegir: ${prov.cotizan.join(" · ")}` : "sin proveedor"}
+                      </div>}
+                </div>
+                <div className="col-concepto">
+                  <div style={delConcepto} title={s.descripcion}>
                     {s.urgente && <span style={{ color: colors.danger, fontSize: 9.5, fontWeight: 700, marginRight: 5 }}>URGENTE</span>}
                     {s.descripcion}
                   </div>
@@ -505,7 +530,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                     capítulo y el control queda corto sin que nadie lo note.
                     Y la que ya tiene factura en el control es una tercera cosa:
                     ésa ya no es plata por gastar, es gasto hecho. */}
-                <div style={{ fontSize: 12, color: colors.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <div className="col-proyecto" style={{ fontSize: 12, color: colors.inkSoft, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {!s.lead_id && <span style={{ color: colors.muted, fontSize: 10.5 }}>SIN OBRA · </span>}
                   {dondeVa(s)}
                   <div style={{ fontSize: 10.5, lineHeight: 1.4 }}>
@@ -524,7 +549,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                   </div>
                   {trazas[s.id] && <div><Traza t={trazas[s.id]} /></div>}
                 </div>
-                <div style={{ fontSize: 11.5, fontWeight: 700, color: q ? (q.completa ? colors.success : colors.ink) : e.color }}>
+                <div className="col-estado" style={{ fontSize: 11.5, fontWeight: 700, color: q ? (q.completa ? colors.success : colors.ink) : e.color }}>
                   {s.espera_visto ? (
                     <>
                       {/* YA TENÍA EL VISTO Y PIDE OTRO: un anticipo más, o la
@@ -585,7 +610,7 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                     Esconderlo no lo hace más exacto, solo lo hace invisible.
                     Antes llevaba una «e» sola, y no se entendía (Hernán,
                     3/12/2026: «una "e" pequeña a un lado, ¿qué quiere decir?»). */}
-                <div style={{ textAlign: "right", fontSize: 12, whiteSpace: "nowrap" }}>
+                <div className="col-monto" style={{ textAlign: "right", fontSize: 12, whiteSpace: "nowrap" }}>
                   {(() => {
                     // EL DOCUMENTO LE GANA AL ESTIMADO. `monto` solo se
                     // escribe cuando alguien ELIGE una proforma, y casi nunca
