@@ -1,5 +1,4 @@
 import { supabase } from "./supabase";
-import { mirarLoDelCde, mudarLoDelCde } from "./unirLoDelCde";
 
 // Unir dos entradas del pipeline que son el mismo trabajo.
 //
@@ -12,8 +11,7 @@ import { mirarLoDelCde, mudarLoDelCde } from "./unirLoDelCde";
 //
 // Unir no borra trabajo: todo lo que cuelga del duplicado —obra, presupuestos,
 // caja chica, caja del proyecto y sus préstamos, tareas, compras, libro, gente,
-// bitácora, y lo de Gestión técnica: documentos, consultas y observaciones—
-// pasa al que se queda, y
+// bitácora— pasa al que se queda, y
 // recién entonces se borra la cáscara vacía. Lo único que no viaja son sus
 // etapas y su checklist: el que se queda ya tiene los suyos, y dos tubos
 // pegados no son un tubo.
@@ -49,13 +47,6 @@ const noExiste = e => /relation|column|does not exist|schema cache/i.test(e?.mes
 export async function fusionarLead(de, a) {
   if (!de?.id || !a?.id || de.id === a.id) return { error: "Hay que elegir dos proyectos distintos." };
 
-  // Lo de Gestión técnica —documentos, consultas, observaciones— lo muda la base
-  // (migración 517, `unirLoDelCde.js`). Antes de tocar nada se le pregunta si se
-  // puede: si los dos proyectos tienen un documento con el mismo código, o
-  // consultas o envíos numerados cada uno por su cuenta, no se une nada.
-  const loDelCde = await mirarLoDelCde(supabase, de.id, a.id);
-  if (loDelCde.error) return { error: loDelCde.error };
-
   // Lo de Oficina guarda el proyecto adentro de cada sueldo y de cada gasto
   // (migración 223). Va primero: si hay algo y quien une no entra a Oficina, no
   // se une nada, en vez de dejarlo a medias.
@@ -64,15 +55,6 @@ export async function fusionarLead(de, a) {
 
   const movido = {};
   const avisos = [];
-
-  // Ahora sí, lo de Gestión técnica: todo junto o nada. Con la base sin la 517
-  // no hay función que llamar y se sigue como antes.
-  if (!loDelCde.falta) {
-    const mudado = await mudarLoDelCde(supabase, de.id, a.id);
-    if (mudado.error) return { error: mudado.error };
-    Object.assign(movido, mudado.movido);
-    avisos.push(...(mudado.avisos || []));
-  }
 
   for (const [tabla, columna] of COLGADO_DE) {
     const { data, error } = await supabase.from(tabla)
