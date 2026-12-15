@@ -141,3 +141,20 @@ test("el vale ya usado deja de contar como crédito a favor", () => {
   assert.equal(e.pagado, 0);         // no salió plata del banco
   assert.equal(e.porPagar, 0);       // la factura quedó saldada
 });
+
+test("con la cuenta de la base (225), lo que se debe a los proveedores es esa: con factura y sin factura", () => {
+  const facturas = [{ id: 1, clase: "factura", total: 1000 }, { id: 2, clase: "anticipo", total: 400 }];
+  const pagos = [{ factura_id: 1, monto: 300 }, { factura_id: 2, monto: 400 }];
+  const fondos = [{ monto: 5000 }];
+  // Sin la base: documento por documento, como antes.
+  const antes = estadoDeCaja({ fondos, facturas, pagos });
+  assert.equal(antes.porPagar, 700);
+  assert.equal(antes.porPagarConFactura, null);
+  // Con la base: también la orden comprada cuyo anticipo no cubre la compra.
+  const caja = estadoDeCaja({ fondos, facturas, pagos, deuda: { deuda: 1300, conFactura: 700, sinFactura: 600 } });
+  assert.equal(caja.porPagar, 1300);
+  assert.equal(caja.porPagarConFactura, 700);
+  assert.equal(caja.porPagarSinFactura, 600);
+  assert.equal(caja.saldo, 4300);
+  assert.equal(caja.libre, 3000);
+});

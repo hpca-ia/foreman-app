@@ -11,6 +11,7 @@ import { fmt } from "./calculos";
 import { CLASES_DOC } from "./pagos";
 import { esACuenta } from "../compras/anticipos";
 import PendientesDeFactura from "./PendientesDeFactura";
+import { deudaDeLaBase } from "./deudaDeLaBase";
 import {
   deudaPorProveedor, totalesDeLaDeuda, TIPOS_DE_DEUDA, esDelTipo, deLaObra, buscarCuentas, porObra, queEs, AVISOS_DE_LA_DEUDA,
   pendientesDeFactura,
@@ -35,7 +36,6 @@ import {
 const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "2-digit" }) : "");
 const ETIQUETAS = Object.fromEntries(Object.entries(CLASES_DOC).map(([k, v]) => [k, v.label]));
 const n = v => Number(v) || 0;
-const FALTA_225 = "Falta correr la migración 225 en la base: sin ella no se puede calcular lo que se debe a los proveedores.";
 
 export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver, onAbrirOrden = null, onAbrirPapel = null }) {
   const [filas, setFilas] = useState([]);
@@ -61,17 +61,14 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver, 
       setCargando(true); setProblema("");
       if (!ids.length) { setFilas([]); setFacturas([]); setPagos([]); setCargando(false); return; }
       const [deuda, { data: fs }, { data: ps }, { data: pls }] = await Promise.all([
-        supabase.rpc("deuda_con_proveedores", { p_obras: ids }),
+        deudaDeLaBase(ids),
         supabase.from("obra_facturas").select("*").in("obra_id", ids),
         supabase.from("obra_pagos").select("id,factura_id,monto,fecha,forma,nota_credito_id").in("obra_id", ids),
         supabase.from("planillas").select("id,numero,nombre,estado").in("obra_id", ids),
       ]);
       if (!vivo) return;
-      if (deuda.error) {
-        const m = deuda.error.message || "";
-        setProblema(/deuda_con_proveedores|does not exist|schema cache|PGRST202/i.test(m + (deuda.error.code || "")) ? FALTA_225 : `No se pudo calcular lo que se debe: ${m}`);
-      }
-      const lasFilas = deuda.data || [];
+      if (deuda.error) setProblema(deuda.error);
+      const lasFilas = deuda.filas;
       // Sin las anuladas: no son compras a nadie (migración 204).
       const cuentan = (fs || []).filter(x => !x.anulada_at);
       setFilas(lasFilas); setFacturas(cuentan); setPagos(ps || []); setCargando(false);

@@ -217,3 +217,66 @@ export function totalesPendientes(lista = []) {
   }
   return { ...t, sinFactura: plata(t.sinFactura), sinFacturaViejo: plata(t.sinFacturaViejo) };
 }
+
+// ── LA DEUDA EN LAS TARJETAS DE UNA OBRA ──────────────────────────────────────
+//
+// La pestaña Proveedores de la obra arma sus tarjetas papel por papel —ahí se
+// registra cada pago— y le suma las órdenes sin documento (ordenesPorPagar.js).
+// Lo que se debe lo pone la base: cada fila va a la tarjeta de su RUC o, si no
+// tiene RUC, a la del mismo nombre, la misma regla que usan las tarjetas.
+
+/**
+ * @param filas    las de deuda_con_proveedores de esa obra
+ * @param cuentas  las tarjetas: [{ clave, nombre }]
+ * @returns { porClave: Map(clave → { deuda, conFactura, sinFactura, aFavor }), sinTarjeta }
+ */
+export function deudaPorTarjeta(filas = [], cuentas = []) {
+  const porClave = new Map();
+  const nombre = t => String(t || "").trim().toUpperCase();
+  let sinTarjeta = 0;
+  for (const f of filas || []) {
+    const clave = claveDeLaFila(f);
+    const c = (cuentas || []).find(x => x.clave === clave)
+      || (!String(f.ruc || "").trim() ? (cuentas || []).find(x => nombre(x.nombre) === nombre(f.proveedor)) : null);
+    if (!c) { sinTarjeta += cent(f.deuda); continue; }
+    if (!porClave.has(c.clave)) porClave.set(c.clave, { deuda: 0, conFactura: 0, sinFactura: 0, aFavor: 0 });
+    const t = porClave.get(c.clave);
+    t.deuda += cent(f.deuda); t.conFactura += cent(f.con_factura); t.sinFactura += cent(f.sin_factura); t.aFavor += cent(f.a_favor);
+  }
+  for (const [k, t] of porClave) porClave.set(k, { deuda: plata(t.deuda), conFactura: plata(t.conFactura), sinFactura: plata(t.sinFactura), aFavor: plata(t.aFavor) });
+  return { porClave, sinTarjeta: plata(sinTarjeta) };
+}
+
+// ── LA DEUDA EN LA VENTANA DE LA ORDEN ────────────────────────────────────────
+//
+// «La plata de esta compra» (plataDeLaCompra, en compras/anticipo.js) dice
+// cuánto se le debe al proveedor. En una orden comprada, ese número es el de la
+// base: el mismo de Proveedores y de Fondos, con su parte con factura y sin
+// factura. Y si la factura dice otro monto que la orden, se dice cuál vale.
+
+const enDolares = v => `$${(Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * @param plata  lo de plataDeLaCompra: { filas, avisos }
+ * @param fila   la de la orden en deuda_con_proveedores, o null
+ * @returns otro { filas, avisos }; el mismo si no hay fila o la orden no está comprada
+ */
+export function conLaDeudaDeLaBase(plata, fila) {
+  if (!plata || !fila || !["comprada", "recibida"].includes(fila.estado)) return plata;
+  const filas = [...plata.filas];
+  const deuda = n(fila.deuda), con = n(fila.con_factura), sin = n(fila.sin_factura);
+  const i = filas.findIndex(f => f.k === "debe");
+  if (deuda > 0.005) {
+    const nota = [con > 0.005 && `con factura ${enDolares(con)}`, sin > 0.005 && `sin factura ${enDolares(sin)}`].filter(Boolean).join(" · ");
+    const debe = { k: "debe", etiqueta: "Se le debe al proveedor", valor: deuda, ...(nota ? { nota } : {}) };
+    if (i >= 0) filas[i] = debe; else filas.push(debe);
+  } else if (i >= 0 && n(filas[i].valor) > 0.005) {
+    filas[i] = { k: "debe", etiqueta: "Se le debe al proveedor", texto: "Nada: está pagada entera" };
+  }
+  // La factura por otro monto que la orden: la cuenta va por lo que vale.
+  if (fila.valor != null && fila.valor_orden != null && Math.abs(n(fila.valor) - n(fila.valor_orden)) > 0.005) {
+    const j = filas.findIndex(f => f.k === "compra");
+    filas.splice(j >= 0 ? j + 1 : 0, 0, { k: "vale", etiqueta: "Vale según la factura", valor: n(fila.valor) });
+  }
+  return { ...plata, filas };
+}

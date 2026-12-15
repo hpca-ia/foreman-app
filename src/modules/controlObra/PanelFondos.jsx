@@ -11,6 +11,8 @@ import PrestamosDeLaCaja from "./PrestamosDeLaCaja";
 import PersonalDelProyecto from "./PersonalDelProyecto";
 import { personalDelProyecto } from "../oficina/gastosYSueldos.js";
 import { supabase } from "../../lib/supabase";
+import { deudaDelProyecto } from "./deudaDeLaBase";
+import { deudaPorProveedor, totalesDeLaDeuda } from "./deudaPorProveedor.js";
 
 // La caja del proyecto: con qué plata se está haciendo la obra.
 //
@@ -74,7 +76,21 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
     return prestamosDelProyecto({ leadId: obra.lead_id, prestamos: prestamos.prestamos,
       devoluciones: prestamos.devoluciones, nombreDe: id => nombres.get(id) });
   }, [obra.lead_id, prestamos, contrapartes]);
-  const caja = estadoDeCaja({ fondos, facturas, pagos, prestamos: cuentaDePrestamos(vistos) });
+  // LO QUE SE DEBE A LOS PROVEEDORES, de la base (migración 225): la misma
+  // cuenta que Proveedores, con las órdenes compradas que todavía no tienen
+  // factura. Sin la 225 queda la de antes, documento por documento.
+  const [deuda, setDeuda] = useState(null);
+  useEffect(() => {
+    let vivo = true;
+    deudaDelProyecto(obra.lead_id).then(r => {
+      if (vivo) setDeuda(r.error ? null : totalesDeLaDeuda(deudaPorProveedor(r.filas)));
+    }, () => { if (vivo) setDeuda(null); });
+    return () => { vivo = false; };
+  }, [obra.lead_id, facturas]);
+  const caja = estadoDeCaja({ fondos, facturas, pagos, prestamos: cuentaDePrestamos(vistos), deuda });
+  const desglose = caja.porPagarConFactura != null
+    ? [caja.porPagarConFactura > 0.005 && `con factura $${fmt(caja.porPagarConFactura)}`, caja.porPagarSinFactura > 0.005 && `sin factura $${fmt(caja.porPagarSinFactura)}`].filter(Boolean).join(" · ")
+    : "";
   // LOS SUELDOS DE LA OFICINA QUE SON DE ESTE PROYECTO, aparte de lo devuelto:
   // los dos salen de la caja, pero uno es trabajo y el otro es plata que vuelve.
   const personal = personalDelProyecto({ leadId: obra.lead_id, fondos, prestamos: prestamos.prestamos });
@@ -134,7 +150,7 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
             Mezclarlo con el saldo daba un número que no es el de ninguna
             cuenta, ni la del banco ni la de los proveedores. */}
         {caja.porPagar > 0 && (
-          <Tarjeta label="Por pagar a proveedores" valor={caja.porPagar} color={colors.warning} />
+          <Tarjeta label="Por pagar a proveedores" valor={caja.porPagar} color={colors.warning} nota={desglose} />
         )}
         {caja.aOficina > 0.005 && <Tarjeta label="Pasó a Oficina" valor={caja.aOficina} color={colors.inkSoft} />}
         {/* LOS PRÉSTAMOS, COMO LA DEUDA CON LOS PROVEEDORES: aparte y a la
@@ -161,7 +177,7 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
           {(caja.porPagar > 0.005 || caja.debe > 0.005) && <>
             De los <strong>${fmt(caja.saldo)}</strong> que quedan en caja,{" "}
             {caja.porPagar > 0.005 && <><strong style={{ color: colors.warning }}>${fmt(caja.porPagar)}</strong> ya
-              están comprometidos con proveedores —facturas recibidas y todavía sin pagar—</>}
+              están comprometidos con proveedores —{desglose ? `${desglose}, todavía sin pagar` : "facturas recibidas y todavía sin pagar"}—</>}
             {caja.porPagar > 0.005 && caja.debe > 0.005 && " y "}
             {caja.debe > 0.005 && <><strong style={{ color: colors.warning }}>${fmt(caja.debe)}</strong> son préstamos por devolver</>}.{" "}
           </>}
@@ -328,11 +344,12 @@ export default function PanelFondos({ obra, planillas = [], facturas = [], curre
   );
 }
 
-function Tarjeta({ label, valor, color }) {
+function Tarjeta({ label, valor, color, nota = "" }) {
   return (
     <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "10px 12px" }}>
       <div style={{ fontSize: 9.5, color: colors.muted, fontWeight: 700, letterSpacing: 0.4 }}>{label.toUpperCase()}</div>
       <div style={{ fontSize: 17, fontWeight: 700, color: color || colors.ink, marginTop: 2 }}>${fmt(valor)}</div>
+      {nota && <div className="nota-de-la-tarjeta" style={{ fontSize: 10.5, color: colors.inkSoft, marginTop: 2 }}>{nota}</div>}
     </div>
   );
 }

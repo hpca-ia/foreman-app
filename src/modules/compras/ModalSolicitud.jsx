@@ -37,6 +37,8 @@ import { presupuestoDelDestino, presupuestoPorPartes, loDeCadaRubro, loDeCadaAgr
 import Presupuesto from "../controlObra/PanelPresupuesto";
 import { supabase } from "../../lib/supabase";
 import { registrarPago as registrarPagoDeFactura, CLASES_DOC, FORMAS_PAGO, estadoDe } from "../controlObra/pagos";
+import { deudaDeLaOrden } from "../controlObra/deudaDeLaBase";
+import { conLaDeudaDeLaBase } from "../controlObra/deudaPorProveedor.js";
 import PanelBodega from "./PanelBodega";
 import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
 import RepartoEntreRubros from "./RepartoEntreRubros";
@@ -188,6 +190,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   });
   // Lo pagado, según el control si el documento ya está ahí.
   const [loPagado, setLoPagado] = useState(null);
+  // Lo que se le debe al proveedor por esta orden, de la base (migración 225):
+  // el mismo número que Proveedores y Fondos, con factura y sin factura.
+  const [deLaBase, setDeLaBase] = useState(null);
   // Los anticipos de después del visto (migración 212). `sinTabla`: la base
   // todavía no los tiene, o esta orden todavía no se miró (`mirando`).
   const [masAnticipos, setMasAnticipos] = useState({ filas: [], sinTabla: true, mirando: true });
@@ -635,6 +640,13 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     return () => { vivo = false; };
     // eslint-disable-next-line
   }, [viva?.id, viva?.estado, viva?.factura_id, viva?.pagado_at, viva?.pagado_monto]);
+  useEffect(() => {
+    let vivo = true;
+    if (!viva?.id || !["comprada", "recibida"].includes(viva.estado)) { setDeLaBase(null); return; }
+    deudaDeLaOrden(viva).then(r => { if (vivo) setDeLaBase(r); }, () => { if (vivo) setDeLaBase(null); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line
+  }, [viva?.id, viva?.estado, viva?.factura_id, viva?.pagado_at, viva?.pagado_monto, loPagado]);
   // TODOS LOS ANTICIPOS DE LA ORDEN (anticipos.js): el que se aprobó con el
   // visto y los de después, cada uno con lo que le falta.
   const susAnticipos = conAnticipo && viva && ["aprobada", "comprada", "recibida"].includes(estado) && !masAnticipos.sinTabla
@@ -678,9 +690,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // aprobado, sin el número de ninguna factura, entra como anticipo.
   const claseQueEntra = claseAlCargar({ clase: compra.clase, total: compra.monto, numero: compra.numero,
     anticipo: anticipoGuardado?.monto ?? (susAnticipos?.aprobado > 0.005 ? susAnticipos.aprobado : null), base: delVisto?.monto ?? null });
+  // En una orden comprada, «se le debe al proveedor» es el de la base.
   const laPlata = viva && loPagado && ["aprobada", "comprada", "recibida"].includes(estado)
-    ? plataDeLaCompra({ estado, base: delVisto?.monto ?? null, de: delVisto?.de || null, anticipo: anticipoDeLaPlata,
-      pagado: loPagado.pagado, segun: loPagado.segun, documento: loPagado.documento, listados: !!susAnticipos?.lista.length })
+    ? conLaDeudaDeLaBase(plataDeLaCompra({ estado, base: delVisto?.monto ?? null, de: delVisto?.de || null, anticipo: anticipoDeLaPlata,
+      pagado: loPagado.pagado, segun: loPagado.segun, documento: loPagado.documento, listados: !!susAnticipos?.lista.length }), deLaBase)
     : null;
   // LOS ANTICIPOS, EN UN SOLO LUGAR (Hernán, 14/12/2026: «anticipos también se
   // repite dos veces, uno arriba y otro abajo»). Hasta el visto es una pregunta

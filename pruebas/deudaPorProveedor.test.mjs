@@ -155,3 +155,35 @@ test("pendientes de factura: las órdenes sin factura o en parte, y los pagos si
   ]);
   assert.deepEqual(totalesPendientes(lista), { cuantos: 5, sinFactura: 1880, viejos: 2, sinFacturaViejo: 1300 });
 });
+
+test("la deuda en las tarjetas de una obra: por RUC, y sin RUC por el nombre; lo que no tiene tarjeta, aparte", async () => {
+  const { deudaPorTarjeta } = await import("../src/modules/controlObra/deudaPorProveedor.js");
+  const cuentas = [{ clave: "0990000000001", nombre: "Metales Inventados S.A." }, { clave: "VIDRIOS", nombre: "Vidrios" }];
+  const { porClave, sinTarjeta } = deudaPorTarjeta([
+    papel({ ruc: "0990000000001", deuda: "100", con_factura: "100" }),
+    orden({ ruc: "", proveedor: "metales inventados s.a.", deuda: "50", sin_factura: "50" }),
+    orden({ ruc: "", proveedor: "Vidrios", deuda: "30.10", sin_factura: "30.10" }),
+    papel({ ruc: "0990000000009", proveedor: "Otro", deuda: "7", con_factura: "7" }),
+  ], cuentas);
+  assert.deepEqual(porClave.get("0990000000001"), { deuda: 150, conFactura: 100, sinFactura: 50, aFavor: 0 });
+  assert.deepEqual(porClave.get("VIDRIOS"), { deuda: 30.1, conFactura: 0, sinFactura: 30.1, aFavor: 0 });
+  assert.equal(sinTarjeta, 7);
+});
+
+test("la ventana de la orden: «se le debe» es el de la base, con y sin factura; y si la factura dice otro monto, cuál vale", async () => {
+  const { conLaDeudaDeLaBase } = await import("../src/modules/controlObra/deudaPorProveedor.js");
+  const plata = { filas: [{ k: "compra", etiqueta: "La compra", valor: 1000 }, { k: "pagado", etiqueta: "Pagado", valor: 400 }, { k: "debe", etiqueta: "Se le debe al proveedor", valor: 600 }], avisos: [] };
+  // Llegó una factura de $1.100 por la orden de $1.000, con el anticipo aplicado.
+  const r = conLaDeudaDeLaBase(plata, orden({ valor_orden: "1000", valor: "1100", facturado: "1100", pagado: "400", deuda: "700", con_factura: "700" }));
+  assert.deepEqual(r.filas.map(f => [f.k, f.valor ?? f.texto, f.nota]), [
+    ["compra", 1000, undefined], ["vale", 1100, undefined], ["pagado", 400, undefined], ["debe", 700, "con factura $700,00"]]);
+  // Solo el anticipo, sin factura.
+  const s = conLaDeudaDeLaBase(plata, orden({ valor_orden: "1000", valor: "1000", pagado: "400", deuda: "600", sin_factura: "600" }));
+  assert.equal(s.filas.at(-1).nota, "sin factura $600,00");
+  // Pagada entera según la factura (vino por menos).
+  const t = conLaDeudaDeLaBase(plata, orden({ valor_orden: "1000", valor: "400", facturado: "400", pagado: "400", deuda: "0" }));
+  assert.equal(t.filas.at(-1).texto, "Nada: está pagada entera");
+  // Una aprobada sin comprar, o sin la fila de la base: queda como estaba.
+  assert.equal(conLaDeudaDeLaBase(plata, orden({ estado: "aprobada", deuda: "0" })), plata);
+  assert.equal(conLaDeudaDeLaBase(plata, null), plata);
+});

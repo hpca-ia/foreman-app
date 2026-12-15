@@ -171,7 +171,8 @@ test("la pestaña Proveedores de la obra lo suma y lo dice; la de todas las obra
   assert.match(codigo("../src/modules/controlObra/VistaObra.jsx"), /<PanelProveedores obra=\{obra\} facturas=\{facturas\} solicitudes=\{solicitudes\} adjuntos=\{adjuntos\}/);
   const todo = codigo("../src/modules/controlObra/ProveedoresDeTodo.jsx");
   // Desde el 15/12/2026 la de todas las obras no suma nada: la deuda, orden por orden, la saca la base.
-  assert.match(todo, /supabase\.rpc\("deuda_con_proveedores", \{ p_obras: ids \}\)/);
+  assert.match(todo, /deudaDeLaBase\(ids\)/);
+  assert.match(codigo("../src/modules/controlObra/deudaDeLaBase.js"), /supabase\.rpc\("deuda_con_proveedores", \{ p_obras: ids \}\)/);
   assert.match(todo, /deudaPorProveedor\(deLaObra\(filas, obra\)\)/);
   assert.doesNotMatch(todo, /ordenesPorPagarSinDocumento/);
 });

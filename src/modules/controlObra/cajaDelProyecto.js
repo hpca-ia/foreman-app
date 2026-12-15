@@ -48,13 +48,19 @@ const esVale = f => f?.clase === "nota_credito" || n(f?.total) < 0;
  *   · credito — los vales sin usar: plata nuestra en la casa del proveedor.
  *   · anticipado — plata que salió por algo que todavía no está facturado.
  *
+ * `deuda` (Hernán, 15/12/2026): lo que se les debe a los proveedores según la
+ * base (deuda_con_proveedores, migración 225), ya sumado con totalesDeLaDeuda:
+ * { deuda, conFactura, sinFactura }. Es la misma cuenta que Proveedores, con
+ * las órdenes compradas que todavía no tienen su factura. Sin ella —la 225 sin
+ * correr— queda la cuenta de antes, documento por documento.
+ *
  * Sin ningún pago registrado —una obra que todavía no usa Proveedores— el
  * pagado sería cero y la caja se vería perfecta, que sería mentir al revés.
  * Por eso, cuando no hay NINGÚN pago cargado, se sigue contando por facturas:
  * es el comportamiento de antes y es el correcto mientras los pagos no se
  * lleven.
  */
-export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [], prestamos = null }) {
+export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [], prestamos = null, deuda = null }) {
   const pagos = deLaCaja(todos);
   const entrado = fondos.filter(f => n(f.monto) > 0).reduce((t, f) => t + n(f.monto), 0);
   const salido = fondos.filter(f => n(f.monto) < 0).reduce((t, f) => t - n(f.monto), 0);
@@ -67,7 +73,10 @@ export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [], pr
 
   const gasto = facturas.filter(f => f.clase !== "proforma" && !esVale(f));
   const facturado = r2(gasto.reduce((t, f) => t + n(f.total), 0));
-  const porPagar = r2(gasto.reduce((t, f) => t + Math.max(0, n(f.total) - n(f.a_oficina) - (pagadoDe[f.id] || 0)), 0));
+  const porPagar = deuda ? r2(deuda.deuda) : r2(gasto.reduce((t, f) => t + Math.max(0, n(f.total) - n(f.a_oficina) - (pagadoDe[f.id] || 0)), 0));
+  // Con factura y sin factura: solo cuando la cuenta viene de la base.
+  const porPagarConFactura = deuda ? r2(deuda.conFactura) : null;
+  const porPagarSinFactura = deuda ? r2(deuda.sinFactura) : null;
   const aOficina = r2(gasto.reduce((t, f) => t + n(f.a_oficina), 0));
   // EL VALE VALE LO QUE LE QUEDA. Lo usado sale de los pagos hechos con él:
   // contarlo entero decía que el proveedor todavía nos debe una plata que ya
@@ -93,7 +102,7 @@ export function estadoDeCaja({ fondos = [], facturas = [], pagos: todos = [], pr
   const saldo = r2(entrado - salido - gastado + n(pr.entra) - n(pr.sale));
   return {
     entrado, salido, gastado, facturado, pagado, credito, anticipado, aOficina,
-    porPagar, seLlevanPagos, saldo,
+    porPagar, porPagarConFactura, porPagarSinFactura, seLlevanPagos, saldo,
     prestamosEntra: r2(pr.entra), prestamosSale: r2(pr.sale), debe: r2(pr.debe), leDeben: r2(pr.leDeben),
     // LO QUE QUEDA DE VERDAD PARA COMPROMETER.
     //
