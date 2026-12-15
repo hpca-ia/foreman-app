@@ -113,7 +113,7 @@ export default function ProyectosDelPipeline({ users = [], permisos = {}, permis
       `¿Unir estos dos?\n\n` +
       `SE QUEDA: “${a.nombre}”\n` +
       `SE BORRA: “${de.nombre}”\n\n` +
-      `Todo lo de “${de.nombre}” —obra, presupuestos, caja chica, tareas, compras, libro, gente y bitácora— ` +
+      `Todo lo de “${de.nombre}” —obra, presupuestos, caja chica, tareas, compras, libro, gente, bitácora, documentos, consultas y observaciones— ` +
       `pasa a “${a.nombre}”. Sus etapas y su checklist no viajan: se queda el tubo de “${a.nombre}”.\n\n` +
       `El nombre que queda es “${a.nombre}”; en el paso siguiente podés cambiarlo.`
     )) return;
