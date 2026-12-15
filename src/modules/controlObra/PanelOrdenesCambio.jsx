@@ -2211,29 +2211,51 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                       <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, marginBottom: 5 }}>
                         LO QUE DEJA ESTA ORDEN · INTERNO, NO SALE AL CLIENTE
                       </div>
-                      <div style={{ fontSize: 12, color: colors.ink, maxWidth: 420 }}>
-                        {linea("Se le cobra al cliente", `$${fmt(cuenta.cobrado)}`)}
-                        {linea("Cuesta", `$${fmt(cuenta.costo)}`)}
-                        <div style={{ fontSize: 11, color: colors.muted, paddingLeft: 10 }}>
-                          {linea(`· las partidas${cuenta.sinCosto ? ` (${cuenta.conCosto} de ${cuenta.conCosto + cuenta.sinCosto})` : ""}`, `$${fmt(cuenta.dePartidas)}`)}
-                          {linea(`· otros gastos${cuenta.cuantosGastos ? ` (${cuenta.cuantosGastos})` : ""}`, `$${fmt(cuenta.sueltos)}`)}
-                        </div>
-                        {linea("Margen",
+                      {/* EN DOS PARTES QUE SE SUMAN SOLAS (Hernán, 14/12/2026: «las
+                          matemáticas no dan»). Decía «se le cobra» de la orden
+                          entera y «cuesta» de solo las partidas con costo, uno
+                          debajo del otro: parecían restarse, y la resta no daba
+                          el margen. Ahora cada total sale de lo que tiene encima:
+                          primero lo que paga el cliente, después lo que se gana
+                          en las partidas que tienen costo. Las cuentas son las
+                          mismas; si todo tiene costo y no hay reducciones, las
+                          dos partes son una sola. */}
+                      {(() => {
+                        const dos = Math.abs(cuenta.cobradoConCosto - cuenta.cobrado) > 0.004;
+                        const titulo = t => <div style={{ fontSize: 10, fontWeight: 700, color: colors.inkSoft, letterSpacing: 0.3, margin: "7px 0 2px" }}>{t}</div>;
+                        const conTotal = (k, v, extra) => linea(k, <strong>{v}</strong>, { borderTop: `1px solid ${colors.border}`, marginTop: 3, paddingTop: 4, fontWeight: 700, ...extra });
+                        const menos = v => `−$${fmt(Math.abs(v))}`;
+                        const hayCosto = cuenta.conCosto > 0 || cuenta.sueltos > 0;
+                        const ganancia = (
                           <strong style={{ color: cuenta.margen < 0 ? colors.danger : colors.success }}>
                             {cuenta.margen < 0 ? "−" : ""}${fmt(Math.abs(cuenta.margen))}{cuenta.pct != null ? ` · ${cuenta.pct}%` : ""}
-                          </strong>,
-                          { borderTop: `1px solid ${colors.border}`, marginTop: 4, paddingTop: 5, fontWeight: 700 })}
-                        {/* SOBRE QUÉ SE MIDE. El margen es el de las partidas
-                            con costo, igual que en la liquidación: si eso no
-                            es todo lo cobrado, se dice, para que nadie reste
-                            de cabeza y llegue a otro número. */}
-                        {Math.abs(cuenta.cobradoConCosto - cuenta.cobrado) > 0.004 && (
-                          <div style={{ fontSize: 10.5, color: colors.muted, textAlign: "right" }}>
-                            sobre ${fmt(cuenta.cobradoConCosto)} de partidas con costo
-                            {cuenta.reducciones ? " · las reducciones no entran al margen" : ""}
+                          </strong>
+                        );
+                        return (
+                          <div className="lo-que-deja" style={{ fontSize: 12, color: colors.ink, maxWidth: 440 }}>
+                            {dos && <>
+                              {titulo("LO QUE PAGA EL CLIENTE")}
+                              {linea(`Lo que se agrega (${cuenta.adiciones} ${cuenta.adiciones === 1 ? "partida" : "partidas"})`, `$${fmt(cuenta.agregado)}`)}
+                              {cuenta.reducciones > 0 && linea(`Lo que se quita (${cuenta.reducciones} ${cuenta.reducciones === 1 ? "reducción" : "reducciones"})`, menos(cuenta.quitado))}
+                              {conTotal("Trabajo, sin IVA ni honorarios", `${cuenta.cobrado < 0 ? "−" : ""}$${fmt(Math.abs(cuenta.cobrado))}`)}
+                            </>}
+                            {hayCosto && <>
+                              {titulo(dos && cuenta.sinCosto
+                                ? `LO QUE GANÁS · EN LAS ${cuenta.conCosto} ${cuenta.conCosto === 1 ? "PARTIDA" : "PARTIDAS"} CON COSTO`
+                                : "LO QUE GANÁS")}
+                              {linea(dos ? (cuenta.sinCosto ? "Le cobrás por ellas" : "Le cobrás por lo que se agrega") : "Le cobrás (trabajo, sin IVA ni honorarios)", `$${fmt(cuenta.cobradoConCosto)}`)}
+                              {linea("Te cuestan (lo que se paga al proveedor)", menos(cuenta.dePartidas))}
+                              {cuenta.cuantosGastos > 0 && linea(`Otros gastos (${cuenta.cuantosGastos})`, menos(cuenta.sueltos))}
+                              {conTotal("Te quedan", ganancia)}
+                              {cuenta.reducciones > 0 && (
+                                <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 2 }}>
+                                  Lo que se quita no entra acá: es trabajo que no se hace.
+                                </div>
+                              )}
+                            </>}
                           </div>
-                        )}
-                      </div>
+                        );
+                      })()}
                       {falta && (
                         <div style={{ fontSize: 11, color: cuenta.sinCosto ? colors.warning : colors.muted, marginTop: 5, lineHeight: 1.45 }}>
                           {falta}

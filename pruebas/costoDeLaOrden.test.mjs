@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { costoDeLaOrden, gastoLimpio, queFaltaSaber } from "../src/modules/controlObra/costoDeLaOrden.js";
 import { margenDeOrden } from "../src/modules/controlObra/cuentaOrdenCambio.js";
@@ -89,4 +90,36 @@ test("una orden vacía no finge un margen", () => {
 test("con todo cotizado y nada pagado no sobra el aviso de lo pagado", () => {
   const c = costoDeLaOrden({ lineas, gastos: [{ monto: 50, estado: "cotizado" }] });
   assert.equal(queFaltaSaber(c), null);
+});
+
+test("el cuadro se suma a la vista: lo que paga el cliente y lo que se gana, cada uno con lo suyo", () => {
+  // Hernán, 14/12/2026: «las matemáticas no dan». Números inventados.
+  const c = costoDeLaOrden({ lineas: [
+    { tipo: "aumenta", cantidad: 2, precio_unitario: 500, costo_unitario: 350 },
+    { tipo: "aumenta", cantidad: 1, precio_unitario: 300, costo_unitario: 250 },
+    { tipo: "aumenta", cantidad: 4, precio_unitario: 50 },
+    { tipo: "quita", cantidad: 1, precio_unitario: 700 },
+    { tipo: "quita", cantidad: 2, precio_unitario: 100 },
+  ] });
+  // Lo que paga el cliente: lo que se agrega menos lo que se quita.
+  assert.deepEqual([c.agregado, c.quitado, c.cobrado, c.adiciones, c.reducciones], [1500, 900, 600, 3, 2]);
+  assert.equal(c.agregado - c.quitado, c.cobrado);
+  // Lo que se gana: lo cobrado por las partidas con costo menos lo que cuestan.
+  assert.deepEqual([c.cobradoConCosto, c.dePartidas, c.margen, c.pct], [1300, 950, 350, 26.9]);
+  assert.equal(c.cobradoConCosto - c.costo, c.margen);
+  // Y la que no tiene costo se dice con su plata.
+  assert.equal(c.cobradoSinCosto, 200);
+  assert.equal(c.cobradoConCosto + c.cobradoSinCosto, c.agregado);
+  assert.match(queFaltaSaber(c).replace(/ /g, " "), /^1 partida sin costo \(\$200,00\): no entra en lo que ganás/);
+});
+
+test("si ninguna partida tiene costo, no se dice que se gana nada", () => {
+  const c = costoDeLaOrden({ lineas: [{ tipo: "aumenta", cantidad: 1, precio_unitario: 100 }] });
+  assert.equal(queFaltaSaber(c), "Ninguna partida tiene costo todavía: no se sabe cuánto deja.");
+});
+
+test("la pantalla muestra las dos partes con sus nombres", () => {
+  const s = readFileSync(new URL("../src/modules/controlObra/PanelOrdenesCambio.jsx", import.meta.url), "utf8");
+  for (const t of ["LO QUE PAGA EL CLIENTE", "Trabajo, sin IVA ni honorarios", "LO QUE GANÁS", "Te cuestan (lo que se paga al proveedor)", "Te quedan"]) assert.ok(s.includes(t), t);
+  assert.doesNotMatch(s, /las reducciones no entran al margen/);
 });
