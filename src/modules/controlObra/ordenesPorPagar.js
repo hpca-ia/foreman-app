@@ -78,6 +78,7 @@ export function ordenesPorPagarSinDocumento({ solicitudes = [], adjuntos = [], f
     if (pagoDe({ base, pagado, marcada: !!s.pagado_at, segun }) === "entero") continue;
     const saldo = Math.max(0, c2(base) - pagado);
     // Lo que Proveedores ya cuenta por ese documento mismo: lo que falte pagar de él. La proforma no cuenta como deuda.
+    // Si una parte pasó a Oficina también va acá: ya la lleva Oficina, y la orden no puede volver a deberla.
     const yaContado = f && f.clase !== "proforma" ? Math.max(0, n(f.total) - (pagadoDe.get(Number(f.id)) || 0)) : 0;
     const monto = c2(saldo - yaContado);
     if (monto <= 0.005) continue;
@@ -95,7 +96,7 @@ export function ordenesPorPagarSinDocumento({ solicitudes = [], adjuntos = [], f
 
 /** Una cuenta sin documentos, con la forma de las de cuentasPorProveedor: para el proveedor que solo tiene órdenes. */
 export const cuentaDeObraVacia = (clave, o) => ({ clave, ruc: o?.ruc || "", nombre: o?.proveedor || "Sin proveedor",
-  facturado: 0, pagado: 0, saldo: 0, proformas: 0, porFacturar: 0, credito: 0, creditoUsado: 0, documentos: [] });
+  facturado: 0, pagado: 0, saldo: 0, proformas: 0, porFacturar: 0, credito: 0, creditoUsado: 0, aOficina: 0, documentos: [] });
 
 /** La cuenta a la que va una orden: la del RUC de su documento, o la del nombre del proveedor. */
 export const claveDeLaOrden = o => (o?.ruc || "").trim() || (o?.proveedor || "").trim().toUpperCase() || "SIN PROVEEDOR";

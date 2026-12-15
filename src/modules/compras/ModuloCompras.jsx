@@ -10,7 +10,7 @@ import { autorizadosDeLaFactura, paraLaListaDeOrdenes, pagoSinOrden, enLaFicha, 
 import { pagosAutorizadosParaCompras } from "../controlObra/pagosAutorizadosEnLaBase.js";
 import ModalPagoDeFactura from "./ModalPagoDeFactura";
 import { decisionEnPalabras } from "./cuandoSeDecidio.js";
-import { enQueEsta } from "./enQueEsta.js";
+import { enQueEsta, pagoDe } from "./enQueEsta.js";
 import { proveedorDeLaOrden } from "./proveedorDeLaOrden.js";
 import { montoDelVisto } from "./montoDelVisto.js";
 import { numeroDeCompra, numeroBuscado, leTocaReactivarla } from "./devueltas.js";
@@ -199,9 +199,11 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
   const anticiposEnLista = s => {
     if (!YA_APROBADAS.includes(s.estado)) return SIN_ANTICIPOS;
     if (!masAnticipos[s.id] && s.anticipo_pct == null && s.anticipo_monto == null) return SIN_ANTICIPOS;
+    const base = montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null;
+    // Lo que faltaba pasó a Oficina: de la orden ya no hay ningún anticipo que pagar.
+    if (pagos?.[s.id]?.aOficina && pagoDe({ base, ...pagos[s.id] }) === "oficina") return SIN_ANTICIPOS;
     return paraLaLista(anticiposDeLaOrden({
-      orden: s, filas: masAnticipos[s.id] || [],
-      base: montoDelVisto(s, adjuntos.filter(a => Number(a.solicitud_id) === Number(s.id)))?.monto ?? null,
+      orden: s, filas: masAnticipos[s.id] || [], base,
       pagado: pagos?.[s.id]?.pagado ?? (s.pagado_at ? Number(s.pagado_monto) || 0 : 0),
     }), { conFactura: !!pagos?.[s.id]?.conFactura });
   };

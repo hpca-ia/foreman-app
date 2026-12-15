@@ -46,6 +46,23 @@ export function Aviso({ children, tono = "warning" }) {
   );
 }
 
+/** Guardar algo y traer todo de nuevo: si la base dice que no, queda el porqué. */
+export function useEscribir(onCambio) {
+  const [error, setError] = useState("");
+  const [guardando, setGuardando] = useState(false);
+  async function escribir(hacer, despues) {
+    setGuardando(true); setError("");
+    const r = await hacer();
+    setGuardando(false);
+    const mal = typeof r === "string" ? r : r?.error;
+    if (mal) { setError(mal); return false; }
+    despues?.();
+    await onCambio?.();
+    return true;
+  }
+  return { error, setError, guardando, escribir };
+}
+
 /**
  * Un formulario que se guarda solo: al salir de cada casillero, al cerrarlo y al
  * cambiar de pantalla. En el iPad tocar un botón no siempre suelta el casillero,

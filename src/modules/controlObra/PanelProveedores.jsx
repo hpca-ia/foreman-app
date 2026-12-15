@@ -159,7 +159,7 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
 
   const chip = estado => {
     const e = ETIQUETA_PAGO[estado];
-    const c = { danger: colors.danger, warning: colors.warning, success: colors.success }[e.color];
+    const c = { danger: colors.danger, warning: colors.warning, success: colors.success, muted: colors.muted }[e.color];
     return <span style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: c, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>{e.label.toUpperCase()}</span>;
   };
 
@@ -176,6 +176,9 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
         {dato("FACTURADO", totales.facturado)}
         {dato("PAGADO", totales.pagado, colors.success)}
         {dato("POR PAGAR", totales.saldo, totales.saldo > 0 ? colors.danger : colors.muted)}
+        {/* Lo que el proyecto dejó de deber al cerrar: lo lleva Oficina, en
+            «Cuentas por pagar». No está pagado, y por eso va aparte. */}
+        {totales.aOficina > 0.005 && dato("PASÓ A OFICINA", totales.aOficina, colors.inkSoft)}
         {/* EL CRÉDITO NO ES UNA DEUDA MENOS: ES PLATA NUESTRA EN LA CASA DEL
             PROVEEDOR. Vale como efectivo hasta que se use en una compra, y
             por eso se muestra como lo que es, en su propio renglón. */}
@@ -318,9 +321,14 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
               </div>
               <div style={{ textAlign: "right" }}>
                 <div style={{ fontSize: 10, color: colors.muted }}>pagado ${fmt(c.pagado)} de ${fmt(c.facturado)}</div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: c.saldo > 0 ? colors.danger : colors.success }}>
-                  {c.saldo > 0 ? `debemos $${fmt(c.saldo)}` : "al día"}
-                </div>
+                {(c.saldo > 0 || !(c.aOficina > 0.005)) && (
+                  <div style={{ fontSize: 15, fontWeight: 700, color: c.saldo > 0 ? colors.danger : colors.success }}>
+                    {c.saldo > 0 ? `debemos $${fmt(c.saldo)}` : "al día"}
+                  </div>
+                )}
+                {c.aOficina > 0.005 && (
+                  <div className="cuenta-en-oficina" style={{ fontSize: c.saldo > 0 ? 10.5 : 12.5, fontWeight: c.saldo > 0 ? 400 : 600, color: colors.inkSoft }}>${fmt(c.aOficina)} pasaron a Oficina</div>
+                )}
                 {c.sinDocumento > 0.005 && (
                   <div style={{ fontSize: 10.5, color: colors.warning }}>de eso, ${fmt(c.sinDocumento)} sin documento</div>
                 )}
@@ -340,7 +348,7 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
                   // Lo autorizado para pagar de esta factura: solo de una deuda de verdad.
                   const esDeuda = d.clase !== "proforma" && !esNotaDeCredito(d.clase) && d.total > 0;
                   const res = esDeuda && !autorizados.sinTabla
-                    ? autorizadosDeLaFactura({ filas: autorizadosPorFactura[d.id] || [], pagos: suyos }) : null;
+                    ? autorizadosDeLaFactura({ filas: autorizadosPorFactura[d.id] || [], pagos: suyos, enOficina: d.estado === "a_oficina" }) : null;
                   return (
                     <div key={d.id} style={{ padding: "7px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -406,8 +414,10 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
                         </div>
                       ) : d.clase !== "proforma" && (
                         <div style={{ fontSize: 11, color: colors.muted, marginTop: 2 }}>
-                          pagado ${fmt(d.pagado)} · falta <strong style={{ color: d.saldo > 0 ? colors.danger : colors.success }}>${fmt(d.saldo)}</strong>
-                          {d.total > 0 && ` · ${Math.round(d.pct * 100)}%`}
+                          pagado ${fmt(d.pagado)}
+                          {d.estado !== "a_oficina" && <> · falta <strong style={{ color: d.saldo > 0 ? colors.danger : colors.success }}>${fmt(d.saldo)}</strong>
+                            {d.total > 0 && ` · ${Math.round(d.pct * 100)}%`}</>}
+                          {d.aOficina > 0.005 && <span className="paso-a-oficina"> · <strong style={{ color: colors.inkSoft }}>${fmt(d.aOficina)}</strong> pasaron a Oficina y se pagan desde ahí, en «Cuentas por pagar»</span>}
                         </div>
                       )}
 

@@ -1,10 +1,14 @@
 import { supabase } from "../../lib/supabase";
 import { subirArchivo } from "../../lib/archivos";
+import { anotarCambio } from "../../lib/cambiosDeTR";
 import { cargarContrapartes } from "../controlObra/fondos";
+import { cerrarAutorizadosPagados } from "../controlObra/pagosAutorizadosEnLaBase.js";
+import { ordenesPorPagarSinDocumento } from "../controlObra/ordenesPorPagar.js";
+import { documentosParaTraer } from "./deudasDeOficina.js";
 import { asientosDelPago } from "./repartoDeOficina.js";
 import { lineaDelEmpleado } from "./gastosYSueldos.js";
 
-// Lo de la oficina, en la base (migraciones 219 y 223). Lo que se ve acá lo decide la
+// Lo de la oficina, en la base (migraciones 219, 223 y 224). Lo que se ve acá lo decide la
 // base con el permiso «oficina.ver»: sin él, las cuentas, los movimientos y los
 // préstamos entre la central y una persona vuelven vacíos.
 
@@ -13,12 +17,12 @@ const falta = e => /relation|column|does not exist|schema cache/i.test(e?.messag
 /**
  * Todo lo que muestra el módulo.
  * @returns { prestamos, devoluciones, cuentas, movimientos, proyectos, sinObra, nombres, personas, gastos,
- *   empleados, roles, lineas, pagos, sinTabla, sinGastos, error }
- *   sinGastos: falta la 223. Los préstamos y las cuentas se ven igual.
+ *   empleados, roles, lineas, pagos, deudas, sinTabla, sinGastos, sinDeudas, error }
+ *   sinGastos: falta la 223; sinDeudas: falta la 224. Lo demás se ve igual.
  */
 export async function cargarOficina() {
   const vacio = { prestamos: [], devoluciones: [], cuentas: [], movimientos: [], proyectos: [], sinObra: [], nombres: [], personas: [],
-    gastos: [], empleados: [], roles: [], lineas: [], pagos: [], sinTabla: false, sinGastos: false, error: null };
+    gastos: [], empleados: [], roles: [], lineas: [], pagos: [], deudas: [], sinTabla: false, sinGastos: false, sinDeudas: false, error: null };
   const nuevas = Promise.all([
     supabase.from("oficina_gastos").select("*").order("id", { ascending: false }),
     supabase.from("oficina_empleados").select("*").order("nombre"),
@@ -26,6 +30,7 @@ export async function cargarOficina() {
     supabase.from("oficina_rol_lineas").select("*").order("id"),
     supabase.from("oficina_pagos").select("*").order("fecha", { ascending: false }).order("id", { ascending: false }),
   ]);
+  const lasDeudas = Promise.all([supabase.from("oficina_deudas").select("*").order("id", { ascending: false })]);
   const r = await Promise.all([
     supabase.from("prestamos").select("*"),
     supabase.from("prestamo_devoluciones").select("*"),
@@ -39,6 +44,8 @@ export async function cargarOficina() {
   const mal2 = r2.find(x => x.error)?.error;
   if (mal2 && !falta(mal2)) return { ...vacio, error: mal2.message };
   const [gastos, empleados, roles, lineas, pagos] = r2.map(x => (mal2 ? [] : x.data || []));
+  const [{ data: deudas, error: mal3 }] = await lasDeudas;
+  if (mal3 && !falta(mal3)) return { ...vacio, error: mal3.message };
   const [{ proyectos, personas }, { data: leads }] = await Promise.all([
     cargarContrapartes(prestamos.flatMap(p => [p.presta_lead_id, p.recibe_lead_id])),
     supabase.from("leads").select("id,nombre,resultado"),
@@ -49,7 +56,7 @@ export async function cargarOficina() {
   const nombres = (leads || []).map(l => ({ id: Number(l.id), nombre: l.nombre || `Proyecto ${l.id}`, resultado: l.resultado }));
   const sinObra = nombres.filter(l => !conCaja.has(l.id) && l.resultado !== "perdido")
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { sensitivity: "base" }));
-  return { ...vacio, prestamos, devoluciones, cuentas, movimientos, proyectos, sinObra, nombres, personas, gastos, empleados, roles, lineas, pagos, sinGastos: !!mal2 };
+  return { ...vacio, prestamos, devoluciones, cuentas, movimientos, proyectos, sinObra, nombres, personas, gastos, empleados, roles, lineas, pagos, sinGastos: !!mal2, deudas: deudas || [], sinDeudas: !!mal3 };
 }
 
 /**
@@ -97,7 +104,7 @@ async function guardarUno(tabla, id, campos, quien) {
     ? supabase.from(tabla).update(campos).eq("id", id)
     : supabase.from(tabla).insert({ ...campos, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null });
   const { data, error } = await q.select("id");
-  if (error) return { error: falta(error) ? "Falta correr la migración 223." : error.message };
+  if (error) return { error: falta(error) ? `Falta correr la migración ${tabla === "oficina_deudas" || campos.deuda_id ? 224 : 223}.` : error.message };
   if (!data?.length) return { error: "No se guardó: volvé a entrar a Oficina y probá de nuevo." };
   return { id: data[0].id };
 }
@@ -109,6 +116,70 @@ export const guardarRol = (id, campos) => guardarUno("oficina_roles", id, campos
 export async function borrarGasto(id) {
   const { error } = await supabase.from("oficina_gastos").delete().eq("id", id);
   return error ? error.message : null;
+}
+
+// ── CUENTAS POR PAGAR ───────────────────────────────────────────────────────
+
+export const guardarDeuda = (id, campos, quien) => guardarUno("oficina_deudas", id, campos, quien);
+
+export async function borrarDeuda(id) {
+  const { error } = await supabase.from("oficina_deudas").delete().eq("id", id);
+  return error ? error.message : null;
+}
+
+/**
+ * Lo que debe un proyecto, para elegir qué pasa a Cuentas por pagar.
+ * @returns { docs, ordenes } o { error }
+ *   · ordenes  las de compra que se deben y no tienen su factura en el control: sin ella no pueden pasar
+ */
+export async function deudasDeUnProyecto(leadId) {
+  const { data: obras, error } = await supabase.from("obras").select("id").eq("lead_id", leadId);
+  if (error) return { error: `No se pudo leer lo que debe: ${error.message}` };
+  const ids = (obras || []).map(o => o.id);
+  if (!ids.length) return { docs: [], ordenes: [] };
+  const [f, p, a, s] = await Promise.all([
+    supabase.from("obra_facturas").select("*").in("obra_id", ids),
+    supabase.from("obra_pagos").select("id,factura_id,monto,fecha,created_at,nota_credito_id").in("obra_id", ids),
+    supabase.from("obra_pagos_autorizados").select("*").in("obra_id", ids),
+    supabase.from("compras_solicitudes").select("*").eq("lead_id", leadId).in("estado", ["comprada", "recibida"]),
+  ]);
+  const mal = f.error || p.error;
+  if (mal) return { error: `No se pudo leer lo que debe: ${mal.message}` };
+  const facturas = (f.data || []).filter(x => !x.anulada_at), solicitudes = s.data || [];
+  const { data: adjuntos } = solicitudes.length
+    ? await supabase.from("compras_adjuntos").select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", solicitudes.map(x => x.id)) : { data: [] };
+  return {
+    docs: documentosParaTraer({ facturas, pagos: p.data || [], autorizados: a.data || [] }),
+    ordenes: ordenesPorPagarSinDocumento({ solicitudes, adjuntos: adjuntos || [], facturas, pagos: p.data || [] }),
+  };
+}
+
+const enPlata = v => `$${(Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * Pasa esas deudas del proyecto a Oficina: todas o ninguna. La base vuelve a sacar
+ * cada saldo; si alguien pagó algo mientras tanto, lo dice y no pasa nada.
+ */
+export async function traerDeudas(docs, quien) {
+  const { error } = await supabase.rpc("oficina_traer_deudas", { p: {
+    docs: docs.map(d => ({ factura_id: d.factura_id, monto: d.monto })), quien_id: quien?.id ?? null, quien_nombre: quien?.name || null,
+  } });
+  if (error) return falta(error) ? "Falta correr la migración 224." : error.message;
+  for (const d of docs) {
+    await anotarCambio({ tr: d.tr, facturaId: d.factura_id, tabla: "obra_facturas", filaId: d.factura_id, que: "La deuda pasó a Oficina",
+      nota: `${enPlata(d.monto)} que faltaba pagar: los asume HCARQ, en «Cuentas por pagar»`, quien });
+    // Los avisos de «Pagar…» de la obra ya no le tocan a nadie. Si no se cierran solos, lo pasado queda igual.
+    await Promise.resolve(cerrarAutorizadosPagados(d.factura_id)).catch(() => {});
+  }
+  return null;
+}
+
+export async function devolverDeuda(deuda, quien) {
+  const { error } = await supabase.rpc("oficina_devolver_deuda", { p_deuda: deuda.id, p_quien: quien?.id ?? null, p_nombre: quien?.name || null });
+  if (error) return error.message;
+  await anotarCambio({ facturaId: deuda.factura_id, tabla: "obra_facturas", filaId: deuda.factura_id, que: "La deuda volvió de Oficina",
+    nota: `el proyecto vuelve a deber ${enPlata(deuda.traido)}`, quien });
+  return null;
 }
 
 const ahora = () => new Date().toISOString();

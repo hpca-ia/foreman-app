@@ -40,7 +40,7 @@ export function proveedoresDeTodo(facturas = [], pagos = [], nombreObra = () => 
     const clave = claveProveedor(f);
     if (!mapa.has(clave)) {
       mapa.set(clave, { clave, ruc: f.ruc || "", nombre: f.razon_social || "Sin proveedor",
-        comprado: 0, pagado: 0, saldo: 0, credito: 0, documentos: 0, obras: new Map() });
+        comprado: 0, pagado: 0, saldo: 0, credito: 0, aOficina: 0, documentos: 0, obras: new Map() });
     }
     const c = mapa.get(clave);
     // Entre dos nombres para el mismo RUC gana el más largo: suele ser el
@@ -50,6 +50,9 @@ export function proveedoresDeTodo(facturas = [], pagos = [], nombreObra = () => 
 
     const total = n(f.total);
     const suPago = pagado[f.id] || 0;
+    // Lo que pasó a Oficina se le sigue debiendo, pero ya no de la obra (migración 224).
+    const enOficina = n(f.a_oficina);
+    const falta = total - suPago - enOficina;
     const vale = esNotaDeCredito(f.clase) || total < 0;
 
     if (!c.obras.has(f.obra_id)) {
@@ -57,7 +60,7 @@ export function proveedoresDeTodo(facturas = [], pagos = [], nombreObra = () => 
         comprado: 0, pagado: 0, saldo: 0, credito: 0, documentos: [] });
     }
     const o = c.obras.get(f.obra_id);
-    o.documentos.push({ ...f, pagado: suPago, saldo: r2(total - suPago), esCredito: vale });
+    o.documentos.push({ ...f, pagado: suPago, saldo: r2(falta), aOficina: r2(enOficina), esCredito: vale });
     c.documentos += 1;
 
     if (vale) {
@@ -67,13 +70,13 @@ export function proveedoresDeTodo(facturas = [], pagos = [], nombreObra = () => 
       c.credito += libre; o.credito += libre;
       return;
     }
-    c.comprado += total; c.pagado += suPago; c.saldo += total - suPago;
-    o.comprado += total; o.pagado += suPago; o.saldo += total - suPago;
+    c.comprado += total; c.pagado += suPago; c.saldo += falta; c.aOficina += enOficina;
+    o.comprado += total; o.pagado += suPago; o.saldo += falta;
   });
 
   return [...mapa.values()]
     .map(c => ({
-      ...c, comprado: r2(c.comprado), pagado: r2(c.pagado), saldo: r2(c.saldo), credito: r2(c.credito),
+      ...c, comprado: r2(c.comprado), pagado: r2(c.pagado), saldo: r2(c.saldo), credito: r2(c.credito), aOficina: r2(c.aOficina),
       obras: [...c.obras.values()]
         .map(o => ({ ...o, comprado: r2(o.comprado), pagado: r2(o.pagado), saldo: r2(o.saldo), credito: r2(o.credito),
           documentos: o.documentos.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))) }))
@@ -90,7 +93,8 @@ export function totalesDeTodo(cuentas = []) {
     pagado: r2(t.pagado + c.pagado),
     saldo: r2(t.saldo + c.saldo),
     credito: r2(t.credito + c.credito),
-  }), { proveedores: 0, comprado: 0, pagado: 0, saldo: 0, credito: 0 });
+    aOficina: r2(t.aOficina + n(c.aOficina)),
+  }), { proveedores: 0, comprado: 0, pagado: 0, saldo: 0, credito: 0, aOficina: 0 });
 }
 
 /** Buscar por nombre o RUC, sin tildes y sin importar mayúsculas. */

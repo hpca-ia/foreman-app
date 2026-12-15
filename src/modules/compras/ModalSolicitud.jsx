@@ -36,7 +36,7 @@ import { presupuestoDelDestino, presupuestoPorPartes, loDeCadaRubro, loDeCadaAgr
 // El presupuesto completo al costado, el mismo de Beneficios y Diferencias.
 import Presupuesto from "../controlObra/PanelPresupuesto";
 import { supabase } from "../../lib/supabase";
-import { registrarPago as registrarPagoDeFactura, CLASES_DOC, FORMAS_PAGO } from "../controlObra/pagos";
+import { registrarPago as registrarPagoDeFactura, CLASES_DOC, FORMAS_PAGO, estadoDe } from "../controlObra/pagos";
 import PanelBodega from "./PanelBodega";
 import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
 import RepartoEntreRubros from "./RepartoEntreRubros";
@@ -668,9 +668,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     ? { tipo: MONTO, pct: null, monto: susAnticipos.aprobado, base: delVisto?.monto ?? null, saldo: susAnticipos.despues }
     : anticipoGuardado;
   // Lo que compras tiene por pagar HOY: el anticipo con visto que falta, o nada dicho.
-  const porPagarHoy = estado !== "aprobada" ? susAnticipos?.porPagar || null : null;
+  const porPagarHoy = estado !== "aprobada" && !(loPagado?.documento?.aOficina > 0.005) ? susAnticipos?.porPagar || null : null;
   // Y lo que falta pagar en total: lo del documento del control, o ese anticipo si el documento todavía es el anticipo.
-  const faltaDelDocumento = loPagado?.documento ? Math.max(0, Math.round((Number(loPagado.documento.total) - (loPagado.pagado || 0)) * 100) / 100) : 0;
+  const faltaDelDocumento = loPagado?.documento ? Math.max(0, Math.round((Number(loPagado.documento.total) - loPagado.documento.aOficina - (loPagado.pagado || 0)) * 100) / 100) : 0;
   const faltaPagarDelDocumento = Math.max(faltaDelDocumento, porPagarHoy?.monto || 0);
   // Ya hubo un pago y falta otro: el segundo anticipo, el saldo.
   const faltaOtroPago = !!viva?.pagado_at && !!viva.factura_id && estado !== "anulada" && faltaPagarDelDocumento > 0.005;
@@ -1214,7 +1214,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const avisaAlPagar = faltaAlCargar > 0.005 && String(personaDeCompras()) !== String(currentUser.id);
   // Y en una que ya está en el control: lo que toca ahora y no salió.
   const porPagarAhora = loPagado?.documento && ["comprada", "recibida"].includes(estado)
-    ? faltaPagarAhora({ total: loPagado.documento.total, pagado: loPagado.pagado, anticipo: susAnticipos?.aprobado > 0.005 ? susAnticipos.aprobado : anticipoGuardado?.monto }) : 0;
+    ? faltaPagarAhora({ total: loPagado.documento.total - loPagado.documento.aOficina, pagado: loPagado.pagado, anticipo: susAnticipos?.aprobado > 0.005 ? susAnticipos.aprobado : anticipoGuardado?.monto }) : 0;
   const [avisosDePago, setAvisosDePago] = useState(null);
   const cargarAvisosDePago = useCallback(async () => {
     setAvisosDePago(viva?.id && ["comprada", "recibida"].includes(viva.estado) ? await avisosDePagoAbiertos(viva.id) : null);
@@ -2824,16 +2824,17 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         {conPagoDeLaFactura && pagoDeLaFactura && !pagoDeLaFactura.sinTabla && (() => {
           const { factura, filas, pagos } = pagoDeLaFactura;
           const pagadoYa = Math.round(pagos.reduce((t, p) => t + (Number(p.monto) || 0), 0) * 100) / 100;
-          const saldo = Math.round(((Number(factura.total) || 0) - pagadoYa) * 100) / 100;
-          const res = autorizadosDeLaFactura({ filas, pagos });
+          const { saldo, aOficina, estado: enQue } = estadoDe(factura, pagadoYa);
+          const enOficina = enQue === "a_oficina";
+          const res = autorizadosDeLaFactura({ filas, pagos, enOficina });
           if (!res.lista.length && !(pedirPagoDeLaFactura && saldo > 0.005)) return null;
           return (
             <div className="pago-de-la-factura" style={{ border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 4 }}>
               <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>PAGOS DE LA FACTURA</div>
               <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 }}>
                 La factura ya está en el control: pagado {enPlata(pagadoYa)} de {enPlata(factura.total)}
-                {saldo > 0.005 ? <>, faltan <strong style={{ color: colors.ink }}>{enPlata(saldo)}</strong></> : ", está pagada entera"}.
-                {" "}{pedirPagoDeLaFactura ? "Un anticipo de lo que falta se autoriza acá, y se ve también en Proveedores." : "Lo autorizado se ve también en Proveedores."}
+                {saldo > 0.005 ? <>, faltan <strong style={{ color: colors.ink }}>{enPlata(saldo)}</strong></> : enOficina ? `, y ${enPlata(aOficina)} pasaron a Oficina, a «Cuentas por pagar»` : ", está pagada entera"}.
+                {" "}{enOficina ? "" : pedirPagoDeLaFactura ? "Un anticipo de lo que falta se autoriza acá, y se ve también en Proveedores." : "Lo autorizado se ve también en Proveedores."}
               </div>
               <PagosAutorizados res={res} saldo={saldo} apruebo={apruebo}
                 puedePedir={pedirPagoDeLaFactura && (apruebo || esMia || gestionaCompras) && saldo > 0.005} ocupado={ocupado}

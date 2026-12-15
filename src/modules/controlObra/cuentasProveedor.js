@@ -46,12 +46,15 @@ export function pagadoPorFactura(pagos = []) {
 /** Un documento con su plata al día: total, pagado, saldo y en qué anda. */
 export function estadoDe(factura, pagado = 0) {
   const total = n(factura.total);
-  const saldo = Math.round((total - pagado) * 100) / 100;
+  // Lo que pasó a Oficina, a «Cuentas por pagar» (migración 224): el proyecto ya no
+  // lo debe, y tampoco lo pagó. El documento sigue costando lo que costó.
+  const aOficina = r2(n(factura.a_oficina));
+  const saldo = r2(total - pagado - aOficina);
   return {
-    total, pagado, saldo,
+    total, pagado, saldo, aOficina,
     // Medio centavo de tolerancia: los redondeos de IVA no pueden dejar una
     // factura "casi pagada" para siempre.
-    estado: pagado <= 0.005 ? "sin_pagar" : saldo <= 0.005 ? "pagado" : "parcial",
+    estado: aOficina > 0.005 && saldo <= 0.005 ? "a_oficina" : pagado <= 0.005 ? "sin_pagar" : saldo <= 0.005 ? "pagado" : "parcial",
     pct: total > 0 ? pagado / total : 0,
   };
 }
@@ -60,7 +63,11 @@ export const ETIQUETA_PAGO = {
   sin_pagar: { label: "Sin pagar", color: "danger" },
   parcial:   { label: "Pago parcial", color: "warning" },
   pagado:    { label: "Pagado", color: "success" },
+  a_oficina: { label: "Pasó a Oficina", color: "muted" },
 };
+
+/** ¿Lo que faltaba de este documento pasó entero a Oficina? */
+export const pasoEnteroAOficina = (factura, pagado = 0) => !!factura && estadoDe(factura, pagado).estado === "a_oficina";
 
 /**
  * La cuenta de cada proveedor: cuánto se le documentó, cuánto se le pagó y
@@ -86,7 +93,7 @@ export function cuentasPorProveedor(facturas = [], pagos = []) {
       cuentas.set(clave, {
         clave, ruc: f.ruc || "", nombre: f.razon_social || "Sin proveedor",
         facturado: 0, pagado: 0, saldo: 0, proformas: 0, porFacturar: 0,
-        credito: 0, creditoUsado: 0,
+        credito: 0, creditoUsado: 0, aOficina: 0,
         documentos: [],
       });
     }
@@ -120,13 +127,14 @@ export function cuentasPorProveedor(facturas = [], pagos = []) {
       c.facturado += e.total;
       c.pagado += e.pagado;
       c.saldo += e.saldo;
+      c.aOficina += e.aOficina;
     }
     c.documentos.push({ ...f, ...e });
   });
 
   return [...cuentas.values()]
     .map(c => ({ ...c, facturado: r2(c.facturado), pagado: r2(c.pagado), saldo: r2(c.saldo),
-      credito: r2(c.credito), creditoUsado: r2(c.creditoUsado), documentos: c.documentos.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))) }))
+      credito: r2(c.credito), creditoUsado: r2(c.creditoUsado), aOficina: r2(c.aOficina), documentos: c.documentos.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))) }))
     // Primero a quien más se le debe: es la lista con la que se arma el pago
     // de la semana.
     .sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre));
@@ -141,5 +149,6 @@ export function totalesPorPagar(cuentas = []) {
     proformas: t.proformas + c.proformas,
     porFacturar: t.porFacturar + c.porFacturar,
     credito: t.credito + c.credito,
-  }), { facturado: 0, pagado: 0, saldo: 0, proformas: 0, porFacturar: 0, credito: 0 });
+    aOficina: t.aOficina + n(c.aOficina),
+  }), { facturado: 0, pagado: 0, saldo: 0, proformas: 0, porFacturar: 0, credito: 0, aOficina: 0 });
 }

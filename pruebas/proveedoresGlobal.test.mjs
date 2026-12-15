@@ -53,7 +53,7 @@ test("gana el nombre más completo", () => {
 
 test("los totales y la búsqueda", () => {
   const cs = proveedoresDeTodo(facturas, pagos, nombre);
-  assert.deepEqual(totalesDeTodo(cs), { proveedores: 2, comprado: 613.37, pagado: 350, saldo: 263.37, credito: 50 });
+  assert.deepEqual(totalesDeTodo(cs), { proveedores: 2, comprado: 613.37, pagado: 350, saldo: 263.37, credito: 50, aOficina: 0 });
   assert.equal(buscar(cs, "avianca").length, 1);
   assert.equal(buscar(cs, "0990123").length, 1);
   assert.equal(buscar(cs, "").length, 2);

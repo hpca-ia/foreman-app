@@ -9,7 +9,7 @@ import { autorizadosDeLaFactura, nombreDeLaFactura, plata } from "../controlObra
 import {
   facturaParaAutorizar, pedirPagoAutorizado, resolverPagoAutorizado, cerrarAutorizadosPagados,
 } from "../controlObra/pagosAutorizadosEnLaBase.js";
-import { registrarPago, FORMAS_PAGO } from "../controlObra/pagos";
+import { registrarPago, FORMAS_PAGO, estadoDe } from "../controlObra/pagos";
 
 // EL PAGO DE UNA FACTURA SIN ORDEN DE COMPRA, ABIERTO DESDE LA LISTA DE
 // ÓRDENES (Hernán, 10/12/2026: eligió «fila en Órdenes de compra»). La factura
@@ -40,8 +40,9 @@ export default function ModalPagoDeFactura({ pago, currentUser, puede, users = [
 
   const factura = datos?.factura || null;
   const pagadoYa = c2((datos?.pagos || []).reduce((t, p) => t + (Number(p.monto) || 0), 0));
-  const saldo = factura ? c2(Number(factura.total) - pagadoYa) : 0;
-  const res = datos ? autorizadosDeLaFactura({ filas: datos.filas, pagos: datos.pagos }) : null;
+  const cuenta = factura ? estadoDe(factura, pagadoYa) : null;
+  const saldo = cuenta?.saldo || 0, enOficina = cuenta?.estado === "a_oficina";
+  const res = datos ? autorizadosDeLaFactura({ filas: datos.filas, pagos: datos.pagos, enOficina }) : null;
 
   // Quién da el visto y quién paga: la misma regla que en la orden de compra.
   const director = users.find(u => u.role === "owner");
@@ -101,7 +102,7 @@ export default function ModalPagoDeFactura({ pago, currentUser, puede, users = [
           <>
             <div className="cuenta-de-la-factura" style={{ fontSize: 12, color: colors.inkSoft, lineHeight: 1.5, marginBottom: 10 }}>
               Total {plata(factura.total)} · pagado {plata(pagadoYa)}
-              {saldo > 0.005 ? <> · faltan <strong style={{ color: colors.ink }}>{plata(saldo)}</strong></> : " · está pagada entera"}.
+              {saldo > 0.005 ? <> · faltan <strong style={{ color: colors.ink }}>{plata(saldo)}</strong></> : enOficina ? ` · ${plata(cuenta.aOficina)} pasaron a Oficina, a «Cuentas por pagar»` : " · está pagada entera"}.
               {" "}Se cargó directo al control de obra: no tiene orden de compra. Lo de acá se ve también en Proveedores.
             </div>
 

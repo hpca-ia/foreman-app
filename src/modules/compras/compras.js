@@ -14,6 +14,7 @@ import { cotizacionesDesdeQueSeDevolvio, tituloDelPaso } from "./devueltas.js";
 import { avisoDeCopiaVieja, yaTieneOtroDocumento, AVISO_YA_TIENE_DOCUMENTO, leadDeLaTarea } from "./copiaAlDia.js";
 import { DEL_HISTORIAL, decisionesDeLasOrdenes } from "./cuandoSeDecidio.js";
 import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
+import { loQuePasoAOficina } from "../controlObra/pasoAOficina";
 import { faltaPagarAhora, tituloDelAvisoDePago, esElAvisoDePago, quienRecibe } from "./avisoDePago.js";
 import { anticipoDe } from "./anticipo.js";
 import { quienMasTieneEseNombre } from "./proveedorDeLaOrden.js";
@@ -384,7 +385,7 @@ export async function cerrarAnticiposPagados(solicitud, base = null) {
   const orden = { ...solicitud, ...(ahora || {}) };
   const { pagado, documento } = await pagadoDeLaCompra(orden);
   // Lo que vale la compra hoy: su factura, si ya está en el control.
-  const total = documento && !documento.aCuenta ? documento.total : Number(orden.monto) || base;
+  const total = documento && !documento.aCuenta ? documento.total - documento.aOficina : Number(orden.monto) || base;
   for (const t of tareasCumplidas(anticiposDeLaOrden({ orden, filas, base, pagado }), { total, pagado })) {
     await cerrarTarea(t.tarea_id);
     await supabase.from("compras_anticipos").update({ tarea_id: null }).eq("id", t.id);
@@ -429,7 +430,7 @@ export async function cerrarElAvisoDePago(solicitudId) {
     .select("id,estado,monto,factura_id,pagado_at,pagado_monto,anticipo_pct,anticipo_monto").eq("id", solicitudId).maybeSingle();
   if (!orden) return;
   const { pagado, documento } = await pagadoDeLaCompra(orden);
-  const total = documento ? documento.total : Number(orden.monto) || 0;
+  const total = documento ? documento.total - documento.aOficina : Number(orden.monto) || 0;
   const anticipo = anticipoDe(orden, Number(orden.monto) || total)?.monto ?? null;
   if (orden.estado !== "anulada" && faltaPagarAhora({ total, pagado, anticipo }) > 0.005) return;
   for (const t of abiertos) await cerrarTarea(t.id);
@@ -652,7 +653,8 @@ export async function facturaAlControl(solicitud, datos, quien) {
  * documento —un gasto de oficina, o una compra que todavía no entró al
  * control— vale lo que dice el pedido.
  *
- * @returns { pagado, segun: "control" | "pedido", documento: { id, clase, total, numero, aCuenta } | null }
+ * @returns { pagado, segun: "control" | "pedido", documento: { id, clase, total, numero, aCuenta, aOficina } | null }
+ *   · aOficina  lo que faltaba de él y pasó a Oficina (migración 224): ya no se paga desde la obra
  */
 export async function pagadoDeLaCompra(solicitud) {
   const delPedido = { pagado: solicitud?.pagado_at ? Number(solicitud.pagado_monto) || 0 : 0, segun: "pedido", documento: null, comprobantes: [] };
@@ -661,14 +663,18 @@ export async function pagadoDeLaCompra(solicitud) {
     .select("id,total,clase,numero_factura,facturada_con_id,ruc").eq("id", solicitud.factura_id).maybeSingle();
   // El documento ya no está en el control: queda lo que dice el pedido.
   if (error || !f) return delPedido;
-  const { data: pagos, error: e2 } = await supabase.from("obra_pagos")
-    .select("factura_id,monto,archivo_url,nota_credito_id").in("factura_id", [f.id, f.facturada_con_id].filter(Boolean));
+  const suyos = [f.id, f.facturada_con_id].filter(Boolean);
+  const [{ data: pagos, error: e2 }, alla] = await Promise.all([
+    supabase.from("obra_pagos").select("factura_id,monto,archivo_url,nota_credito_id").in("factura_id", [f.id, f.facturada_con_id].filter(Boolean)),
+    loQuePasoAOficina(suyos),
+  ]);
   if (e2) return delPedido;
+  const aOficina = [...alla.values()].reduce((t, x) => t + x, 0);
   const pagado = Math.round((pagos || []).reduce((t, x) => t + (Number(x.monto) || 0), 0) * 100) / 100;
   // Los que se subieron al registrar el pago en Proveedores: también van en el documento del proveedor.
   const comprobantes = (pagos || []).filter(x => x.archivo_url && !x.nota_credito_id).map(x => x.archivo_url);
   // `aCuenta`: es un anticipo o una proforma, y la factura que llegue lo reemplaza (anticipos.js).
-  return { pagado, segun: "control", comprobantes, documento: { id: f.id, clase: f.clase || "factura", total: Number(f.total) || 0, numero: f.numero_factura || null, aCuenta: esACuenta(f) } };
+  return { pagado, segun: "control", comprobantes, documento: { id: f.id, clase: f.clase || "factura", total: Number(f.total) || 0, numero: f.numero_factura || null, aCuenta: esACuenta(f), aOficina } };
 }
 
 /**
@@ -693,6 +699,7 @@ export async function pagadoDeLasCompras(solicitudes) {
     documentos.push(...(data || []));
   }
   const dePagos = [...new Set(documentos.flatMap(f => [f.id, f.facturada_con_id]).filter(x => x != null))];
+  const alla = await loQuePasoAOficina(dePagos);
   const pagos = [];
   for (let i = 0; i < dePagos.length; i += 100) {
     const { data, error } = await supabase.from("obra_pagos")
@@ -700,7 +707,10 @@ export async function pagadoDeLasCompras(solicitudes) {
     if (error) return pagadoDeLasOrdenes(conVisto);
     pagos.push(...(data || []));
   }
-  const res = pagadoDeLasOrdenes(conVisto, documentos, pagos);
+  // La factura que reemplazó a un anticipo no es el documento de ninguna orden, pero puede tener algo en Oficina.
+  const conOficina = [...documentos, ...dePagos.filter(id => !documentos.some(f => Number(f.id) === Number(id))).map(id => ({ id }))]
+    .map(f => (alla.has(Number(f.id)) ? { ...f, a_oficina: alla.get(Number(f.id)) } : f));
+  const res = pagadoDeLasOrdenes(conVisto, conOficina, pagos);
   const doc = new Map(documentos.map(f => [Number(f.id), f]));
   for (const s of conVisto) {
     const f = s.factura_id != null ? doc.get(Number(s.factura_id)) : null;
@@ -1525,7 +1535,8 @@ export async function registrarPago(solicitud, { monto, quien, comentario, forma
           nota: `el anticipo pasó de $${Number(f.total).toFixed(2)} a $${conEste.toFixed(2)}`, antes: { total: f.total }, despues: { total: conEste }, quien });
         f.total = conEste;
       }
-      const a = abonoAlControl({ total: f.total, pagado: antes, escrito: monto, esAnticipo: f.clase === "anticipo" });
+      const aOficina = (await loQuePasoAOficina([f.id])).get(Number(f.id)) || 0;
+      const a = abonoAlControl({ total: f.total, pagado: antes, escrito: monto, esAnticipo: f.clase === "anticipo", aOficina });
       if (a.error) return a.error;
       if (a.monto > 0.005) {
         const r = await pagarFactura(f, { monto: a.monto, forma, fecha, nota: "Registrado desde Órdenes de compra" }, quien);
@@ -1619,8 +1630,9 @@ export async function engancharYPonerAlDia(solicitud, factura, quien) {
 
   const { data: ya } = await supabase.from("obra_pagos").select("monto").eq("factura_id", factura.id);
   const enControl = (ya || []).reduce((t, x) => t + (Number(x.monto) || 0), 0);
+  const aOficina = (await loQuePasoAOficina([factura.id])).get(Number(factura.id)) || 0;
   const p = pagoAlEnganchar({
-    total: factura.total, pagadoEnControl: enControl,
+    total: (Number(factura.total) || 0) - aOficina, pagadoEnControl: enControl,
     pagadoEnCompras: solicitud.pagado_monto, estabaPagado: !!solicitud.pagado_at,
   });
   let pagado = enControl;
@@ -1651,7 +1663,7 @@ export async function engancharYPonerAlDia(solicitud, factura, quien) {
     if (r?.error) return r;
     // Y si esa factura todavía no se pagó, a quien paga.
     const alDia = { ...solicitud, ...campos };
-    const total = Number(factura.total) || 0, anticipo = anticipoDe(alDia, Number(alDia.monto) || total)?.monto ?? null;
+    const total = (Number(factura.total) || 0) - aOficina, anticipo = anticipoDe(alDia, Number(alDia.monto) || total)?.monto ?? null;
     await avisarElPago(alDia, { monto: faltaPagarAhora({ total, pagado, anticipo }), total, anticipo }, await quienPaga(), quien);
   }
   return { ok: true, pagado };

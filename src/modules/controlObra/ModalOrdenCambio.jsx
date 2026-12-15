@@ -7,7 +7,7 @@ import { inputStyle } from "../../components/ui/Input";
 import { fmt } from "./calculos";
 import { crearOrden, agregarLinea, subirSoporte, siguienteItem, subtotales, pedirElVistoAlDirector,
   guardarOrden, guardarLinea, borrarLinea } from "./ordenesDeCambio";
-import { pedirANova, JUICIO, textoDeNova } from "../../lib/modelos";
+import { ordenarArgumento } from "./ordenarArgumento.js";
 import { leerConNova, guardarCotizacion } from "./cotizacionesOrden";
 import { partidasDeCotizacion, totalDeCotizacion, margenDeOrden, conMargen } from "./cuentaOrdenCambio.js";
 import { AFECTA, honorariosDe } from "./honorariosDeOrden.js";
@@ -291,51 +291,16 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
     await leerArchivoDeCotizacion(b.file, { proveedor: c.proveedor, codigo: c.codigo });
   }
 
-  /**
-   * Ordenar el argumento, no escribirlo.
-   *
-   * Una orden de cambio se escribe en la obra, con el problema delante y
-   * apurado, y la lee un fiscalizador que no estuvo ahí. El argumento suele
-   * estar completo y mal puesto. Lo que NOVA NO puede hacer es agregar razones
-   * o hechos que nadie dijo: este documento se firma y se cobra con él, y un
-   * motivo inventado convierte un reclamo legítimo en uno falso.
-   */
+  /** NOVA ordena el argumento, no lo escribe (ordenarArgumento.js). */
   async function corregirTexto() {
     const original = String(f.justificacion || "").trim();
     if (!original) return;
     setOcupadoNova(true); setErrorNova("");
-    const { res, data } = await pedirANova({
-      model: JUICIO, max_tokens: 1500,
-      system: `Sos NOVA. Te paso los argumentos de una ORDEN DE CAMBIO de obra, escritos a las apuradas
-en el sitio. Devolvés el MISMO texto ordenado y corregido, y nada más: sin encabezado, sin comillas,
-sin explicar qué cambiaste.
-
-QUÉ HACÉS:
-· Corregís ortografía, tildes y puntuación.
-· Separás las ideas en oraciones y en párrafos cuando hagan falta.
-· Lo ponés en el castellano con el que se firma un papel: tercera persona, sin modismos,
-  sin "o sea", sin abreviaturas de chat.
-· Ordenás el razonamiento: primero qué pasó, después por qué obliga a cambiar algo,
-  al final qué pasa si no se hace.
-
-QUÉ NO HACÉS NUNCA:
-· No agregás razones, hechos, cantidades, fechas ni normas que no estén en el texto.
-· No sacás nada de lo que dice: si una frase es confusa, la aclarás con las mismas palabras.
-· No exagerás ni suavizás. Este documento se firma y se cobra con él: un motivo inventado
-  convierte un reclamo legítimo en uno falso, y lo descubre el que lo tiene que pagar.
-
-Si el texto ya está bien escrito, devolvelo igual.`,
-      messages: [{ role: "user", content: original }],
-    });
+    const r = await ordenarArgumento(original);
     setOcupadoNova(false);
-    if (!res.ok || data?.error) {
-      setErrorNova(data?.error?.message || data?.error || "NOVA no pudo ordenarlo. Probá de nuevo.");
-      return;
-    }
-    const limpio = String(textoDeNova(data) || "").trim();
-    if (!limpio) { setErrorNova("NOVA devolvió un texto vacío: lo que escribiste sigue como estaba."); return; }
+    if (r.error) { setErrorNova(r.error); return; }
     setPrevio(original);
-    setF(v => ({ ...v, justificacion: limpio }));
+    setF(v => ({ ...v, justificacion: r.texto }));
   }
   const camRef = useRef(null);
 

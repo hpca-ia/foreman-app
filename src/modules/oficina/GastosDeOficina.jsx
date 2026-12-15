@@ -10,7 +10,7 @@ import { origenParaOtroMonto } from "./repartoDeOficina.js";
 import {
   CATEGORIAS, ESTADOS_GASTO, apruebaOficina, gruposDeGastos, problemaDelGasto, problemaParaAprobar, loQueCompletaElPapel, conceptoDelGasto,
 } from "./gastosYSueldos.js";
-import { mini, lbl, tabla, columnas, enlace, icono, Estado, Titulo, Aviso, useSeGuardaSolo, DeDondeSePaga, textoDelOrigen, BotonDeArchivo, VerPapel } from "./piezasDeOficina";
+import { mini, lbl, tabla, columnas, enlace, icono, Estado, Titulo, Aviso, useEscribir, useSeGuardaSolo, DeDondeSePaga, textoDelOrigen, BotonDeArchivo, VerPapel } from "./piezasDeOficina";
 import PagarDeOficina, { PagosHechos } from "./PagarDeOficina";
 
 // LOS GASTOS GENERALES: el arriendo, la luz, el contador.
@@ -23,23 +23,12 @@ export default function GastosDeOficina({ datos, cuentas, nombreDe, currentUser,
   const [abierto, setAbierto] = useState(null);        // el id del que se está llenando, o "nuevo"
   const [pagando, setPagando] = useState(null);
   const [ver, setVer] = useState({});
-  const [error, setError] = useState("");
-  const [guardando, setGuardando] = useState(false);
+  const { error, setError, guardando, escribir } = useEscribir(onCambio);
   const aprueba = apruebaOficina(currentUser);
   const g = useMemo(() => gruposDeGastos(datos.gastos), [datos.gastos]);
   const proveedores = useMemo(() => [...new Set(datos.gastos.map(x => x.proveedor).filter(Boolean))], [datos.gastos]);
   const categorias = useMemo(() => [...new Set([...CATEGORIAS, ...datos.gastos.map(x => x.categoria).filter(Boolean)])], [datos.gastos]);
 
-  async function escribir(hacer, despues) {
-    setGuardando(true); setError("");
-    const r = await hacer();
-    setGuardando(false);
-    const mal = typeof r === "string" ? r : r?.error;
-    if (mal) { setError(mal); return false; }
-    despues?.();
-    await onCambio?.();
-    return true;
-  }
   const mover = (gasto, campos, aviso) => escribir(() => guardarGasto(gasto.id, campos, currentUser), () => { setAbierto(null); if (aviso) avisar("gasto", gasto.id); });
 
   const comun = { currentUser, aprueba, cuentas, proyectos: datos.proyectos, nombreDe, guardando, mover, onCambio };
@@ -94,7 +83,11 @@ export default function GastosDeOficina({ datos, cuentas, nombreDe, currentUser,
 
 // ── UNO DE LA LISTA ─────────────────────────────────────────────────────────
 
-function FilaDeGasto({ gasto: g, aprueba, cuentas, proyectos, nombreDe, currentUser, guardando, mover, hoy, pagos, pagando, onAbrir, onPagar, onPagado, onNoPagar, onBorrar, onAnularPago }) {
+/**
+ * También es la fila de un abono de Cuentas por pagar: hace el mismo camino.
+ * @param extra  una línea más debajo del nombre: en un abono, cómo queda la deuda
+ */
+export function FilaDeGasto({ gasto: g, extra = "", aprueba, cuentas, proyectos, nombreDe, currentUser, guardando, mover, hoy, pagos, pagando, onAbrir, onPagar, onPagado, onNoPagar, onBorrar, onAnularPago }) {
   const [origen, setOrigen] = useState(g.origen || []);
   const [preguntando, setPreguntando] = useState(null);       // "borrar" | "anular" | "devolver"
   const [nota, setNota] = useState("");
@@ -115,6 +108,7 @@ function FilaDeGasto({ gasto: g, aprueba, cuentas, proyectos, nombreDe, currentU
         <div style={{ flex: "1 1 220px", minWidth: 0 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink }}>{g.concepto || "Sin nombre todavía"}</div>
           {detalle && <div style={{ fontSize: 11, color: colors.muted, lineHeight: 1.45 }}>{detalle}</div>}
+          {extra && <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45 }}>{extra}</div>}
           {g.nota && <div style={{ fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.45 }}>{g.nota}</div>}
           {(g.papeles || []).length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: "0 12px" }}>{g.papeles.map(p => <VerPapel key={p.ruta} {...p} />)}</div>}
         </div>
@@ -151,7 +145,7 @@ function FilaDeGasto({ gasto: g, aprueba, cuentas, proyectos, nombreDe, currentU
         </div>
       )}
       {preguntando === "borrar" && <Confirmar texto={`¿Borrar «${g.concepto || "este gasto"}»?`} ocupado={guardando} onSi={onBorrar} onNo={() => setPreguntando(null)} />}
-      {preguntando === "anular" && <Confirmar texto={`¿Anular «${g.concepto}»? Queda en la lista de los anulados.`} si="Sí, anular" ocupado={guardando} onSi={() => mover(g, { estado: "anulado" })} onNo={() => setPreguntando(null)} />}
+      {preguntando === "anular" && <Confirmar texto={`¿Anular «${g.concepto}»?${g.deuda_id ? " La deuda queda como estaba." : " Queda en la lista de los anulados."}`} si="Sí, anular" ocupado={guardando} onSi={() => mover(g, { estado: "anulado" })} onNo={() => setPreguntando(null)} />}
       {preguntando === "devolver" && (
         <div style={{ display: "grid", gap: 8 }}>
           <label style={{ ...lbl, marginBottom: 0 }}>QUÉ FALTA O QUÉ HAY QUE CAMBIAR</label>

@@ -33,6 +33,8 @@ const COLGADO_DE = [
   // Los préstamos (migración 211), de los dos lados.
   ["prestamos", "presta_lead_id"],
   ["prestamos", "recibe_lead_id"],
+  // Lo que quedó debiéndose y pasó a Oficina (migración 224).
+  ["oficina_deudas", "lead_id"],
 ];
 
 const noExiste = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");

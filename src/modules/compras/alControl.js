@@ -65,10 +65,14 @@ export function documentoSugerido(solicitud = {}, adjuntos = []) {
  * Nunca más de lo que falta: pagar de más un documento es casi siempre un
  * anticipo de otra cosa, y eso va con su propio documento.
  *
+ * @param aOficina  lo que faltaba y pasó a Oficina: eso ya no se paga desde el proyecto
  * @returns { monto, pendiente } o { error }
  */
-export function abonoAlControl({ total, pagado = 0, escrito = null, esAnticipo = false }) {
-  const pendiente = r2(n(total) - n(pagado));
+export function abonoAlControl({ total, pagado = 0, escrito = null, esAnticipo = false, aOficina = 0 }) {
+  const pendiente = r2(n(total) - n(pagado) - n(aOficina));
+  if (n(aOficina) > 0.005 && pendiente <= 0.005) {
+    return { pendiente, error: "Lo que faltaba de ese documento pasó a Oficina: se paga desde ahí, en «Cuentas por pagar»." };
+  }
   if (escrito == null || limpio(escrito) === "") return { monto: Math.max(0, pendiente), pendiente };
   const monto = r2(escrito);
   if (!(monto > 0)) return { error: "Escribí cuánto se pagó." };

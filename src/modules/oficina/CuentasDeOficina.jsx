@@ -135,7 +135,7 @@ export default function CuentasDeOficina({ datos, cuentas, nombreDe, currentUser
 
       <Titulo texto="Lo que entró y salió" boton="Anotar" oculto={!!mov}
         onClick={() => { cerrarTodo(); setMov({ ...MOVIMIENTO_VACIO, clase: conSaldo ? "honorarios" : "saldo_inicial", fecha: hoy }); }} />
-      <div style={{ fontSize: 10.5, color: colors.muted, marginBottom: 8 }}>Los préstamos, los gastos y los sueldos no van acá: se anotan en su solapa y se suman o restan solos.</div>
+      <div style={{ fontSize: 10.5, color: colors.muted, marginBottom: 8 }}>Los préstamos, los gastos, los sueldos y los abonos no van acá: se anotan en su solapa y se suman o restan solos.</div>
       {mov && (
         <div className="oficina-movimiento-form" style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: 12, marginBottom: 10, display: "grid", gap: 8 }}>
           <div style={columnas(140)}>
