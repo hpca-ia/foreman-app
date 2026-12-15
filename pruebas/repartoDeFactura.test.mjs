@@ -381,7 +381,8 @@ test("las tres puertas aplican la regla antes de escribir", () => {
   assert.match(modal, /useState\(\(\) => sinTitulos\(/, "la factura se abre ya repartida");
   assert.match(modal, /setRepartos\(sinTitulos\(\[\.\.\.repartos, \{ tipo, id, monto: restante \}\], rubros\)\)/, "al agregar un título");
   const guardar = modal.slice(modal.indexOf("async function guardar()"));
-  assert.ok(guardar.indexOf("const filas = finales.filter(") > 0, "lo que se guarda es el reparto sin títulos");
+  // Salvo con una orden con pago a cuenta: sus rubros se ponen al convertirlo (Hernán, 15/12/2026).
+  assert.ok(guardar.indexOf("const filas = (aCuentaElegido ? [] : finales).filter(") > 0, "lo que se guarda es el reparto sin títulos");
 
   const compras = leer("../src/modules/compras/compras.js");
   const facturar = compras.slice(compras.indexOf("export async function facturarCompra("), compras.indexOf("async function aSusRubros("));

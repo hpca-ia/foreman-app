@@ -16,7 +16,7 @@ import { buscarDuplicados, hashArchivo } from "./duplicados";
 import { comprimirImagen, noEntraElArchivo } from "../../lib/imagenes";
 import AlertaDuplicado from "./AlertaDuplicado";
 import CampoProveedor from "../../components/CampoProveedor";
-import { pedidosParaEnganchar, engancharYPonerAlDia, papelesDeLaFactura } from "../compras/compras";
+import { pedidosParaEnganchar, engancharYPonerAlDia, papelesDeLaFactura, facturaSobreElPagoACuenta } from "../compras/compras";
 // De qué pedido es la factura: se reconoce al cargarla, con la regla de la alerta.
 import PedidoDelDocumento from "./PedidoDelDocumento";
 import { pedidoDelDocumento, queHacerConElPedido } from "./contadoDosVeces.js";
@@ -57,6 +57,12 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   // Sus cotizaciones: ahí están el monto y el proveedor con los que se
   // reconoce de qué pedido es la factura.
   const [adjuntosDePedidos, setAdjuntosDePedidos] = useState([]);
+  // LAS ÓRDENES CON UN PAGO A CUENTA (Hernán, 15/12/2026: «¿se puede
+  // regularizar una orden de compra desde el control?»). Ya tienen un
+  // documento acá —el anticipo, la proforma, un pago sin papel— y esperan su
+  // factura. Si esta es la de una de ellas, ese documento pasa a ser esta
+  // factura, y la orden se cierra.
+  const [aCuenta, setACuenta] = useState([]);
   // Lo que contestó quien carga: nada todavía (undefined), «es un documento
   // suelto» (""), o un pedido. Mientras no conteste, decide la regla.
   const [pedidoElegido, setPedidoElegido] = useState(undefined);
@@ -131,7 +137,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   useEffect(() => {
     let vivo = true;
     pedidosParaEnganchar(obra?.id, obra?.lead_id)
-      .then(r => { if (vivo) { setPedidos(r.pedidos); setAdjuntosDePedidos(r.adjuntos); } })
+      .then(r => { if (vivo) { setPedidos(r.pedidos); setAdjuntosDePedidos(r.adjuntos); setACuenta(r.aCuenta || []); } })
       .catch(() => {});
     return () => { vivo = false; };
   }, [obra?.id, obra?.lead_id]);
@@ -547,8 +553,11 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   // carga. Solo al cargar una factura nueva: la que se edita ya pasó por acá.
   const delPedido = editando ? { pedidoId: null, solo: false, falta: false }
     : queHacerConElPedido(pedidoDelDocumento(
-      { total: form.total, razon_social: form.razon_social, clase: form.clase },
-      { solicitudes: pedidos, adjuntos: adjuntosDePedidos }), pedidoElegido);
+      { total: form.total, razon_social: form.razon_social, ruc: form.ruc, clase: form.clase },
+      { solicitudes: pedidos, adjuntos: adjuntosDePedidos, aCuenta }), pedidoElegido);
+  // Si es una orden con pago a cuenta, al guardar ese documento pasa a ser esta factura.
+  const aCuentaElegido = !editando && delPedido.pedidoId != null
+    ? aCuenta.find(x => String(x.pedido.id) === String(delPedido.pedidoId)) || null : null;
 
   async function guardar() {
     if (!form.total) { setError("Falta el total de la factura."); return; }
@@ -669,6 +678,13 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       }
       const { error: eDel } = await supabase.from("obra_asignaciones").delete().eq("factura_id", factura.id);
       if (eDel) { setError("No se pudieron reemplazar las asignaciones: " + eDel.message); setGuardando(false); return; }
+    } else if (aCuentaElegido) {
+      // NO ENTRA OTRO DOCUMENTO: el que la orden ya tenía —el anticipo, la
+      // proforma, el pago sin papel— pasa a ser esta factura, con sus pagos y
+      // sus rubros. Es lo mismo que «Llegó la factura» en la orden.
+      const r = await facturaSobreElPagoACuenta(aCuentaElegido.pedido, payload, finales, currentUser);
+      if (r.error) { setError(r.error); setGuardando(false); return; }
+      facturaId = r.factura.id;
     } else {
       let { data, error: e1 } = await supabase.from("obra_facturas").insert(payload).select().single();
       if (e1 && /column|schema cache/i.test(e1.message)) {
@@ -678,7 +694,8 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       facturaId = data.id;
     }
 
-    const filas = finales.filter(r => n(r.monto) !== 0).map(r => ({
+    // Con una orden con pago a cuenta, sus rubros ya se pusieron al convertirlo.
+    const filas = (aCuentaElegido ? [] : finales).filter(r => n(r.monto) !== 0).map(r => ({
       factura_id: facturaId,
       // Una agrupación solo llega acá si no tiene rubros: Oficina, Vivienda.
       obra_actividad_id: r.tipo === "actividad" ? r.id : null,
@@ -697,7 +714,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
         setError("La factura se guardó, pero la base no dejó grabar la asignación a los rubros.");
         setGuardando(false); return;
       }
-    } else if (repartos.some(r => r.id)) {
+    } else if (!aCuentaElegido && repartos.some(r => r.id)) {
       // ELEGISTE RUBROS PERO NINGUNO LLEVA PLATA. Pasa al prorratear sobre una
       // base en cero, o al elegir un rubro y dejar el monto vacío: no hay nada
       // que guardar y la factura quedaba sin asignar, callada. Desde afuera es
@@ -910,8 +927,8 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
           con qué dudar, se pregunta antes de guardar. */}
       {!editando && (
         <PedidoDelDocumento siempre que="esta factura"
-          pedidos={pedidos} adjuntos={adjuntosDePedidos}
-          doc={{ total: form.total, razon_social: form.razon_social, clase: form.clase }}
+          pedidos={pedidos} aCuenta={aCuenta} adjuntos={adjuntosDePedidos}
+          doc={{ total: form.total, razon_social: form.razon_social, ruc: form.ruc, clase: form.clase }}
           elegido={pedidoElegido}
           onElegir={(valor, p) => {
             setPedidoElegido(valor);

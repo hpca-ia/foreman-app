@@ -130,7 +130,8 @@ test("ES LA REGLA DE LA ALERTA: lo que acá se elige o se pregunta es lo que Ale
 
 test("la factura del control: el pedido se reconoce al cargarla, no se guarda con la pregunta sin contestar, y se engancha como «Es esta»", () => {
   const c = codigoDe("../src/modules/controlObra/ModalFactura.jsx");
-  assert.match(c, /pedidosParaEnganchar\(obra\?\.id, obra\?\.lead_id\)\s+\.then\(r => \{ if \(vivo\) \{ setPedidos\(r\.pedidos\); setAdjuntosDePedidos\(r\.adjuntos\); \} \}\)/);
+  // Y las órdenes con un pago a cuenta (Hernán, 15/12/2026).
+  assert.match(c, /pedidosParaEnganchar\(obra\?\.id, obra\?\.lead_id\)\s+\.then\(r => \{ if \(vivo\) \{ setPedidos\(r\.pedidos\); setAdjuntosDePedidos\(r\.adjuntos\); setACuenta\(r\.aCuenta \|\| \[\]\); \} \}\)/);
   assert.match(c, /const delPedido = editando \? \{ pedidoId: null, solo: false, falta: false \}\s+: queHacerConElPedido\(pedidoDelDocumento\(/);
   assert.match(c, /if \(delPedido\.falta\) \{\s+setError\("Hay un pedido de Órdenes de compra que puede ser el de esta factura\. Elegilo arriba, o marcá que es un documento suelto\."\);\s+return;/);
   // Antes de escribir nada: la pregunta va antes que la revisión de duplicados y que el guardado.
@@ -164,8 +165,10 @@ test("caja chica: lo mismo, y el recuadro solo aparece cuando hay un pedido que 
 test("los pedidos llegan con sus cotizaciones, que es donde están el monto y el proveedor", () => {
   const c = codigoDe("../src/modules/compras/compras.js");
   assert.match(c, /export async function pedidosParaEnganchar\(obraId, leadId\) \{/);
-  assert.match(c, /const pedidos = await comprasSinFacturar\(obraId, lead\);/);
-  assert.match(c, /\.select\("id,solicitud_id,monto,proveedor,tipo"\)\.in\("solicitud_id", pedidos\.map\(p => p\.id\)\);/);
+  // Y las órdenes con un pago a cuenta, con las suyas (Hernán, 15/12/2026).
+  assert.match(c, /const \[pedidos, aCuenta\] = await Promise\.all\(\[\s+comprasSinFacturar\(obraId, lead\),\s+ordenesConPagoACuenta\(obraId, lead\)\.catch\(\(\) => \[\]\),\s+\]\);/);
+  assert.match(c, /const ids = \[\.\.\.pedidos\.map\(p => p\.id\), \.\.\.aCuenta\.map\(x => x\.pedido\.id\)\];/);
+  assert.match(c, /\.select\("id,solicitud_id,monto,proveedor,tipo"\)\.in\("solicitud_id", ids\);/);
   // El pedido entero: si ya figura pagado, qué proforma se eligió, su tarea y quién lo pidió.
   assert.match(c, /const base = \(\) => supabase\.from\("compras_solicitudes"\)\.select\("\*"\)\s+\.is\("factura_id", null\)\.in\("estado", vivas\);/);
 });

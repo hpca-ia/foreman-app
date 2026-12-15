@@ -132,5 +132,6 @@ test("LA TARJETA Y LA SUMA SON LAS DE LO ESCOGIDO, no las del papel entero (Hern
   assert.ok(r.indexOf("if (arriba) {") > 0 && r.indexOf("if (arriba) {") < r.indexOf('className="ver-renglones"'));
   // Y al volver a leer esa cotización para pagar, o al decir que es la factura, el total del papel no reemplaza lo escogido.
   assert.match(m, /const dejado = quedaLoEscogido\(yaEsta, leido\.monto\);/);
-  assert.match(m, /const dejado = quedaLoEscogido\(adjunto, leido\.monto\);/);
+  // Con el total que dice el SRI, si lo confirmó (Hernán, 15/12/2026).
+  assert.match(m, /const dejado = quedaLoEscogido\(adjunto, delSri\?\.total \?\? leido\.monto\);/);
 });

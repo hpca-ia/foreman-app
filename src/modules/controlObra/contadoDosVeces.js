@@ -25,7 +25,7 @@
 // Son cuenta pura: reciben las filas que la pantalla del control ya tiene.
 
 import { montoDeSolicitud, recibeGasto } from "./calculos.js";
-import { candidatasDelControl } from "../compras/alControl.js";
+import { candidatasDelControl, mismoProveedor } from "../compras/alControl.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -94,21 +94,64 @@ export function pedidosYaFacturados({ solicitudes = [], facturas = [], adjuntos 
  *     antes de guardar;
  *   · nada de eso → es un documento suelto.
  *
- * @param doc          lo que se está cargando: { total, razon_social, clase }
+ * Y LAS ÓRDENES CON UN PAGO A CUENTA (Hernán, 15/12/2026): con la misma regla,
+ * si el documento es la factura, la nota de venta o el recibo. Ver
+ * `ordenesACuentaDelDocumento`.
+ *
+ * @param doc          lo que se está cargando: { total, razon_social, ruc, clase }
  * @param solicitudes  los pedidos de la obra que todavía no tienen documento
  * @param adjuntos     las cotizaciones de esos pedidos
+ * @param aCuenta      las órdenes con un pago a cuenta: [{ pedido, documento }]
  * @returns { seguro, posibles }  `seguro`: el pedido, o null. `posibles`:
- *   [{ pedido, monto, seguro, mismoMonto, mismoProveedor }], primero los seguros
+ *   [{ pedido, monto, seguro, mismoMonto, mismoProveedor, documento? }], primero los seguros
  */
-export function pedidoDelDocumento(doc = {}, { solicitudes = [], adjuntos = [] } = {}) {
+export function pedidoDelDocumento(doc = {}, { solicitudes = [], adjuntos = [], aCuenta = [] } = {}) {
   if (!(n(doc?.total) > 0) || doc.clase === "nota_credito" || doc.clase === "proforma") return { seguro: null, posibles: [] };
   // Todavía no está guardado: no tiene id, y ningún pedido lo tiene enganchado.
   const suyo = { ...doc, id: "el-que-se-carga", total: n(doc.total) };
-  const posibles = pedidosYaFacturados({ solicitudes, facturas: [suyo], adjuntos, pagos: [] })
-    .map(x => ({ pedido: x.pedido, monto: x.monto, seguro: x.seguro,
-      mismoMonto: x.candidatas[0].mismoMonto, mismoProveedor: x.candidatas[0].mismoProveedor }));
+  const posibles = [
+    ...pedidosYaFacturados({ solicitudes, facturas: [suyo], adjuntos, pagos: [] })
+      .map(x => ({ pedido: x.pedido, monto: x.monto, seguro: x.seguro,
+        mismoMonto: x.candidatas[0].mismoMonto, mismoProveedor: x.candidatas[0].mismoProveedor })),
+    ...ordenesACuentaDelDocumento(doc, { aCuenta, adjuntos }),
+  ].sort((a, b) => Number(b.seguro) - Number(a.seguro));
   const seguros = posibles.filter(x => x.seguro);
   return { seguro: seguros.length === 1 ? seguros[0].pedido : null, posibles };
+}
+
+// Lo único que cierra una orden con pago a cuenta: el documento de verdad.
+const CIERRAN = ["factura", "nota_venta", "recibo"];
+
+/**
+ * LAS ÓRDENES CON UN PAGO A CUENTA QUE PUEDEN SER LAS DE ESTE DOCUMENTO.
+ *
+ * Hernán, 15/12/2026: «¿se puede regularizar una orden de compra desde el
+ * control?». Una orden a la que se le pagó un anticipo, una proforma o un pago
+ * sin papel ya tiene un documento en el control. Cuando llega su factura y se
+ * carga en el control, es ESE documento el que pasa a ser la factura: si entra
+ * como otro, la misma compra queda como dos gastos.
+ *
+ * La regla es la de la alerta: se parece si es el mismo proveedor —por el
+ * nombre, o por el RUC del pago a cuenta— o el mismo monto que la orden.
+ * Mismo proveedor y mismo monto es seguro.
+ *
+ * @returns [{ pedido, monto, documento, seguro, mismoMonto, mismoProveedor }]
+ */
+export function ordenesACuentaDelDocumento(doc = {}, { aCuenta = [], adjuntos = [] } = {}) {
+  if (!(n(doc?.total) > 0) || !CIERRAN.includes(doc.clase || "factura")) return [];
+  const rucDelDoc = String(doc.ruc || "").replace(/\D/g, "");
+  return (aCuenta || []).map(({ pedido, documento }) => {
+    if (!pedido) return null;
+    const suyos = (adjuntos || []).filter(a => Number(a.solicitud_id) === Number(pedido.id))
+      .map(a => ({ ...a, tipo: a.tipo || "cotizacion" }));
+    const monto = r2(montoDeSolicitud(pedido, suyos.filter(a => a.tipo === "cotizacion")).monto) || r2(pedido.monto);
+    const nombres = [pedido.proveedor, documento?.razon_social, ...suyos.filter(a => a.tipo !== "pago").map(a => a.proveedor)].filter(Boolean);
+    const rucDelPago = String(documento?.ruc || "").replace(/\D/g, "");
+    const delMismo = (rucDelDoc.length === 13 && rucDelDoc === rucDelPago) || nombres.some(x => mismoProveedor(x, doc.razon_social));
+    const igual = [monto, pedido.monto].map(r2).some(m => m > 0 && Math.abs(m - n(doc.total)) < 0.01);
+    if (!delMismo && !igual) return null;
+    return { pedido, monto, documento: documento || null, seguro: delMismo && igual, mismoMonto: igual, mismoProveedor: delMismo };
+  }).filter(Boolean);
 }
 
 /**
