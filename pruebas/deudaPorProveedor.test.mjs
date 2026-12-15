@@ -87,3 +87,49 @@ test("se ordena por lo que se debe, y cada cuenta dice en cuántas obras", () =>
   assert.equal(t.debemos, 2);
   assert.equal(t.conFactura, 65);
 });
+
+test("los filtros: por proyecto, por tipo de deuda y por nombre o RUC", async () => {
+  const { esDelTipo, deLaObra, buscarCuentas } = await import("../src/modules/controlObra/deudaPorProveedor.js");
+  const filas = [
+    orden({ obra_id: 1, ruc: "1", proveedor: "Ferretería Ñandú", valor: "100", deuda: "100", sin_factura: "100" }),
+    papel({ obra_id: 2, ruc: "2", proveedor: "Vidriería", valor: "50", deuda: "50", con_factura: "50" }),
+    orden({ obra_id: 2, estado: "aprobada", valor: "30", sin_comprar: "30" }),
+  ];
+  assert.equal(deLaObra(filas, 2).length, 2);
+  assert.equal(deLaObra(filas, null).length, 3);
+  assert.deepEqual(filas.filter(f => esDelTipo(f, "sin")).map(f => f.ruc), ["1"]);
+  assert.deepEqual(filas.filter(f => esDelTipo(f, "con")).map(f => f.ruc), ["2"]);
+  assert.equal(filas.filter(f => esDelTipo(f, "debe")).length, 2);
+  assert.equal(filas.filter(f => esDelTipo(f, "sin_comprar")).length, 1);
+  const cuentas = deudaPorProveedor(filas);
+  assert.equal(cuentas.filter(c => esDelTipo(c, "con")).length, 1);
+  assert.deepEqual(buscarCuentas(cuentas, "nandu").map(c => c.ruc), ["1"]);
+  assert.deepEqual(buscarCuentas(cuentas, "2").map(c => c.ruc), ["2"]);
+  assert.equal(buscarCuentas(cuentas, "").length, cuentas.length);
+});
+
+test("por proyecto: las filas de una cuenta, el proyecto que más debe primero", async () => {
+  const { porObra } = await import("../src/modules/controlObra/deudaPorProveedor.js");
+  const grupos = porObra([
+    papel({ obra_id: 1, deuda: "10.10" }), papel({ obra_id: 2, deuda: "50" }), papel({ obra_id: 1, deuda: "0.20" }),
+  ]);
+  assert.deepEqual(grupos.map(g => [g.obraId, g.deuda, g.filas.length]), [[2, 50, 1], [1, 10.3, 2]]);
+});
+
+test("qué es cada fila", async () => {
+  const { queEs } = await import("../src/modules/controlObra/deudaPorProveedor.js");
+  assert.equal(queEs(orden({ solicitud_id: 22 })), "Orden N° 22");
+  assert.equal(queEs(orden({ solicitud_id: 50, estado: "aprobada" })), "Orden N° 50 · aprobada, sin comprar");
+  assert.equal(queEs(papel({ estado: "factura", sin_factura: "30" })), "Pago sin factura");
+  assert.equal(queEs(papel({ estado: "factura", con_factura: "30" }), { factura: "Factura" }), "Factura");
+  assert.equal(queEs(papel({ estado: "anticipo" })), "Anticipo");
+});
+
+test("la cuenta suma lo que pasó a Oficina, y ordena por deuda y después por lo comprado", () => {
+  const cuentas = deudaPorProveedor([
+    papel({ ruc: "1", proveedor: "A", valor: "10", pagado: "10" }),
+    papel({ ruc: "2", proveedor: "B", valor: "900", pagado: "300", a_oficina: "600" }),
+  ]);
+  assert.deepEqual(cuentas.map(c => c.nombre), ["B", "A"]);
+  assert.equal(cuentas[0].aOficina, 600);
+});

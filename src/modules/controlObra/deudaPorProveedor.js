@@ -28,13 +28,13 @@ export const claveDeLaFila = f => String(f?.ruc || "").trim() || nombreEnClave(f
 export const esCompra = f => (f?.tipo === "orden" ? ["comprada", "recibida"].includes(f.estado)
   : f?.estado !== "nota_credito" && Number(f?.valor) > 0 && (f?.estado !== "proforma" || Number(f?.pagado) > 0.005));
 
-const CAMPOS = ["valorOrdenes", "comprado", "pagado", "retenido", "deuda", "conFactura", "sinFactura", "aFavor", "sinComprar", "faltaFacturar"];
+const CAMPOS = ["valorOrdenes", "comprado", "pagado", "retenido", "aOficina", "deuda", "conFactura", "sinFactura", "aFavor", "sinComprar", "faltaFacturar"];
 
 /**
  * @param filas  las de deuda_con_proveedores
- * @returns [{ clave, ruc, nombre, valorOrdenes, comprado, pagado, retenido, deuda, conFactura, sinFactura,
+ * @returns [{ clave, ruc, nombre, valorOrdenes, comprado, pagado, retenido, aOficina, deuda, conFactura, sinFactura,
  *             aFavor, sinComprar, faltaFacturar, alertas, obras: [obraId], filas }]
- *   ordenadas por lo que se debe, de mayor a menor.
+ *   ordenadas por lo que se debe, de mayor a menor, y después por lo comprado.
  *
  * La fila sin RUC va a la cuenta del proveedor que tiene ese mismo nombre con
  * RUC: una orden sin papel solo tiene el nombre que escribió compras, y abrirle
@@ -63,6 +63,7 @@ export function deudaPorProveedor(filas = []) {
       c.comprado += cent(f.valor);
       c.pagado += cent(f.pagado);
       c.retenido += cent(f.retenido);
+      c.aOficina += cent(f.a_oficina);
     }
     c.deuda += cent(f.deuda);
     c.conFactura += cent(f.con_factura);
@@ -78,7 +79,7 @@ export function deudaPorProveedor(filas = []) {
   return [...cuentas.values()]
     .map(c => ({ ...c, ...Object.fromEntries(CAMPOS.map(k => [k, plata(c[k])])), obras: [...c.obras],
       filas: c.filas.sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""))) }))
-    .sort((a, b) => b.deuda - a.deuda || a.nombre.localeCompare(b.nombre));
+    .sort((a, b) => b.deuda - a.deuda || b.comprado - a.comprado || a.nombre.localeCompare(b.nombre));
 }
 
 /** Los totales de arriba. */
@@ -92,3 +93,67 @@ export function totalesDeLaDeuda(cuentas = []) {
   }
   return { proveedores, debemos, ...Object.fromEntries(CAMPOS.map(k => [k, plata(t[k])])) };
 }
+
+// ── PARA LA PANTALLA ──────────────────────────────────────────────────────────
+
+/** Los filtros por tipo de deuda (Hernán, 15/12/2026). */
+export const TIPOS_DE_DEUDA = [
+  { id: "todo", label: "Todos" },
+  { id: "debe", label: "Les debemos" },
+  { id: "con", label: "Con factura" },
+  { id: "sin", label: "Sin factura" },
+  { id: "favor", label: "A favor" },
+  { id: "sin_comprar", label: "Aprobado sin comprar" },
+];
+
+const POR_TIPO = {
+  todo: () => true,
+  debe: x => Number(x.deuda) > 0.005,
+  con: x => Number(x.con_factura ?? x.conFactura) > 0.005,
+  sin: x => Number(x.sin_factura ?? x.sinFactura) > 0.005,
+  favor: x => Number(x.a_favor ?? x.aFavor) > 0.005,
+  sin_comprar: x => Number(x.sin_comprar ?? x.sinComprar) > 0.005,
+};
+
+/** ¿Esta fila, o esta cuenta, tiene ese tipo de deuda? Sirve para las dos formas. */
+export const esDelTipo = (x, tipo = "todo") => (POR_TIPO[tipo] || POR_TIPO.todo)(x || {});
+
+/** Las filas de un proyecto, o de todos (obra = null). */
+export const deLaObra = (filas = [], obra = null) =>
+  obra == null ? [...(filas || [])] : (filas || []).filter(f => Number(f.obra_id) === Number(obra));
+
+/** Buscar un proveedor por nombre o RUC, sin tildes y sin importar mayúsculas. */
+const pelar = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const buscarCuentas = (cuentas = [], texto = "") => {
+  const q = pelar(texto).trim();
+  return q ? cuentas.filter(c => pelar(c.nombre).includes(q) || pelar(c.ruc).includes(q)) : cuentas;
+};
+
+/** Las filas de una cuenta, juntas por proyecto: [{ obraId, filas, deuda }], el que más debe primero. */
+export function porObra(filas = []) {
+  const m = new Map();
+  for (const f of filas || []) {
+    const k = f.obra_id == null ? null : Number(f.obra_id);
+    if (!m.has(k)) m.set(k, { obraId: k, filas: [], deuda: 0 });
+    const o = m.get(k);
+    o.filas.push(f);
+    o.deuda += cent(f.deuda);
+  }
+  return [...m.values()].map(o => ({ ...o, deuda: plata(o.deuda) })).sort((a, b) => b.deuda - a.deuda || (a.obraId ?? 0) - (b.obraId ?? 0));
+}
+
+/** Qué es una fila, en pocas palabras: «Orden N° 22», «Anticipo», «Pago sin factura»… */
+export function queEs(f, etiquetas = {}) {
+  if (f?.tipo === "orden") return `Orden N° ${f.solicitud_id}${f.estado === "aprobada" ? " · aprobada, sin comprar" : ""}`;
+  // Cargado como factura, pero sin número, sin RUC y sin clave: un pago a cuenta.
+  if (f?.estado === "factura" && (Number(f.sin_factura) > 0.005 || Number(f.falta_facturar) > 0.005)) return "Pago sin factura";
+  return etiquetas[f?.estado] || (f?.estado ? f.estado[0].toUpperCase() + f.estado.slice(1) : "Documento");
+}
+
+/** Lo que avisa una fila. */
+export const AVISOS_DE_LA_DEUDA = {
+  facturado_mayor: "la factura pasa a la orden: vale lo facturado",
+  pagado_de_mas: "pagado de más: va a favor",
+  sin_monto: "la orden no tiene un monto cierto: no se puede decir cuánto se debe",
+  pagada_sin_documento: "pagada en Compras, sin ningún papel en el control",
+};

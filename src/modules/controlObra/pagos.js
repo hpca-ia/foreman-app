@@ -62,7 +62,12 @@ export const claseDeGasto = tipo => (CLASES_CAJA.includes(tipo) ? tipo : "recibo
 // otra: la factura se saldó con un vale que ya teníamos, no salió plata del
 // banco. Sin esta opción había que anotarlo en la referencia, a mano, y el
 // vale quedaba usado en un lado y disponible en el otro.
-export const FORMAS_PAGO = ["transferencia", "cheque", "efectivo", "nota de crédito", "otro"];
+//
+// "retención" también (Hernán, 15/12/2026: la retención va «como una forma de
+// pago»): lo que se le retuvo al proveedor baja lo que se le debe, igual que
+// un pago, y la deuda la cuenta aparte (deuda_con_proveedores, migración 225).
+// Para la caja es plata que sale —va al SRI—, así que se cuenta como un pago más.
+export const FORMAS_PAGO = ["transferencia", "cheque", "efectivo", "retención", "nota de crédito", "otro"];
 
 const falta = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");
 const n = v => Number(v) || 0;
