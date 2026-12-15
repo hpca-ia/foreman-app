@@ -17,10 +17,26 @@
 //   X $600, HCARQ $400  → X: gasto $600, sin préstamo
 //
 // SE CUENTA EN CENTAVOS: tres partes de 33,33 % de $100 tienen que sumar $100.
+//
+// «OTRO», ESCRITO A MANO (Hernán, 15/12/2026): plata que no está en FOREMAN,
+// como lo que quedó de un proyecto viejo. Lo que paga no baja ninguna caja, ni
+// la central, ni arma préstamo: queda escrito de dónde salió, y esa parte no es
+// gasto de personal de ningún proyecto. Si se reparte con una cuenta o con un
+// proyecto, en las cajas se anota lo demás, con la misma dedicación.
 
 const n = v => Number(v) || 0;
 const cent = v => Math.round(n(v) * 100);
 const plata = c => c / 100;
+const limpio = t => String(t ?? "").trim().replace(/\s+/g, " ");
+
+/** Una parte de «de dónde se paga» que se escribió a mano: { otro: "…", monto }. */
+export const esOtro = o => o?.otro != null;
+
+/** Lo que sale de «Otro», fuera de FOREMAN, en dólares. */
+export const deAfuera = (origen = []) => plata((origen || []).filter(esOtro).reduce((t, o) => t + cent(o.monto), 0));
+
+/** Lo que sí se anota en las cajas: el monto menos lo que pagó «Otro». */
+export const montoEnCajas = (monto, origen = []) => plata(Math.max(0, cent(monto) - cent(deAfuera(origen))));
 
 /** El saldo de todos los proyectos va por su número; la central es "central". */
 const CENTRAL = "central";
@@ -68,16 +84,19 @@ export function costoDe(monto, dedicacion = []) {
  *   movimientos: [{ cuenta_id, monto }]     lo que le cuesta a la oficina (en negativo)
  *   porProyecto: [{ lead_id, costo, pago, presta, recibe }]
  *   central: { costo, pago }
+ *   afuera: [{ texto, monto }]              lo que pagó «Otro»: no se anota en ninguna caja
  * }
  */
 export function asientosDelPago(partidas = []) {
-  const costo = new Map(), pago = new Map(), cuentas = new Map();
+  const costo = new Map(), pago = new Map(), cuentas = new Map(), afuera = new Map();
   const sumar = (m, k, c) => { if (c) m.set(k, (m.get(k) || 0) + c); };
   (partidas || []).forEach(p => {
-    const c = costoDe(p.monto, p.dedicacion);
+    (p.origen || []).filter(esOtro).forEach(o => sumar(afuera, limpio(o.otro) || "Otro", cent(o.monto)));
+    const c = costoDe(montoEnCajas(p.monto, p.origen), p.dedicacion);
     c.proyectos.forEach(x => sumar(costo, x.lead_id, cent(x.monto)));
     sumar(costo, CENTRAL, cent(c.oficina));
     (p.origen || []).forEach(o => {
+      if (esOtro(o)) return;
       if (o?.lead_id) { sumar(pago, Number(o.lead_id), cent(o.monto)); return; }
       sumar(pago, CENTRAL, cent(o?.monto));
       sumar(cuentas, n(o?.cuenta_id) || null, cent(o?.monto));
@@ -128,7 +147,8 @@ export function asientosDelPago(partidas = []) {
   const proyectos = quienes.filter(k => k !== CENTRAL);
   const suma = (k, lado) => plata(pares.filter(p => p[lado] === k).reduce((t, p) => t + p.c, 0));
   return {
-    total: plata([...costo.values()].reduce((t, c) => t + c, 0)),
+    total: plata([...costo.values(), ...afuera.values()].reduce((t, c) => t + c, 0)),
+    afuera: [...afuera].map(([texto, c]) => ({ texto, monto: plata(c) })),
     fondos: proyectos.filter(k => costo.get(k)).map(k => ({ lead_id: k, monto: -plata(costo.get(k)) })),
     prestamos,
     movimientos,
@@ -140,12 +160,13 @@ export function asientosDelPago(partidas = []) {
 // ── DE DÓNDE SE PAGA ────────────────────────────────────────────────────────
 //
 // En la pantalla cada origen es un texto: «central» (la cuenta de HCARQ, sin
-// decir cuál), «cuenta:3» o «proyecto:12».
+// decir cuál), «cuenta:3», «proyecto:12» u «otro» (con lo escrito a mano).
 
-export const claveDelOrigen = o => (o?.lead_id ? `proyecto:${Number(o.lead_id)}` : n(o?.cuenta_id) ? `cuenta:${n(o.cuenta_id)}` : CENTRAL);
+export const claveDelOrigen = o => (esOtro(o) ? "otro" : o?.lead_id ? `proyecto:${Number(o.lead_id)}` : n(o?.cuenta_id) ? `cuenta:${n(o.cuenta_id)}` : CENTRAL);
 
-export function origenDeLaClave(clave, monto) {
+export function origenDeLaClave(clave, monto, otro = "") {
   const [que, id] = String(clave || "").split(":");
+  if (que === "otro") return { otro: limpio(otro), monto };
   if (que === "proyecto") return { lead_id: Number(id), monto };
   if (que === "cuenta") return { cuenta_id: Number(id), monto };
   return { monto };
@@ -180,6 +201,7 @@ const fmt2 = v => n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maxim
 export function problemaDelOrigen(origen = [], monto) {
   if (!(n(monto) > 0)) return "Falta el monto.";
   if (!origen?.length) return "Falta de dónde se paga.";
+  if (origen.some(o => esOtro(o) && !limpio(o.otro))) return "Falta escribir de dónde sale lo de «Otro».";
   if (origen.some(o => !(n(o?.monto) > 0))) return "Falta cuánto sale de cada lugar.";
   const dif = cent(monto) - cent(sumaDelOrigen(origen));
   if (dif > 0) return `Faltan $${fmt2(plata(dif))} por decir de dónde salen.`;

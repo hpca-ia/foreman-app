@@ -123,9 +123,19 @@ test("COMO LA VEZ PASADA: lo último aprobado de cada uno, llevado al monto de a
 test("LO QUE SE ANOTA, dicho antes de pagar: los tres casos del diseño", () => {
   const decir = origen => loQueSeAnota(asientosDelPago([{ monto: 1000, dedicacion: seis, origen }]), { nombreDe, nombreDeCuenta });
   const costo = [{ quien: "Obra Norte", monto: 600 }, { quien: "Oficina", monto: 400 }];
-  assert.deepEqual(decir([{ cuenta_id: 7, monto: 1000 }]), { sale: [{ quien: "Banco Uno ··1234", monto: 1000 }], costo, debe: [{ deudor: "Obra Norte", acreedor: "la cuenta central", monto: 600 }] });
-  assert.deepEqual(decir([{ lead_id: 1, monto: 1000 }]), { sale: [{ quien: "Obra Norte", monto: 1000 }], costo, debe: [{ deudor: "la cuenta central", acreedor: "Obra Norte", monto: 400 }] });
-  assert.deepEqual(decir([{ lead_id: 1, monto: 600 }, { monto: 400 }]), { sale: [{ quien: "Cuenta central (HCARQ)", monto: 400 }, { quien: "Obra Norte", monto: 600 }], costo, debe: [] });
+  assert.deepEqual(decir([{ cuenta_id: 7, monto: 1000 }]), { afuera: [], sale: [{ quien: "Banco Uno ··1234", monto: 1000 }], costo, debe: [{ deudor: "Obra Norte", acreedor: "la cuenta central", monto: 600 }] });
+  assert.deepEqual(decir([{ lead_id: 1, monto: 1000 }]), { afuera: [], sale: [{ quien: "Obra Norte", monto: 1000 }], costo, debe: [{ deudor: "la cuenta central", acreedor: "Obra Norte", monto: 400 }] });
+  assert.deepEqual(decir([{ lead_id: 1, monto: 600 }, { monto: 400 }]), { afuera: [], sale: [{ quien: "Cuenta central (HCARQ)", monto: 400 }, { quien: "Obra Norte", monto: 600 }], costo, debe: [] });
+});
+
+test("LO QUE SE ANOTA con «Otro»: sale de afuera y no se le carga a nadie", () => {
+  const decir = origen => loQueSeAnota(asientosDelPago([{ monto: 1000, dedicacion: seis, origen }]), { nombreDe, nombreDeCuenta });
+  const viejo = [{ quien: "Proyecto viejo", monto: 1000 }];
+  assert.deepEqual(decir([{ otro: "Proyecto viejo", monto: 1000 }]), { afuera: viejo, sale: viejo, costo: [], debe: [] });
+  const mitad = decir([{ otro: "Proyecto viejo", monto: 400 }, { cuenta_id: 7, monto: 600 }]);
+  assert.deepEqual(mitad.sale, [{ quien: "Banco Uno ··1234", monto: 600 }, { quien: "Proyecto viejo", monto: 400 }]);
+  assert.deepEqual(mitad.costo, [{ quien: "Obra Norte", monto: 360 }, { quien: "Oficina", monto: 240 }]);
+  assert.deepEqual(mitad.debe, [{ deudor: "Obra Norte", acreedor: "la cuenta central", monto: 360 }]);
 });
 
 test("LO QUE SALE suma siempre lo que se paga, con cuentas y proyectos mezclados", () => {
@@ -156,7 +166,9 @@ test("EN LA CAJA DEL PROYECTO: costo asignado contra pagado, por mes", () => {
 
 test("EL ROL entero, por a quién le corresponde", () => {
   const c = costoDelRol([{ monto: 1000, dedicacion: seis }, { monto: 800, dedicacion: [{ lead_id: 2, pct: 100 }] }, { monto: 500 }]);
-  assert.deepEqual(c, { proyectos: [{ lead_id: 2, monto: 800 }, { lead_id: 1, monto: 600 }], oficina: 900, total: 2300 });
+  assert.deepEqual(c, { proyectos: [{ lead_id: 2, monto: 800 }, { lead_id: 1, monto: 600 }], oficina: 900, afuera: 0, total: 2300 });
+  const conOtro = costoDelRol([{ monto: 1000, dedicacion: seis, origen: [{ otro: "Proyecto viejo", monto: 400 }, { monto: 600 }] }]);
+  assert.deepEqual(conOtro, { proyectos: [{ lead_id: 1, monto: 360 }], oficina: 240, afuera: 400, total: 1000 }, "lo de «Otro» no es de ningún proyecto");
 });
 
 test("una orden de compra nueva ya no ofrece «gasto de oficina»; la que nació así lo sigue diciendo", async () => {

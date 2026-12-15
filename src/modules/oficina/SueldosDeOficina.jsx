@@ -142,7 +142,8 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
         {lineas.length > 0 && (
           <div className="oficina-total" style={{ borderTop: `1px solid ${colors.border}`, background: colors.bg, padding: "10px 12px", display: "flex", flexWrap: "wrap", gap: "4px 14px", alignItems: "baseline" }}>
             <span style={{ flex: "1 1 220px", fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 }}>
-              {[...costo.proyectos.map(p => `${nombreDe(p.lead_id) || "Un proyecto"} $${fmt(p.monto)}`), costo.oficina > 0 && `Oficina $${fmt(costo.oficina)}`].filter(Boolean).join(" · ")}
+              {[...costo.proyectos.map(p => `${nombreDe(p.lead_id) || "Un proyecto"} $${fmt(p.monto)}`), costo.oficina > 0 && `Oficina $${fmt(costo.oficina)}`,
+                costo.afuera > 0 && `Fuera de FOREMAN $${fmt(costo.afuera)}`].filter(Boolean).join(" · ")}
             </span>
             {enEspera.length > 0 && <span className="total-pendiente" style={{ fontSize: 12.5, fontWeight: 700, color: colors.warning }}>Pendiente ${fmt(totalPendiente(lineas))}</span>}
             <span style={{ fontSize: 14, fontWeight: 700, color: colors.ink }}>Total ${fmt(costo.total)}</span>
@@ -206,11 +207,13 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
 function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }) {
   const [monto, setMonto] = useState(String(Number(l.monto) || ""));
   const [nota, setNota] = useState(l.pendiente_nota || "");
+  const [apunte, setApunte] = useState(l.nota || "");
   const [reparto, setReparto] = useState(false);
   const [quitando, setQuitando] = useState(false);
   const [falta, setFalta] = useState("");
   useEffect(() => { setMonto(String(Number(l.monto) || "")); }, [l.monto]);
   useEffect(() => { setNota(l.pendiente_nota || ""); }, [l.pendiente_nota]);
+  useEffect(() => { setApunte(l.nota || ""); }, [l.nota]);
   useEffect(() => { setFalta(""); }, [l]);
   const pagada = !!l.pago_id, pendiente = !!l.pendiente && !pagada;
   // Un pendiente no está aprobado: se corrige aunque el rol ya lo esté.
@@ -257,17 +260,25 @@ function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, mes, c
         <div>
           <span style={lbl}>DE DÓNDE SE PAGA</span>
           {aprueba && !fija
-            ? <DeDondeSePaga monto={l.monto} origen={l.origen} cuentas={cuentas} proyectos={proyectos} de={l.nombre} onCambio={o => guardar({ origen: o })} />
+            ? <DeDondeSePaga aMano monto={l.monto} origen={l.origen} cuentas={cuentas} proyectos={proyectos} de={l.nombre} onCambio={o => guardar({ origen: o })} />
             : <div style={{ fontSize: 12.5, color: deDonde ? colors.ink : colors.muted, lineHeight: 1.45 }}>{deDonde || "Lo dice el Director al aprobar"}</div>}
         </div>
       </div>
-      {pendiente && (
-        <div style={{ maxWidth: 460 }}>
-          <label style={lbl}>QUÉ FALTA RESOLVER</label>
-          <input aria-label={`Qué falta resolver con el sueldo de ${l.nombre}`} value={nota} placeholder="Se puede dejar en blanco"
-            onChange={e => { setNota(e.target.value); anotar({ pendiente_nota: e.target.value.trim() || null }); }} onBlur={soltar} style={mini} />
+      <div style={{ ...columnas(230), gap: "8px 20px" }}>
+        {pendiente && (
+          <div>
+            <label style={lbl}>QUÉ FALTA RESOLVER</label>
+            <input aria-label={`Qué falta resolver con el sueldo de ${l.nombre}`} value={nota} placeholder="Se puede dejar en blanco"
+              onChange={e => { setNota(e.target.value); anotar({ pendiente_nota: e.target.value.trim() || null }); }} onBlur={soltar} style={mini} />
+          </div>
+        )}
+        {/* La nota de este mes: la ven quien arma el rol y el Director, y se escribe también con el rol aprobado o pagado. */}
+        <div className="nota-del-sueldo">
+          <label style={lbl}>NOTA</label>
+          <input aria-label={`Nota del sueldo de ${l.nombre}`} value={apunte} placeholder="Comentarios de este mes"
+            onChange={e => { setApunte(e.target.value); anotar({ nota: e.target.value.trim() || null }); }} onBlur={soltar} style={mini} />
         </div>
-      )}
+      </div>
       {error && <div style={{ fontSize: 12, color: colors.danger }}>{error}</div>}
       {falta && <div style={{ fontSize: 12, color: colors.danger }}>{falta}</div>}
       {!pagada && (

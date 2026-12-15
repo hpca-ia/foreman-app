@@ -2,7 +2,7 @@
 // base. La cuenta de la plata está en repartoDeOficina.js.
 
 import { claseCentral } from "./cuentaCentral.js";
-import { costoDe, origenParaOtroMonto, problemaDelOrigen, problemaDeLaDedicacion } from "./repartoDeOficina.js";
+import { costoDe, deAfuera, montoEnCajas, origenParaOtroMonto, problemaDelOrigen, problemaDeLaDedicacion } from "./repartoDeOficina.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -175,13 +175,14 @@ export function faltanEnElRol(empleados = [], lineas = []) {
 /** Lo que le toca a cada uno de todo el rol, sin los pendientes: { proyectos: [{ lead_id, monto }], oficina, total }. */
 export function costoDelRol(lineas = []) {
   const por = new Map();
-  let oficina = 0, total = 0;
+  let oficina = 0, total = 0, afuera = 0;
   (lineas || []).filter(l => !l.pendiente).forEach(l => {
-    const c = costoDe(l.monto, l.dedicacion);
+    // Lo que paga «Otro» queda fuera de FOREMAN: no es de ningún proyecto.
+    const c = costoDe(montoEnCajas(l.monto, l.origen), l.dedicacion);
     c.proyectos.forEach(p => por.set(p.lead_id, r2((por.get(p.lead_id) || 0) + p.monto)));
-    oficina = r2(oficina + c.oficina); total = r2(total + n(l.monto));
+    oficina = r2(oficina + c.oficina); total = r2(total + n(l.monto)); afuera = r2(afuera + deAfuera(l.origen));
   });
-  return { proyectos: [...por].map(([lead_id, monto]) => ({ lead_id, monto })).sort((a, b) => b.monto - a.monto), oficina, total };
+  return { proyectos: [...por].map(([lead_id, monto]) => ({ lead_id, monto })).sort((a, b) => b.monto - a.monto), oficina, afuera, total };
 }
 
 export const conceptoDelRol = mes => `Sueldos de oficina · ${textoDelMes(mes)}`;
@@ -193,7 +194,7 @@ export const conceptoDelRol = mes => `Sueldos de oficina · ${textoDelMes(mes)}`
  * asientos que se guardan, así que no pueden decir cosas distintas.
  *
  * @param asientos  lo que da asientosDelPago
- * @returns { sale: [{ quien, monto }], costo: [{ quien, monto }], debe: [{ deudor, acreedor, monto }] }
+ * @returns { sale: [{ quien, monto }], costo: [{ quien, monto }], debe: [{ deudor, acreedor, monto }], afuera: [{ quien, monto }] }
  */
 export function loQueSeAnota(asientos, { nombreDe = () => "", nombreDeCuenta = () => "" } = {}) {
   const proyecto = id => nombreDe(n(id)) || "un proyecto";
@@ -212,8 +213,10 @@ export function loQueSeAnota(asientos, { nombreDe = () => "", nombreDeCuenta = (
   ]).map(x => (x.cuenta ? x : { ...x, monto: r2(x.monto - deProyectos) })).filter(x => x.monto > 0.005)
     .map(x => ({ quien: x.cuenta ? nombreDeCuenta(x.cuenta) || "una cuenta de HCARQ" : "Cuenta central (HCARQ)", monto: x.monto }));
   const parte = id => (id ? proyecto(id) : "la cuenta central");
+  const afuera = (asientos.afuera || []).filter(a => a.monto > 0.005).map(a => ({ quien: a.texto, monto: a.monto }));
   return {
-    sale: [...deCuentas, ...asientos.porProyecto.filter(p => p.pago > 0).map(p => ({ quien: proyecto(p.lead_id), monto: p.pago }))],
+    afuera,
+    sale: [...deCuentas, ...asientos.porProyecto.filter(p => p.pago > 0).map(p => ({ quien: proyecto(p.lead_id), monto: p.pago })), ...afuera],
     costo: [...asientos.porProyecto.filter(p => p.costo > 0).map(p => ({ quien: proyecto(p.lead_id), monto: p.costo })),
       ...(asientos.central.costo > 0 ? [{ quien: central, monto: asientos.central.costo }] : [])],
     debe: juntar(asientos.prestamos.map(p => ({ clave: `${n(p.recibe_lead_id)}|${n(p.presta_lead_id)}`, deudor: parte(p.recibe_lead_id), acreedor: parte(p.presta_lead_id), monto: p.monto }))),

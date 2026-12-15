@@ -80,6 +80,12 @@ Cada proyecto se queda con el gasto de su parte, y la diferencia con lo que pag�
   - El rol se aprueba sin los pendientes. Después, el Director aprueba cada pendiente solo, con su de dónde se paga: la segunda aprobación.
   - Un sueldo sin pagar se borra del mes también con el rol aprobado. La ficha de la persona queda igual.
   - El mes con pendientes dice «Con pendientes», no «Pagado», y desde cualquier otro mes se avisa.
+- **«Otro», escrito a mano, en de dónde se paga un sueldo** (Hernán, 15/12/2026: «tal vez de proyectos pasados que no están activos en FOREMAN, permite ingresar manualmente de dónde se pagaría»; eligió «Fuera de FOREMAN»; migración 230):
+  - Es plata que no está en FOREMAN. Lo que paga no baja ninguna caja, ni la central, ni arma préstamo: queda escrito de dónde salió.
+  - Esa parte no es gasto de personal de ningún proyecto. En el total del rol se ve aparte, «Fuera de FOREMAN».
+  - Si se reparte con una cuenta o con un proyecto, en las cajas se anota lo demás, con la misma dedicación. Ejemplo: $1.000 con 60 % de X, $400 de «Otro» y $600 de la central → X gasta $360 y se los debe a la central.
+  - Solo en Sueldos. La base lo lee de lo aprobado al pagar.
+- **Una nota en cada sueldo del mes** (Hernán, 15/12/2026: notas con los comentarios de cada trabajador): la ven quien arma el rol y el Director, se guarda sola y se escribe también con el rol aprobado o el sueldo pagado (migración 230).
 - **Avisos por correo:** al Director, lo que hay que aprobar; a la administración, lo que hay que pagar; a quien lo pidió, lo devuelto. El de los sueldos dice el mes y el total, nunca lo de cada uno.
 
 ## 4 · Préstamos

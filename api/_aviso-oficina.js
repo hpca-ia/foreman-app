@@ -95,9 +95,12 @@ export function lineasDelAviso(todas = [], momento) {
 
 /** «Banco de Prueba $60,00 y Casa Uno $40,00»: de dónde dijo el Director que se paga. */
 async function nombrarElOrigen(origenes) {
-  const suma = new Map();
+  const suma = new Map(), aMano = new Map();
   for (const o of origenes.flatMap(x => (Array.isArray(x) ? x : []))) {
-    const clave = o.cuenta_id ? `c${Number(o.cuenta_id)}` : o.lead_id ? `p${Number(o.lead_id)}` : null;
+    // «Otro», escrito a mano: plata que no está en FOREMAN (migración 230).
+    const texto = o.otro != null ? String(o.otro).trim().replace(/\s+/g, " ") || "Otro" : null;
+    if (texto) aMano.set(`o${texto}`, `${texto} (fuera de FOREMAN)`);
+    const clave = texto ? `o${texto}` : o.cuenta_id ? `c${Number(o.cuenta_id)}` : o.lead_id ? `p${Number(o.lead_id)}` : null;
     if (clave) suma.set(clave, (suma.get(clave) || 0) + (Number(o.monto) || 0));
   }
   if (!suma.size) return "";
@@ -106,7 +109,7 @@ async function nombrarElOrigen(origenes) {
     ids("c").length ? json(await rest(`oficina_cuentas?id=in.(${ids("c").join(",")})&select=id,nombre`)) : [],
     ids("p").length ? json(await rest(`leads?id=in.(${ids("p").join(",")})&select=id,nombre`)) : [],
   ]);
-  const nombre = new Map([...cuentas.map(c => [`c${c.id}`, c.nombre]), ...leads.map(l => [`p${l.id}`, l.nombre])]);
+  const nombre = new Map([...cuentas.map(c => [`c${c.id}`, c.nombre]), ...leads.map(l => [`p${l.id}`, l.nombre]), ...aMano]);
   const partes = [...suma].map(([k, v]) => `${nombre.get(k) || "una cuenta"}${suma.size > 1 ? ` ${plata(v)}` : ""}`);
   return partes.length > 1 ? `${partes.slice(0, -1).join(", ")} y ${partes.at(-1)}` : partes[0];
 }

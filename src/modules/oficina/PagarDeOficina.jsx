@@ -73,7 +73,13 @@ function LoQueSeAnota({ nota }) {
   return (
     <div className="lo-que-se-anota" style={{ display: "grid", gap: 4 }}>
       <div style={renglon}><span style={rotulo}>Sale de</span><span style={{ flex: "1 1 180px" }}>{lista(nota.sale)}</span></div>
-      <div style={renglon}><span style={rotulo}>Le corresponde a</span><span style={{ flex: "1 1 180px" }}>{lista(nota.costo)}</span></div>
+      {nota.costo.length > 0 && <div style={renglon}><span style={rotulo}>Le corresponde a</span><span style={{ flex: "1 1 180px" }}>{lista(nota.costo)}</span></div>}
+      {nota.afuera?.length > 0 && (
+        <div className="fuera-de-foreman" style={renglon}>
+          <span style={rotulo}>Fuera de FOREMAN</span>
+          <span style={{ flex: "1 1 180px" }}>{lista(nota.afuera)}: no baja ninguna caja ni arma préstamo.</span>
+        </div>
+      )}
       {nota.debe.map(d => (
         <div key={`${d.deudor}|${d.acreedor}`} style={renglon}>
           <span style={rotulo}>Queda debiendo</span>
