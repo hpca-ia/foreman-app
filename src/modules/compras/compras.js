@@ -22,6 +22,7 @@ import { loQueDicenSusRenglones } from "./repartoDeLaCompra.js";
 import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
 import { anotarCambio } from "../../lib/cambiosDeTR";
 import { sriParaElPapel, sriParaElControl } from "./sriDelPapel.js";
+import { alOlvidarElPapel } from "../controlObra/papelDeLaTR.js";
 import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, anticiposDeLaOrden, nombreDe, paraElTitulo, notaAlPedir, notaAlResolver,
   tareasCumplidas, esACuenta, asignacionesAlCambiarElTotal } from "./anticipos.js";
 
@@ -633,6 +634,8 @@ export async function facturaAlControl(solicitud, datos, quien) {
     : await cambiarElTotalDelDocumento(doc, total, destinoDe(solicitud), campos);
   if (c.error) return { error: "No se pudo cargar la factura: " + c.error };
   const sinDestino = !!c.sinDestino;
+  // Lo que NOVA había dicho del papel de antes ya no vale: ahora es la factura (227).
+  if (doc.papel_revisado_at || doc.sin_factura_at) await olvidarLaRevisionDelPapel(doc.id);
 
   const eraQue = doc.clase === "anticipo" ? "el anticipo" : doc.clase === "proforma" ? "la proforma" : "el documento";
   await anotarCambio({ tr: doc.tr ?? null, facturaId: doc.id, tabla: "obra_facturas", filaId: doc.id,
@@ -663,8 +666,9 @@ export async function facturaAlControl(solicitud, datos, quien) {
 export async function pagadoDeLaCompra(solicitud) {
   const delPedido = { pagado: solicitud?.pagado_at ? Number(solicitud.pagado_monto) || 0 : 0, segun: "pedido", documento: null, comprobantes: [] };
   if (!solicitud?.factura_id) return delPedido;
+  // Entero: si es «a cuenta» lo dicen también la clave y la marca de «sin factura» (227).
   const { data: f, error } = await supabase.from("obra_facturas")
-    .select("id,total,clase,numero_factura,facturada_con_id,ruc").eq("id", solicitud.factura_id).maybeSingle();
+    .select("*").eq("id", solicitud.factura_id).maybeSingle();
   // El documento ya no está en el control: queda lo que dice el pedido.
   if (error || !f) return delPedido;
   const suyos = [f.id, f.facturada_con_id].filter(Boolean);
@@ -698,7 +702,7 @@ export async function pagadoDeLasCompras(solicitudes) {
   const documentos = [];
   for (let i = 0; i < ids.length; i += 100) {
     const { data, error } = await supabase.from("obra_facturas")
-      .select("id,facturada_con_id,clase,numero_factura,ruc,clave_acceso").in("id", ids.slice(i, i + 100));
+      .select("*").in("id", ids.slice(i, i + 100));
     if (error) return pagadoDeLasOrdenes(conVisto);
     documentos.push(...(data || []));
   }
@@ -1147,6 +1151,16 @@ export async function subirAdjunto(solicitud, archivo, { tipo = "respaldo", prov
  *
  * @returns null, o el error
  */
+/**
+ * Lo que NOVA dijo del papel de un documento del control deja de valer: llegó
+ * la factura, se subió otro papel o se cambió el número (migración 227). Sin la
+ * 227 no hay nada que olvidar, y el error no frena lo demás.
+ */
+export async function olvidarLaRevisionDelPapel(facturaId) {
+  if (!facturaId) return;
+  await supabase.from("obra_facturas").update(alOlvidarElPapel()).eq("id", facturaId).then(() => {}, () => {});
+}
+
 export async function guardarSriDelPapel(adjuntoId, respuesta) {
   const campos = sriParaElPapel(respuesta);
   if (!adjuntoId || !campos) return null;
@@ -1829,7 +1843,7 @@ async function ordenesConPagoACuenta(obraId, leadId) {
   const ordenes = [...new Map([...(a.data || []), ...(b.data || [])].map(s => [s.id, s])).values()];
   if (!ordenes.length) return [];
   const { data: docs, error } = await supabase.from("obra_facturas")
-    .select("id,obra_id,clase,total,razon_social,ruc,numero_factura,clave_acceso,facturada_con_id,anulada_at,tr,fecha")
+    .select("*")
     .in("id", [...new Set(ordenes.map(s => s.factura_id))]).eq("obra_id", obraId);
   if (error) return [];
   const porId = new Map((docs || []).filter(d => !d.anulada_at && esACuenta(d)).map(d => [Number(d.id), d]));

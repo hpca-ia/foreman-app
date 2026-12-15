@@ -17,6 +17,8 @@ import { engancharYPonerAlDia } from "../compras/compras";
 import { abiertosDe } from "../compras/datosDePendientes";
 import { resumenDeTR } from "./estadoDeLasTR.js";
 import ResumenDeTR from "./ResumenDeTR";
+import RevisarLosPapeles from "./RevisarLosPapeles";
+import { confirmarSinFactura, deshacerSinFactura, decirQueEsFactura } from "./papelesEnLaBase.js";
 import ModalFactura from "./ModalFactura";
 import AsignarElRol from "./AsignarElRol";
 import { puedeAnularse } from "../../lib/queCambio";
@@ -94,9 +96,24 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
   const resumen = resumenDeTR({ leadId: obra?.lead_id, facturas, solicitudes, gastos: deCaja.gastos, cajas: deCaja.cajas,
     alertas: a, pendientes: pendientesDeOrdenes, anuladas, renglones });
   const laAbierta = abierta ? facturas.find(f => Number(f.id) === Number(abierta)) || null : null;
+  // LO QUE NOVA DIJO DEL PAPEL, confirmado o corregido con un toque (Hernán, 15/12/2026).
+  const [delPapel, setDelPapel] = useState({ ocupado: null, error: "" });
+  async function alPapel(accion, facturaId) {
+    const f = facturas.find(x => Number(x.id) === Number(facturaId));
+    if (!f) return;
+    setDelPapel({ ocupado: f.id, error: "" });
+    const r = accion === "sin_factura" ? await confirmarSinFactura(f, currentUser)
+      : accion === "deshacer" ? await deshacerSinFactura(f, currentUser)
+        : await decirQueEsFactura(f, currentUser);
+    setDelPapel({ ocupado: null, error: r.error || "" });
+    if (!r.error) onCambio?.();
+  }
   const resumenYDocumento = (
     <>
-      <ResumenDeTR resumen={resumen} onVerTR={onVerTR} onAbrir={setAbierta} />
+      {delPapel.error && <div className="error-del-papel" style={{ background: colors.dangerSoft, color: colors.danger, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, margin: "0 0 8px" }}>{delPapel.error}</div>}
+      <ResumenDeTR resumen={resumen} onVerTR={onVerTR} onAbrir={setAbierta}
+        revisar={<RevisarLosPapeles facturas={facturas} onCambio={onCambio} />}
+        onPapel={alPapel} ocupado={delPapel.ocupado} />
       {laAbierta && (
         <ModalFactura actividades={actividades} control={porRubro} obra={obra} rubros={rubros}
           planilla={planillas.find(p => p.id === laAbierta.planilla_id) || null}

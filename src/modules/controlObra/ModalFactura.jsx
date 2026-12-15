@@ -16,7 +16,7 @@ import { buscarDuplicados, hashArchivo } from "./duplicados";
 import { comprimirImagen, noEntraElArchivo } from "../../lib/imagenes";
 import AlertaDuplicado from "./AlertaDuplicado";
 import CampoProveedor from "../../components/CampoProveedor";
-import { pedidosParaEnganchar, engancharYPonerAlDia, papelesDeLaFactura, facturaSobreElPagoACuenta } from "../compras/compras";
+import { pedidosParaEnganchar, engancharYPonerAlDia, papelesDeLaFactura, facturaSobreElPagoACuenta, olvidarLaRevisionDelPapel } from "../compras/compras";
 // De qué pedido es la factura: se reconoce al cargarla, con la regla de la alerta.
 import PedidoDelDocumento from "./PedidoDelDocumento";
 import { pedidoDelDocumento, queHacerConElPedido } from "./contadoDosVeces.js";
@@ -675,6 +675,11 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       if (!tocadas?.length) {
         setError("La base no dejó guardar esta factura y no dijo por qué. Puede ser el permiso, o que la factura ya no exista.");
         setGuardando(false); return;
+      }
+      // Otro papel, u otro número o clave: lo que NOVA dijo del papel de antes ya no vale (227).
+      if ((factura.papel_revisado_at || factura.sin_factura_at)
+        && (archivo || cambios.some(c => ["numero_factura", "clave_acceso", "archivo_url"].includes(c.campo)))) {
+        await olvidarLaRevisionDelPapel(factura.id);
       }
       const { error: eDel } = await supabase.from("obra_asignaciones").delete().eq("factura_id", factura.id);
       if (eDel) { setError("No se pudieron reemplazar las asignaciones: " + eDel.message); setGuardando(false); return; }

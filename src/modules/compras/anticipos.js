@@ -243,8 +243,11 @@ const A_CUENTA = ["anticipo", "proforma"];
  * sin número y sin RUC: no es una factura, es el anticipo cargado con la clase
  * equivocada (así entró el primero, y por eso Proveedores decía «al día»).
  */
+//
+// Y lo que una persona confirmó que no tiene factura: su papel es una
+// transferencia o una proforma (Hernán, 15/12/2026; migración 227).
 export const esACuenta = doc => !!doc && !doc.facturada_con_id
-  && (A_CUENTA.includes(doc.clase) || facturaSinDatos(doc));
+  && (A_CUENTA.includes(doc.clase) || facturaSinDatos(doc) || !!doc.sin_factura_at);
 
 // Solo la que dice ser FACTURA: un recibo o una nota de venta sin número ni
 // RUC es un recibo de verdad —el de un maestro— y cierra la compra.

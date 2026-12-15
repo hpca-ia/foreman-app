@@ -43,7 +43,16 @@ const ESTADO = {
 };
 const pelado = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null }) {
+const TONO = { ok: colors.success, aviso: colors.warning, grave: colors.danger, nada: colors.inkSoft };
+const botonChico = color => ({ border: `1px solid ${color}`, background: colors.surface, color, borderRadius: 11, padding: "2px 9px",
+  cursor: "pointer", fontFamily: colors.font, fontSize: 10.5, fontWeight: 600, whiteSpace: "nowrap" });
+
+/**
+ * @param revisar  el botón «NOVA: revisar los papeles», arriba de las cuentas
+ * @param onPapel  (accion, facturaId) — accion: "sin_factura" | "es_factura" | "deshacer"
+ * @param ocupado  el facturaId que se está guardando
+ */
+export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null, revisar = null, onPapel = null, ocupado = null }) {
   const [abierto, setAbierto] = useState(true);
   const [solo, setSolo] = useState(null);       // clave de un error
   const [todas, setTodas] = useState(false);
@@ -86,6 +95,7 @@ export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null })
             Cada gasto, de punta a punta: la orden de compra o el gasto de caja chica, su factura en el control y su planilla.
             Una TR está completa cuando tiene su factura con papel y número, en una planilla y asignada a sus rubros.
           </div>
+          {revisar}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
             <Cuenta n={cuenta.total} texto="transacciones" color={colors.ink} />
             <Cuenta n={cuenta.completas} texto="completas" color={colors.success} />
@@ -156,6 +166,29 @@ export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null })
                     {t.errores.filter(e => e.dice).map(e => e.dice).join(" · ")}
                   </div>
                 )}
+                {/* QUÉ ES SU PAPEL, según NOVA y el SRI (Hernán, 15/12/2026). Lo
+                    que no es factura lo confirma una persona, con un toque. */}
+                {(t.papeles || []).map(p => (
+                  <div key={p.facturaId} className={`papel-de-la-tr papel-${p.clave || p.tono}`}
+                    style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4, fontSize: 10.5, color: TONO[p.tono] || colors.inkSoft }}>
+                    <span style={{ overflowWrap: "anywhere" }}>{p.texto}</span>
+                    {onPapel && !t.anulada && p.clave === "no_es_factura" && (
+                      <>
+                        <button className="si-no-tiene-factura" disabled={ocupado === p.facturaId} onClick={() => onPapel("sin_factura", p.facturaId)} style={botonChico(colors.warning)}>
+                          Sí, no tiene factura
+                        </button>
+                        <button className="no-es-factura" disabled={ocupado === p.facturaId} onClick={() => onPapel("es_factura", p.facturaId)} style={botonChico(colors.brand)}>
+                          No, es factura
+                        </button>
+                      </>
+                    )}
+                    {onPapel && !t.anulada && p.clave === "pagada_sin_factura" && (
+                      <button className="deshacer-sin-factura" disabled={ocupado === p.facturaId} onClick={() => onPapel("deshacer", p.facturaId)} style={botonChico(colors.inkSoft)}>
+                        Deshacer
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
               <div style={{ textAlign: "right", flexShrink: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}
