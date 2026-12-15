@@ -163,13 +163,16 @@ test("sin órdenes que sumar, las cuentas quedan iguales, con la lista vacía", 
   assert.deepEqual(cuentas.map(c => [c.clave, c.saldo, c.sinDocumento, c.ordenes.length]), antes.map(c => [c.clave, c.saldo, 0, 0]));
 });
 
-test("las dos pantallas de Proveedores lo suman y lo dicen", () => {
+test("la pestaña Proveedores de la obra lo suma y lo dice; la de todas las obras lo toma de la base (225)", () => {
   const codigo = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
   const obra = codigo("../src/modules/controlObra/PanelProveedores.jsx");
   assert.match(obra, /conOrdenesPorPagar\(cuentasPorProveedor\(facturas, pagos\), ordenesSinDocumento\)/);
   assert.match(obra, /ÓRDENES DE COMPRA POR PAGAR SIN SU DOCUMENTO/);
   assert.match(codigo("../src/modules/controlObra/VistaObra.jsx"), /<PanelProveedores obra=\{obra\} facturas=\{facturas\} solicitudes=\{solicitudes\} adjuntos=\{adjuntos\}/);
   const todo = codigo("../src/modules/controlObra/ProveedoresDeTodo.jsx");
-  assert.match(todo, /conOrdenesPorPagar\(proveedoresDeTodo\(facturas, pagos, nombreDeObra\), ordenesSinDocumento,/);
-  assert.match(todo, /«POR PAGAR» incluye/);
+  // Desde el 15/12/2026 la de todas las obras no suma nada: la deuda, orden por orden, la saca la base.
+  assert.match(todo, /deudaDeLaBase\(ids\)/);
+  assert.match(codigo("../src/modules/controlObra/deudaDeLaBase.js"), /supabase\.rpc\("deuda_con_proveedores", \{ p_obras: ids \}\)/);
+  assert.match(todo, /deudaPorProveedor\(deLaObra\(filas, obra\)\)/);
+  assert.doesNotMatch(todo, /ordenesPorPagarSinDocumento/);
 });

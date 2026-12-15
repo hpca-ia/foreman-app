@@ -13,6 +13,8 @@ import {
   esNotaDeCredito, valesDisponibles,
 } from "./pagos";
 import { ordenesPorPagarSinDocumento, conOrdenesPorPagar } from "./ordenesPorPagar.js";
+import { deudaDeLaBase } from "./deudaDeLaBase";
+import { deudaPorProveedor, totalesDeLaDeuda, deudaPorTarjeta } from "./deudaPorProveedor.js";
 import PagosAutorizados from "./PagosAutorizadosDeLaFactura";
 import { autorizadosDeLaFactura, porFactura } from "./pagosAutorizados.js";
 import { avisarAlProveedor } from "../compras/transferenciaEnLaBase.js";
@@ -59,12 +61,17 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
   const apruebo = !!puede?.("compras.aprobar");
   const puedePedirPago = apruebo || puedeRegistrar;
   const [autorizados, setAutorizados] = useState({ filas: [], sinTabla: true });
+  // LO QUE SE DEBE, DE LA BASE (deuda_con_proveedores, migración 225): la
+  // misma cuenta que Proveedores de todas las obras y que Fondos. Sin la 225,
+  // queda la cuenta de antes, papel por papel.
+  const [deLaBase, setDeLaBase] = useState(null);
 
   const cargar = useCallback(async () => {
-    const [r, a] = await Promise.all([pagosDeObra(obra.id), autorizadosDeObra(obra.id)]);
+    const [r, a, d] = await Promise.all([pagosDeObra(obra.id), autorizadosDeObra(obra.id), deudaDeLaBase([obra.id])]);
     setSinTablas(r.sinTablas);
     setPagos(r.pagos);
     setAutorizados(a);
+    setDeLaBase(d.error ? null : d.filas);
   }, [obra.id]);
   useEffect(() => { cargar(); }, [cargar]);
 
@@ -100,6 +107,10 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
     // Primero a quien más se le debe, también después de sumar las órdenes.
     .sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre));
   const totales = totalesPorPagar(cuentas);
+  // Con la base: el total, con factura y sin factura, y lo de cada tarjeta.
+  const base = deLaBase ? totalesDeLaDeuda(deudaPorProveedor(deLaBase)) : null;
+  const enTarjetas = deLaBase ? deudaPorTarjeta(deLaBase, cuentas) : null;
+  const deudaDe = c => (enTarjetas ? enTarjetas.porClave.get(c.clave) || { deuda: 0, conFactura: 0, sinFactura: 0, aFavor: 0 } : null);
   const proformasPendientes = facturas.filter(f => f.clase === "proforma" && !f.facturada_con_id);
   // UN ANTICIPO NO SE LIQUIDABA DESDE NINGUNA PANTALLA.
   //
@@ -175,7 +186,11 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
       <div style={{ display: "flex", gap: 18, flexWrap: "wrap", background: colors.bg, borderRadius: colors.radiusMd, padding: "11px 14px", marginBottom: 12 }}>
         {dato("FACTURADO", totales.facturado)}
         {dato("PAGADO", totales.pagado, colors.success)}
-        {dato("POR PAGAR", totales.saldo, totales.saldo > 0 ? colors.danger : colors.muted)}
+        {base ? <>
+          {dato("POR PAGAR", base.deuda, base.deuda > 0.005 ? colors.danger : colors.muted)}
+          {dato("CON FACTURA", base.conFactura)}
+          {dato("SIN FACTURA", base.sinFactura, base.sinFactura > 0.005 ? colors.warning : colors.muted)}
+        </> : dato("POR PAGAR", totales.saldo, totales.saldo > 0 ? colors.danger : colors.muted)}
         {/* Lo que el proyecto dejó de deber al cerrar: lo lleva Oficina, en
             «Cuentas por pagar». No está pagado, y por eso va aparte. */}
         {totales.aOficina > 0.005 && dato("PASÓ A OFICINA", totales.aOficina, colors.inkSoft)}
@@ -306,8 +321,17 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
         </div>
       )}
 
+      {enTarjetas?.sinTarjeta > 0.005 && (
+        <div className="deuda-sin-tarjeta" style={{ fontSize: 11.5, color: colors.warning, marginBottom: 8 }}>
+          De lo que se debe, ${fmt(enTarjetas.sinTarjeta)} es de proveedores que esta lista no muestra: están en Proveedores, el de todas las obras.
+        </div>
+      )}
+
       {cuentas.map(c => {
         const esta = abierto === c.clave;
+        // Lo que se le debe: el de la base, si está; si no, el de antes.
+        const suya = deudaDe(c);
+        const saldo = suya ? suya.deuda : c.saldo;
         return (
           <div key={c.clave} style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "11px 13px", marginBottom: 8 }}>
             <div onClick={() => setAbierto(esta ? null : c.clave)} style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", flexWrap: "wrap" }}>
@@ -321,13 +345,18 @@ export default function PanelProveedores({ obra, facturas = [], solicitudes = []
               </div>
               <div style={{ textAlign: "right" }}>
                 <div style={{ fontSize: 10, color: colors.muted }}>pagado ${fmt(c.pagado)} de ${fmt(c.facturado)}</div>
-                {(c.saldo > 0 || !(c.aOficina > 0.005)) && (
-                  <div style={{ fontSize: 15, fontWeight: 700, color: c.saldo > 0 ? colors.danger : colors.success }}>
-                    {c.saldo > 0 ? `debemos $${fmt(c.saldo)}` : "al día"}
+                {(saldo > 0.005 || !(c.aOficina > 0.005)) && (
+                  <div style={{ fontSize: 15, fontWeight: 700, color: saldo > 0.005 ? colors.danger : colors.success }}>
+                    {saldo > 0.005 ? `debemos $${fmt(saldo)}` : "al día"}
+                  </div>
+                )}
+                {suya && saldo > 0.005 && (
+                  <div className="deuda-con-y-sin-factura" style={{ fontSize: 10.5, color: colors.inkSoft }}>
+                    {[suya.conFactura > 0.005 && `con factura $${fmt(suya.conFactura)}`, suya.sinFactura > 0.005 && `sin factura $${fmt(suya.sinFactura)}`].filter(Boolean).join(" · ")}
                   </div>
                 )}
                 {c.aOficina > 0.005 && (
-                  <div className="cuenta-en-oficina" style={{ fontSize: c.saldo > 0 ? 10.5 : 12.5, fontWeight: c.saldo > 0 ? 400 : 600, color: colors.inkSoft }}>${fmt(c.aOficina)} pasaron a Oficina</div>
+                  <div className="cuenta-en-oficina" style={{ fontSize: saldo > 0.005 ? 10.5 : 12.5, fontWeight: saldo > 0.005 ? 400 : 600, color: colors.inkSoft }}>${fmt(c.aOficina)} pasaron a Oficina</div>
                 )}
                 {c.sinDocumento > 0.005 && (
                   <div style={{ fontSize: 10.5, color: colors.warning }}>de eso, ${fmt(c.sinDocumento)} sin documento</div>

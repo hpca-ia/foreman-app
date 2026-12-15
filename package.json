@@ -33,7 +33,8 @@
     "clave": "node scripts/clave.mjs",
     "prebuild": "node scripts/version.mjs && node scripts/base-del-build.mjs",
     "pruebas": "node --test \"pruebas/*.test.mjs\"",
-    "pruebas-de": "node scripts/pruebas-de.mjs"
+    "pruebas-de": "node scripts/pruebas-de.mjs",
+    "probar-deuda": "bash scripts/probar-deuda.sh"
   },
   "browserslist": {
     "production": [

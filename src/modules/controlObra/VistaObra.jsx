@@ -150,7 +150,8 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
   // Un número del encabezado lleva a sus documentos, ya filtrados.
   const [verClase, setVerClase] = useState(null);
   // Desde el resumen de TR de Alertas se entra a Facturas ya buscando esa TR.
-  const [verTexto, setVerTexto] = useState("");
+  // Y desde «Pendientes de factura», buscando el papel que falta liquidar.
+  const [verTexto, setVerTexto] = useState(entrarEn?.texto || "");
   const [rubros, setRubros] = useState([]);
   // Lo que se ganó o se perdió comprando, rubro por rubro. Se lee acá y se baja
   // a la tabla: el beneficio nace en su propia pestaña, pero la pregunta

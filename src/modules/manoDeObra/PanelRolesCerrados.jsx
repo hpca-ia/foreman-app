@@ -186,7 +186,7 @@ function FormularioPago({ pago, setPago, trabajando, onConfirmar, onCancelar }) 
         </label>
         <label style={etiqueta}>Forma
           <select value={pago.forma} onChange={e => cambia({ forma: e.target.value })} style={campo}>
-            {FORMAS_PAGO.filter(f => f !== "nota de crédito").map(f => <option key={f} value={f}>{f}</option>)}
+            {FORMAS_PAGO.filter(f => f !== "nota de crédito" && f !== "retención").map(f => <option key={f} value={f}>{f}</option>)}
           </select>
         </label>
         <label style={etiqueta}>Referencia

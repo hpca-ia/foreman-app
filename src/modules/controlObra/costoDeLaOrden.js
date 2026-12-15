@@ -47,8 +47,9 @@ export function costoDeLaOrden({ lineas = [], gastos = [] } = {}) {
 
   // Lo cobrado es la diferencia sobre el contrato: lo que se agrega menos lo
   // que se quita. Es lo que firma el cliente, y no es la base del margen.
-  const cobrado = c2(adiciones.reduce((t, l) => t + n(l.cantidad) * n(l.precio_unitario), 0)
-    - reducciones.reduce((t, l) => t + n(l.cantidad) * n(l.precio_unitario), 0));
+  const agregado = c2(adiciones.reduce((t, l) => t + n(l.cantidad) * n(l.precio_unitario), 0));
+  const quitado = c2(reducciones.reduce((t, l) => t + n(l.cantidad) * n(l.precio_unitario), 0));
+  const cobrado = c2(agregado - quitado);
 
   const m = margenDeOrden(lineas);
 
@@ -60,6 +61,11 @@ export function costoDeLaOrden({ lineas = [], gastos = [] } = {}) {
 
   return {
     cobrado,
+    // Las dos partes de lo cobrado, para que el cuadro las sume a la vista
+    // (Hernán, 14/12/2026: «las matemáticas no dan»).
+    agregado, quitado, adiciones: adiciones.length,
+    // Lo que se cobra por las partidas que todavía no tienen costo.
+    cobradoSinCosto: c2(agregado - m.cobrado),
     // Sobre lo que se mide el margen: el precio de las partidas con costo.
     // Si es menor que lo cobrado, hay partidas sin costo o reducciones.
     cobradoConCosto: m.cobrado,
@@ -95,9 +101,11 @@ export function gastoLimpio({ descripcion, proveedor, monto, iva = 0, estado = "
 /** Qué le falta a esta orden para que su margen se pueda creer. */
 export function queFaltaSaber(cuenta) {
   if (!cuenta.cobrado && !cuenta.costo) return "Todavía no tiene partidas ni gastos.";
+  if (cuenta.sinCosto && !cuenta.conCosto) return "Ninguna partida tiene costo todavía: no se sabe cuánto deja.";
   if (cuenta.sinCosto) {
-    return `${cuenta.sinCosto} ${cuenta.sinCosto === 1 ? "partida" : "partidas"} sin costo: `
-      + `el margen que se ve es el de las otras ${cuenta.conCosto}, no el de la orden entera.`;
+    const plata = cuenta.cobradoSinCosto ? ` ($${cuenta.cobradoSinCosto.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })})` : "";
+    return `${cuenta.sinCosto} ${cuenta.sinCosto === 1 ? "partida sin costo" : "partidas sin costo"}${plata}: `
+      + `no ${cuenta.sinCosto === 1 ? "entra" : "entran"} en lo que ganás hasta que se le ponga lo que cuesta.`;
   }
   if (!cuenta.costo) return "Todavía no se le cargó ningún costo: no se sabe qué deja.";
   if (cuenta.porPagar > 0 && cuenta.pagados > 0) {
