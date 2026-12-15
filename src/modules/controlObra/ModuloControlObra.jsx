@@ -14,7 +14,7 @@ import VistaObra from "./VistaObra";
 import BorrarObra from "./BorrarObra";
 import ProveedoresDeTodo from "./ProveedoresDeTodo";
 
-export default function ModuloControlObra({ currentUser, puede, nivelObra = () => null, entraATodo = false }) {
+export default function ModuloControlObra({ currentUser, puede, nivelObra = () => null, entraATodo = false, onAbrirOrden = null }) {
   // Lo que se puede hacer en una obra sale del proyecto al que pertenece: quien
   // la tiene en "solo ver" la lee y no la toca; quien no la tiene, no la ve.
   //
@@ -108,10 +108,16 @@ export default function ModuloControlObra({ currentUser, puede, nivelObra = () =
   // una obra no puede contestar: cuánto le compramos a este proveedor en todo,
   // sumando los proyectos.
   if (vista === "proveedores") {
+    // Desde «Pendientes de factura»: la orden se abre en Compras, donde está
+    // «Llegó la factura»; un papel sin orden, en las facturas de su obra.
     return <ProveedoresDeTodo obras={obras} nombreDeObra={id => {
       const o = obras.find(x => x.id === id);
       return o ? (proyectos[o.lead_id] || o.nombre) : "";
-    }} onVolver={() => setVista("lista")} />;
+    }} onVolver={() => setVista("lista")} onAbrirOrden={onAbrirOrden}
+      onAbrirPapel={(obraId, texto) => {
+        const o = obras.find(x => x.id === obraId);
+        if (o) abrirObra(o, { tab: "facturas", texto });
+      }} />;
   }
 
   if (vista === "importar") {

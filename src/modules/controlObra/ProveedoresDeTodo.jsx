@@ -10,8 +10,10 @@ import { abrirArchivo } from "../../lib/archivos";
 import { fmt } from "./calculos";
 import { CLASES_DOC } from "./pagos";
 import { esACuenta } from "../compras/anticipos";
+import PendientesDeFactura from "./PendientesDeFactura";
 import {
   deudaPorProveedor, totalesDeLaDeuda, TIPOS_DE_DEUDA, esDelTipo, deLaObra, buscarCuentas, porObra, queEs, AVISOS_DE_LA_DEUDA,
+  pendientesDeFactura,
 } from "./deudaPorProveedor.js";
 
 // TODOS LOS PROVEEDORES, DE TODAS LAS OBRAS: LO QUE LES DEBEMOS, CON FACTURA Y SIN FACTURA.
@@ -35,7 +37,7 @@ const ETIQUETAS = Object.fromEntries(Object.entries(CLASES_DOC).map(([k, v]) => 
 const n = v => Number(v) || 0;
 const FALTA_225 = "Falta correr la migración 225 en la base: sin ella no se puede calcular lo que se debe a los proveedores.";
 
-export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }) {
+export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver, onAbrirOrden = null, onAbrirPapel = null }) {
   const [filas, setFilas] = useState([]);
   const [facturas, setFacturas] = useState([]);
   const [pagos, setPagos] = useState([]);
@@ -45,6 +47,7 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
   const [texto, setTexto] = useState("");
   const [obra, setObra] = useState(null);             // null = todos los proyectos
   const [tipo, setTipo] = useState("todo");
+  const [hoja, setHoja] = useState("deuda");          // deuda | pendientes
   const [abierto, setAbierto] = useState(null);       // clave del proveedor
   const [filaAbierta, setFilaAbierta] = useState(null);
 
@@ -98,6 +101,18 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
     return m;
   }, [pagos]);
   const nombre = id => (id == null ? "Sin proyecto" : nombreDeObra(Number(id)) || "Obra");
+  // Los pendientes siguen al proyecto y al proveedor buscado, igual que la deuda.
+  const pendientes = useMemo(() => {
+    const deEsos = new Set(cuentas.flatMap(c => c.filas));
+    return pendientesDeFactura(deLaObra(filas, obra).filter(f => deEsos.has(f)), id => papel.get(Number(id))?.tr ?? null);
+  }, [filas, obra, cuentas, papel]);
+  // Un papel sin orden se busca en las facturas de su obra por su TR; si no
+  // tiene, por su número; y si tampoco, por el proveedor.
+  const abrirPapel = onAbrirPapel && (p => {
+    const d = papel.get(Number(p.facturaId));
+    const tr = d?.tr ? `TR${d.tr}` : "";
+    onAbrirPapel(p.obraId, tr || d?.numero_factura || p.proveedor);
+  });
 
   return (
     <div style={{ fontFamily: colors.font }}>
@@ -117,7 +132,17 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
         </div>
       )}
 
-      <div className="totales-de-la-deuda" style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: "11px 14px", marginBottom: 12 }}>
+      <div className="hojas-de-proveedores" style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+        {[["deuda", "Lo que debemos"], ["pendientes", `Pendientes de factura${pendientes.length ? ` (${pendientes.length})` : ""}`]].map(([id, label]) => (
+          <button key={id} onClick={() => setHoja(id)} aria-pressed={hoja === id}
+            style={{ fontSize: 12.5, fontWeight: 600, fontFamily: colors.font, padding: "7px 12px", borderRadius: colors.radiusMd, cursor: "pointer",
+              border: `1px solid ${hoja === id ? colors.brand : colors.border}`, background: hoja === id ? colors.brand : colors.surface, color: hoja === id ? colors.surface : colors.inkSoft }}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {hoja === "deuda" && <div className="totales-de-la-deuda" style={{ background: colors.bg, borderRadius: colors.radiusMd, padding: "11px 14px", marginBottom: 12 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
           <Dato titulo="TOTAL QUE DEBEMOS" valor={totales.deuda} grande color={totales.deuda > 0.005 ? colors.danger : colors.muted} />
           <Dato titulo="CON FACTURA" valor={totales.conFactura} grande />
@@ -131,12 +156,12 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
           {totales.aFavor > 0.005 && <Dato titulo="A FAVOR" nota="no resta de la deuda" valor={totales.aFavor} color={colors.success} />}
           {totales.sinComprar > 0.005 && <Dato titulo="APROBADO SIN COMPRAR" nota="no es deuda todavía" valor={totales.sinComprar} color={colors.inkSoft} />}
         </div>
-      </div>
+      </div>}
 
       <div className="filtros-de-la-deuda" style={{ display: "flex", flexDirection: "column", gap: 7, marginBottom: 12 }}>
         <Chips etiqueta="Proyecto" opciones={[{ id: null, label: "Todos" }, ...obras.map(o => ({ id: o.id, label: nombreDeObra(o.id) || o.nombre || "Obra" }))]}
           elegido={obra} onElegir={setObra} />
-        <Chips etiqueta="Deuda" opciones={TIPOS_DE_DEUDA} elegido={tipo} onElegir={setTipo} />
+        {hoja === "deuda" && <Chips etiqueta="Deuda" opciones={TIPOS_DE_DEUDA} elegido={tipo} onElegir={setTipo} />}
         <div style={{ ...inputStyle, display: "flex", alignItems: "center", gap: 6 }}>
           <Search size={13} color={colors.muted} />
           <input value={texto} onChange={e => setTexto(e.target.value)} placeholder="Buscar proveedor por nombre o RUC…" aria-label="Buscar proveedor"
@@ -147,6 +172,8 @@ export default function ProveedoresDeTodo({ obras = [], nombreDeObra, onVolver }
 
       {cargando ? (
         <div style={{ textAlign: "center", color: colors.muted, padding: "40px 0", fontSize: 13 }}>Juntando lo de todas las obras…</div>
+      ) : hoja === "pendientes" ? (
+        <PendientesDeFactura lista={pendientes} nombreDeObra={id => nombre(id)} onAbrirOrden={onAbrirOrden} onAbrirPapel={abrirPapel} />
       ) : !vistas.length ? (
         <div style={{ textAlign: "center", color: colors.muted, padding: "40px 20px", fontSize: 13, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
           {!filas.length ? "Todavía no hay compras ni facturas cargadas." : "Ningún proveedor con esos filtros."}

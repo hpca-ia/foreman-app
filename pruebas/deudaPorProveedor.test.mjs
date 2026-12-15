@@ -133,3 +133,25 @@ test("la cuenta suma lo que pasó a Oficina, y ordena por deuda y después por l
   assert.deepEqual(cuentas.map(c => c.nombre), ["B", "A"]);
   assert.equal(cuentas[0].aOficina, 600);
 });
+
+test("pendientes de factura: las órdenes sin factura o en parte, y los pagos sin factura; sin caja chica ni rol; el más viejo primero", async () => {
+  const { pendientesDeFactura, totalesPendientes } = await import("../src/modules/controlObra/deudaPorProveedor.js");
+  const lista = pendientesDeFactura([
+    orden({ solicitud_id: 22, lead_id: 28, valor: "1000", pagado: "400", facturado: "0", falta_facturar: "1000", dias: 40 }),
+    orden({ solicitud_id: 23, lead_id: 28, valor: "1000", pagado: "1000", facturado: "700", falta_facturar: "300", dias: 10 }),
+    orden({ solicitud_id: 24, lead_id: 28, valor: "500", facturado: "500", falta_facturar: "0", dias: 90 }),
+    orden({ solicitud_id: 25, lead_id: 28, estado: "aprobada", valor: "200", pagado: "200", falta_facturar: "200", dias: 5 }),
+    papel({ factura_id: 70, lead_id: 28, estado: "anticipo", valor: "300", pagado: "300", falta_facturar: "300", dias: 31 }),
+    papel({ factura_id: 71, lead_id: 28, estado: "factura", origen: "caja_chica", valor: "20", falta_facturar: "20", dias: 60 }),
+    papel({ factura_id: 72, lead_id: 28, estado: "factura", origen: "rol", valor: "20", falta_facturar: "20", dias: 60 }),
+    papel({ factura_id: 73, lead_id: 28, estado: "factura", valor: "80", pagado: "0", falta_facturar: "80", dias: 30 }),
+  ], id => (id === 70 ? 52 : null));
+  assert.deepEqual(lista.map(p => [p.codigo, p.sinFactura, p.viejo, p.estado]), [
+    ["ODC22", 1000, true, "Sin factura · pagado en parte"],
+    ["PR28-TR52", 300, true, "Anticipo sin liquidar · pagado"],
+    ["", 80, false, "Pago sin factura · sin pagos"],
+    ["ODC23", 300, false, "Facturada en parte · pagado"],
+    ["ODC25", 200, false, "Aprobada, sin comprar · pagado"],
+  ]);
+  assert.deepEqual(totalesPendientes(lista), { cuantos: 5, sinFactura: 1880, viejos: 2, sinFacturaViejo: 1300 });
+});

@@ -743,7 +743,8 @@ export default function App() {
                 onArmarCronograma={puede("cronograma.ver") ? pedido => { setCronoPedido(pedido); setVista("cronograma"); } : undefined} />
             )}
             {puede("controlObra.ver") && vista === "controlObra" && (
-              <ModuloControlObra currentUser={usuario} puede={puede} nivelObra={nivelObra} entraATodo={entraATodo} />
+              <ModuloControlObra currentUser={usuario} puede={puede} nivelObra={nivelObra} entraATodo={entraATodo}
+                onAbrirOrden={puede("compras.ver") ? id => { setCompraAbierta({ compraId: id, tareaId: null }); setVista("compras"); } : null} />
             )}
             {verPipeline && vista === "leads" && (
               <ModuloLeads currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelProyecto} onIrAObra={() => setVista("controlObra")}

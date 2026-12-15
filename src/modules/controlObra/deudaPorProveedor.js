@@ -15,6 +15,7 @@
 
 const cent = v => Math.round((Number(v) || 0) * 100);
 const plata = c => c / 100;
+const n = v => Number(v) || 0;
 const nombreEnClave = t => String(t || "").trim().toUpperCase();
 const SIN = "SIN PROVEEDOR";
 
@@ -157,3 +158,62 @@ export const AVISOS_DE_LA_DEUDA = {
   sin_monto: "la orden no tiene un monto cierto: no se puede decir cuánto se debe",
   pagada_sin_documento: "pagada en Compras, sin ningún papel en el control",
 };
+
+// ── PENDIENTES DE FACTURA ─────────────────────────────────────────────────────
+//
+// Hernán, 15/12/2026: «Lista: OC sin factura, OC facturadas parcialmente (con
+// el monto pendiente de facturar) y pagos o anticipos sin factura, aunque
+// estén totalmente pagados o no tengan OC. Ordenada por antigüedad; resalta lo
+// de más de 30 días. Si un pago pertenece a una OC, se muestra dentro de esa OC».
+// La caja chica y el rol de mano de obra no entran: se rinden por su lado.
+
+export const DIAS_VIEJO = 30;
+const FUERA_DE_PENDIENTES = ["caja_chica", "rol"];
+
+function estadoPendiente(f) {
+  const valor = n(f.valor), pagado = n(f.pagado), facturado = n(f.facturado);
+  const pago = pagado <= 0.005 ? "sin pagos" : pagado + 0.005 >= valor ? "pagado" : "pagado en parte";
+  if (f.tipo === "orden") {
+    if (f.estado === "aprobada") return `Aprobada, sin comprar · ${pago}`;
+    return `${facturado > 0.005 ? "Facturada en parte" : "Sin factura"} · ${pago}`;
+  }
+  const que = f.estado === "anticipo" ? "Anticipo sin liquidar" : f.estado === "proforma" ? "Proforma sin su factura" : "Pago sin factura";
+  return `${que} · ${pago}`;
+}
+
+/**
+ * Lo que todavía no tiene factura, el más viejo primero.
+ * @param filas  las de deuda_con_proveedores
+ * @param trDe   (facturaId) => el número de su TR, o null
+ * @returns [{ clave, tipo, solicitudId, facturaId, obraId, leadId, proveedor, ruc, codigo, fecha, dias,
+ *             valor, pagado, sinFactura, estado, viejo }]
+ */
+export function pendientesDeFactura(filas = [], trDe = () => null) {
+  return (filas || [])
+    .filter(f => n(f.falta_facturar) > 0.005 && !FUERA_DE_PENDIENTES.includes(f.origen))
+    .map(f => {
+      const tr = f.tipo === "orden" ? null : trDe(f.factura_id);
+      const codigo = f.tipo === "orden" ? `ODC${f.solicitud_id}` : tr ? (f.lead_id ? `PR${f.lead_id}-TR${tr}` : `TR${tr}`) : "";
+      const dias = f.dias == null ? null : Number(f.dias);
+      return {
+        clave: `${f.tipo}-${f.solicitud_id ?? f.factura_id}`, tipo: f.tipo,
+        solicitudId: f.solicitud_id == null ? null : Number(f.solicitud_id),
+        facturaId: f.factura_id == null ? null : Number(f.factura_id),
+        obraId: f.obra_id == null ? null : Number(f.obra_id), leadId: f.lead_id == null ? null : Number(f.lead_id),
+        proveedor: f.proveedor || "Sin proveedor", ruc: f.ruc || "", codigo, fecha: f.fecha || null, dias,
+        valor: n(f.valor), pagado: n(f.pagado), sinFactura: n(f.falta_facturar),
+        estado: estadoPendiente(f), viejo: dias != null && dias > DIAS_VIEJO,
+      };
+    })
+    .sort((a, b) => (b.dias ?? -1) - (a.dias ?? -1) || b.sinFactura - a.sinFactura);
+}
+
+/** Cuántos, cuánto, y cuánto de eso tiene más de 30 días. */
+export function totalesPendientes(lista = []) {
+  const t = { cuantos: 0, sinFactura: 0, viejos: 0, sinFacturaViejo: 0 };
+  for (const p of lista) {
+    t.cuantos += 1; t.sinFactura += cent(p.sinFactura);
+    if (p.viejo) { t.viejos += 1; t.sinFacturaViejo += cent(p.sinFactura); }
+  }
+  return { ...t, sinFactura: plata(t.sinFactura), sinFacturaViejo: plata(t.sinFacturaViejo) };
+}
