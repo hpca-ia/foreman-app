@@ -245,5 +245,28 @@ export function personalDelProyecto({ leadId, fondos = [], prestamos = [] }) {
     .sort((a, b) => b.mes.localeCompare(a.mes));
 }
 
+// ── EL COMPROBANTE DE CADA SUELDO, POR CORREO ───────────────────────────────
+
+export const esCorreo = c => /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/.test(String(c || "").trim());
+
+/**
+ * Qué pasó con el correo del comprobante de un sueldo, en palabras (migración 231).
+ * @param correo  el de su ficha
+ * @returns null sin comprobante; si no, { texto, bien?, falta?, mandar? }  `mandar` es el botón para (re)mandarlo
+ */
+export function estadoDelCorreo(l, correo) {
+  if (!l?.comprobante_url) return null;
+  if (l.correo_estado === "enviado") return { texto: `Se le mandó por correo a ${l.correo_a}.`, bien: true };
+  // Si quedó colgado a la mitad, el servidor lo deja volver a tomar a los 5 minutos.
+  if (l.correo_estado === "enviando") return { texto: "Se le está mandando por correo…", mandar: "Volver a mandar" };
+  if (!esCorreo(correo)) return { texto: "Sin correo en su ficha: no se le mandó.", falta: true };
+  if (l.correo_estado === "fallo") {
+    return /vista previa|base de pruebas/i.test(l.correo_motivo || "")
+      ? { texto: "En PRUEBAS no sale ningún correo.", mandar: "Volver a mandar" }
+      : { texto: `No salió el correo${l.correo_motivo ? `: ${l.correo_motivo}` : ""}.`, falta: true, mandar: "Volver a mandar" };
+  }
+  return { texto: "Todavía no se le mandó.", mandar: "Mandar por correo" };
+}
+
 /** Cómo se llama un movimiento de la central, también los que se anotan solos. */
 export const nombreDelMovimiento = clase => ({ sueldos_oficina: "Sueldos", gasto_oficina: "Gasto de oficina" }[clase] || claseCentral(clase).label);

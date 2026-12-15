@@ -15,7 +15,9 @@ import { mini, lbl, columnas, enlace, tabla, BotonDeArchivo, VerPapel } from "./
 // corresponde y quién le queda debiendo a quién. Es la misma cuenta que se
 // guarda, no otra.
 
-export default function PagarDeOficina({ que, partidas, concepto, hoy, quien, nombreDe, cuentas, onListo, onCancelar }) {
+// En los sueldos el comprobante va en cada uno, y le llega por correo a esa
+// persona (migración 231): acá no se pide uno para todos.
+export default function PagarDeOficina({ que, partidas, concepto, hoy, quien, nombreDe, cuentas, onListo, onCancelar, sinComprobante = false }) {
   const [form, setForm] = useState({ fecha: hoy, forma_pago: "transferencia", documento: "" });
   const [archivo, setArchivo] = useState(null);
   const [guardando, setGuardando] = useState(false);
@@ -53,10 +55,14 @@ export default function PagarDeOficina({ que, partidas, concepto, hoy, quien, no
           <input aria-label="Número de comprobante" value={form.documento} onChange={e => pon({ documento: e.target.value })} placeholder="Cheque o transferencia" style={mini} />
         </div>
       </div>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        <BotonDeArchivo texto={archivo ? "Cambiar" : "Subir el comprobante"} etiqueta="Comprobante del pago" onArchivo={setArchivo} ocupado={guardando} />
-        {archivo && <span style={{ fontSize: 11.5, color: colors.inkSoft }}>{archivo.name}</span>}
-      </div>
+      {sinComprobante ? (
+        <div style={{ fontSize: 11.5, color: colors.muted, lineHeight: 1.45 }}>El comprobante de cada persona se sube después, en su sueldo, y le llega por correo.</div>
+      ) : (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <BotonDeArchivo texto={archivo ? "Cambiar" : "Subir el comprobante"} etiqueta="Comprobante del pago" onArchivo={setArchivo} ocupado={guardando} />
+          {archivo && <span style={{ fontSize: 11.5, color: colors.inkSoft }}>{archivo.name}</span>}
+        </div>
+      )}
       {error && <div style={{ color: colors.danger, fontSize: 12 }}>{error}</div>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <Button variant="primary" size="sm" onClick={marcar} disabled={guardando}>{guardando ? "Guardando…" : `Marcar pagado $${fmt(asientos.total)}`}</Button>

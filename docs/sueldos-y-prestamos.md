@@ -86,6 +86,11 @@ Cada proyecto se queda con el gasto de su parte, y la diferencia con lo que pag�
   - Si se reparte con una cuenta o con un proyecto, en las cajas se anota lo demás, con la misma dedicación. Ejemplo: $1.000 con 60 % de X, $400 de «Otro» y $600 de la central → X gasta $360 y se los debe a la central.
   - Solo en Sueldos. La base lo lee de lo aprobado al pagar.
 - **Una nota en cada sueldo del mes** (Hernán, 15/12/2026: notas con los comentarios de cada trabajador): la ven quien arma el rol y el Director, se guarda sola y se escribe también con el rol aprobado o el sueldo pagado (migración 230).
+- **El comprobante de cada sueldo, por correo a esa persona** (Hernán, 15/12/2026: «ponerle el correo de cada uno de ellos y FOREMAN envía un correo»; eligió uno por persona; migración 231):
+  - El correo va en la ficha de cada persona.
+  - Al marcar pagado ya no se pide un comprobante para todos: cada sueldo pagado tiene su «Subir su comprobante».
+  - Al subirlo, a esa persona le llega un correo con su mes, su monto, la fecha del pago y el papel adjunto. La respuesta le llega a quien lo subió. Nadie ve el sueldo de otro.
+  - Sale una vez por comprobante. Si falló, o la ficha no tenía correo, se manda después con un toque. Si se cambia el papel, se manda de nuevo.
 - **Avisos por correo:** al Director, lo que hay que aprobar; a la administración, lo que hay que pagar; a quien lo pidió, lo devuelto. El de los sueldos dice el mes y el total, nunca lo de cada uno.
 
 ## 4 · Préstamos

@@ -9,7 +9,7 @@ process.env.SUPABASE_SECRET_KEY = "sb_secret_de_prueba";
 process.env.RESEND_API_KEY = "re_de_prueba";
 delete process.env.VERCEL_ENV;
 delete process.env.SUPABASE_URL;
-const { default: avisoDeOficina, entraAOficina, momentoDe, correoDeOficina } = await import("../api/_aviso-oficina.js");
+const { default: avisoDeOficina, entraAOficina, momentoDe, correoDeOficina, correoDelSueldo } = await import("../api/_aviso-oficina.js");
 
 const contesta = (status, cuerpo) => ({ ok: status < 300, status, json: async () => cuerpo, text: async () => JSON.stringify(cuerpo) });
 let tablas, correos, quienEntra;
@@ -37,14 +37,22 @@ globalThis.fetch = async (url, op = {}) => {
   const u = new URL(url);
   if (u.hostname === "api.resend.com") { correos.push(JSON.parse(op.body)); return contesta(200, { id: "re_1" }); }
   if (u.pathname === "/auth/v1/user") return quienEntra ? contesta(200, { app_metadata: { usuario_id: quienEntra } }) : contesta(401, {});
+  if (u.pathname.startsWith("/storage/v1/object/task-files/")) {
+    papeles.push(decodeURIComponent(u.pathname.slice("/storage/v1/object/task-files/".length)));
+    return { ok: !sinPapel, status: sinPapel ? 404 : 200, arrayBuffer: async () => new TextEncoder().encode("%PDF inventado").buffer, json: async () => ({}), text: async () => "" };
+  }
   let filas = tablas[u.pathname.replace("/rest/v1/", "")] || [];
   for (const [k, v] of u.searchParams) {
     if (k === "select") continue;
+    // Solo el «or» del turno del comprobante: sin estado o con uno que falló.
+    if (k === "or") { filas = filas.filter(f => !f.correo_estado || f.correo_estado === "fallo"); continue; }
     if (v.startsWith("eq.")) filas = filas.filter(f => f[k] === undefined || String(f[k]) === v.slice(3));
     else if (v.startsWith("in.(")) { const s = v.slice(4, -1).split(","); filas = filas.filter(f => s.includes(String(f[k]))); }
   }
+  if (op.method === "PATCH") filas.forEach(f => Object.assign(f, JSON.parse(op.body)));
   return contesta(200, filas.map(f => ({ ...f })));
 };
+let papeles = [], sinPapel = false;
 async function pedir(body, quien = 2) {
   quienEntra = quien;
   const res = { status(c) { this.codigo = c; return this; }, json(d) { this.cuerpo = d; return this; } };
@@ -108,6 +116,63 @@ test("LOS PENDIENTES no se cuentan: el correo dice cuántos quedan, y al aprobar
   await pedir({ que: "rol", id: 9 }, 1);
   assert.equal(correos[0].subject, "Aprobado, para pagar: Sueldos de diciembre de 2026 · $500,00");
   assert.doesNotMatch(correos[0].html, /Pendientes/);
+});
+
+function conComprobantes() {
+  base();
+  papeles = []; sinPapel = false;
+  tablas.oficina_empleados = [{ id: 11, nombre: "Persona Uno Inventada", email: " Uno@Prueba.invalid " }, { id: 12, nombre: "Persona Dos", email: "" }];
+  tablas.oficina_pagos = [{ id: 3, fecha: "2026-12-30" }];
+  tablas.oficina_rol_lineas = [
+    { id: 21, rol_id: 9, empleado_id: 11, nombre: "Persona Uno Inventada", monto: 1234, pago_id: 3, comprobante_url: "oficina/sueldos/1-uno.pdf", comprobante_nombre: "uno.pdf", correo_estado: null },
+    { id: 22, rol_id: 9, empleado_id: 12, nombre: "Persona Dos", monto: 766, pago_id: 3, comprobante_url: "oficina/sueldos/2-dos.pdf", comprobante_nombre: "dos.pdf", correo_estado: null },
+    { id: 23, rol_id: 9, empleado_id: 11, nombre: "Persona Uno Inventada", monto: 5, pago_id: null, comprobante_url: null },
+  ];
+}
+
+test("EL COMPROBANTE DE UN SUELDO le llega solo a esa persona, con su mes y su monto, y una sola vez", async () => {
+  conComprobantes();
+  let r = await pedir({ que: "comprobante", id: 21 });
+  assert.deepEqual(r.cuerpo, { ok: true, correo: "uno@prueba.invalid" });
+  const c = correos[0];
+  assert.deepEqual(c.to, ["uno@prueba.invalid"], "solo a esa persona");
+  assert.equal(c.subject, "Comprobante de su sueldo de diciembre de 2026");
+  assert.match(c.html, /Hola, Persona:/);
+  assert.match(c.html, /\$1\.234,00/);
+  assert.match(c.html, /30 de diciembre de 2026/);
+  assert.doesNotMatch(c.html, /Persona Dos|766/, "nada del sueldo de otro");
+  assert.deepEqual(c.attachments.map(a => a.filename), ["uno.pdf"]);
+  assert.deepEqual(papeles, ["oficina/sueldos/1-uno.pdf"], "el papel de ese sueldo, leído de la base");
+  assert.deepEqual(c.reply_to, ["admin@prueba.invalid"], "la respuesta le llega a quien lo subió");
+  assert.equal(tablas.oficina_rol_lineas[0].correo_estado, "enviado");
+
+  r = await pedir({ que: "comprobante", id: 21 });
+  assert.equal(r.cuerpo.yaEnviado, true);
+  assert.equal(correos.length, 1, "un segundo toque no lo manda otra vez");
+});
+
+test("EL COMPROBANTE: sin correo, sin pagar o sin papel no sale nada; si falló, se puede repetir", async () => {
+  conComprobantes();
+  assert.equal((await pedir({ que: "comprobante", id: 22 })).cuerpo.sinCorreo, true);
+  assert.match((await pedir({ que: "comprobante", id: 23 })).cuerpo.error, /todavía no está pagado/);
+  assert.equal((await pedir({ que: "comprobante", id: 21 }, 3)).codigo, 403, "quien no entra a Oficina, no");
+  sinPapel = true;
+  const r = await pedir({ que: "comprobante", id: 21 });
+  assert.equal(r.cuerpo.ok, false);
+  assert.match(r.cuerpo.error, /no se pudo abrir el comprobante/);
+  assert.equal(tablas.oficina_rol_lineas[0].correo_estado, "fallo");
+  assert.equal(correos.length, 0, "sin el papel no se manda un correo que dice que va adjunto");
+  sinPapel = false;
+  assert.equal((await pedir({ que: "comprobante", id: 21 })).cuerpo.ok, true, "falló, y se repite");
+  assert.equal(correos.length, 1);
+});
+
+test("EL CORREO DEL SUELDO, sin red: sin nombre saluda igual, y escapa lo que viene de la base", () => {
+  const { asunto, html } = correoDelSueldo({ nombre: "", mes: "2027-01-01", monto: 950.5, quien: { nombre: "<Admin>" } });
+  assert.equal(asunto, "Comprobante de su sueldo de enero de 2027");
+  assert.match(html, /Buen día:/);
+  assert.match(html, /\$950,50/);
+  assert.doesNotMatch(html, /<Admin>/);
 });
 
 test("quien no entra a Oficina no puede disparar nada, y sin sesión tampoco", async () => {

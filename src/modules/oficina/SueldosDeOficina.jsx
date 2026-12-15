@@ -6,14 +6,17 @@ import { fmt } from "../controlObra/calculos";
 import { Confirmar } from "../controlObra/PiezasDelPrestamo";
 import {
   guardarEmpleado, guardarRol, guardarLinea, quitarLinea, agregarAlRol, armarRol, anularPago, avisar, alPedir, alAprobar, dejarPendiente, sacarDePendiente, aprobarLaLinea,
+  subirComprobanteDelSueldo, mandarComprobante,
 } from "./oficina";
 import { origenDeLaClave, origenParaOtroMonto } from "./repartoDeOficina.js";
 import {
   apruebaOficina, mesDe, otroMes, textoDelMes, estadoDelRol, sinPagar, problemaDelRol, problemaParaAprobarElRol, origenesAnteriores,
   comoLaVezPasada, faltanEnElRol, costoDelRol, conceptoDelRol, pendientes, totalPendiente, problemaParaAprobarLaLinea, mesesConPendientes,
+  esCorreo, estadoDelCorreo,
 } from "./gastosYSueldos.js";
 import {
   mini, lbl, tabla, columnas, enlace, icono, Estado, Titulo, Aviso, useSeGuardaSolo, DeDondeSePaga, OpcionesDeOrigen, textoDelOrigen, Dedicacion, textoDeLaDedicacion,
+  BotonDeArchivo, VerPapel,
 } from "./piezasDeOficina";
 import PagarDeOficina, { PagosHechos } from "./PagarDeOficina";
 
@@ -108,6 +111,7 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
   const sinOrigen = porPagar.filter(l => !l.origen?.length);
   const conAnterior = sinOrigen.filter(l => anteriores.get(Number(l.empleado_id)));
   const pagos = datos.pagos.filter(p => Number(p.rol_id) === Number(rol.id));
+  const correoDe = id => datos.empleados.find(e => Number(e.id) === Number(id))?.email || "";
 
   // Lo que faltaba se va cuando cambia algo: si no, sigue en rojo después de corregirlo.
   useEffect(() => { setFalta(""); }, [lineas]);
@@ -135,7 +139,7 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
         {lineas.map((l, i) => (
           <div key={l.id} style={{ borderTop: i ? `1px solid ${colors.border}` : "none" }}>
             <Linea linea={l} cerrado={cerrado} aprueba={aprueba} marcada={marcados.some(x => x.id === l.id)} onMarcar={() => marcar(l.id)} elegible={cerrado && porPagar.length > 1 && !pagando}
-              {...{ mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }} />
+              correo={correoDe(l.empleado_id)} {...{ mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }} />
           </div>
         ))}
         {!lineas.length && <div style={{ padding: 12, fontSize: 12, color: colors.muted }}>No quedó nadie en este mes.</div>}
@@ -161,7 +165,7 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
         <div style={{ marginTop: 10 }}>
           <div style={{ fontSize: 12, color: colors.inkSoft, marginBottom: 6 }}>{marcados.map(l => l.nombre).join(", ")}</div>
           <PagarDeOficina que={{ rol_id: rol.id, lineas: marcados.map(l => l.id) }} partidas={marcados} concepto={conceptoDelRol(mes)} hoy={hoy} quien={currentUser}
-            nombreDe={nombreDe} cuentas={cuentas} onCancelar={() => setPagando(false)} onListo={async () => { setPagando(false); setElegidos(null); await onCambio?.(); }} />
+            nombreDe={nombreDe} cuentas={cuentas} sinComprobante onCancelar={() => setPagando(false)} onListo={async () => { setPagando(false); setElegidos(null); await onCambio?.(); }} />
         </div>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 12px", alignItems: "center", marginTop: 10 }}>
@@ -204,7 +208,7 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
   );
 }
 
-function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }) {
+function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio, correo = "" }) {
   const [monto, setMonto] = useState(String(Number(l.monto) || ""));
   const [nota, setNota] = useState(l.pendiente_nota || "");
   const [apunte, setApunte] = useState(l.nota || "");
@@ -279,6 +283,7 @@ function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, mes, c
             onChange={e => { setApunte(e.target.value); anotar({ nota: e.target.value.trim() || null }); }} onBlur={soltar} style={mini} />
         </div>
       </div>
+      {pagada && <ComprobanteDelSueldo linea={l} correo={correo} currentUser={currentUser} onCambio={onCambio} />}
       {error && <div style={{ fontSize: 12, color: colors.danger }}>{error}</div>}
       {falta && <div style={{ fontSize: 12, color: colors.danger }}>{falta}</div>}
       {!pagada && (
@@ -297,6 +302,42 @@ function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, mes, c
         </div>
       )}
       {quitando && <Confirmar texto={`¿Borrar el sueldo de ${l.nombre} de ${textoDelMes(mes)}? Su ficha queda igual.`} si="Sí, borrar" ocupado={guardando} onSi={() => escribir(() => quitarLinea(l.id))} onNo={() => setQuitando(false)} />}
+    </div>
+  );
+}
+
+/**
+ * El comprobante de un sueldo pagado: uno por persona (Hernán, 15/12/2026). Al
+ * subirlo le llega por correo a esa persona, si su ficha tiene correo.
+ */
+function ComprobanteDelSueldo({ linea: l, correo, currentUser, onCambio }) {
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  const estado = estadoDelCorreo(l, correo);
+  const mandar = async () => {
+    const r = await mandarComprobante(l.id);
+    // Lo que pasó después de intentarlo queda anotado en el sueldo; antes, se dice acá.
+    if (!r?.ok && !r?.correo && !r?.sinCorreo && r?.error) setError(r.error);
+  };
+  const hacer = async paso => {
+    setOcupado(true); setError("");
+    await paso();
+    await onCambio?.();
+    setOcupado(false);
+  };
+  const subir = archivo => hacer(async () => {
+    const mal = await subirComprobanteDelSueldo(l.id, archivo, currentUser);
+    if (mal) { setError(mal); return; }
+    if (esCorreo(correo)) await mandar();
+  });
+  return (
+    <div className="comprobante-del-sueldo" style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center" }}>
+      <span style={{ ...lbl, marginBottom: 0 }}>COMPROBANTE</span>
+      <VerPapel ruta={l.comprobante_url} nombre={l.comprobante_nombre} texto="Ver el comprobante" />
+      <BotonDeArchivo texto={ocupado ? "Un momento…" : l.comprobante_url ? "Cambiar" : "Subir su comprobante"} etiqueta={`Comprobante del sueldo de ${l.nombre}`} onArchivo={subir} ocupado={ocupado} />
+      {estado && <span style={{ fontSize: 11.5, color: estado.bien ? colors.success : estado.falta ? colors.warning : colors.muted }}>{estado.texto}</span>}
+      {estado?.mandar && <button type="button" disabled={ocupado} style={{ ...enlace, fontSize: 11.5 }} onClick={() => hacer(mandar)}>{estado.mandar}</button>}
+      {error && <span style={{ fontSize: 11.5, color: colors.danger }}>{error}</span>}
     </div>
   );
 }
@@ -340,11 +381,15 @@ function Gente({ empleados, currentUser, nombreDe, proyectos, sinObra, guardando
 }
 
 function Ficha({ empleado, currentUser, proyectos, sinObra, onCerrar, onCambio }) {
-  const [form, setForm] = useState({ nombre: empleado?.nombre || "", cargo: empleado?.cargo || "", sueldo: empleado ? String(Number(empleado.sueldo) || "") : "" });
+  const [form, setForm] = useState({ nombre: empleado?.nombre || "", cargo: empleado?.cargo || "", sueldo: empleado ? String(Number(empleado.sueldo) || "") : "", email: empleado?.email || "" });
   const id = useRef(empleado?.id || null);
   const { anotar, soltar, error } = useSeGuardaSolo(async campos => {
     const c = { ...campos };
     if ("sueldo" in c) c.sueldo = Math.round((Number(c.sueldo) || 0) * 100) / 100;
+    if ("email" in c) {
+      c.email = String(c.email || "").trim().toLowerCase() || null;
+      if (c.email && !esCorreo(c.email)) return { error: "Ese correo no está bien escrito." };
+    }
     // Sin nombre todavía no es nadie: lo demás espera a que lo tenga.
     if ("nombre" in c ? !c.nombre.trim() : !id.current) return { error: "Falta el nombre." };
     const r = await guardarEmpleado(id.current, c, currentUser);
@@ -362,6 +407,11 @@ function Ficha({ empleado, currentUser, proyectos, sinObra, onCerrar, onCambio }
         <div>
           <label style={lbl}>LO QUE SE LE PAGA AL MES (US$)</label>
           <input aria-label="Sueldo al mes" type="number" inputMode="decimal" step="0.01" min="0" value={form.sueldo} onChange={e => pon("sueldo", e.target.value)} onBlur={alSalir} style={mini} />
+        </div>
+        <div>
+          <label style={lbl}>CORREO</label>
+          <input aria-label="Correo de la persona" type="email" inputMode="email" autoComplete="off" value={form.email} placeholder="Ahí le llega su comprobante"
+            onChange={e => pon("email", e.target.value)} onBlur={alSalir} style={mini} />
         </div>
       </div>
       <div style={{ maxWidth: 460 }}>

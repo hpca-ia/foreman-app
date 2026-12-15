@@ -4,6 +4,7 @@ import {
   apruebaOficina, gruposDeGastos, problemaDelGasto, problemaParaAprobar, loQueCompletaElPapel, mesDe, textoDelMes, otroMes, lineaDelEmpleado,
   estadoDelRol, sinPagar, problemaDelRol, problemaParaAprobarElRol, origenesAnteriores, comoLaVezPasada, faltanEnElRol, costoDelRol, loQueSeAnota,
   personalDelProyecto, conceptoDelRol, conceptoDelGasto, pendientes, totalPendiente, problemaParaAprobarLaLinea, mesesConPendientes,
+  estadoDelCorreo, esCorreo,
 } from "../src/modules/oficina/gastosYSueldos.js";
 import { asientosDelPago } from "../src/modules/oficina/repartoDeOficina.js";
 
@@ -162,6 +163,19 @@ test("EN LA CAJA DEL PROYECTO: costo asignado contra pagado, por mes", () => {
   assert.deepEqual(caso([{ lead_id: 1, monto: 600 }, { monto: 400 }]), { mes: "2026-12-01", costo: 600, pagado: 600, dif: 0 });
   const otros = personalDelProyecto({ leadId: 1, fondos: [{ lead_id: 1, monto: 5000 }], prestamos: [{ presta_lead_id: 1, monto: 90 }] });
   assert.deepEqual(otros, [], "un préstamo común o un anticipo no es personal");
+});
+
+test("EL CORREO DEL COMPROBANTE, dicho en la pantalla", () => {
+  const con = { comprobante_url: "oficina/sueldos/1-a.pdf" };
+  assert.equal(estadoDelCorreo({}, "a@b.invalid"), null, "sin comprobante no hay nada que decir");
+  assert.deepEqual(estadoDelCorreo({ ...con, correo_estado: "enviado", correo_a: "a@b.invalid" }, "a@b.invalid"), { texto: "Se le mandó por correo a a@b.invalid.", bien: true });
+  assert.deepEqual(estadoDelCorreo(con, ""), { texto: "Sin correo en su ficha: no se le mandó.", falta: true });
+  assert.deepEqual(estadoDelCorreo(con, "a@b.invalid"), { texto: "Todavía no se le mandó.", mandar: "Mandar por correo" });
+  assert.equal(estadoDelCorreo({ ...con, correo_estado: "fallo", correo_motivo: "Es una vista previa o la base de pruebas: no se manda nada de verdad." }, "a@b.invalid").texto, "En PRUEBAS no sale ningún correo.");
+  assert.deepEqual(estadoDelCorreo({ ...con, correo_estado: "fallo", correo_motivo: "no se pudo abrir el comprobante" }, "a@b.invalid"),
+    { texto: "No salió el correo: no se pudo abrir el comprobante.", falta: true, mandar: "Volver a mandar" });
+  assert.equal(esCorreo(" uno@prueba.invalid "), true);
+  for (const mal of ["", "uno", "uno@", "uno@prueba", "a@b.c, d@e.f"]) assert.equal(esCorreo(mal), false, mal);
 });
 
 test("EL ROL entero, por a quién le corresponde", () => {

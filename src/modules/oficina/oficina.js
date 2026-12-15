@@ -104,7 +104,7 @@ async function guardarUno(tabla, id, campos, quien) {
     ? supabase.from(tabla).update(campos).eq("id", id)
     : supabase.from(tabla).insert({ ...campos, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null });
   const { data, error } = await q.select("id");
-  if (error) return { error: falta(error) ? `Falta correr la migración ${tabla === "oficina_deudas" || campos.deuda_id ? 224 : 223}.` : error.message };
+  if (error) return { error: falta(error) ? `Falta correr la migración ${tabla === "oficina_deudas" || campos.deuda_id ? 224 : "email" in campos ? 231 : 223}.` : error.message };
   if (!data?.length) return { error: "No se guardó: volvé a entrar a Oficina y probá de nuevo." };
   return { id: data[0].id };
 }
@@ -231,6 +231,30 @@ export async function aprobarLaLinea(id, quien) {
 }
 
 /** Sube un papel a la carpeta de la oficina: solo la abre quien entra a Oficina. */
+const FALTA_LA_231 = "Falta correr la migración 231 para el comprobante de cada sueldo.";
+const conLa231 = mal => (mal && /comprobante/i.test(mal) && /column|schema cache/i.test(mal) ? FALTA_LA_231 : mal);
+
+/** El comprobante de un sueldo ya pagado. Se le manda a esa persona aparte, con mandarComprobante. */
+export async function subirComprobanteDelSueldo(id, archivo, quien) {
+  const papel = await subirPapel("sueldos", archivo);
+  if (papel.error) return papel.error;
+  return conLa231(await guardarLinea(id, { comprobante_url: papel.ruta, comprobante_nombre: papel.nombre, comprobante_por: quien?.name || null }));
+}
+
+/**
+ * Le manda a esa persona, al correo de su ficha, el comprobante de su sueldo. El
+ * servidor lo manda una vez por comprobante y anota en qué quedó.
+ * @returns lo que contestó: { ok, correo, sinCorreo, yaEnviado, vistaPrevia, error }
+ */
+export async function mandarComprobante(id) {
+  try {
+    const r = await fetch("/api/aviso?de=oficina", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ que: "comprobante", id }) });
+    return await r.json().catch(() => ({ ok: false, error: "El servidor no contestó: no salió el correo." }));
+  } catch {
+    return { ok: false, error: "Sin señal: no salió el correo." };
+  }
+}
+
 export async function subirPapel(carpeta, archivo) {
   const limpio = archivo.name.replace(/[^a-zA-Z0-9._-]/g, "_");
   const { ruta, error } = await subirArchivo(`oficina/${carpeta}/${Date.now()}-${limpio}`, archivo);
