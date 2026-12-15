@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { deudaPorProveedor, totalesDeLaDeuda, claveDeLaFila, esCompra } from "../src/modules/controlObra/deudaPorProveedor.js";
+
+// Filas como las devuelve deuda_con_proveedores (migración 225), con datos inventados.
+const orden = (extra = {}) => ({ tipo: "orden", estado: "comprada", ruc: "", proveedor: "Ferretería Inventada", obra_id: 1,
+  valor: "0", pagado: "0", retenido: "0", deuda: "0", con_factura: "0", sin_factura: "0", a_favor: "0", sin_comprar: "0", falta_facturar: "0", alerta: null, ...extra });
+const papel = (extra = {}) => orden({ tipo: "documento", estado: "factura", ...extra });
+
+test("la clave: el RUC, y si no hay, el nombre en mayúsculas", () => {
+  assert.equal(claveDeLaFila({ ruc: " 0990000000001 ", proveedor: "x" }), "0990000000001");
+  assert.equal(claveDeLaFila({ ruc: "", proveedor: " Ferretería Inventada " }), "FERRETERÍA INVENTADA");
+  assert.equal(claveDeLaFila({}), "SIN PROVEEDOR");
+});
+
+test("el ejemplo de Hernán: $3.000 con factura + $3.000 sin factura = $6.000", () => {
+  const [c] = deudaPorProveedor([orden({ ruc: "0990000000001", valor: "10000.00", pagado: "4000.00", deuda: "6000.00", con_factura: "3000.00", sin_factura: "3000.00", falta_facturar: "3000.00" })]);
+  assert.equal(c.deuda, 6000);
+  assert.equal(c.conFactura, 3000);
+  assert.equal(c.sinFactura, 3000);
+  assert.equal(c.valorOrdenes, 10000);
+  assert.equal(c.pagado, 4000);
+});
+
+test("la orden sin RUC va a la cuenta del proveedor que tiene ese nombre con RUC", () => {
+  const cuentas = deudaPorProveedor([
+    papel({ ruc: "0990000000001", proveedor: "FERRETERÍA INVENTADA", valor: "500", deuda: "300", con_factura: "300" }),
+    orden({ ruc: "", proveedor: "Ferretería Inventada", valor: "1000", deuda: "1000", sin_factura: "1000" }),
+  ]);
+  assert.equal(cuentas.length, 1);
+  assert.equal(cuentas[0].clave, "0990000000001");
+  assert.equal(cuentas[0].deuda, 1300);
+  assert.equal(cuentas[0].filas.length, 2);
+});
+
+test("«Sin proveedor» no se junta con nadie por el nombre", () => {
+  const cuentas = deudaPorProveedor([
+    papel({ ruc: "0990000000001", proveedor: "Sin proveedor", valor: "10", deuda: "10", con_factura: "10" }),
+    orden({ ruc: "", proveedor: "Sin proveedor", valor: "20", deuda: "20", sin_factura: "20" }),
+  ]);
+  assert.equal(cuentas.length, 2);
+});
+
+test("lo pagado de más va a favor y no le resta a nadie", () => {
+  const cuentas = deudaPorProveedor([
+    papel({ ruc: "1", proveedor: "AEROLÍNEA INVENTADA", valor: "82.54", pagado: "84.62", a_favor: "2.08", alerta: "pagado_de_mas" }),
+    papel({ ruc: "2", proveedor: "OTRO INVENTADO", valor: "100", deuda: "100", con_factura: "100" }),
+  ]);
+  const t = totalesDeLaDeuda(cuentas);
+  assert.equal(t.deuda, 100);
+  assert.equal(t.aFavor, 2.08);
+  assert.equal(cuentas.find(c => c.ruc === "1").alertas, 1);
+});
+
+test("la aprobada sin comprar no es deuda ni compra: va en «sin comprar»", () => {
+  const f = orden({ estado: "aprobada", valor: "460", sin_comprar: "460" });
+  assert.equal(esCompra(f), false);
+  const [c] = deudaPorProveedor([f]);
+  assert.equal(c.deuda, 0);
+  assert.equal(c.comprado, 0);
+  assert.equal(c.sinComprar, 460);
+});
+
+test("la proforma suelta sin pagar no es una compra; pagada, sí", () => {
+  assert.equal(esCompra(papel({ estado: "proforma", valor: "900" })), false);
+  assert.equal(esCompra(papel({ estado: "proforma", valor: "900", pagado: "900" })), true);
+  assert.equal(esCompra(papel({ estado: "nota_credito", valor: "-150" })), false);
+});
+
+test("las sumas van en centavos: sin restos de un centavo", () => {
+  const filas = Array.from({ length: 10 }, () => papel({ ruc: "1", valor: "0.10", deuda: "0.10", con_factura: "0.10" }));
+  const [c] = deudaPorProveedor(filas);
+  assert.equal(c.deuda, 1);
+  assert.equal(totalesDeLaDeuda([c, c, c]).deuda, 3);
+});
+
+test("se ordena por lo que se debe, y cada cuenta dice en cuántas obras", () => {
+  const cuentas = deudaPorProveedor([
+    papel({ ruc: "1", proveedor: "A", valor: "10", deuda: "10", con_factura: "10", obra_id: 1 }),
+    papel({ ruc: "2", proveedor: "B", valor: "50", deuda: "50", con_factura: "50", obra_id: 1 }),
+    papel({ ruc: "2", proveedor: "B", valor: "5", deuda: "5", con_factura: "5", obra_id: 2 }),
+  ]);
+  assert.deepEqual(cuentas.map(c => c.nombre), ["B", "A"]);
+  assert.deepEqual(cuentas[0].obras.sort(), [1, 2]);
+  const t = totalesDeLaDeuda(cuentas);
+  assert.equal(t.proveedores, 2);
+  assert.equal(t.debemos, 2);
+  assert.equal(t.conFactura, 65);
+});
