@@ -26,6 +26,7 @@ import { mapeoQueCuadra, milesDelDocumento, pieDeHoja } from "../lectura/columna
 // lector de presupuestos y es el mismo para una proforma: es una lista de
 // columnas, no importa de qué papel.
 import { buscarFormato } from "./leerPresupuesto.js";
+import { FECHA_DEL_PAPEL } from "./fechaDudosa.js";
 export { cuadrar, revisarLectura };
 // Las reglas para leer una celda son las mismas acá que en el presupuesto: es
 // el mismo papel con otro encabezado. Se re-exporta porque la pantalla y las
@@ -349,7 +350,7 @@ export const PROMPT_PIE = `Mirá SOLO el pie de esta proforma, abajo de los reng
 
 Contestá exactamente estas cinco líneas, sin explicar nada:
 
-FECHA | la fecha de la proforma, como AAAA-MM-DD
+FECHA | la fecha de la proforma, como AAAA-MM-DD (${FECHA_DEL_PAPEL})
 SUBTOTAL | monto
 DESCUENTO | monto
 IVA | monto

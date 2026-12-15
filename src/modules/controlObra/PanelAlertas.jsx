@@ -19,6 +19,7 @@ import { resumenDeTR } from "./estadoDeLasTR.js";
 import ResumenDeTR from "./ResumenDeTR";
 import RevisarLosPapeles from "./RevisarLosPapeles";
 import { confirmarSinFactura, deshacerSinFactura, decirQueEsFactura } from "./papelesEnLaBase.js";
+import { corregirLaFecha, laFechaEstaBien } from "./fechasEnLaBase.js";
 import ModalFactura from "./ModalFactura";
 import AsignarElRol from "./AsignarElRol";
 import { puedeAnularse } from "../../lib/queCambio";
@@ -108,12 +109,21 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
     setDelPapel({ ocupado: null, error: r.error || "" });
     if (!r.error) onCambio?.();
   }
+  // LA FECHA DUDOSA, corregida o confirmada con un toque (Hernán, 15/12/2026).
+  async function alFecha(accion, facturaId, seria) {
+    const f = facturas.find(x => Number(x.id) === Number(facturaId));
+    if (!f) return;
+    setDelPapel({ ocupado: f.id, error: "" });
+    const r = accion === "corregir" ? await corregirLaFecha(f, seria, currentUser) : await laFechaEstaBien(f, currentUser);
+    setDelPapel({ ocupado: null, error: r.error || r.aviso || "" });
+    if (!r.error) onCambio?.();
+  }
   const resumenYDocumento = (
     <>
       {delPapel.error && <div className="error-del-papel" style={{ background: colors.dangerSoft, color: colors.danger, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, margin: "0 0 8px" }}>{delPapel.error}</div>}
       <ResumenDeTR resumen={resumen} onVerTR={onVerTR} onAbrir={setAbierta}
         revisar={<RevisarLosPapeles facturas={facturas} onCambio={onCambio} />}
-        onPapel={alPapel} ocupado={delPapel.ocupado} />
+        onPapel={alPapel} onFecha={alFecha} ocupado={delPapel.ocupado} />
       {laAbierta && (
         <ModalFactura actividades={actividades} control={porRubro} obra={obra} rubros={rubros}
           planilla={planillas.find(p => p.id === laAbierta.planilla_id) || null}

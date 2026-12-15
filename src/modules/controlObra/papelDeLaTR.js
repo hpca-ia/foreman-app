@@ -23,6 +23,7 @@
 
 import { elSriConfirmaFactura, sriParaElControl, queDijoElSri } from "../compras/sriDelPapel.js";
 import { claveLeida } from "../compras/datosDelDocumento.js";
+import { FECHA_DEL_PAPEL } from "./fechaDudosa.js";
 
 /** Lo que puede ser un papel. `factura` es la que una persona dijo que sí es. */
 export const QUE_ES = {
@@ -77,7 +78,7 @@ export const PEDIDO_QUE_ES = `Eres NOVA. Miras el papel que respalda un gasto de
 Si el papel tiene varias hojas, mirá todas: a veces la factura viene detrás del comprobante de pago. Si alguna hoja es una factura, "es" es esa factura y los datos son los de ella.
 
 "clave_acceso" son los 49 dígitos seguidos del número de autorización o de la clave de acceso, sin espacios. Si no están, o no se leen los 49, "".
-"numero" es el número del comprobante, como 001-001-000000123. "ruc" el RUC de quien lo emite. "razon_social" el nombre de quien lo emite. "fecha" en AAAA-MM-DD. "total" el valor total del comprobante.
+"numero" es el número del comprobante, como 001-001-000000123. "ruc" el RUC de quien lo emite. "razon_social" el nombre de quien lo emite. "fecha" en AAAA-MM-DD. ${FECHA_DEL_PAPEL} "total" el valor total del comprobante.
 "por_que" es una frase corta que dice qué se ve en el papel. Nunca escribas números de cuenta, cédulas ni teléfonos.`;
 
 /** Lo que contestó NOVA, limpio. */

@@ -3,6 +3,7 @@ import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { CLASES_DOC } from "../controlObra/pagos";
 import LoQueDijoElSri from "./LoQueDijoElSri";
+import FechaEnLetras from "../../components/FechaEnLetras";
 
 // LLEGÓ LA FACTURA DE UNA COMPRA QUE YA SE HIZO (Hernán, 8/12/2026: «cuando es
 // factura puede ir directo a control, como en caja chica»).
@@ -50,6 +51,7 @@ export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso 
             <input type="date" value={datos.fecha || ""} onChange={ev => pone({ fecha: ev.target.value })} style={mini} />
             <input type="number" step="0.01" value={datos.total ?? ""} onChange={ev => pone({ total: ev.target.value })} placeholder="Total" style={mini} />
           </div>
+          <FechaEnLetras fecha={datos.fecha} onCambiar={f => pone({ fecha: f })} />
           {aviso && <div style={{ fontSize: 11, color: colors.warning, lineHeight: 1.45 }}>{aviso}</div>}
           {sri && <LoQueDijoElSri respuesta={sri} />}
           <div className="que-pasa-en-el-control" style={{ fontSize: 11.5, color: colors.ink, lineHeight: 1.5 }}>

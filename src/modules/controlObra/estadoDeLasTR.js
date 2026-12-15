@@ -14,6 +14,7 @@
 import { loQueDicenSusRenglones } from "../compras/repartoDeLaCompra.js";
 import { codigoTR, codigoODC, traza as armarTraza } from "../../lib/trazabilidad.js";
 import { estadoDelPapel } from "./papelDeLaTR.js";
+import { fechaDudosaDelDocumento } from "./fechaDudosa.js";
 
 const n = v => Number(v) || 0;
 
@@ -39,6 +40,10 @@ export const ERRORES_TR = {
     hacer: "NOVA leyó el papel y no es una factura: es una transferencia o una proforma. Si es así, tocá «Sí, no tiene factura» y pasa a Pendientes de factura con su proveedor. Si el papel sí es la factura, tocá «No, es factura»." },
   papel_distinto: { corto: "El papel no coincide",
     hacer: "El papel dice otra cosa que el documento: otro total, u otra clase de comprobante. Se abre el documento y se corrige." },
+  // Hernán, 15/12/2026: «¿el llenado de fechas debería ser por mes, no por
+  // número? Pon eso en Alertas para arreglo». fechaDudosa.js.
+  fecha_dudosa: { corto: "Fecha dudosa",
+    hacer: "La fecha del documento está lejos del día en que se cargó. En Ecuador el papel pone primero el día: 01/12 es el 1 de diciembre, no el 12 de enero. Si la fecha que se propone es la del papel, tocá «Sí, es el …»; si la fecha está bien, «No, está bien». Con la fecha mal, al cerrar la planilla el gasto queda en el período equivocado." },
   pendiente: { corto: "Pendiente abierto",
     hacer: "Alguien dejó un pendiente en la orden de compra (falta la factura, una devolución) y nadie lo cerró." },
   devuelto: { corto: "Gasto devuelto",
@@ -125,6 +130,7 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       // Lo que NOVA dijo del papel: el texto va en la línea del papel, no se repite acá.
       const papel = estadoDelPapel(f);
       if (papel?.clave) pone(papel.clave);
+      if (fechaDudosaDelDocumento(f)) pone("fecha_dudosa");
       const clase = f.clase || "factura";
       if (clase === "anticipo") { if (!f.facturada_con_id) pone("anticipo"); }
       else {
@@ -168,6 +174,8 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       facturaId: f?.id ?? null, solicitudId: s?.id ?? null, gastoId: x?.id ?? null,
       // Qué es el papel de cada documento de la TR, si NOVA ya lo revisó.
       papeles: g.facturas.map(d => ({ facturaId: d.id, ...estadoDelPapel(d) })).filter(p => p.texto),
+      // La fecha dudosa de cada documento, con la que probablemente dice el papel.
+      fechas: g.facturas.map(d => { const x = fechaDudosaDelDocumento(d); return x && { facturaId: d.id, ...x }; }).filter(Boolean),
     };
   });
 

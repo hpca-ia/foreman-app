@@ -42,6 +42,8 @@ import { queCambio, enUnaLinea, CAMPOS_DE_GASTO } from "../lib/queCambio";
 import { anotarCambio } from "../lib/cambiosDeTR";
 import { trazasDeGastos, trUnidas } from "../lib/origenes";
 import { codigosEnLaBusqueda, esLaBuscada } from "../lib/trazabilidad";
+import FechaEnLetras from "../components/FechaEnLetras";
+import { FECHA_DEL_PAPEL } from "./controlObra/fechaDudosa.js";
 
 export default function ModuloCajaChica({ currentUser, puede, users, nivelObra = () => null, entraATodo = false }) {
   const [subVista, setSubVista] = useState("lista");
@@ -657,7 +659,7 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
       // en una lista de ciento sesenta es trabajo que el modelo puede hacer.
       // Propone; quien carga confirma.
       const paraNova = rubrosObra.slice(0, 220).map(r => `${r.id}:${r.descripcion.slice(0, 60)}`).join(" | ");
-      const content=[adjunto,{type:"text",text:'Lee esta factura de Ecuador. SOLO JSON, sin markdown: {"descripcion":"","proveedor":"","ruc":"","numero_factura":"","monto":0,"subtotal_0":0,"subtotal_5":0,"subtotal_15":0,"iva":0,"fecha":"YYYY-MM-DD","tipo":"factura|nota_venta|recibo|pasaje|nota_credito","rubro_id":null}. "tipo" es qué documento es: factura (electrónica o impresa, con RUC y clave de acceso), nota_venta (régimen simplificado o RIMPE, dice NOTA DE VENTA), recibo (un recibo simple o escrito a mano), pasaje (boleto aéreo) o nota_credito (devolución). "numero_factura" es el número impreso del documento (formato 001-001-000000123), si lo tiene. "monto" es el TOTAL a pagar. "subtotal_0", "subtotal_5" y "subtotal_15" son las bases sin IVA que el papel imprime para la tarifa 0%, 5% y 15%, ya con el descuento restado; "iva" es el IVA que imprime. Si el documento no cobra IVA (nota de venta, recibo), todo va en "subtotal_0" e "iva" es 0. "rubro_id" es el id del rubro de esta lista al que corresponde el gasto, o null si no estás seguro: null es una respuesta válida y es mejor que adivinar, porque un gasto cargado al rubro equivocado se descubre meses después. Rubros: ' + paraNova}];
+      const content=[adjunto,{type:"text",text:'Lee esta factura de Ecuador. SOLO JSON, sin markdown: {"descripcion":"","proveedor":"","ruc":"","numero_factura":"","monto":0,"subtotal_0":0,"subtotal_5":0,"subtotal_15":0,"iva":0,"fecha":"YYYY-MM-DD","tipo":"factura|nota_venta|recibo|pasaje|nota_credito","rubro_id":null}. "tipo" es qué documento es: factura (electrónica o impresa, con RUC y clave de acceso), nota_venta (régimen simplificado o RIMPE, dice NOTA DE VENTA), recibo (un recibo simple o escrito a mano), pasaje (boleto aéreo) o nota_credito (devolución). "numero_factura" es el número impreso del documento (formato 001-001-000000123), si lo tiene. "monto" es el TOTAL a pagar. "fecha" es la de emisión. ' + FECHA_DEL_PAPEL + ' "subtotal_0", "subtotal_5" y "subtotal_15" son las bases sin IVA que el papel imprime para la tarifa 0%, 5% y 15%, ya con el descuento restado; "iva" es el IVA que imprime. Si el documento no cobra IVA (nota de venta, recibo), todo va en "subtotal_0" e "iva" es 0. "rubro_id" es el id del rubro de esta lista al que corresponde el gasto, o null si no estás seguro: null es una respuesta válida y es mejor que adivinar, porque un gasto cargado al rubro equivocado se descubre meses después. Rubros: ' + paraNova}];
       const res=await fetch("/api/nova",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:LECTURA,max_tokens:900,messages:[{role:"user",content}]})});
       if (!res.ok) { setNovaError(`NOVA no respondió (error ${res.status}). Llena los datos a mano.`); setNovaLeyendo(false); return; }
       const d=await res.json();
@@ -1444,7 +1446,9 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
                   {gastoForm.tipo === "otro" && <option value="otro">Otro</option>}
                 </select></div>
               <div><label style={{fontSize:11,color:"var(--ink-soft)",fontWeight:500,display:"block",marginBottom:4}}>Fecha</label>
-                <input type="date" value={gastoForm.fecha} onChange={e=>setGastoForm(p=>({...p,fecha:e.target.value}))} style={iS}/></div>
+                <input type="date" value={gastoForm.fecha} onChange={e=>setGastoForm(p=>({...p,fecha:e.target.value}))} style={iS}/>
+                {/* El mes en letras: 01/12 es el 1 de diciembre (Hernán, 15/12/2026). */}
+                <FechaEnLetras fecha={gastoForm.fecha} onCambiar={f=>setGastoForm(p=>({...p,fecha:f}))}/></div>
             </div>
             <div><label style={{fontSize:11,color:"var(--ink-soft)",fontWeight:500,display:"block",marginBottom:4}}>Notas</label>
               <textarea value={gastoForm.notas} onChange={e=>setGastoForm(p=>({...p,notas:e.target.value}))} style={{...iS,minHeight:50,resize:"vertical"}} placeholder="Observaciones..."/></div>

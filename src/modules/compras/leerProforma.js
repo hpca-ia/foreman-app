@@ -4,6 +4,7 @@ import { LECTURA, textoDeNova } from "../../lib/modelos";
 // control de obra, y vive una sola vez en el motor de lectura.
 import { montoDe } from "../lectura/aritmetica.js";
 import { datosDelDocumento, listaDeRubros, claveLeida } from "./datosDelDocumento.js";
+import { FECHA_DEL_PAPEL } from "../controlObra/fechaDudosa.js";
 
 // NOVA lee la proforma que acaban de subir.
 //
@@ -34,7 +35,7 @@ export async function leerProforma(archivo) {
 Escríbelo tal como aparece en el membrete, completo, sin abreviar ni agregar nada.
 "subtotal", "iva" y "total" son los tres números del pie, COPIADOS TAL COMO ESTÁN IMPRESOS.
 No los calcules, no los completes y no los corrijas: el que no esté escrito va en null.
-"validez" es hasta cuándo vale el precio, en YYYY-MM-DD, o "" si no lo dice.
+"validez" es hasta cuándo vale el precio, en YYYY-MM-DD, o "" si no lo dice. ${FECHA_DEL_PAPEL}
 "detalle" es en una línea qué se está cotizando.
 "es_factura" es true solo si el papel NO es una cotización sino un documento ya emitido: dice FACTURA, NOTA DE VENTA o RECIBO y tiene su número de documento o su autorización del SRI. Una proforma, una cotización o un presupuesto es false. Si dudas, false.
 "clave_acceso" son los 49 dígitos seguidos que aparecen como NÚMERO DE AUTORIZACIÓN o CLAVE
@@ -169,7 +170,7 @@ guiones. Con eso se le pregunta al SRI qué es el papel, así que un dígito mal
 fallar la consulta: si no se leen con certeza, devuelve "". Una proforma, una cotización,
 un recibo o una nota de venta de papel no la tienen: ahí va "".
 
-"fecha" es la fecha de emisión en YYYY-MM-DD. "" si no se lee.
+"fecha" es la fecha de emisión en YYYY-MM-DD. ${FECHA_DEL_PAPEL} "" si no se lee.
 
 "subtotal", "iva" y "total" son los tres números del pie, COPIADOS TAL COMO ESTÁN
 IMPRESOS. No los calcules, no los completes y no los corrijas: el que no esté

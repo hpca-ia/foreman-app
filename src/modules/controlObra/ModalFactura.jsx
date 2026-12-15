@@ -39,6 +39,8 @@ import { comoQuedo, DICHO } from "../lectura/aritmetica.js";
 import { totalesDeLectura, renglonesDeLectura, revisionDeFactura, cuadraConIva } from "./cuadrarFactura.js";
 // Lo repartido no puede sumar más que la factura: la regla vive ahí.
 import { sobraDelReparto, avisoDeSobra, quedaParaLosRubros, prorratearEntreRubros, repartoDeRenglones, sinTitulos } from "./repartoDeFactura.js";
+import FechaEnLetras from "../../components/FechaEnLetras";
+import { diaDeEcuador, FECHA_DEL_PAPEL } from "./fechaDudosa.js";
 
 const hoy = () => new Date().toISOString().split("T")[0];
 const n = v => Number(v) || 0;
@@ -293,6 +295,8 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
    "items":[{"descripcion":"","cantidad":0,"unidad":"","unitario":0,"monto":0,"iva":15,"rubro_id":null}]}
 
   subtotal_0/5/15 son las bases imponibles por tasa de IVA. Si no distingues la tasa, pon todo en subtotal_15.
+
+  "fecha" es la de emisión. ${FECHA_DEL_PAPEL}
 
   "clase" es qué documento es: factura (dice FACTURA, con RUC y clave de
   acceso), nota_venta (dice NOTA DE VENTA: RIMPE o régimen simplificado),
@@ -1126,7 +1130,8 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       })()}
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 10 }}>
-        <div><label style={lbl}>FECHA</label><input type="date" value={form.fecha || ""} onChange={e => set("fecha", e.target.value)} style={mini} /></div>
+        <div><label style={lbl}>FECHA</label><input type="date" value={form.fecha || ""} onChange={e => set("fecha", e.target.value)} style={mini} />
+          <FechaEnLetras fecha={form.fecha} desde={factura?.created_at ? diaDeEcuador(factura.created_at) : null} onCambiar={f => set("fecha", f)} /></div>
         <div><label style={lbl}>N° FACTURA</label><input value={form.numero_factura || ""} onChange={e => set("numero_factura", e.target.value)} onBlur={() => revisarDuplicados()} style={mini} /></div>
         <div><label style={lbl}>N° CHEQUE</label><input value={form.numero_cheque || ""} onChange={e => set("numero_cheque", e.target.value)} style={mini} /></div>
         {/* LA CLAVE DE ACCESO, A MANO SI HACE FALTA. NOVA la lee del papel,
