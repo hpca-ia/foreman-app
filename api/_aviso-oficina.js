@@ -14,6 +14,10 @@
 //
 // LOS SUELDOS NO VAN EN EL CORREO. Dice el mes, cuántas personas y el total: un
 // correo se reenvía, y lo que gana cada uno se ve adentro de FOREMAN.
+//
+// LOS PENDIENTES (migración 229) no se cuentan: se dice solo cuántos quedan. Al
+// aprobar, se cuenta lo que falta pagar; así el aviso de una segunda aprobación
+// habla de ese sueldo y no de los ya pagados.
 
 import { rest, configurado, usuarioDeToken } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
@@ -46,7 +50,7 @@ export const momentoDe = ({ que, fila }) => (
         : que === "rol" && fila?.estado === "borrador" && fila.nota ? "devuelto" : null);
 
 /** Lo que dice el correo. Sin red, para poder probarlo y mirarlo. */
-export function correoDeOficina({ que, momento, fila, lineas = [], deDonde = "" }) {
+export function correoDeOficina({ que, momento, fila, lineas = [], deDonde = "", pendientes = 0 }) {
   const gasto = que === "gasto";
   // Un abono de una cuenta por pagar también es un gasto: solo cambia dónde se lo busca.
   const solapa = !gasto ? "Sueldos" : fila.deuda_id ? "Cuentas por pagar" : "Gastos";
@@ -73,12 +77,20 @@ export function correoDeOficina({ que, momento, fila, lineas = [], deDonde = "" 
           ${renglon(gasto ? "Qué es" : "Rol", cosa)}
           ${renglon("Proveedor", gasto ? fila.proveedor : "")}
           ${renglon("Personas", gasto ? "" : String(lineas.length))}
+          ${renglon("Pendientes", !gasto && pendientes ? `${pendientes} ${pendientes === 1 ? "queda" : "quedan"} para una segunda aprobación` : "")}
           ${renglon("Monto", plata(monto))}
           ${renglon("Se paga desde", momento === "aprobado" ? deDonde : "")}
         </table>
         <div style="margin-top:18px"><a href="${APP}" style="display:inline-block;background:#0F3D3E;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:13.5px;font-weight:600">Abrir FOREMAN</a></div>`,
     }),
   };
+}
+
+/** Los sueldos de los que habla el correo, y cuántos quedan pendientes. */
+export function lineasDelAviso(todas = [], momento) {
+  const pendientes = todas.filter(l => l.pendiente && !l.pago_id).length;
+  const lineas = todas.filter(l => !l.pendiente && (momento !== "aprobado" || !l.pago_id));
+  return { lineas, pendientes };
 }
 
 /** «Banco de Prueba $60,00 y Casa Uno $40,00»: de dónde dijo el Director que se paga. */
@@ -123,7 +135,8 @@ export default async function handler(req, res) {
   const momento = momentoDe({ que, fila });
   if (!momento) return res.status(200).json({ ok: false, nada: true });
 
-  const lineas = que === "rol" ? await json(await rest(`oficina_rol_lineas?rol_id=eq.${id}&select=monto,origen`)) : [];
+  const todas = que === "rol" ? await json(await rest(`oficina_rol_lineas?rol_id=eq.${id}&select=*`)) : [];
+  const { lineas, pendientes } = lineasDelAviso(todas, momento);
   const entran = gente.filter(u => entraAOficina({ usuario: u, delRol, propios }));
   const para = {
     pedido: entran.filter(u => u.rol === "owner"),
@@ -133,7 +146,7 @@ export default async function handler(req, res) {
   if (!para.length) return res.status(200).json({ ok: false, sinDestino: true });
 
   const deDonde = momento === "aprobado" ? await nombrarElOrigen(que === "gasto" ? [fila.origen] : lineas.map(l => l.origen)) : "";
-  const { asunto, html } = correoDeOficina({ que, momento, fila, lineas, deDonde });
+  const { asunto, html } = correoDeOficina({ que, momento, fila, lineas, deDonde, pendientes });
   const r = await enviarCorreo({ to: para, subject: asunto, html });
   return res.status(200).json({ ok: !!r?.ok, ...(r?.vistaPrevia ? { vistaPrevia: true } : {}), ...(r?.ok ? {} : { error: r?.error }) });
 }

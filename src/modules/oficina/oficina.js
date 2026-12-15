@@ -75,8 +75,8 @@ export async function pendientesDeOficina({ aprueba }) {
   const aprobados = roles.filter(x => x.estado === "aprobado").map(x => x.id);
   let porPagar = [];
   if (aprobados.length) {
-    const { data } = await supabase.from("oficina_rol_lineas").select("rol_id,monto").in("rol_id", aprobados).is("pago_id", null).gt("monto", 0);
-    porPagar = [...new Set((data || []).map(l => l.rol_id))];
+    const { data } = await supabase.from("oficina_rol_lineas").select("*").in("rol_id", aprobados).is("pago_id", null).gt("monto", 0);
+    porPagar = [...new Set((data || []).filter(l => !l.pendiente).map(l => l.rol_id))];
   }
   return (g.data || []).length + porPagar.length + roles.filter(x => x.estado === "borrador" && x.nota).length;
 }
@@ -210,6 +210,24 @@ export async function guardarLinea(id, campos) {
 export async function quitarLinea(id) {
   const { error } = await supabase.from("oficina_rol_lineas").delete().eq("id", id);
   return error ? error.message : null;
+}
+
+const FALTA_LA_229 = "Falta correr la migración 229 para dejar sueldos pendientes.";
+const conLa229 = mal => (mal && /pendiente/i.test(mal) && /column|schema cache/i.test(mal) ? FALTA_LA_229 : mal);
+
+/** Deja un sueldo pendiente hasta su segunda aprobación: no entra en la del rol ni se paga. */
+export async function dejarPendiente(id, quien) {
+  return conLa229(await guardarLinea(id, { pendiente: true, pendiente_nombre: quien?.name || null }));
+}
+
+/** Antes de aprobar el rol: vuelve con los demás, y se aprueba con ellos. */
+export async function sacarDePendiente(id) {
+  return conLa229(await guardarLinea(id, { pendiente: false, pendiente_nota: null, pendiente_at: null, pendiente_nombre: null }));
+}
+
+/** Con el rol ya aprobado: la segunda aprobación, del Director. La base comprueba de dónde se paga. */
+export async function aprobarLaLinea(id, quien) {
+  return conLa229(await guardarLinea(id, { pendiente: false, aprobado_nombre: quien?.name || null }));
 }
 
 /** Sube un papel a la carpeta de la oficina: solo la abre quien entra a Oficina. */

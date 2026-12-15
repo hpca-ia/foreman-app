@@ -77,24 +77,37 @@ export const lineaDelEmpleado = (e, rolId) => ({
 });
 
 /**
- * El estado del rol de un mes: "sin armar", lo que diga la base, o "pagado" si
- * está aprobado y ya no queda ninguno por pagar.
+ * Los sueldos que esperan una segunda aprobación (Hernán, 15/12/2026: «poner
+ * pendiente hasta una segunda aprobación»). No entran en la aprobación del rol
+ * ni se pagan.
+ */
+export const pendientes = (lineas = []) => (lineas || []).filter(l => l.pendiente && !l.pago_id);
+
+/** Lo que suman los pendientes de un rol. */
+export const totalPendiente = (lineas = []) => r2(pendientes(lineas).reduce((t, l) => t + n(l.monto), 0));
+
+/** Los que faltan pagar de un rol, sin los pendientes. */
+export const sinPagar = (lineas = []) => (lineas || []).filter(l => !l.pago_id && !l.pendiente && n(l.monto) > 0);
+
+/**
+ * El estado del rol de un mes: "sin armar", lo que diga la base, "pagado" si
+ * está aprobado y ya no queda ninguno por pagar, o "con pendientes" si lo único
+ * que queda son pendientes.
  */
 export function estadoDelRol(rol, lineas = []) {
   if (!rol) return "sin armar";
-  const conMonto = (lineas || []).filter(l => n(l.monto) > 0);
-  if (rol.estado === "aprobado" && conMonto.length && conMonto.every(l => l.pago_id)) return "pagado";
-  return rol.estado;
+  if (rol.estado !== "aprobado" || sinPagar(lineas).length) return rol.estado;
+  if (pendientes(lineas).length) return "con pendientes";
+  return (lineas || []).some(l => l.pago_id) ? "pagado" : rol.estado;
 }
-
-/** Los que faltan pagar de un rol. */
-export const sinPagar = (lineas = []) => (lineas || []).filter(l => !l.pago_id && n(l.monto) > 0);
 
 /** Lo que falta para pedir la aprobación del rol, o null. */
 export function problemaDelRol(lineas = []) {
-  if (!sinPagar(lineas).length && !(lineas || []).some(l => l.pago_id)) return "Falta el monto de los sueldos.";
+  if (!sinPagar(lineas).length && !(lineas || []).some(l => l.pago_id)) {
+    return pendientes(lineas).length ? "Están todos pendientes: no queda ningún sueldo para aprobar." : "Falta el monto de los sueldos.";
+  }
   for (const l of lineas || []) {
-    const mal = !l.pago_id && problemaDeLaDedicacion(l.dedicacion);
+    const mal = !l.pago_id && !l.pendiente && problemaDeLaDedicacion(l.dedicacion);
     if (mal) return `${l.nombre}: ${mal}`;
   }
   return null;
@@ -111,6 +124,28 @@ export function problemaParaAprobarElRol(lineas = []) {
   return null;
 }
 
+/** Lo que falta para la segunda aprobación de un sueldo pendiente, o null. */
+export function problemaParaAprobarLaLinea(l) {
+  if (!(n(l?.monto) > 0)) return "Falta el monto.";
+  return problemaDeLaDedicacion(l.dedicacion) || problemaDelOrigen(l.origen, l.monto);
+}
+
+/**
+ * Los meses que tienen sueldos pendientes, menos el que se está mirando: para
+ * avisarlo desde cualquier mes. El más viejo primero.
+ *
+ * @returns [{ mes, cuantos }]
+ */
+export function mesesConPendientes({ mes, roles = [], lineas = [] }) {
+  const delRol = new Map((roles || []).map(r => [n(r.id), String(r.mes).slice(0, 10)]));
+  const cuenta = new Map();
+  pendientes(lineas).forEach(l => {
+    const m = delRol.get(n(l.rol_id));
+    if (m && m !== mes) cuenta.set(m, (cuenta.get(m) || 0) + 1);
+  });
+  return [...cuenta].map(([m, cuantos]) => ({ mes: m, cuantos })).sort((a, b) => a.mes.localeCompare(b.mes));
+}
+
 /**
  * De dónde se le pagó a cada uno la última vez, para ofrecerlo: nunca se pone solo.
  *
@@ -121,7 +156,7 @@ export function origenesAnteriores({ mes, roles = [], lineas = [] }) {
   const ultimo = new Map();
   (lineas || []).forEach(l => {
     const m = mesDelRol.get(n(l.rol_id));
-    if (!m || !l.origen?.length) return;
+    if (!m || !l.origen?.length || l.pendiente) return;
     const ya = ultimo.get(n(l.empleado_id));
     if (!ya || ya.mes < m) ultimo.set(n(l.empleado_id), { mes: m, origen: l.origen });
   });
@@ -137,11 +172,11 @@ export function faltanEnElRol(empleados = [], lineas = []) {
   return (empleados || []).filter(e => e.activo !== false && !estan.has(n(e.id)));
 }
 
-/** Lo que le toca a cada uno de todo el rol: { proyectos: [{ lead_id, monto }], oficina, total }. */
+/** Lo que le toca a cada uno de todo el rol, sin los pendientes: { proyectos: [{ lead_id, monto }], oficina, total }. */
 export function costoDelRol(lineas = []) {
   const por = new Map();
   let oficina = 0, total = 0;
-  (lineas || []).forEach(l => {
+  (lineas || []).filter(l => !l.pendiente).forEach(l => {
     const c = costoDe(l.monto, l.dedicacion);
     c.proyectos.forEach(p => por.set(p.lead_id, r2((por.get(p.lead_id) || 0) + p.monto)));
     oficina = r2(oficina + c.oficina); total = r2(total + n(l.monto));

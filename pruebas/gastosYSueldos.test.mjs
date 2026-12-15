@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   apruebaOficina, gruposDeGastos, problemaDelGasto, problemaParaAprobar, loQueCompletaElPapel, mesDe, textoDelMes, otroMes, lineaDelEmpleado,
   estadoDelRol, sinPagar, problemaDelRol, problemaParaAprobarElRol, origenesAnteriores, comoLaVezPasada, faltanEnElRol, costoDelRol, loQueSeAnota,
-  personalDelProyecto, conceptoDelRol, conceptoDelGasto,
+  personalDelProyecto, conceptoDelRol, conceptoDelGasto, pendientes, totalPendiente, problemaParaAprobarLaLinea, mesesConPendientes,
 } from "../src/modules/oficina/gastosYSueldos.js";
 import { asientosDelPago } from "../src/modules/oficina/repartoDeOficina.js";
 
@@ -71,6 +71,40 @@ test("LO QUE FALTA en el rol dice de quién", () => {
   assert.match(problemaParaAprobarElRol([l]), /^Persona Uno: Falta de dónde se paga/);
   assert.equal(problemaParaAprobarElRol([{ ...l, origen: [{ cuenta_id: 7, monto: 1000 }] }]), null);
   assert.equal(problemaParaAprobarElRol([{ ...l, origen: [{ monto: 1 }], pago_id: 4 }]), null, "lo pagado no se revisa de nuevo");
+});
+
+test("PENDIENTE: no se aprueba con el rol, no se paga y no deja el mes como pagado", () => {
+  const l = { id: 1, rol_id: 5, nombre: "Persona Uno", monto: 1000, dedicacion: [], origen: [{ cuenta_id: 7, monto: 1000 }] };
+  const p = { id: 2, rol_id: 5, nombre: "Persona Dos", monto: 600, dedicacion: [], origen: [], pendiente: true };
+  assert.deepEqual(sinPagar([l, p]).map(x => x.id), [1]);
+  assert.deepEqual(pendientes([l, p]).map(x => x.id), [2]);
+  assert.equal(totalPendiente([l, p, { ...p, id: 3, monto: 150.5 }]), 750.5);
+  assert.equal(problemaParaAprobarElRol([l, p]), null, "el pendiente no necesita de dónde se paga");
+  assert.match(problemaDelRol([p]), /Están todos pendientes/);
+  assert.equal(estadoDelRol({ estado: "aprobado" }, [l, p]), "aprobado", "queda Persona Uno por pagar");
+  assert.equal(estadoDelRol({ estado: "aprobado" }, [{ ...l, pago_id: 4 }, p]), "con pendientes");
+  assert.equal(estadoDelRol({ estado: "aprobado" }, [{ ...l, pago_id: 4 }, { ...p, pendiente: false, origen: [{ cuenta_id: 7, monto: 600 }] }]), "aprobado",
+    "con la segunda aprobación vuelve a haber algo por pagar");
+  assert.equal(estadoDelRol({ estado: "aprobado" }, [{ ...l, pago_id: 4 }]), "pagado", "si se borra el pendiente, el mes queda pagado");
+  assert.deepEqual(costoDelRol([l, p]).total, 1000, "el total no cuenta lo pendiente");
+});
+
+test("LA SEGUNDA APROBACIÓN pide lo mismo que el rol, de ese sueldo solo", () => {
+  const p = { nombre: "Persona Dos", monto: 600, dedicacion: [], origen: [], pendiente: true };
+  assert.match(problemaParaAprobarLaLinea(p), /Falta de dónde se paga/);
+  assert.match(problemaParaAprobarLaLinea({ ...p, monto: 0 }), /Falta el monto/);
+  assert.match(problemaParaAprobarLaLinea({ ...p, dedicacion: [{ lead_id: 1, pct: 130 }], origen: [{ cuenta_id: 7, monto: 600 }] }), /130 %/);
+  assert.equal(problemaParaAprobarLaLinea({ ...p, origen: [{ cuenta_id: 7, monto: 400 }, { lead_id: 1, monto: 200 }] }), null);
+});
+
+test("LOS OTROS MESES con pendientes se avisan desde cualquier mes, el más viejo primero", () => {
+  const roles = [{ id: 1, mes: "2026-11-01" }, { id: 2, mes: "2026-12-01" }, { id: 3, mes: "2027-01-01" }];
+  const lineas = [
+    { rol_id: 2, pendiente: true }, { rol_id: 2, pendiente: true }, { rol_id: 1, pendiente: true },
+    { rol_id: 3, pendiente: true }, { rol_id: 3, pendiente: false }, { rol_id: 1, pendiente: true, pago_id: 9 },
+  ];
+  assert.deepEqual(mesesConPendientes({ mes: "2027-01-01", roles, lineas }), [{ mes: "2026-11-01", cuantos: 1 }, { mes: "2026-12-01", cuantos: 2 }]);
+  assert.deepEqual(mesesConPendientes({ mes: "2026-10-01", roles, lineas: [] }), []);
 });
 
 test("COMO LA VEZ PASADA: lo último aprobado de cada uno, llevado al monto de ahora", () => {

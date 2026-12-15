@@ -75,6 +75,11 @@ Cada proyecto se queda con el gasto de su parte, y la diferencia con lo que pag�
 - **Lo que se anota solo no se corrige a mano** en la caja, en Préstamos ni en Cuentas: se anula el pago.
 - **En la caja de un proyecto entra la suma del mes, sin nombres.** Cuánto gana cada uno se ve solo en Oficina. Si en un proyecto trabaja una sola persona, esa suma es su parte.
 - **Aprueba solo el Director**, y la base lo comprueba. Lo aprobado no se puede cambiar sin volver a aprobarlo.
+- **Un sueldo pendiente** (Hernán, 15/12/2026: «poner pendiente hasta una segunda aprobación»; migración 229):
+  - El Director o quien arma el rol deja un sueldo sin pagar «pendiente», con lo que falta resolver. No entra en la aprobación del rol ni se paga, y no necesita de dónde se paga.
+  - El rol se aprueba sin los pendientes. Después, el Director aprueba cada pendiente solo, con su de dónde se paga: la segunda aprobación.
+  - Un sueldo sin pagar se borra del mes también con el rol aprobado. La ficha de la persona queda igual.
+  - El mes con pendientes dice «Con pendientes», no «Pagado», y desde cualquier otro mes se avisa.
 - **Avisos por correo:** al Director, lo que hay que aprobar; a la administración, lo que hay que pagar; a quien lo pidió, lo devuelto. El de los sueldos dice el mes y el total, nunca lo de cada uno.
 
 ## 4 · Préstamos

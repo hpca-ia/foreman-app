@@ -21,7 +21,7 @@ const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
 
 export const COLOR_ESTADO = {
-  borrador: colors.muted, "sin armar": colors.muted, devuelto: colors.warning, pedido: colors.warning, aprobado: colors.brand, pagado: colors.success, anulado: colors.muted,
+  borrador: colors.muted, "sin armar": colors.muted, devuelto: colors.warning, pedido: colors.warning, "con pendientes": colors.warning, aprobado: colors.brand, pagado: colors.success, anulado: colors.muted,
 };
 
 export function Estado({ estado, texto }) {

@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Pencil, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { fmt } from "../controlObra/calculos";
 import { Confirmar } from "../controlObra/PiezasDelPrestamo";
-import { guardarEmpleado, guardarRol, guardarLinea, quitarLinea, agregarAlRol, armarRol, anularPago, avisar, alPedir, alAprobar } from "./oficina";
+import {
+  guardarEmpleado, guardarRol, guardarLinea, quitarLinea, agregarAlRol, armarRol, anularPago, avisar, alPedir, alAprobar, dejarPendiente, sacarDePendiente, aprobarLaLinea,
+} from "./oficina";
 import { origenDeLaClave, origenParaOtroMonto } from "./repartoDeOficina.js";
 import {
   apruebaOficina, mesDe, otroMes, textoDelMes, estadoDelRol, sinPagar, problemaDelRol, problemaParaAprobarElRol, origenesAnteriores,
-  comoLaVezPasada, faltanEnElRol, costoDelRol, conceptoDelRol,
+  comoLaVezPasada, faltanEnElRol, costoDelRol, conceptoDelRol, pendientes, totalPendiente, problemaParaAprobarLaLinea, mesesConPendientes,
 } from "./gastosYSueldos.js";
 import {
   mini, lbl, tabla, columnas, enlace, icono, Estado, Titulo, Aviso, useSeGuardaSolo, DeDondeSePaga, OpcionesDeOrigen, textoDelOrigen, Dedicacion, textoDeLaDedicacion,
@@ -20,8 +22,13 @@ import PagarDeOficina, { PagosHechos } from "./PagarDeOficina";
 // La administración arma el rol, el Director lo aprueba y dice de dónde se paga
 // cada sueldo, y se marca pagado. A quién le corresponde el costo y de dónde sale
 // la plata son dos cosas aparte: la diferencia se anota sola como préstamo.
+//
+// Un sueldo que espera resolver algo se deja PENDIENTE (Hernán, 15/12/2026): el
+// rol se aprueba sin él, y después el Director lo aprueba solo, o se borra.
 
-const TEXTO = { "sin armar": "Sin armar", borrador: "Sin pedir", pedido: "Por aprobar", aprobado: "Por pagar", pagado: "Pagado" };
+const TEXTO = { "sin armar": "Sin armar", borrador: "Sin pedir", pedido: "Por aprobar", aprobado: "Por pagar", "con pendientes": "Con pendientes", pagado: "Pagado" };
+const conMayuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
+const sueldos = k => (k === 1 ? "1 sueldo" : `${k} sueldos`);
 
 export default function SueldosDeOficina({ datos, cuentas, nombreDe, currentUser, onCambio, hoy }) {
   const [mes, setMes] = useState(() => mesDe(hoy));
@@ -32,6 +39,7 @@ export default function SueldosDeOficina({ datos, cuentas, nombreDe, currentUser
   const lineas = useMemo(() => (rol ? datos.lineas.filter(l => Number(l.rol_id) === Number(rol.id)) : []), [datos.lineas, rol]);
   const activos = empleados.filter(e => e.activo !== false);
   const estado = estadoDelRol(rol, lineas);
+  const otrosMeses = mesesConPendientes({ mes, roles, lineas: datos.lineas });
 
   async function escribir(hacer, despues) {
     setGuardando(true); setError("");
@@ -53,6 +61,18 @@ export default function SueldosDeOficina({ datos, cuentas, nombreDe, currentUser
           <div className="oficina-mes" style={{ fontSize: 13.5, fontWeight: 700, color: colors.ink, minWidth: 126, textAlign: "center", textTransform: "capitalize" }}>{textoDelMes(mes)}</div>
           <button type="button" onClick={() => setMes(otroMes(mes, 1))} aria-label="Mes siguiente" style={icono}><ChevronRight size={16} /></button>
           <span style={{ marginLeft: 6 }}><Estado estado={estado} texto={TEXTO[estado]} /></span>
+        </div>
+      )}
+      {otrosMeses.length > 0 && (
+        <div className="otros-meses-pendientes" style={{ marginBottom: 10 }}>
+          <Aviso>
+            {otrosMeses.map(o => (
+              <div key={o.mes}>
+                {conMayuscula(textoDelMes(o.mes))} tiene {sueldos(o.cuantos)} {o.cuantos === 1 ? "pendiente" : "pendientes"}.{" "}
+                <button type="button" onClick={() => setMes(o.mes)} style={{ ...enlace, padding: 0 }}>Ir</button>
+              </div>
+            ))}
+          </Aviso>
         </div>
       )}
       {error && <div style={{ color: colors.danger, fontSize: 12, marginBottom: 8 }}>{error}</div>}
@@ -83,6 +103,7 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
   const costo = useMemo(() => costoDelRol(lineas), [lineas]);
   const anteriores = useMemo(() => origenesAnteriores({ mes, roles: datos.roles, lineas: datos.lineas }), [mes, datos.roles, datos.lineas]);
   const porPagar = sinPagar(lineas);
+  const enEspera = pendientes(lineas);
   const marcados = porPagar.filter(l => !elegidos || elegidos.has(l.id));
   const sinOrigen = porPagar.filter(l => !l.origen?.length);
   const conAnterior = sinOrigen.filter(l => anteriores.get(Number(l.empleado_id)));
@@ -114,7 +135,7 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
         {lineas.map((l, i) => (
           <div key={l.id} style={{ borderTop: i ? `1px solid ${colors.border}` : "none" }}>
             <Linea linea={l} cerrado={cerrado} aprueba={aprueba} marcada={marcados.some(x => x.id === l.id)} onMarcar={() => marcar(l.id)} elegible={cerrado && porPagar.length > 1 && !pagando}
-              {...{ cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }} />
+              {...{ mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }} />
           </div>
         ))}
         {!lineas.length && <div style={{ padding: 12, fontSize: 12, color: colors.muted }}>No quedó nadie en este mes.</div>}
@@ -123,6 +144,7 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
             <span style={{ flex: "1 1 220px", fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 }}>
               {[...costo.proyectos.map(p => `${nombreDe(p.lead_id) || "Un proyecto"} $${fmt(p.monto)}`), costo.oficina > 0 && `Oficina $${fmt(costo.oficina)}`].filter(Boolean).join(" · ")}
             </span>
+            {enEspera.length > 0 && <span className="total-pendiente" style={{ fontSize: 12.5, fontWeight: 700, color: colors.warning }}>Pendiente ${fmt(totalPendiente(lineas))}</span>}
             <span style={{ fontSize: 14, fontWeight: 700, color: colors.ink }}>Total ${fmt(costo.total)}</span>
           </div>
         )}
@@ -143,7 +165,9 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 12px", alignItems: "center", marginTop: 10 }}>
           {aprueba && !cerrado && (
-            <Button size="sm" disabled={guardando} onClick={() => seguir(problemaParaAprobarElRol(lineas), () => guardarRol(rol.id, { ...(rol.estado === "pedido" ? {} : alPedir(currentUser)), ...alAprobar(currentUser), nota: null }), () => avisar("rol", rol.id))}>Aprobar</Button>
+            <Button size="sm" disabled={guardando} onClick={() => seguir(problemaParaAprobarElRol(lineas), () => guardarRol(rol.id, { ...(rol.estado === "pedido" ? {} : alPedir(currentUser)), ...alAprobar(currentUser), nota: null }), () => avisar("rol", rol.id))}>
+              {enEspera.length && porPagar.length ? `Aprobar ${sueldos(porPagar.length)} · ${enEspera.length} ${enEspera.length === 1 ? "pendiente" : "pendientes"}` : "Aprobar"}
+            </Button>
           )}
           {aprueba && rol.estado === "pedido" && <Button variant="outline" size="sm" disabled={guardando} onClick={() => setDevolviendo(true)}>Devolver</Button>}
           {!aprueba && rol.estado === "borrador" && (
@@ -179,12 +203,18 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
   );
 }
 
-function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }) {
+function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }) {
   const [monto, setMonto] = useState(String(Number(l.monto) || ""));
+  const [nota, setNota] = useState(l.pendiente_nota || "");
   const [reparto, setReparto] = useState(false);
   const [quitando, setQuitando] = useState(false);
+  const [falta, setFalta] = useState("");
   useEffect(() => { setMonto(String(Number(l.monto) || "")); }, [l.monto]);
-  const pagada = !!l.pago_id, fija = cerrado || pagada;
+  useEffect(() => { setNota(l.pendiente_nota || ""); }, [l.pendiente_nota]);
+  useEffect(() => { setFalta(""); }, [l]);
+  const pagada = !!l.pago_id, pendiente = !!l.pendiente && !pagada;
+  // Un pendiente no está aprobado: se corrige aunque el rol ya lo esté.
+  const fija = pagada || (cerrado && !pendiente);
   const { anotar, soltar, error } = useSeGuardaSolo(async campos => {
     const c = { ...campos };
     if ("monto" in c) {
@@ -201,18 +231,18 @@ function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, cuenta
   return (
     <div className="oficina-sueldo" data-linea={l.id} style={{ padding: "11px 12px", display: "grid", gap: 8 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center" }}>
-        {elegible && !pagada && Number(l.monto) > 0 && <input type="checkbox" aria-label={`Pagar a ${l.nombre}`} checked={marcada} onChange={onMarcar} style={{ width: 17, height: 17, flexShrink: 0 }} />}
+        {elegible && !pagada && !pendiente && Number(l.monto) > 0 && <input type="checkbox" aria-label={`Pagar a ${l.nombre}`} checked={marcada} onChange={onMarcar} style={{ width: 17, height: 17, flexShrink: 0 }} />}
         <div style={{ flex: "1 1 150px", minWidth: 0 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink }}>{l.nombre}</div>
           {l.cargo && <div style={{ fontSize: 11, color: colors.muted }}>{l.cargo}</div>}
         </div>
         {pagada && <Estado estado="pagado" texto="Pagado" />}
+        {pendiente && <Estado estado="con pendientes" texto="Pendiente" />}
         {fija ? <span style={{ fontSize: 14, fontWeight: 700, color: colors.ink }}>${fmt(l.monto)}</span> : (
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <span style={{ fontSize: 12, color: colors.muted }}>US$</span>
             <input aria-label={`Sueldo de ${l.nombre}`} type="number" inputMode="decimal" step="0.01" min="0" value={monto}
               onChange={e => { setMonto(e.target.value); anotar({ monto: e.target.value }); }} onBlur={soltar} style={{ ...mini, width: 104, textAlign: "right", fontWeight: 700 }} />
-            <button type="button" onClick={() => setQuitando(true)} title="Quitar de este mes" aria-label={`Quitar a ${l.nombre} de este mes`} style={icono}><X size={14} /></button>
           </span>
         )}
       </div>
@@ -231,8 +261,31 @@ function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, cuenta
             : <div style={{ fontSize: 12.5, color: deDonde ? colors.ink : colors.muted, lineHeight: 1.45 }}>{deDonde || "Lo dice el Director al aprobar"}</div>}
         </div>
       </div>
+      {pendiente && (
+        <div style={{ maxWidth: 460 }}>
+          <label style={lbl}>QUÉ FALTA RESOLVER</label>
+          <input aria-label={`Qué falta resolver con el sueldo de ${l.nombre}`} value={nota} placeholder="Se puede dejar en blanco"
+            onChange={e => { setNota(e.target.value); anotar({ pendiente_nota: e.target.value.trim() || null }); }} onBlur={soltar} style={mini} />
+        </div>
+      )}
       {error && <div style={{ fontSize: 12, color: colors.danger }}>{error}</div>}
-      {quitando && <Confirmar texto={`¿Quitar a ${l.nombre} de este mes? Su ficha queda igual.`} si="Sí, quitar" ocupado={guardando} onSi={() => escribir(() => quitarLinea(l.id))} onNo={() => setQuitando(false)} />}
+      {falta && <div style={{ fontSize: 12, color: colors.danger }}>{falta}</div>}
+      {!pagada && (
+        <div className="acciones-del-sueldo" style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", alignItems: "center" }}>
+          {pendiente && cerrado && aprueba && (
+            <Button size="sm" disabled={guardando} onClick={() => {
+              const mal = problemaParaAprobarLaLinea(l);
+              if (mal) { setFalta(mal); return; }
+              escribir(() => aprobarLaLinea(l.id, currentUser), () => avisar("rol", l.rol_id));
+            }}>Aprobar este sueldo</Button>
+          )}
+          {pendiente && cerrado && !aprueba && <span style={{ fontSize: 11.5, color: colors.muted }}>Espera que el Director lo apruebe y diga de dónde se paga.</span>}
+          {pendiente && !cerrado && <button type="button" disabled={guardando} style={enlace} onClick={() => escribir(() => sacarDePendiente(l.id))}>Ya no está pendiente</button>}
+          {!pendiente && <button type="button" disabled={guardando} style={enlace} onClick={() => escribir(() => dejarPendiente(l.id, currentUser))}>Dejar pendiente</button>}
+          <button type="button" disabled={guardando} style={{ ...enlace, color: colors.danger }} onClick={() => setQuitando(true)}>Borrar</button>
+        </div>
+      )}
+      {quitando && <Confirmar texto={`¿Borrar el sueldo de ${l.nombre} de ${textoDelMes(mes)}? Su ficha queda igual.`} si="Sí, borrar" ocupado={guardando} onSi={() => escribir(() => quitarLinea(l.id))} onNo={() => setQuitando(false)} />}
     </div>
   );
 }

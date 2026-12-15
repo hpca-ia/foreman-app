@@ -93,6 +93,23 @@ test("EL CORREO DE LOS SUELDOS NO DICE CUÁNTO GANA NADIE", async () => {
   assert.match(html, />2</, "cuántas personas, sí");
 });
 
+test("LOS PENDIENTES no se cuentan: el correo dice cuántos quedan, y al aprobar uno habla solo de ese", async () => {
+  base();
+  tablas.oficina_rol_lineas.push({ rol_id: 9, nombre: "Persona Tres", monto: 500, origen: [], pendiente: true });
+  await pedir({ que: "rol", id: 9 });
+  assert.equal(correos[0].subject, "Para aprobar: Sueldos de diciembre de 2026 · $2.000,00");
+  assert.match(correos[0].html, /1 queda para una segunda aprobación/);
+
+  // El rol ya aprobado y pagado; el Director aprueba al que estaba pendiente.
+  base();
+  tablas.oficina_roles[0] = { ...tablas.oficina_roles[0], estado: "aprobado", aprobado_nombre: "Directora de Prueba" };
+  tablas.oficina_rol_lineas = tablas.oficina_rol_lineas.map(l => ({ ...l, pago_id: 3 }));
+  tablas.oficina_rol_lineas.push({ rol_id: 9, nombre: "Persona Tres", monto: 500, origen: [{ cuenta_id: 1, monto: 500 }], pendiente: false });
+  await pedir({ que: "rol", id: 9 }, 1);
+  assert.equal(correos[0].subject, "Aprobado, para pagar: Sueldos de diciembre de 2026 · $500,00");
+  assert.doesNotMatch(correos[0].html, /Pendientes/);
+});
+
 test("quien no entra a Oficina no puede disparar nada, y sin sesión tampoco", async () => {
   base();
   assert.equal((await pedir({ que: "gasto", id: 7 }, 3)).codigo, 403);
