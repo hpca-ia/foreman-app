@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, Fragment } from "react";
-import { Plus, Trash2, Mail, Check, X, FileText, RotateCcw, Camera, Download, ChevronDown, ChevronRight, Clock, Send, PencilLine } from "lucide-react";
+import { Plus, Trash2, Mail, Check, X, FileText, RotateCcw, Camera, Download, ChevronDown, ChevronRight, Clock, Send, PencilLine, Sparkles } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
@@ -36,6 +36,7 @@ import { costoDeLaOrden, gastoLimpio, queFaltaSaber } from "./costoDeLaOrden.js"
 import { loQueFaltaEnLaPartida } from "./seguirLaOrden.js";
 import { vigenciaDe, plazosQueAvisan } from "./vigenciaDeOrden.js";
 import ModalOrdenCambio from "./ModalOrdenCambio";
+import { ordenarArgumento } from "./ordenarArgumento.js";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import BotonDelPresupuesto from "./BotonDelPresupuesto";
 import { rubrosParaLaOrden, conElRubro, loQueYaSeMovio, cantidadSinEstaOrden, conLaCantidad, lasQueYaLoMueven,
@@ -355,6 +356,26 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
     window.addEventListener("paste", alPegar);
     return () => window.removeEventListener("paste", alPegar);
   }, [abierta, nueva, mandando, ordenes, puedeEditar, soportar]);
+
+  // NOVA ORDENA EL ARGUMENTO también al corregir la orden desde la lista, no solo
+  // en la ventana donde se arma: es el mismo botón (Hernán, 14/12/2026). Lo que
+  // estaba escrito queda a mano, por si lo ordenado no convence.
+  const argumentos = useRef({});
+  const [novaArgumento, setNovaArgumento] = useState({});   // { [ordenId]: { ocupado, previo, error } }
+  async function ordenarElArgumento(o) {
+    const original = String(argumentos.current[o.id]?.value ?? o.justificacion ?? "").trim();
+    if (!original) { setNovaArgumento(v => ({ ...v, [o.id]: { error: "Primero escribí los argumentos: NOVA ordena lo escrito, no lo inventa." } })); return; }
+    setNovaArgumento(v => ({ ...v, [o.id]: { ocupado: true } }));
+    const r = await ordenarArgumento(original);
+    if (r.error) { setNovaArgumento(v => ({ ...v, [o.id]: { error: r.error } })); return; }
+    const ok = await hacer(() => guardarOrden(o.id, { justificacion: r.texto }));
+    setNovaArgumento(v => ({ ...v, [o.id]: ok ? { previo: original } : {} }));
+  }
+  async function dejarComoLoEscribi(o) {
+    const previo = novaArgumento[o.id]?.previo;
+    if (previo == null) return;
+    if (await hacer(() => guardarOrden(o.id, { justificacion: previo }))) setNovaArgumento(v => ({ ...v, [o.id]: {} }));
+  }
 
   async function hacer(fn) {
     setOcupado(true); setAviso("");
@@ -1394,10 +1415,37 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                 <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, marginBottom: 3 }}>
                   CAPÍTULO I · ARGUMENTOS
                 </div>
-                <textarea defaultValue={o.justificacion || ""} readOnly={!editable} rows={2}
+                {/* La clave cambia con el texto guardado: lo que ordenó NOVA se ve sin cerrar la orden. */}
+                <textarea key={`argumentos-${o.id}-${o.justificacion || ""}`} ref={el => { argumentos.current[o.id] = el; }}
+                  aria-label="Argumentos de la orden" defaultValue={o.justificacion || ""} readOnly={!editable} rows={2}
                   onBlur={e => editable && e.target.value !== (o.justificacion || "") && hacer(() => guardarOrden(o.id, { justificacion: e.target.value }))}
                   placeholder="Por qué se pide y qué pasa si no se hace"
-                  style={{ ...inputStyle, fontSize: 12.5, padding: "7px 9px", resize: "vertical", marginBottom: 8, width: "100%", boxSizing: "border-box" }} />
+                  style={{ ...inputStyle, fontSize: 12.5, padding: "7px 9px", resize: "vertical", marginBottom: editable ? 4 : 8, width: "100%", boxSizing: "border-box" }} />
+                {editable && (() => {
+                  const nv = novaArgumento[o.id] || {};
+                  return (
+                    <div style={{ marginBottom: 8 }}>
+                      <div style={{ display: "flex", gap: 9, alignItems: "center", flexWrap: "wrap" }}>
+                        {/* Sin esperar a lo demás: al tocarlo se sale del campo y eso guarda, y un botón que se apaga entre que se aprieta y se suelta no hace nada. */}
+                        <button onClick={() => ordenarElArgumento(o)} disabled={nv.ocupado}
+                          style={{ display: "flex", alignItems: "center", gap: 5, background: "none",
+                            border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm, padding: "4px 9px",
+                            fontSize: 11.5, fontWeight: 600, fontFamily: colors.font, color: colors.brand, cursor: "pointer" }}>
+                          <Sparkles size={12} /> {nv.ocupado ? "NOVA está ordenándolo…" : "Que NOVA lo ordene"}
+                        </button>
+                        {nv.previo != null && (
+                          <button onClick={() => dejarComoLoEscribi(o)} disabled={ocupado}
+                            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
+                              fontSize: 11.5, color: colors.muted, textDecoration: "underline" }}>
+                            dejarlo como lo escribí
+                          </button>
+                        )}
+                        <span style={{ fontSize: 10.5, color: colors.muted }}>Ordena y corrige lo que escribiste. No agrega razones ni hechos.</span>
+                      </div>
+                      {nv.error && <div style={{ fontSize: 11.5, color: colors.danger, marginTop: 4 }}>{nv.error}</div>}
+                    </div>
+                  );
+                })()}
 
                 {/* Los soportes: la foto de lo que se encontró y el plano con
                     la solución. Quien aprueba deja de tener que creerle a la
