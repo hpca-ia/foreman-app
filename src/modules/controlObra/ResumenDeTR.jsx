@@ -55,7 +55,17 @@ const botonChico = color => ({ border: `1px solid ${color}`, background: colors.
  * @param ocupado  el facturaId que se está guardando
  * @param onFecha  (accion, facturaId, seria) — accion: "corregir" | "esta_bien"
  */
-export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null, revisar = null, onPapel = null, onFecha = null, ocupado = null }) {
+/** Lo que dice el SRI de un documento, en una línea. */
+function textoDelSri({ estado, recibido: r }, monto) {
+  const plata = v => `$${fmt(Math.abs(Number(v) || 0))}`;
+  const quien = r.razonSocial ? ` de ${r.razonSocial}` : "";
+  const fecha = r.fecha ? ` del ${String(r.fecha).slice(0, 10).split("-").reverse().join("/")}` : "";
+  if (estado === "en_sri") return `En el SRI · factura ${r.numero}${r.total != null ? ` por ${plata(r.total)}` : ""}`;
+  if (estado === "otro_total") return `En el SRI con otro total: la factura ${r.numero} es por ${plata(r.total)} y el documento dice ${plata(monto)}`;
+  return `En el SRI hay una factura${quien} por el mismo total: N° ${r.numero}${fecha}. ¿Es la de este gasto?`;
+}
+
+export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null, revisar = null, onPapel = null, onFecha = null, delSri = null, onSri = null, ocupado = null }) {
   const [abierto, setAbierto] = useState(true);
   const [solo, setSolo] = useState(null);       // clave de un error
   const [todas, setTodas] = useState(false);
@@ -195,6 +205,20 @@ export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null, r
                     {onPapel && !t.anulada && p.clave === "pagada_sin_factura" && (
                       <button className="deshacer-sin-factura" disabled={ocupado === p.facturaId} onClick={() => onPapel("deshacer", p.facturaId)} style={botonChico(colors.inkSoft)}>
                         Deshacer
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {/* LO QUE DICE EL SRI de cada documento, del archivo de
+                    comprobantes recibidos (Hernán, 16/12/2026). */}
+                {delSri && (t.facturaIds || []).map(id => delSri[id] && (
+                  <div key={`sri-${id}`} className={`en-el-sri sri-${delSri[id].estado}`}
+                    style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4, fontSize: 10.5,
+                      color: delSri[id].estado === "en_sri" ? colors.success : colors.warning }}>
+                    <span style={{ overflowWrap: "anywhere" }}>{textoDelSri(delSri[id], t.monto)}</span>
+                    {onSri && !t.anulada && delSri[id].estado === "posible" && (
+                      <button className="es-esta-del-sri" disabled={ocupado === id} onClick={() => onSri(id)} style={botonChico(colors.brand)}>
+                        Es esta
                       </button>
                     )}
                   </div>

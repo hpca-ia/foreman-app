@@ -194,6 +194,10 @@ export function estadoDelPapel(f) {
   if (l.descartado_at) {
     return { clave: "", tono: "ok", texto: `NOVA se equivocó: lo descartó ${l.descartado_por || "alguien"}, queda como estaba` };
   }
+  // Empatada con su factura del archivo del SRI (16/12/2026).
+  if (l.en_el_sri) {
+    return { clave: "", tono: "ok", texto: `Factura electrónica en el SRI · N° ${l.en_el_sri.numero}${l.en_el_sri.por ? ` · la empató ${l.en_el_sri.por}` : ""}` };
+  }
   if (es === "factura") return { clave: "", tono: "ok", texto: `Factura${l.confirmo ? ` · lo dijo ${l.confirmo}` : ""}` };
   if (NO_ES_FACTURA.includes(es)) {
     return { clave: "no_es_factura", tono: "aviso",

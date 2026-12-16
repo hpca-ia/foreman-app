@@ -6,7 +6,7 @@
 // las facturas asignadas por más de lo que valen, lo pagado en Compras sin
 // documento en el control, y los documentos sin asignar. La cuenta está en
 // `contadoDosVeces.js`; acá solo se dibuja, con las filas que la obra ya tiene.
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { AlertOctagon, AlertTriangle, ShieldCheck, Trash2, Link2, FileX, Layers, Inbox } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
@@ -19,6 +19,9 @@ import { resumenDeTR } from "./estadoDeLasTR.js";
 import ResumenDeTR from "./ResumenDeTR";
 import RevisarLosPapeles from "./RevisarLosPapeles";
 import { confirmarSinFactura, deshacerSinFactura, descartarLoDeNova, decirQueEsFactura } from "./papelesEnLaBase.js";
+import EmpatarConElSri from "./EmpatarConElSri";
+import { empatarTodos } from "./recibidosDelSri.js";
+import { recibidosGuardados, usarLaDelSri } from "./recibidosEnLaBase.js";
 import { corregirLaFecha, laFechaEstaBien } from "./fechasEnLaBase.js";
 import ModalFactura from "./ModalFactura";
 import AsignarElRol from "./AsignarElRol";
@@ -110,6 +113,23 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
     setDelPapel({ ocupado: null, error: r.error || "" });
     if (!r.error) onCambio?.();
   }
+  // LAS FACTURAS DEL SRI (Hernán, 16/12/2026: «sí, subir el archivo del SRI»).
+  const [delSri, setDelSri] = useState({ recibidos: [], error: "" });
+  const cargarDelSri = useCallback(async () => {
+    const r = await recibidosGuardados();
+    setDelSri({ recibidos: r.recibidos || [], error: r.error || "" });
+  }, []);
+  useEffect(() => { cargarDelSri(); }, [cargarDelSri]);
+  const empatesDelSri = useMemo(() => empatarTodos(facturas, delSri.recibidos), [facturas, delSri.recibidos]);
+  async function alSri(facturaId) {
+    const f = facturas.find(x => Number(x.id) === Number(facturaId));
+    const e = empatesDelSri[facturaId];
+    if (!f || !e) return;
+    setDelPapel({ ocupado: f.id, error: "" });
+    const r = await usarLaDelSri(f, e.recibido, currentUser);
+    setDelPapel({ ocupado: null, error: r.error || "" });
+    if (!r.error) onCambio?.();
+  }
   // LA FECHA DUDOSA, corregida o confirmada con un toque (Hernán, 15/12/2026).
   async function alFecha(accion, facturaId, seria) {
     const f = facturas.find(x => Number(x.id) === Number(facturaId));
@@ -123,8 +143,11 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
     <>
       {delPapel.error && <div className="error-del-papel" style={{ background: colors.dangerSoft, color: colors.danger, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, margin: "0 0 8px" }}>{delPapel.error}</div>}
       <ResumenDeTR resumen={resumen} onVerTR={onVerTR} onAbrir={setAbierta}
-        revisar={<RevisarLosPapeles facturas={facturas} onCambio={onCambio} />}
-        onPapel={alPapel} onFecha={alFecha} ocupado={delPapel.ocupado} />
+        revisar={<>
+          <EmpatarConElSri facturas={facturas} recibidos={delSri.recibidos} error={delSri.error} currentUser={currentUser} onSubido={cargarDelSri} />
+          <RevisarLosPapeles facturas={facturas} onCambio={onCambio} />
+        </>}
+        onPapel={alPapel} onFecha={alFecha} delSri={empatesDelSri} onSri={alSri} ocupado={delPapel.ocupado} />
       {laAbierta && (
         <ModalFactura actividades={actividades} control={porRubro} obra={obra} rubros={rubros}
           planilla={planillas.find(p => p.id === laAbierta.planilla_id) || null}
