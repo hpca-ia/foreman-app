@@ -1,4 +1,5 @@
 import { supabase } from "../../lib/supabase";
+import { laVeElCliente } from "./entrega/listaDeEntrega";
 
 // Las observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
 //
@@ -71,7 +72,8 @@ export async function crearObservacion(lead, datos, quien) {
     responsable_id: datos.responsable_id ? Number(datos.responsable_id) : null,
     responsable_nombre: datos.responsable_nombre || null,
     responsable_externo: datos.responsable_externo?.trim() || null,
-    visible_cliente: datos.visible_cliente ?? (datos.tipo_recorrida === "cliente"),
+    // Lo ve el cliente lo que se anota caminando con él: en un recorrido «Con el cliente» o en una lista de entrega.
+    visible_cliente: datos.visible_cliente ?? laVeElCliente(datos.tipo_recorrida),
     created_by: quien?.id ?? null, created_nombre: quien?.name || null,
   }).select().single();
   if (error && /column|schema cache/i.test(error.message)) {
@@ -110,6 +112,8 @@ export async function crearObservacion(lead, datos, quien) {
 export const TIPOS_RECORRIDA = {
   interna: { label: "Interna", pista: "Entre nosotros. Lo que se anota no lo ve el cliente", color: "inkSoft" },
   cliente: { label: "Con el cliente", pista: "Es un acta: lo anotado lo vio él, y lo puede dar por bueno", color: "brand" },
+  // La lista de entrega, o punch list (CDE): se ofrece solo a quien tiene `cde.ver`. Sus reglas están en entrega/listaDeEntrega.js.
+  entrega: { label: "Entrega", pista: "El punch list: lo que falta para entregar la obra. Lo ve el cliente, y da por bueno cada punto", color: "brand" },
 };
 
 export async function cargarRecorridas(leadId) {

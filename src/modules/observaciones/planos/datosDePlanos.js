@@ -28,7 +28,8 @@ const conNumeros = m => ({ ...m, x: m.x == null ? null : Number(m.x), y: m.y == 
 const quienEs = quien => ({ creado_por: quien?.id ?? null, creado_nombre: quien?.name || null });
 
 const MIL = 1000;
-async function todasLasFilas(consulta) {
+/** Todas las filas de una consulta: la base no entrega más de mil por vez. */
+export async function todasLasFilas(consulta) {
   const filas = [];
   for (let desde = 0; ; desde += MIL) {
     const { data, error } = await consulta().range(desde, desde + MIL - 1);

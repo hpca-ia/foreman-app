@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { colors } from "../theme/colors";
 import VisorFotos from "../components/VisorFotos";
 import PresupuestoCompartido from "./PresupuestoCompartido";
+import { esEntrega, avanceParaElCliente } from "../modules/observaciones/entrega/listaDeEntrega";
 
 // Lo que ve el cliente. Sin login, sin FOREMAN alrededor.
 //
@@ -238,9 +239,12 @@ export default function PortalCliente({ token }) {
           : recorridas.map(rec => {
             const suyas = observaciones.filter(o => o.recorrida_id === rec.id);
             if (!suyas.length) return null;
+            // La lista de entrega (el punch list) se dice como tal, con cuánto va de lo que él ve.
+            const entrega = esEntrega(rec) ? avanceParaElCliente(suyas) : null;
             return (
               <div key={rec.id} style={{ marginBottom: 22 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink }}>Visita del {dia(rec.fecha)}</div>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink }}>{entrega ? "Lista de entrega" : "Visita"} del {dia(rec.fecha)}</div>
+                {entrega?.frase && <div className="avance-de-la-entrega" style={{ fontSize: 11.5, color: colors.inkSoft }}>{entrega.frase}</div>}
                 {rec.participantes && <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 8 }}>{rec.participantes}</div>}
                 {suyas.map(o => (
                   <Observacion key={o.id} o={o} enviando={enviando === o.id}

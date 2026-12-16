@@ -483,7 +483,7 @@ Lo demás —la pestaña «Planos», los pines, el mark-up y los cambios al plan
 ### Lo que sigue
 
 - **Entrega 2:** externos como responsables —de una observación o de un cambio al plano—, y que vean lo suyo por su enlace.
-- **Entrega 3:** la lista de entrega (el §14, 2b): la recorrida «Entrega», su PDF, el avance, la conformidad del cliente, y el contratista que marca lo suyo por su enlace y el equipo lo verifica. Y **cerrar una recorrida** al terminar la visita: ya no recibe observaciones y queda como el acta de ese día (Hernán, 11/12/2026: «Después»).
+- **Entrega 3:** la lista de entrega (el §14, 2b): la recorrida «Entrega», su PDF, el avance, la conformidad del cliente, y el contratista que marca lo suyo por su enlace y el equipo lo verifica. Y **cerrar una recorrida** al terminar la visita: ya no recibe observaciones y queda como el acta de ese día (Hernán, 11/12/2026: «Después»). **Hecha el 16/12/2026, salvo la parte del contratista, que espera a la entrega 2: ver el §17.**
 - **Después:** que los externos vean las marcas; y, si Hernán lo quiere, que FOREMAN mande el PDF por correo desde el servidor, con registro de a quién.
 
 ### Decidido por Claude, sin confirmar
@@ -674,3 +674,45 @@ Abierta → Respondida → Cerrada. «Vencida» no es un estado: es una abierta 
 **Probado antes de mandarlo (12/12/2026).** La 516, en foreman-cde, dentro de una transacción que se deshace (quién puede y quién no, los estados que no pueden darse, la historia). Las pantallas, en un navegador de verdad con una base simulada: como dueño, como quien preguntó, como a quien se le preguntó sin entrar al proyecto y como quien solo mira; en computadora y en teléfono (también el de 320 × 568, donde el menú «Más» entra entero con la sección nueva). **Sin probar:** en un teléfono o un iPad de verdad, y el correo de aviso saliendo de verdad (desde PRUEBAS no sale).
 
 **Hallazgo para después, sin tocar.** Los disparadores que ya tiene el CDE (por ejemplo `observacion_marca_coherente` y `documento_cambio_coherente`, de la 512 y la 513) rechazarían o renumerarían filas escritas por `scripts/restaurar-respaldo.mjs`. Consultas no tiene disparadores, así que no suma a ese problema; lo de las tablas anteriores queda por revisar cuando se pruebe una restauración.
+
+## 17. Módulo 2, entrega 3: la lista de entrega, o punch list (16/12/2026, en PRUEBAS CDE)
+
+Hernán, 16/12/2026: «Hay algo relacionado a punch list?» y, a la pregunta de si se seguía con eso, «Sí punch list». Él le dice **punch list**; en las pantallas dice «Lista de entrega · punch list». Es el 2b del §14, aprobado el 9/12. Se hizo antes que la entrega 2 (Externos): lo del contratista por su enlace queda para esa entrega.
+
+**Sin migración y sin tablas nuevas.** El tipo va en `obra_recorridas.tipo` (texto libre desde la 072: «entrega» entra sin tocar la base) y el cierre en `obra_recorridas.cerrada_at`, que existía desde la 072 y ninguna pantalla usaba. La 517 sigue libre.
+
+**Dónde está.** Todo en `src/modules/observaciones/entrega/`: `listaDeEntrega.js` (las reglas; no trae nada de afuera, porque lo usan la pantalla de Observaciones y el enlace del cliente, que se cargan de entrada), `filasDeEntrega.js` (lo que va escrito en el PDF y en el mensaje), `pdfDeEntrega.js`, `datosDeEntrega.js` y `PanelDeEntrega.jsx`, que se carga recién al entrar a una lista de entrega.
+
+### Qué hace
+
+- **Un tipo de recorrido más, «Entrega».** Se ofrece al empezar un recorrido solo a quien tiene `cde.ver`. Cada punto de la lista es una observación de obra de las de siempre: su foto de cómo estaba y de cómo quedó, quién la arregla, su estado, y su pin si se anotó desde un plano.
+- **El panel de la lista**, arriba de sus observaciones (`entrega/PanelDeEntrega.jsx`): «Faltan 7 de 32» con su barra, el detalle por estado, lo que contestó el cliente, y **por responsable** («faltan 2 de 3»; al final, «Sin responsable»).
+- **Cada observación con su número en la lista**, antes del título.
+- **«PDF de la lista»**, entera o «solo lo que falta»: la carátula con el avance, la tabla por responsable, la tabla N° · Observación · Cómo estaba · Cómo quedó · Estado (el número con el color de su estado, las fotos en su casillero y lo que dijo el cliente) y, después, cada hoja de plano que tiene pines de la lista, con el mismo número. Se manda con la ventana de «Compartir» del plano: compartir, descargar, o la lista escrita por WhatsApp o por correo.
+- **El cliente la ve por su enlace**, en «Recorridas», como «Lista de entrega del…» con cuántos puntos son, cuántos se arreglaron y cuántos dio por buenos; y da por bueno cada punto ya arreglado, igual que en un recorrido «Con el cliente» (`api/portal.js` pide los dos tipos).
+- **«Cerrar la lista»** al terminar la visita: ya no recibe observaciones (ni desde la lista ni desde un plano), no se borran las que tiene, y se siguen resolviendo y verificando. La cierra y la vuelve a abrir quien edita el proyecto. Queda con un candado en su ficha.
+
+### Lo que NO hace todavía
+
+- **El contratista por su enlace** (ver los suyos, subir la foto de cómo quedó, marcar resuelto): espera a la entrega 2, que es la que les da entrada a los Externos. Hoy el contratista va escrito por su nombre y el equipo marca por él.
+- **Cerrar un recorrido «Interno» o «Con el cliente».** El cierre se ofrece solo en la lista de entrega.
+- **En el enlace del cliente no sale el número de cada punto** ni el PDF.
+
+### Decidido por Claude, sin confirmar
+
+- **«Falta» es todo lo que no está verificado.** «Resuelta» es que dicen que está: en una entrega vale que alguien fue a verlo. Lo anulado no cuenta ni en el total.
+- **El número de la lista** va por orden de anotación y no cambia: la anulada conserva el suyo. **No es el mismo número que el del pin en el visor del plano**, que cuenta por documento: en el PDF de la lista los pines llevan el número de la lista, y en la observación abierta se ven los dos («5.» y «Ver en el plano … · N° 2»).
+- **Todo punto de una lista de entrega lo ve el cliente de entrada** (se le puede sacar la marca a cada uno, como siempre).
+- **En una lista de entrega se ven también las observaciones anotadas en un plano sin pin.** Es una excepción a la regla del 10/12 («que se vean en el listado lateral, no afuera»), solo para las entregas: un punch list al que le faltan renglones no sirve.
+- **La lista sigue en el orden de Observaciones** (lo más urgente arriba), no por número; en el PDF va por número.
+- **El pin que se dibuja** es el de la revisión abierta de Observaciones de ese plano; si ahí no tiene, el más nuevo. De una anulada no se dibuja. Una hoja sale solo si la persona ve ese documento, en la versión del pin (una anterior, solo con `cde.anteriores`) y si se puede dibujar: un CAD sin su PDF al lado no sale, y la observación queda igual en la tabla.
+- **De cada observación van al PDF la primera foto de cómo estaba y la primera de cómo quedó**, achicadas a 640 píxeles.
+- **Cerrar no guarda quién cerró**, solo cuándo. Y lo cuida la pantalla, no la base: no hay un disparador que rechace una observación en una lista cerrada.
+- **Quien no tiene `cde.ver`** ve ese recorrido como uno más, con su nombre «Entrega», sin el panel ni los números; si está cerrado, tampoco le deja anotar.
+- **Lo que ve el cliente** dice «puntos» («11 puntos · 5 arreglados · 2 que diste por buenos»); adentro de FOREMAN dice «observaciones».
+
+### Encontrado de paso, sin tocar (es de ADMIN)
+
+- **En un recorrido «Con el cliente», lo que se anota desde la lista no queda visible para el cliente** hasta que alguien le marca «La ve el cliente» en la observación: el formulario manda siempre «no», y eso le gana al tipo del recorrido (`ModuloObservaciones.jsx`, `NUEVA.visible_cliente`). El comentario de `crearObservacion` dice lo contrario. En la lista de entrega se manda «sí» a propósito. Lo de «Con el cliente» no se cambió: decide qué ve un cliente.
+
+**Probado antes de mandarlo (16/12/2026).** Las reglas, con 24 pruebas (`pruebas/listaDeEntrega.test.mjs`). En foreman-cde, solo leyendo: las columnas de `observacion_marcas`, que `obra_recorridas.tipo` no tiene regla que rechace «entrega», y sus permisos. Las pantallas, en un navegador de verdad con una base simulada y planos inventados: el panel en la computadora y en un teléfono, cerrar y volver a abrir (una sola escritura, `cerrada_at`), anotar una observación (queda en la lista y visible para el cliente), la lista vacía, sin `cde.ver`, alguien que entra solo a mirar, el enlace del cliente, y el PDF entero y de «solo lo que falta», hoja por hoja (fotos acostadas y paradas, una foto que no carga, un plano de dos hojas, uno que es una imagen, un CAD solo y una anulada con pin). **No se probó** con fotos y planos de verdad, ni en el iPad, ni el botón «Compartir» del aparato.

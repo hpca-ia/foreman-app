@@ -29,8 +29,11 @@ function dejaCompartir(archivo) {
  * @param armando  lo que se está haciendo mientras se arma («Dibujando la hoja 2 de 5…»)
  * @param pdf      { doc, archivo, nombre, paginas, titulo, resumen } de armarPdfDelPlano
  * @param error    por qué no se pudo armar
+ * @param dice     el título de la ventana, y `trae`, qué trae el PDF: los de la lista de entrega son otros
+ * @param fija     fuera del visor del plano, la ventana va sobre toda la pantalla
  */
-export default function CompartirPlano({ armando = "", pdf = null, error = "", onCerrar }) {
+export default function CompartirPlano({ armando = "", pdf = null, error = "", onCerrar,
+  dice = "Mandar el plano con sus observaciones", trae = "Trae las hojas marcadas, con sus pines y su mark-up, y la lista.", fija = false }) {
   const [aviso, setAviso] = useState("");
   const conCompartir = !!pdf && dejaCompartir(pdf.archivo);
 
@@ -47,11 +50,11 @@ export default function CompartirPlano({ armando = "", pdf = null, error = "", o
   const peso = pdf ? (pdf.archivo.size >= 1048576 ? `${(pdf.archivo.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(pdf.archivo.size / 1024))} KB`) : "";
 
   return (
-    <div className="compartir-plano" role="dialog" aria-label="Mandar el plano con sus observaciones"
-      style={{ position: "absolute", inset: 0, zIndex: 6, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12, fontFamily: colors.font }}>
+    <div className="compartir-plano" role="dialog" aria-label={dice}
+      style={{ position: fija ? "fixed" : "absolute", inset: 0, zIndex: fija ? 1000 : 6, background: "rgba(0,0,0,.45)", display: "flex", alignItems: "center", justifyContent: "center", padding: 12, fontFamily: colors.font }}>
       <div style={{ width: "100%", maxWidth: 470, maxHeight: "100%", overflow: "auto", background: colors.surface, borderRadius: 12, boxShadow: "0 8px 28px rgba(0,0,0,.4)", padding: 16 }}>
         <div style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 8 }}>
-          <div style={{ flex: 1, fontSize: 15, fontWeight: 700, color: colors.ink }}>Mandar el plano con sus observaciones</div>
+          <div style={{ flex: 1, fontSize: 15, fontWeight: 700, color: colors.ink }}>{dice}</div>
           <button aria-label="Cerrar" onClick={onCerrar} style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, display: "flex", padding: 2 }}><X size={17} /></button>
         </div>
 
@@ -62,7 +65,7 @@ export default function CompartirPlano({ armando = "", pdf = null, error = "", o
           <>
             <div style={{ fontSize: 12.5, color: colors.ink, marginBottom: 3, wordBreak: "break-word" }}><b>{pdf.nombre}</b></div>
             <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 12 }}>
-              {pdf.paginas} {pdf.paginas === 1 ? "página" : "páginas"} · {peso}. Trae las hojas marcadas, con sus pines y su mark-up, y la lista.
+              {pdf.paginas} {pdf.paginas === 1 ? "página" : "páginas"} · {peso}. {trae}
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
               {conCompartir && <Button variant="primary" size="md" onClick={compartir}><Share2 size={14} /> Compartir el PDF</Button>}

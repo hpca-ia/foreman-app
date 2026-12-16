@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ChevronRight, ClipboardList, AlertTriangle, MessageCircleQuestion } from "lucide-react";
+import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ChevronRight, ClipboardList, AlertTriangle, MessageCircleQuestion, Lock } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
@@ -18,6 +18,7 @@ import PanelAvance from "./PanelAvance";
 import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
 import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
+import { ENTREGA, esEntrega, estaCerrada, esDeUnaEntrega, numerosDeLaLista } from "./entrega/listaDeEntrega";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
 // Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
@@ -33,6 +34,11 @@ const EnElPlano = lazy(() => import("./planos/EnElPlano"));
 // después cada una muestra a la otra. Es del CDE: va detrás de `cde.ver`.
 const Consultas = lazy(() => import("../consultas/ModuloConsultas"));
 const ConsultasDeLaObservacion = lazy(() => import("../consultas/ConsultasDeLaObservacion"));
+
+// LA LISTA DE ENTREGA, O PUNCH LIST (Hernán, 16/12/2026: «Sí punch list»). Es un recorrido más, de tipo
+// «Entrega»: lo que falta para entregar la obra. Arriba de su lista va su panel —cuánto falta, por
+// responsable, el PDF y cerrarla—. Es del CDE: el tipo se ofrece y el panel se ve detrás de `cde.ver`.
+const PanelDeEntrega = lazy(() => import("./entrega/PanelDeEntrega"));
 
 // Observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
 //
@@ -173,14 +179,16 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         sinPin = (await observacionesMarcadasEnPlanos(r.observaciones.map(o => o.id))).sinPin;
       } catch { /* se ven todas */ }
     }
-    const deAca = r.observaciones.filter(o => !sinPin.has(o.id));
-    setEnSuPlano(r.observaciones.filter(o => sinPin.has(o.id)));
+    const rec = await cargarRecorridas(lead.id);
+    // Los de una lista de entrega se ven siempre en su lista, también los anotados en un plano sin pin.
+    const soloEnSuPlano = o => sinPin.has(o.id) && !esDeUnaEntrega(o, rec.recorridas);
+    const deAca = r.observaciones.filter(o => !soloEnSuPlano(o));
+    setEnSuPlano(r.observaciones.filter(soloEnSuPlano));
     setSinTablas(r.sinTablas);
     setObservaciones(deAca);
     setFotos(r.fotos);
     setEnlaces(await enlacesDeFotosObs(Object.values(r.fotos).flat()));
     setResponsables(await responsablesDe(deAca.map(o => o.id)));
-    const rec = await cargarRecorridas(lead.id);
     setRecorridas(rec.recorridas);
   }, [lead?.id, conPlanos]);
   useEffect(() => { cargar(); }, [cargar]);
@@ -381,6 +389,14 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     .filter(o => verCerradas || ABIERTAS_OBS.includes(o.estado))
     .filter(o => !recorridaSel || o.recorrida_id === recorridaSel).length;
   const hoyISO = new Date().toISOString().split("T")[0];
+  // El recorrido que se mira. Si es una lista de entrega, cada observación lleva su número en la lista; y si
+  // está cerrado, ya no recibe observaciones: las que tiene se siguen resolviendo y verificando.
+  const recorridoSel = recorridas.find(x => x.id === recorridaSel) || null;
+  const cerradoSel = estaCerrada(recorridoSel);
+  const entregaSel = conPlanos && esEntrega(recorridoSel) ? recorridoSel : null;
+  const deLaEntrega = entregaSel ? observaciones.filter(o => o.recorrida_id === entregaSel.id) : [];
+  const numeroEnLaLista = entregaSel ? numerosDeLaLista(deLaEntrega) : {};
+  const enListaCerrada = o => estaCerrada(recorridas.find(x => x.id === o.recorrida_id));
 
   return (
     <div style={{ fontFamily: colors.font }}>
@@ -398,7 +414,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             Mirando "Todas" no hay dónde meter una observación, así que lo que
             toca es empezar la vuelta. Adentro de una, lo que toca es anotar. */}
         {puedeAnotar && (recorridaSel
-          ? <Button variant="primary" size="sm"
+          // En un recorrido cerrado no se anota: lo dice su panel, y ahí se vuelve a abrir.
+          ? !cerradoSel && <Button variant="primary" size="sm"
               onClick={() => setNueva({ ...NUEVA, recorrida_id: recorridaSel })}>
               <Plus size={13} /> Observación
             </Button>
@@ -499,11 +516,14 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           <div style={{ display: "flex", gap: 6 }}>
             <Button variant="primary" size="sm" disabled={ocupado || !nueva.titulo.trim()}
               onClick={async () => {
-                setOcupado(true);
                 const rec = recorridas.find(x => x.id === (nueva.recorrida_id || recorridaSel));
+                if (estaCerrada(rec)) { setAviso("Ese recorrido está cerrado: ya no recibe observaciones."); return; }
+                setOcupado(true);
                 const res = await crearObservacion(lead, { ...nueva, obra_id: lead.obra_id || null,
                   recorrida_id: rec?.id || null,
                   tipo_recorrida: rec?.tipo || "interna",
+                  // En una lista de entrega cada punto lo ve el cliente: se camina con él.
+                  ...(esEntrega(rec) ? { visible_cliente: true } : {}),
                   fecha_visto: rec?.fecha || nueva.fecha_visto,
                   responsable_id: nueva.responsables[0]?.id || "",
                   responsable_nombre: nueva.responsables[0]?.name || null }, currentUser);
@@ -575,11 +595,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         </button>
         {recorridas.map(rec => {
           const t = TIPOS_RECORRIDA[rec.tipo] || TIPOS_RECORRIDA.interna;
-          const color = rec.tipo === "cliente" ? colors.brand : colors.inkSoft;
+          const color = COLOR[t.color] || colors.inkSoft;
           const cuantas = observaciones.filter(o => o.recorrida_id === rec.id).length;
           return (
             <button key={rec.id} onClick={() => setRecorridaSel(recorridaSel === rec.id ? null : rec.id)}
-              title={`${t.label} · ${t.pista}`} style={fichaRec(recorridaSel === rec.id, color)}>
+              title={`${t.label} · ${t.pista}${estaCerrada(rec) ? " · Cerrado" : ""}`} style={fichaRec(recorridaSel === rec.id, color)}>
+              {estaCerrada(rec) && <Lock size={10} aria-label="Cerrado" style={{ marginRight: 4, verticalAlign: "-1px" }} />}
               {dia(rec.fecha)} · {t.label} <span style={{ opacity: 0.7, fontWeight: 400 }}>{cuantas}</span>
             </button>
           );
@@ -587,7 +608,13 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       </div>
 
       {/* Dentro de una vuelta se dice cuál, porque lo que se anote va ahí. */}
-      {recorridaSel && (() => {
+      {entregaSel && (
+        <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
+          <PanelDeEntrega key={entregaSel.id} lead={lead} recorrido={entregaSel} observaciones={deLaEntrega} fotos={fotos} responsables={responsables}
+            editable={editable} quien={currentUser} verAnteriores={verAnteriores} onCambio={cargar} />
+        </Suspense>
+      )}
+      {recorridaSel && !entregaSel && (() => {
         const rec = recorridas.find(x => x.id === recorridaSel);
         if (!rec) return null;
         const t = TIPOS_RECORRIDA[rec.tipo] || TIPOS_RECORRIDA.interna;
@@ -595,6 +622,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 10, lineHeight: 1.5 }}>
             Estás en la recorrida del <strong style={{ color: colors.ink }}>{dia(rec.fecha)}</strong>
             {rec.participantes ? ` con ${rec.participantes}` : ""} · {t.pista}
+            {estaCerrada(rec) ? " · Está cerrado: ya no recibe observaciones." : ""}
           </div>
         );
       })()}
@@ -609,12 +637,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           {/* El tipo no es decoración: una recorrida interna es interna, y ahí
               se dicen cosas que no se le muestran al cliente. Una con el
               cliente es un acta. De ahí sale si él ve cada observación. */}
-          <div style={{ display: "flex", gap: 6 }}>
-            {Object.entries(TIPOS_RECORRIDA).map(([id, t]) => {
+          <div style={{ display: "flex", gap: 6, flexWrap: conPlanos ? "wrap" : undefined }}>
+            {Object.entries(TIPOS_RECORRIDA).filter(([id]) => id !== ENTREGA || conPlanos).map(([id, t]) => {
               const puesto = nuevaRec.tipo === id;
               return (
                 <button key={id} onClick={() => setNuevaRec(v => ({ ...v, tipo: id }))}
-                  style={{ flex: 1, textAlign: "left", border: `1px solid ${puesto ? colors.brand : colors.border}`,
+                  style={{ flex: conPlanos ? "1 1 150px" : 1, textAlign: "left", border: `1px solid ${puesto ? colors.brand : colors.border}`,
                     background: puesto ? colors.brandSoft : "#fff", color: puesto ? colors.brand : colors.inkSoft,
                     borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: colors.font,
                     fontSize: 12.5, fontWeight: puesto ? 700 : 500 }}>
@@ -648,7 +676,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           <div>{observaciones.length ? "No queda ninguna abierta." : "Todavía no hay observaciones en esta obra."}</div>
           {/* Las de recorrido no tienen que ver con un plano (Hernán, 10/12/2026: «solo fotos con comentarios y
               responsables de resolver»): se dice cómo se anota la primera. */}
-          {puedeAnotar && (recorridaSel ? !observaciones.some(o => o.recorrida_id === recorridaSel) : !observaciones.length) && (
+          {puedeAnotar && !cerradoSel && (recorridaSel ? !observaciones.some(o => o.recorrida_id === recorridaSel) : !observaciones.length) && (
             <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
               {recorridaSel
                 ? "Tocá «Observación» y anotá cada cosa que veas: la foto, qué se vio y quién la resuelve. No hace falta un plano."
@@ -677,7 +705,10 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                 <img src={enlaces[delProblema[0].id]} alt="" style={{ width: 42, height: 42, objectFit: "cover", borderRadius: 7, flexShrink: 0 }} />
               )}
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflowWrap: "anywhere" }}>{o.titulo}</div>
+                <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflowWrap: "anywhere" }}>
+                  {numeroEnLaLista[o.id] != null && <span className="numero-en-la-lista" style={{ color: colors.muted, fontWeight: 700 }}>{numeroEnLaLista[o.id]}. </span>}
+                  {o.titulo}
+                </div>
                 <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 1 }}>
                   {o.ubicacion ? `${o.ubicacion} · ` : ""}vista el {dia(o.fecha_visto)}
                   {ABIERTAS_OBS.includes(o.estado) && dias > 0 && ` · ${dias} ${dias === 1 ? "día" : "días"}`}
@@ -817,7 +848,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                       La ve el cliente
                     </label>
                   )}
-                  {editable && (
+                  {editable && !enListaCerrada(o) && (
                     <button onClick={() => { if (window.confirm(`¿Borrar "${o.titulo}"? Se van también sus fotos.`)) hacer(() => borrarObservacion(o.id)); }}
                       style={{ marginLeft: "auto", background: "none", border: "none", color: colors.danger, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font }}>
                       Borrar

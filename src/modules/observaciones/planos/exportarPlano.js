@@ -26,7 +26,7 @@ const ANCHO_EN_EL_PDF = 2200;
 const VERDE = [15, 61, 62];
 
 /** Lo que la letra del PDF sabe escribir: sin rayas ni comillas curvas, y sin los signos que no tiene (un emoji saldría como basura). */
-const papel = t => seguro(t).replace(/\u2026/g, "...").replace(/\u2022/g, "-").replace(/[^\n\x20-\xff]/g, "").trim();
+export const papel = t => seguro(t).replace(/\u2026/g, "...").replace(/\u2022/g, "-").replace(/[^\n\x20-\xff]/g, "").trim();
 
 /**
  * Las hojas que van al PDF: las que tienen algo marcado, en orden. Si ninguna
@@ -180,7 +180,7 @@ export function pintarMarcas(ctx, { marcas = [], ancho, alto, ronda = null, nume
   ctx.restore();
 }
 
-const cargarImagen = src => new Promise((listo, fallo) => {
+export const cargarImagen = src => new Promise((listo, fallo) => {
   const im = new Image();
   // Un plano que es una imagen viene de otro sitio (el depósito de archivos): se pide con permiso, o el lienzo no deja sacar el PDF.
   if (!/^data:/i.test(String(src))) im.crossOrigin = "anonymous";
@@ -189,8 +189,8 @@ const cargarImagen = src => new Promise((listo, fallo) => {
   im.src = src;
 });
 
-/** Una hoja con sus marcas, como imagen: { datos (JPEG), ancho, alto }. */
-async function hojaConMarcas(dibujo, opciones) {
+/** Una hoja con sus marcas, como imagen: { datos (JPEG), ancho, alto }. La usa también el PDF de la lista de entrega (entrega/pdfDeEntrega.js). */
+export async function hojaConMarcas(dibujo, opciones) {
   const imagen = await cargarImagen(dibujo.src);
   const ancho = Math.min(ANCHO_EN_EL_PDF, imagen.naturalWidth || dibujo.ancho || ANCHO_EN_EL_PDF);
   const alto = Math.round(ancho * ((imagen.naturalHeight || dibujo.alto || 1) / (imagen.naturalWidth || dibujo.ancho || 1)));
@@ -205,7 +205,7 @@ async function hojaConMarcas(dibujo, opciones) {
   return { datos, ancho, alto };
 }
 
-const rgb = hex => [1, 3, 5].map(i => parseInt(String(hex || "#666666").slice(i, i + 2), 16) || 0);
+export const rgb = hex => [1, 3, 5].map(i => parseInt(String(hex || "#666666").slice(i, i + 2), 16) || 0);
 
 /**
  * Arma el PDF.

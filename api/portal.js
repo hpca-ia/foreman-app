@@ -1201,9 +1201,9 @@ async function handler(req, res) {
 }
 
 async function armarInforme(lead) {
-  // Las vueltas CON EL CLIENTE. Las internas no se piden.
+  // Las vueltas CON EL CLIENTE y las listas de entrega (el punch list, que se camina con él). Las internas no se piden.
   const recorridas = await json(await rest(
-    `obra_recorridas?lead_id=eq.${lead.id}&tipo=eq.cliente&select=id,fecha,nota,participantes&order=fecha.desc`)) || [];
+    `obra_recorridas?lead_id=eq.${lead.id}&tipo=in.(cliente,entrega)&select=id,fecha,tipo,nota,participantes&order=fecha.desc`)) || [];
 
   let observaciones = [];
   if (recorridas.length) {
