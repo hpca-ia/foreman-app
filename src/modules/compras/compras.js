@@ -17,6 +17,7 @@ import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
 import { loQuePasoAOficina } from "../controlObra/pasoAOficina";
 import { faltaPagarAhora, tituloDelAvisoDePago, esElAvisoDePago, quienRecibe } from "./avisoDePago.js";
 import { anticipoDe } from "./anticipo.js";
+import { esDeVenta } from "./quePapelEs.js";
 import { quienMasTieneEseNombre } from "./proveedorDeLaOrden.js";
 import { loQueDicenSusRenglones } from "./repartoDeLaCompra.js";
 import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
@@ -499,7 +500,20 @@ export async function ponerProveedor(solicitud, nombre, quien, { papel = null } 
 
 /** «Es la factura» / «es una cotización», en un papel que ya está subido. @returns null o el error */
 export async function marcarComoFactura(adjuntoId, si) {
-  const { error } = await supabase.from("compras_adjuntos").update({ es_factura: !!si }).eq("id", adjuntoId);
+  return marcarPapel(adjuntoId, si ? "factura" : "cotizacion");
+}
+
+/**
+ * QUÉ PAPEL ES: cotización, factura, nota de venta o recibo (migración 233).
+ * La marca de antes (`es_factura`) va con él: es la que mira todo lo demás.
+ * Sin la 233 queda solo esa marca. @returns null o el error
+ */
+export async function marcarPapel(adjuntoId, papel) {
+  const es_factura = esDeVenta(papel);
+  let { error } = await supabase.from("compras_adjuntos").update({ es_factura, papel_es: papel }).eq("id", adjuntoId);
+  if (error && /papel_es/i.test(error.message || "")) {
+    ({ error } = await supabase.from("compras_adjuntos").update({ es_factura }).eq("id", adjuntoId));
+  }
   return error ? (falta(error) ? SIN_212 : error.message) : null;
 }
 
@@ -1108,7 +1122,7 @@ async function pedirElVistoPorCorreo(solicitud, tarea, siguientes) {
 // rompió, el plano, la especificación— y las PROFORMAS, que además traen de
 // quién son y cuánto cobran, porque son para comparar.
 
-export async function subirAdjunto(solicitud, archivo, { tipo = "respaldo", proveedor, monto, nota, quien, esFactura = false }) {
+export async function subirAdjunto(solicitud, archivo, { tipo = "respaldo", proveedor, monto, nota, quien, esFactura = false, papel = null }) {
   const limpio = archivo.name.replace(/[^\w.\-]/g, "_").slice(-60);
   const ruta = `compra-${solicitud.id}/${Date.now()}-${limpio}`;
   const { error } = await supabase.storage.from("task-files").upload(ruta, archivo, { upsert: false });
@@ -1127,8 +1141,15 @@ export async function subirAdjunto(solicitud, archivo, { tipo = "respaldo", prov
     // «Es la factura», dicho por quien la sube (migración 212). Solo viaja
     // cuando es que sí: sin la 212 una cotización se sube igual que siempre.
     ...(esFactura ? { es_factura: true } : {}),
+    // Qué papel es, con su nombre (233). Solo cuando se sabe.
+    ...(papel ? { papel_es: papel } : {}),
   };
   let { data, error: e2 } = await supabase.from("compras_adjuntos").insert(fila).select().single();
+  // Sin la 233 no está dónde decir qué papel es: se sube con su marca de antes.
+  if (e2 && fila.papel_es && /papel_es/i.test(e2.message)) {
+    delete fila.papel_es;
+    ({ data, error: e2 } = await supabase.from("compras_adjuntos").insert(fila).select().single());
+  }
   // Sin la 212 no está la marca: el papel se sube igual, con todo lo demás.
   if (e2 && esFactura && /es_factura/i.test(e2.message)) {
     delete fila.es_factura;

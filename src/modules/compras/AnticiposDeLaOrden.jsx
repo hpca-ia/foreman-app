@@ -123,7 +123,10 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
         </div>
       )}
 
-      {cambiar && lista.length > 0 && !pidiendo && (cambiando ? cambiar : (
+      {/* También sin anticipo todavía (Hernán, 16/12/2026): aprobada para pagar
+          todo, quien aprueba la vuelve a abrir para poner un anticipo antes de
+          que se compre. Lo de cambiar llega solo mientras se puede. */}
+      {cambiar && !pidiendo && (cambiando ? cambiar : (
         <button type="button" className="cambiar-el-anticipo" onClick={() => setCambiando(true)} disabled={ocupado}
           style={{ justifySelf: "start", background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 11, cursor: "pointer", fontFamily: colors.font }}>
           Cambiar cuánto se paga al comprar
