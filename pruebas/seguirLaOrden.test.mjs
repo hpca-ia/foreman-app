@@ -155,7 +155,7 @@ test("la ventana sirve para las dos cosas: crear y seguir una guardada", () => {
   // La cotización de una orden de compra: lo ya leído entra sin volver a leer; si no, lee NOVA.
   assert.match(modal, /cotizacionesParaLaOrden\(obra\)/);
   assert.match(modal, /renglonesQueSeTraen\(renglones\)/);
-  assert.match(modal, /await leerArchivoDeCotizacion\(b\.file, \{ proveedor: c\.proveedor, codigo: c\.codigo \}\)/);
+  assert.match(modal, /await leerArchivoDeCotizacion\(b\.file, \{ proveedor: c\.proveedor, codigo: c\.codigo, esFactura: c\.esFactura \}\)/);
   // Las fotos nuevas van después de las que ya tenía.
   assert.match(modal, /subirSoporte\(orden, archivo, "", currentUser, fotosGuardadas \+ i\)/);
 

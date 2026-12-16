@@ -220,8 +220,8 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
       // contra un costo con IVA se come el margen entero sin que nada lo diga.
       const partidas = partidasDeCotizacion(items, iva);
       if (!partidas.length) throw new Error("NOVA no encontró renglones con precios en la cotización.");
-      sumarCotizacion({ archivo, proveedor: proveedor || origen?.proveedor || "", items, iva, origen: origen?.codigo || "" }, partidas);
-      if (origen?.codigo) setAvisoCot(`NOVA leyó la cotización de la ${origen.codigo}: ${partidas.length} renglones. Ajustá cantidad o precio.`);
+      sumarCotizacion({ archivo, proveedor: proveedor || origen?.proveedor || "", items, iva, origen: origen?.codigo || "", esFactura: !!origen?.esFactura }, partidas);
+      if (origen?.codigo) setAvisoCot(`NOVA leyó ${origen.esFactura ? "la factura" : "la cotización"} de la ${origen.codigo}: ${partidas.length} renglones. Ajustá cantidad o precio.`);
       if (cortado) setErrorNova("La cotización era larga y NOVA se quedó sin espacio: revisá el final contra el papel.");
     } catch (err) {
       setErrorNova(err.message);
@@ -272,7 +272,8 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
     const b = await bajarCotizacion(c);
     if (b.error) { setLeyendo(""); setErrorNova(b.error); return; }
     setDeCompras(null);
-    const { renglones } = c.leidos ? await renglonesDeLaCotizacion(c.id) : { renglones: [] };
+    // La factura se lee siempre ahora: los renglones guardados son los de la cotización.
+    const { renglones } = c.leidos && !c.esFactura ? await renglonesDeLaCotizacion(c.id) : { renglones: [] };
     const { items, fuera } = renglonesQueSeTraen(renglones);
     if (renglones.length && !items.length && fuera) {
       setLeyendo("");
@@ -284,11 +285,14 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
       sumarCotizacion({ archivo: b.file, proveedor: c.proveedor || "", items, iva: 0, origen: c.codigo }, partidas);
       setAvisoCot(`De la ${c.codigo}: ${partidas.length} ${partidas.length === 1 ? "renglón" : "renglones"} que NOVA ya había leído`
         + (fuera ? `. ${fuera} que no se ${fuera === 1 ? "aprobó" : "aprobaron"} en la orden de compra ${fuera === 1 ? "quedó" : "quedaron"} afuera` : "")
-        + ". Ajustá cantidad o precio.");
+        + ". Ajustá cantidad o precio."
+        // El descuento del pie no está en los renglones: se dice, no se reparte.
+        + (c.descuento ? ` Ojo: la cotización tiene un descuento de $${c.descuento.toFixed(2)} que no está en estos renglones.` : "")
+        + (c.yaLlegoLaFactura ? " Esa orden ya tiene su factura: es mejor traer la factura." : ""));
       setLeyendo("");
       return;
     }
-    await leerArchivoDeCotizacion(b.file, { proveedor: c.proveedor, codigo: c.codigo });
+    await leerArchivoDeCotizacion(b.file, { proveedor: c.proveedor, codigo: c.codigo, esFactura: c.esFactura });
   }
 
   /** NOVA ordena el argumento, no lo escribe (ordenarArgumento.js). */
@@ -622,7 +626,7 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
           <button onClick={verLasDeCompras} disabled={!!leyendo}
             style={{ background: "none", border: "none", padding: 0, cursor: leyendo ? "wait" : "pointer",
               fontFamily: colors.font, fontSize: 11.5, fontWeight: 600, color: colors.brand, textDecoration: "underline" }}>
-            {deCompras ? "ocultar las cotizaciones de las órdenes de compra" : "o traer la cotización de una orden de compra de esta obra"}
+            {deCompras ? "ocultar los papeles de las órdenes de compra" : "o traer la factura o la cotización de una orden de compra de esta obra"}
           </button>
           {deCompras && (deCompras.length ? (
             <div style={{ marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm, overflow: "hidden" }}>
@@ -653,6 +657,10 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
                           background: "#fff", border: "none", borderTop: `1px solid ${colors.neutralSoft}`, padding: "6px 10px",
                           cursor: leyendo ? "wait" : "pointer", fontFamily: colors.font, fontSize: 11.5 }}>
                         <strong style={{ color: colors.inkSoft, flexShrink: 0 }}>{c.codigo}</strong>
+                        <span className={c.esFactura ? "es-factura-de-odc" : "es-cotizacion-de-odc"}
+                          style={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, letterSpacing: 0.3, color: c.esFactura ? colors.success : colors.muted }}>
+                          {c.esFactura ? "FACTURA" : "COTIZACIÓN"}
+                        </span>
                         <span style={{ flex: 1, minWidth: 0, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis",
                           whiteSpace: "nowrap" }} title={`${c.pedido} · ${c.nombre}`}>
                           {[c.proveedor, c.pedido].filter(Boolean).join(" · ") || c.nombre}
@@ -660,7 +668,8 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
                         <span style={{ color: colors.muted, flexShrink: 0 }}>
                           {ESTADO_ODC[c.estado] || c.estado}
                           {c.elegida && deCompras.filter(x => x.pedidoId === c.pedidoId).length > 1 && " · la elegida"}
-                          {" · "}{c.leidos ? `${c.leidos} renglones leídos` : "NOVA la lee al traerla"}
+                          {c.yaLlegoLaFactura && " · ya llegó su factura"}
+                          {" · "}{c.leidos && !c.esFactura ? `${c.leidos} renglones leídos` : "NOVA la lee al traerla"}
                         </span>
                       </button>
                     ))}
@@ -683,7 +692,7 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
           <div key={cotizacion.clave} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", background: colors.bg,
             borderRadius: colors.radiusSm, padding: "6px 10px", fontSize: 11.5 }}>
             <span style={{ fontWeight: 700, color: colors.inkSoft }}>
-              Cotización{cotizacion.origen ? ` de la ${cotizacion.origen}` : ""}:
+              {cotizacion.esFactura ? "Factura" : "Cotización"}{cotizacion.origen ? ` de la ${cotizacion.origen}` : ""}:
             </span>
             <span style={{ color: colors.ink }}>{cotizacion.archivo?.name || "archivo"}</span>
             <input value={cotizacion.proveedor}

@@ -54,15 +54,25 @@ export async function cotizacionesDeCompras(obra) {
   const { data: pedidos, error } = await q;
   if (error) return { cotizaciones: [], error: error.message };
   if (!pedidos?.length) return { cotizaciones: [] };
-  const { data: adjuntos, error: e2 } = await supabase.from("compras_adjuntos").select("*")
-    .in("solicitud_id", pedidos.map(p => p.id)).eq("tipo", "cotizacion").order("created_at", { ascending: false });
+  // Y LA FACTURA, SI YA LLEGÓ (Hernán, 16/12/2026: «primero trae el documento
+  // equivocado, una cotización que la lee mal; debería traer la factura que ya
+  // está subida»). La factura es lo que costó de verdad: va primero y se dice.
+  const { data: todos, error: e2 } = await supabase.from("compras_adjuntos").select("*")
+    .in("solicitud_id", pedidos.map(p => p.id)).in("tipo", ["cotizacion", "respaldo"]).order("created_at", { ascending: false });
   if (e2) return { cotizaciones: [], error: e2.message };
+  const esFactura = a => a.es_factura === true;
+  const adjuntos = (todos || []).filter(a => a.tipo === "cotizacion" || esFactura(a))
+    .sort((a, b) => Number(esFactura(b)) - Number(esFactura(a)));
+  const conFactura = new Set(adjuntos.filter(esFactura).map(a => a.solicitud_id));
   const porId = new Map(pedidos.map(p => [p.id, p]));
   return {
-    cotizaciones: (adjuntos || []).map(a => {
+    cotizaciones: adjuntos.map(a => {
       const p = porId.get(a.solicitud_id) || {};
       return {
         id: a.id, storage_path: a.storage_path, nombre: nombreDelArchivo(a),
+        esFactura: esFactura(a), yaLlegoLaFactura: !esFactura(a) && conFactura.has(a.solicitud_id),
+        // El descuento del pie, que los renglones leídos no traen.
+        descuento: Number(a.lectura?.descuento) > 0 ? Number(a.lectura.descuento) : 0,
         pedido: p.descripcion || "", pedidoId: a.solicitud_id, estado: p.estado || "",
         proveedor: a.proveedor || p.proveedor || "", fecha: String(a.created_at || "").slice(0, 10),
         // La proforma con la que se compra, cuando la orden de compra tiene varias (059).
