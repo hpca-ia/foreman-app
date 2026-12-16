@@ -6,7 +6,7 @@ import { FORMAS } from "../controlObra/fondos";
 import { Confirmar } from "../controlObra/PiezasDelPrestamo";
 import { pagar, subirPapel } from "./oficina";
 import { asientosDelPago } from "./repartoDeOficina.js";
-import { loQueSeAnota } from "./gastosYSueldos.js";
+import { loQueSeAnota, esCorreo } from "./gastosYSueldos.js";
 import { mini, lbl, columnas, enlace, tabla, BotonDeArchivo, VerPapel } from "./piezasDeOficina";
 
 // REGISTRAR UN PAGO, de un gasto o de los sueldos de un mes.
@@ -16,8 +16,10 @@ import { mini, lbl, columnas, enlace, tabla, BotonDeArchivo, VerPapel } from "./
 // guarda, no otra.
 
 // En los sueldos el comprobante va en cada uno, y le llega por correo a esa
-// persona (migración 231): acá no se pide uno para todos.
-export default function PagarDeOficina({ que, partidas, concepto, hoy, quien, nombreDe, cuentas, onListo, onCancelar, sinComprobante = false }) {
+// persona (migración 231): al pagar varios no se pide uno para todos. Al pagar
+// uno solo (`deUnSueldo`, Hernán 16/12/2026) se sube ahí mismo: es el de esa
+// persona, no el del pago, y `onListo` lo devuelve para anotarlo en su sueldo.
+export default function PagarDeOficina({ que, partidas, concepto, hoy, quien, nombreDe, cuentas, onListo, onCancelar, sinComprobante = false, deUnSueldo = null }) {
   const [form, setForm] = useState({ fecha: hoy, forma_pago: "transferencia", documento: "" });
   const [archivo, setArchivo] = useState(null);
   const [guardando, setGuardando] = useState(false);
@@ -29,11 +31,13 @@ export default function PagarDeOficina({ que, partidas, concepto, hoy, quien, no
   async function marcar() {
     if (!form.fecha) { setError("Falta la fecha del pago."); return; }
     setGuardando(true); setError("");
-    const papel = archivo ? await subirPapel("pagos", archivo) : {};
-    const mal = papel.error || await pagar({ que, partidas, quien, form: { ...form, concepto, archivo_url: papel.ruta, archivo_nombre: papel.nombre } });
+    // Se sube antes de pagar: si no sube, no se paga nada.
+    const papel = archivo ? await subirPapel(deUnSueldo ? "sueldos" : "pagos", archivo) : {};
+    const enElPago = deUnSueldo ? {} : { archivo_url: papel.ruta, archivo_nombre: papel.nombre };
+    const mal = papel.error || await pagar({ que, partidas, quien, form: { ...form, concepto, ...enElPago } });
     setGuardando(false);
     if (mal) { setError(mal); return; }
-    onListo();
+    onListo(deUnSueldo && papel.ruta ? papel : null);
   }
 
   return (
@@ -55,7 +59,15 @@ export default function PagarDeOficina({ que, partidas, concepto, hoy, quien, no
           <input aria-label="Número de comprobante" value={form.documento} onChange={e => pon({ documento: e.target.value })} placeholder="Cheque o transferencia" style={mini} />
         </div>
       </div>
-      {sinComprobante ? (
+      {deUnSueldo ? (
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <BotonDeArchivo texto={archivo ? "Cambiar" : "Subir su comprobante"} etiqueta={`Comprobante del sueldo de ${deUnSueldo.de}`} onArchivo={setArchivo} ocupado={guardando} />
+          {archivo && <span style={{ fontSize: 11.5, color: colors.inkSoft }}>{archivo.name}</span>}
+          <span className="a-quien-le-llega" style={{ fontSize: 11.5, color: colors.muted, lineHeight: 1.45 }}>
+            {esCorreo(deUnSueldo.correo) ? `Le llega por correo a ${String(deUnSueldo.correo).trim()}.` : "Sin correo en su ficha: se guarda, pero no se le manda."}
+          </span>
+        </div>
+      ) : sinComprobante ? (
         <div style={{ fontSize: 11.5, color: colors.muted, lineHeight: 1.45 }}>El comprobante de cada persona se sube después, en su sueldo, y le llega por correo.</div>
       ) : (
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
