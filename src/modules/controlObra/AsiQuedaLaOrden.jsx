@@ -64,10 +64,11 @@ function CuantoQueda({ queda, unidad, que, ocupado, onQueda }) {
  * @param onCambiar (id) => void; sin esto la tabla es solo de lectura
  * @param detalle   (id) => la tarjeta de ese renglón
  * @param avisoDe   (id) => algo que hay que mirar antes de mandarla, o null
+ * @param marcaDe   (id) => de qué cotización salió («C2 · Proveedor»), cuando la comparación tiene varias, o null
  * @param onQueda   (id, cuánto) => true si se guardó: cuánto queda de lo que no se instala
  * @param onDejar   (id) => ese rubro se queda en el contrato como estaba
  */
-export default function AsiQuedaLaOrden({ orden, abierta = null, onCambiar = null, detalle = null, avisoDe = null, onQueda = null, onDejar = null, ocupado = false }) {
+export default function AsiQuedaLaOrden({ orden, abierta = null, onCambiar = null, detalle = null, avisoDe = null, marcaDe = null, onQueda = null, onDejar = null, ocupado = false }) {
   if (!orden?.filas.length) return null;
   const grupos = porLoQuePasa(orden.filas);
   const enlace = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11, color: colors.brand, textDecoration: "underline" };
@@ -90,6 +91,7 @@ export default function AsiQuedaLaOrden({ orden, abierta = null, onCambiar = nul
               const { partida: p, rubro, antes, cambio, queda, loReemplaza, delPresupuesto, deLinea } = f;
               const suya = deLinea != null && !loReemplaza, estaAbierta = suya && abierta === deLinea;
               const aviso = suya && !delPresupuesto ? avisoDe?.(deLinea) : null;
+              const marca = deLinea != null && !loReemplaza ? marcaDe?.(deLinea) : null;
               const unidad = rubro?.unidad || p.unidad || "", nada = queda && queda.cantidad <= 0;
               const nombre = rubro ? `${rubro.numero ?? ""} ${rubro.descripcion || p.descripcion}`.trim() : p.descripcion;
               return (
@@ -100,6 +102,7 @@ export default function AsiQuedaLaOrden({ orden, abierta = null, onCambiar = nul
                         {g.id === "reemplaza" && <span style={{ color: colors.muted }}>{loReemplaza ? "Sale: " : "Entra: "}</span>}{nombre}
                       </div>
                       <div style={{ fontSize: 10.5, color: colors.muted }}>
+                        {marca && <span className="marca-cotizacion" style={{ color: colors.brand, fontWeight: 700 }}>{marca} · </span>}
                         {rubro?._movido && <>{porQueEsaCantidad(rubro, cant)}{suya ? " · " : ""}</>}
                         {suya && delPresupuesto && onDejar ? (
                           <button className="dejar-en-el-contrato" disabled={ocupado} onClick={() => onDejar(deLinea)} style={enlace}>dejarlo como estaba</button>
