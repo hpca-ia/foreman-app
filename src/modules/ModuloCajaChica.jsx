@@ -10,6 +10,7 @@ import { supabase } from "../lib/supabase";
 import { subirArchivo, abrirArchivo } from "../lib/archivos";
 import { esAdmin, puedeControlObra, rolInfo } from "../lib/roles";
 import { buscarDuplicados, hashArchivo } from "./controlObra/duplicados";
+import { anularFactura, reactivarFactura } from "./controlObra/anular";
 import { valesDisponibles } from "./controlObra/cuentasProveedor";
 import AlertaDuplicado from "./controlObra/AlertaDuplicado";
 // De qué pedido de Compras es el gasto: la misma regla y el mismo recuadro que la factura del control.
@@ -711,7 +712,18 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
     setDupsGasto(r);
   }
 
+  // UN SOLO GUARDADO A LA VEZ (Hernán, 16/12/2026: «en control salen dos
+  // iguales»). Dos toques seguidos en «Guardar» pasaban los dos la revisión de
+  // repetidas antes de que el primero terminara de grabar: así entraron cuatro
+  // facturas dos veces, con un segundo de diferencia.
+  const guardandoGasto = useRef(false);
   async function agregarGasto() {
+    if (guardandoGasto.current) return false;
+    guardandoGasto.current = true;
+    try { return await agregarGastoUnaVez(); } finally { guardandoGasto.current = false; }
+  }
+
+  async function agregarGastoUnaVez() {
     if (!cajaActiva) return;
     if (!gastoForm.descripcion?.trim() || !Number(gastoForm.monto)) {
       setNovaError("Falta la descripción o el monto del gasto.");
@@ -731,8 +743,14 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
         excluirId:gastoEditando?.obra_factura_id ?? null, excluirGastoId:gastoEditando?.id ?? null });
       setDupsGasto(dups);
     }
-    if (dups.exactos.length && !dupJustificacion.trim()) {
-      setNovaError("Esta factura ya está cargada en la obra. Explica por qué no es un duplicado para poder guardarla.");
+    // UNA FACTURA NO SE CARGA DOS VECES (Hernán, 16/12/2026: «no se puede
+    // ingresar facturas duplicadas desde caja chica, debería dar un error»).
+    // Antes se guardaba igual explicando por qué; ahora no se guarda.
+    if (dups.exactos.length) {
+      const ya = dups.exactos[0];
+      setNovaError(`Esta factura ya está cargada en la obra${ya.numero_factura ? ` (N° ${ya.numero_factura}` : " ("}`
+        + `${ya.subido_por_nombre ? `, la cargó ${ya.subido_por_nombre}` : ""}${ya.fecha ? `, del ${ya.fecha}` : ""}). No se puede cargar dos veces.`
+        + " Si es otra factura, revisá el número.");
       return false;
     }
     // DE QUÉ PEDIDO DE COMPRAS ES. Con uno solo del mismo proveedor y el mismo
@@ -844,6 +862,11 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
           que: "Se corrigió el gasto de caja chica", nota: enUnaLinea(cambiosDelGasto), quien: currentUser });
       }
 
+      // Corregido, lo devuelto vuelve al control; sus pagos se rehacen abajo.
+      if (gastoEditando.estado === "devuelto") {
+        const quedo = await volverAlControl(gastoEditando);
+        if (quedo) setNovaError(quedo);
+      }
       // Su copia en el control de obra tiene que decir lo mismo: si no, la
       // planilla sigue con el monto viejo y nadie entiende por qué no cuadra.
       if (gastoEditando.obra_factura_id) {
@@ -1082,11 +1105,69 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
     setGastos(prev => prev.map(x => x.id === g.id
       ? { ...x, estado: "devuelto", devuelto_motivo: motivo.trim(), devuelto_nombre: currentUser.name }
       : x));
+    const quedo = await sacarDelControl(g, motivo.trim());
+    if (quedo) alert(quedo);
+  }
+
+  /**
+   * LO DEVUELTO SALE DEL CONTROL (Hernán, 16/12/2026: «cuando se devuelva una
+   * factura ingresada desde caja chica, se debe borrar también del control»).
+   * Se anula —deja de sumar en todos lados, y queda tachada con su motivo— y
+   * se le quita su pago de caja chica. No se borra: cuando se corrige y vuelve,
+   * o se aprueba así, vuelve a contar con su pago (volverAlControl).
+   * En una planilla cerrada no se toca. @returns null o lo que hay que avisar
+   */
+  async function sacarDelControl(g, motivo) {
+    if (!g.obra_factura_id) return null;
+    const { data: f } = await supabase.from("obra_facturas")
+      .select("id,tr,total,numero_factura,razon_social,planilla_id,anulada_at").eq("id", g.obra_factura_id).maybeSingle();
+    if (!f || f.anulada_at) return null;
+    if (f.planilla_id) {
+      const { data: pl } = await supabase.from("planillas").select("numero,estado").eq("id", f.planilla_id).maybeSingle();
+      if (pl?.estado === "cerrada") return `El gasto quedó devuelto, pero su factura está en la planilla N° ${pl.numero ?? ""}, que está cerrada: sigue en el control. Para sacarla hay que reabrir la planilla.`;
+    }
+    const r = await anularFactura(f, `Devuelto en caja chica: ${motivo}`, currentUser);
+    if (r.error) return `El gasto quedó devuelto, pero su factura sigue en el control: ${r.error}`;
+    await supabase.from("obra_pagos").delete().eq("factura_id", f.id);
+    return null;
+  }
+
+  /**
+   * El gasto devuelto que vuelve —corregido, o aprobado así—: su factura
+   * vuelve a contar en el control. Con `conPago`, también su pago de caja
+   * chica, sacado del gasto como quedó guardado (al corregir, los pagos se
+   * rehacen con lo corregido).
+   */
+  async function volverAlControl(g, { conPago = false } = {}) {
+    if (!g?.obra_factura_id) return null;
+    const { data: f } = await supabase.from("obra_facturas")
+      .select("id,tr,obra_id,anulada_at,anulada_motivo").eq("id", g.obra_factura_id).maybeSingle();
+    if (!f?.anulada_at || !/^Devuelto en caja chica/.test(f.anulada_motivo || "")) return null;
+    const r = await reactivarFactura(f, currentUser);
+    if (r.error) return `Su factura no volvió al control: ${r.error}`;
+    const total = Number(g.monto) || 0;
+    if (!conPago || total <= 0) return null;
+    const conVale = g.nota_credito_id ? Math.min(Number(g.pagado_con_nota) || 0, total) : 0;
+    const efectivo = Math.round((total - conVale) * 100) / 100;
+    const base = { obra_id: f.obra_id, factura_id: f.id, fecha: g.fecha, registrado_por: currentUser.id, registrado_nombre: currentUser.name };
+    const pagos = [];
+    if (efectivo > 0.004) pagos.push({ ...base, monto: efectivo,
+      nota: `Pagado de caja chica${cajaActiva?.nombre ? ` «${cajaActiva.nombre}»` : ""}`, referencia: `CAJA-${g.caja_id}` });
+    if (conVale > 0.004) pagos.push({ ...base, monto: conVale, forma: "nota de crédito", nota_credito_id: g.nota_credito_id, nota: "Pagado con nota de crédito" });
+    if (!pagos.length) return null;
+    const { error } = await supabase.from("obra_pagos").insert(pagos);
+    return error ? `Su factura volvió al control, pero su pago no: ${error.message}` : null;
   }
 
   async function aprobarGasto(id) {
+    const antes = gastos.find(g => g.id === id);
     await supabase.from("cajas_gastos").update({estado:"aprobado",aprobado_por:currentUser.id,aprobado_por_nombre:currentUser.name,devuelto_motivo:null}).eq("id",id);
     setGastos(prev=>prev.map(g=>g.id===id?{...g,estado:"aprobado",devuelto_motivo:null}:g));
+    // Aprobado tal como estaba: lo devuelto vuelve al control, con su pago.
+    if (antes?.estado === "devuelto") {
+      const quedo = await volverAlControl(antes, { conPago: true });
+      if (quedo) alert(quedo);
+    }
   }
 
   const cajaValida = !!nuevaCajaForm.responsable_id && (!!nuevaCajaForm.obra_id || !!nuevaCajaForm.proyecto_nombre?.trim());
@@ -1350,7 +1431,7 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
             {novaError&&<div style={{background:"var(--danger-soft)",border:"1px solid var(--danger-border)",borderRadius:8,padding:"8px 10px",marginTop:8,fontSize:12,color:"var(--danger)"}}>{novaError}</div>}
           </div>
 
-          <AlertaDuplicado exactos={dupsGasto.exactos} posibles={dupsGasto.posibles} justificacion={dupJustificacion} setJustificacion={setDupJustificacion}/>
+          <AlertaDuplicado exactos={dupsGasto.exactos} posibles={dupsGasto.posibles} justificacion={dupJustificacion} setJustificacion={setDupJustificacion} sinExcusa/>
           {/* ¿ES DE UN PEDIDO DE COMPRAS? Solo aparece cuando hay un pedido de
               la obra que se le parece: casi ningún gasto de caja lo es. */}
           {!gastoEditando && (

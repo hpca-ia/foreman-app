@@ -11,7 +11,9 @@ const MOTIVO = {
   "proveedor-monto-fecha": "mismo proveedor, mismo monto y fecha cercana",
 };
 
-export default function AlertaDuplicado({ exactos = [], posibles = [], justificacion, setJustificacion }) {
+// `sinExcusa`: la repetida no se guarda de ninguna forma (caja chica, Hernán
+// 16/12/2026: «debería dar un error»). Sin el casillero para explicar por qué.
+export default function AlertaDuplicado({ exactos = [], posibles = [], justificacion, setJustificacion, sinExcusa = false }) {
   if (!exactos.length && !posibles.length) return null;
   const grave = exactos.length > 0;
 
@@ -30,7 +32,7 @@ export default function AlertaDuplicado({ exactos = [], posibles = [], justifica
 
       <div style={{ fontSize: 11, color: grave ? colors.danger : colors.warning, marginBottom: 8 }}>
         {grave
-          ? "Cargarla otra vez duplicaría el gasto en el control de la obra."
+          ? (sinExcusa ? "No se puede cargar dos veces: duplicaría el gasto en el control de la obra. Si es otra factura, revisá el número." : "Cargarla otra vez duplicaría el gasto en el control de la obra.")
           : "Se parece a una factura ya cargada. Revisa antes de guardar."}
       </div>
 
@@ -50,7 +52,7 @@ export default function AlertaDuplicado({ exactos = [], posibles = [], justifica
         </div>
       ))}
 
-      {grave && (
+      {grave && !sinExcusa && (
         <div style={{ marginTop: 8 }}>
           <label style={{ fontSize: 11, color: colors.danger, fontWeight: 600, display: "block", marginBottom: 4 }}>
             Para guardarla igual, explica por qué no es un duplicado *
