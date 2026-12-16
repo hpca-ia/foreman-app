@@ -277,6 +277,37 @@ export function estadoDelComprobante({ aviso = null, correo = "", paga = false }
  * @param leido  { titular, identificacion, tipo_identificacion, banco, tipo_cuenta, cuenta, correo, telefono }
  * @returns los casilleros que se llenan, con su valor
  */
+/**
+ * LAS CUENTAS DE LA FOTO (Hernán, 16/12/2026). Un proveedor manda a veces dos o
+ * más (Bermeo Hnos.: Pichincha y Pacífico): NOVA las lee todas y se elige a cuál
+ * se le paga. Cada una con su banco (el de la lista), su tipo y sus dígitos; sin
+ * número ni banco no es una cuenta. La misma, una sola vez.
+ *
+ * @param leido  { cuentas: [{ banco, tipo_cuenta, cuenta }] } o, como antes, banco / tipo_cuenta / cuenta sueltos
+ * @returns [{ banco?, tipo_cuenta?, cuenta? }]
+ */
+export function cuentasDeLaFoto(leido = {}) {
+  const lista = Array.isArray(leido?.cuentas) && leido.cuentas.length ? leido.cuentas : [leido || {}];
+  const vistas = new Set(), cuentas = [];
+  for (const c of lista) {
+    const una = {};
+    if (texto(c?.banco)) una.banco = bancoDeLaLista(texto(c.banco));
+    const tipo = texto(c?.tipo_cuenta).toLowerCase();
+    if (tipo === "ahorros" || tipo === "corriente") una.tipo_cuenta = tipo;
+    const cuenta = soloDigitos(c?.cuenta);
+    if (cuenta) una.cuenta = cuenta;
+    // Sin número ni banco no es una cuenta; un número que no se leyó queda para escribirlo.
+    const clave = cuenta || (una.banco && `banco:${una.banco}`);
+    if (!clave || vistas.has(clave)) continue;
+    vistas.add(clave);
+    cuentas.push(una);
+  }
+  return cuentas;
+}
+
+/** «Banco Pichincha · corriente · 3095187704», para elegir entre las cuentas de la foto. */
+export const cuentaParaElegir = c => [c.banco, c.tipo_cuenta, c.cuenta].filter(Boolean).join(" · ");
+
 export function datosDeLaFoto(leido = {}) {
   const d = {}, t = k => texto(leido?.[k]);
   if (t("titular")) d.titular = t("titular");
@@ -287,11 +318,9 @@ export function datosDeLaFoto(leido = {}) {
     const tipo = id.length === 13 ? "ruc" : id.length === 10 ? "cedula" : t("tipo_identificacion").toLowerCase();
     if (tipo === "ruc" || tipo === "cedula") d.tipo_identificacion = tipo;
   }
-  if (t("banco")) d.banco = bancoDeLaLista(t("banco"));
-  const tipoCuenta = t("tipo_cuenta").toLowerCase();
-  if (tipoCuenta === "ahorros" || tipoCuenta === "corriente") d.tipo_cuenta = tipoCuenta;
-  const cuenta = soloDigitos(leido?.cuenta);
-  if (cuenta) d.cuenta = cuenta;
+  // La cuenta entra sola si la foto trae una. Con dos o más, se elige (cuentasDeLaFoto).
+  const cuentas = cuentasDeLaFoto(leido);
+  if (cuentas.length === 1) Object.assign(d, cuentas[0]);
   if (esCorreo(leido?.correo)) d.correo = t("correo").toLowerCase();
   if (soloDigitos(leido?.telefono).length >= 7) d.contacto = t("telefono");
   return d;
@@ -308,8 +337,13 @@ const enLista = partes => (partes.length < 2 ? partes.join("") : `${partes.slice
  * @param leido  lo que devolvió datosDeLaFoto
  * @returns { tono: "bien" | "ojo", texto }
  */
-export function queLeyoLaFoto(antes = {}, leido = {}) {
+export function queLeyoLaFoto(antes = {}, leido = {}, cuentas = []) {
   const llenos = Object.keys(DICHO).filter(k => k in leido);
+  // Varias cuentas en la foto: el banco y el número esperan a que se elija una.
+  if (cuentas.length > 1) {
+    return { tono: "ojo", texto: [`La foto trae ${cuentas.length} cuentas: tocá a cuál se le paga y se llenan el banco y el N° de cuenta.`,
+      llenos.length && `NOVA ya llenó ${enLista(llenos.map(k => DICHO[k]))}: miralos contra la foto antes de transferir.`].filter(Boolean).join(" ") };
+  }
   if (!llenos.length) return { tono: "ojo", texto: "NOVA no encontró los datos de una cuenta en esa imagen. Escribilos a mano." };
   // Lo que hace falta para transferir y no se leyó.
   const faltan = ["titular", "identificacion", "banco", "cuenta"].filter(k => !(k in leido) && !texto(antes?.[k]));

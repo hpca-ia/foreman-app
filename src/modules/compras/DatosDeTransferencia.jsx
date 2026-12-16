@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Check, Copy } from "lucide-react";
 import { colors } from "../../theme/colors";
-import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, avisoDelTelefono, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta, queLeyoLaFoto } from "./transferencia.js";
+import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, avisoDelTelefono, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta, queLeyoLaFoto, cuentaParaElegir } from "./transferencia.js";
 import { leerDatosDeCuenta } from "./leerDatosDeCuenta.js";
 import { BANCOS, estaEnLaLista } from "./bancos.js";
 import { esExpediente } from "./expedienteDelProveedor.js";
@@ -41,6 +41,8 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   // La foto con los datos de la cuenta: mientras NOVA la lee, y lo que dijo.
   const [leyendo, setLeyendo] = useState(false);
   const [leido, setLeido] = useState(null);
+  // Si la foto trae dos o más cuentas, se elige a cuál se le paga (Hernán, 16/12/2026).
+  const [cuentasLeidas, setCuentasLeidas] = useState([]);
   // Lo último escrito y lo último guardado, para guardar al cerrar la ventana.
   const ahora = useRef({ form: VACIA, fila: null, solicitud: null, hay: null });
   ahora.current = { ...ahora.current, form, solicitud, quien, hay, conEntrega, conTitular };
@@ -127,11 +129,13 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
    * puede corregir a mano. Se guarda como si se hubiera escrito.
    */
   const leerFoto = async archivo => {
-    setLeyendo(true); setLeido(null);
+    setLeyendo(true); setLeido(null); setCuentasLeidas([]);
     const r = await leerDatosDeCuenta(archivo);
     if (r.error) { setLeyendo(false); setLeido({ tono: "mal", texto: `NOVA no pudo leerla: ${String(r.error).replace(/\.$/, "")}. Escribilos a mano.` }); return; }
     const antes = ahora.current.form;
-    const dicho = queLeyoLaFoto(antes, r.datos);
+    const varias = (r.cuentas || []).length > 1 ? r.cuentas : [];
+    const dicho = queLeyoLaFoto(antes, r.datos, varias);
+    setCuentasLeidas(varias);
     if (Object.keys(r.datos).length) {
       const datos = { ...antes, ...r.datos };
       ahora.current.form = datos;
@@ -139,6 +143,16 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
       await guardar(null, datos);
     }
     setLeyendo(false); setLeido(dicho);
+  };
+
+  /** La cuenta elegida entre las de la foto: su banco, su tipo y su número, en vez de los que había. */
+  const elegirCuenta = async cuenta => {
+    const antes = ahora.current.form;
+    const datos = { ...antes, banco: cuenta.banco || "", tipo_cuenta: cuenta.tipo_cuenta || "", cuenta: cuenta.cuenta || "" };
+    ahora.current.form = datos;
+    setForm(datos);
+    await guardar(null, datos);
+    setLeido(queLeyoLaFoto(antes, cuenta));
   };
 
   /**
@@ -161,7 +175,7 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
 
   return {
     releer, hay: hay === true, conEntrega, conTitular, lugar, usarElLugar, form, fila, avisos, sugerida, estado, correo: hay ? correoDelProveedor(form) : "",
-    leerFoto, leyendo, leido,
+    leerFoto, leyendo, leido, cuentasLeidas, elegirCuenta,
     cambiar: (k, v) => setForm(f => ({ ...f, [k]: v })), poner, guardar, usar, avisar,
     avisoDe: papel => avisos.find(a => a.papel === papel) || null,
   };
@@ -200,6 +214,20 @@ function LeerDeUnaFoto({ t }) {
         <span style={{ flex: 1, minWidth: 160, fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>La foto o captura con los datos de la cuenta: NOVA llena los casilleros. También se escriben a mano.</span>
       </div>
       {t.leido && <div className="lo-que-leyo" style={{ fontSize: 11.5, color: TONO[t.leido.tono] || colors.inkSoft, lineHeight: 1.45 }}>{t.leido.texto}</div>}
+      {t.cuentasLeidas.length > 1 && (
+        <div className="cuentas-de-la-foto" role="group" aria-label="Las cuentas de la foto" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+          {t.cuentasLeidas.map(c => {
+            const puesta = String(t.form.cuenta || "") === String(c.cuenta || "") && String(t.form.banco || "") === String(c.banco || "");
+            return (
+              <button key={`${c.cuenta || ""}|${c.banco || ""}`} type="button" aria-pressed={puesta} onClick={() => t.elegirCuenta(c)}
+                style={{ display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 11px", fontSize: 11.5, fontWeight: 600, borderRadius: 7, cursor: "pointer", fontFamily: colors.font,
+                  border: `1px solid ${colors.brand}`, color: puesta ? "#fff" : colors.brand, background: puesta ? colors.brand : "#fff" }}>
+                {puesta && <Check size={12} />} {cuentaParaElegir(c)}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

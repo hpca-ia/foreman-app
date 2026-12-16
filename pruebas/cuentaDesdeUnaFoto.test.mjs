@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { bancoDeLaLista, estaEnLaLista } from "../src/modules/compras/bancos.js";
-import { datosDeLaFoto, queLeyoLaFoto, paraGuardar } from "../src/modules/compras/transferencia.js";
+import { datosDeLaFoto, cuentasDeLaFoto, cuentaParaElegir, queLeyoLaFoto, paraGuardar } from "../src/modules/compras/transferencia.js";
 
 test("EL BANCO: lo escrito en la foto se vuelve el de la lista", () => {
   const casos = {
@@ -74,4 +74,29 @@ test("LO QUE SE DICE: qué llenó, que se mire contra la foto, y lo que falta es
   assert.doesNotMatch(queLeyoLaFoto({ cuenta: "2200123456" }, todo).texto, /Antes había/);
 
   assert.deepEqual(queLeyoLaFoto({}, {}), { tono: "ojo", texto: "NOVA no encontró los datos de una cuenta en esa imagen. Escribilos a mano." });
+});
+
+test("VARIAS CUENTAS EN LA FOTO: se leen todas y se elige; la cuenta no se llena sola", () => {
+  // Como la foto de Bermeo Hnos. del 16/12/2026: un RUC, un correo y dos cuentas corrientes.
+  const leido = { titular: "Empresa Inventada Cía. Ltda.", identificacion: "0190000000001", correo: "cobros@prueba.invalid",
+    cuentas: [{ banco: "Banco del Pichincha", tipo_cuenta: "corriente", cuenta: "309500000-4" }, { banco: "Banco del Pacífico", tipo_cuenta: "corriente", cuenta: "80000-6" }] };
+  const cuentas = cuentasDeLaFoto(leido);
+  assert.deepEqual(cuentas, [{ banco: "Banco Pichincha", tipo_cuenta: "corriente", cuenta: "3095000004" }, { banco: "Banco del Pacífico", tipo_cuenta: "corriente", cuenta: "800006" }]);
+  assert.deepEqual(datosDeLaFoto(leido), { titular: "Empresa Inventada Cía. Ltda.", identificacion: "0190000000001", tipo_identificacion: "ruc", correo: "cobros@prueba.invalid" });
+  assert.equal(cuentaParaElegir(cuentas[0]), "Banco Pichincha · corriente · 3095000004");
+
+  const dicho = queLeyoLaFoto({}, datosDeLaFoto(leido), cuentas);
+  assert.equal(dicho.tono, "ojo");
+  assert.match(dicho.texto, /^La foto trae 2 cuentas: tocá a cuál se le paga/);
+  // Elegida una, lo que se dice ya no pide el banco ni la cuenta.
+  assert.equal(queLeyoLaFoto({ titular: "x", identificacion: "0190000000001" }, cuentas[1]).tono, "bien");
+});
+
+test("UNA SOLA CUENTA se llena sola, venga en la lista o suelta; la repetida cuenta una vez", () => {
+  assert.deepEqual(datosDeLaFoto({ cuentas: [{ banco: "Produbanco", tipo_cuenta: "Ahorros", cuenta: "12-345678" }] }), { banco: "Produbanco", tipo_cuenta: "ahorros", cuenta: "12345678" });
+  assert.deepEqual(datosDeLaFoto({ cuentas: [{ cuenta: "123456" }, { banco: "Produbanco", cuenta: "12-3456" }] }), { cuenta: "123456" });
+  // Un número que no se leyó con certeza: queda el banco, y la cuenta se escribe a mano.
+  assert.deepEqual(datosDeLaFoto({ cuentas: [{ banco: "Banco Pichincha", tipo_cuenta: "corriente", cuenta: "" }] }), { banco: "Banco Pichincha", tipo_cuenta: "corriente" });
+  assert.deepEqual(datosDeLaFoto({ cuentas: [] }), {});
+  assert.deepEqual(cuentasDeLaFoto({ cuentas: [{ banco: "", cuenta: "" }] }), []);
 });
