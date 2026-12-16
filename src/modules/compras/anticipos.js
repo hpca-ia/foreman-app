@@ -240,8 +240,13 @@ const A_CUENTA = ["anticipo", "proforma"];
  * que llega lo reemplaza?
  *
  * Un anticipo o una proforma, siempre. Y también lo que entró como «factura»
- * sin número y sin RUC: no es una factura, es el anticipo cargado con la clase
- * equivocada (así entró el primero, y por eso Proveedores decía «al día»).
+ * sin número: no es una factura, es la proforma o el anticipo que se pagó antes
+ * de tenerla (así entró el primero, y por eso Proveedores decía «al día»).
+ *
+ * El RUC solo no la hace factura (Hernán, 16/12/2026): «Para el proveedor» le
+ * pone su RUC a lo que se paga, y la proforma pagada de la orden 89 quedaba
+ * como si fuera la factura; la de verdad, al llegar, no la podía reemplazar.
+ * Factura es la que tiene su número o su autorización del SRI.
  */
 //
 // Y lo que una persona confirmó que no tiene factura: su papel es una
@@ -249,10 +254,10 @@ const A_CUENTA = ["anticipo", "proforma"];
 export const esACuenta = doc => !!doc && !doc.facturada_con_id
   && (A_CUENTA.includes(doc.clase) || facturaSinDatos(doc) || !!doc.sin_factura_at);
 
-// Solo la que dice ser FACTURA: un recibo o una nota de venta sin número ni
-// RUC es un recibo de verdad —el de un maestro— y cierra la compra.
-const facturaSinDatos = doc => (doc.clase || "factura") === "factura"
-  && !String(doc.numero_factura || "").trim() && !String(doc.ruc || "").trim() && !String(doc.clave_acceso || "").trim();
+// Solo la que dice ser FACTURA: un recibo o una nota de venta sin número es un
+// recibo de verdad —el de un maestro— y cierra la compra.
+export const facturaSinDatos = doc => !!doc && (doc.clase || "factura") === "factura"
+  && !String(doc.numero_factura || "").trim() && !String(doc.clave_acceso || "").trim();
 
 /**
  * Con qué clase entra al control lo que compras carga al pagar.

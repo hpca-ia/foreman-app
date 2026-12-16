@@ -165,10 +165,13 @@ test("la factura que llega por más pide un visto por la diferencia, solo si la 
 test("qué documento del control es «a cuenta» y lo reemplaza la factura", () => {
   assert.equal(esACuenta({ clase: "anticipo", total: 400 }), true);
   assert.equal(esACuenta({ clase: "proforma", total: 400 }), true);
-  // El anticipo que entró como «factura», sin número ni RUC: no es una factura.
+  // El anticipo que entró como «factura», sin número: no es una factura.
   assert.equal(esACuenta({ clase: "factura", total: 400, numero_factura: null, ruc: "" }), true);
   assert.equal(esACuenta({ clase: "factura", total: 400, numero_factura: "001-001-000000123" }), false);
-  assert.equal(esACuenta({ clase: "factura", total: 400, ruc: "1790000000001" }), false);
+  assert.equal(esACuenta({ clase: "factura", total: 400, clave_acceso: "0812202601179000000000120010010000001231234567813" }), false);
+  // Con el RUC del proveedor y sin número sigue siendo la proforma pagada (Hernán, 16/12/2026):
+  // la factura de verdad que llega la reemplaza.
+  assert.equal(esACuenta({ clase: "factura", total: 400, ruc: "1790000000001" }), true);
   assert.equal(esACuenta({ clase: "anticipo", total: 400, facturada_con_id: 8 }), false, "ya tiene su factura");
   assert.equal(esACuenta(null), false);
 });
@@ -251,10 +254,12 @@ test("el anticipo que entró al control como «factura», sin número ni RUC, no
   assert.match(lista[0].falta, /falta la factura/);
   // Si a ese documento le falta pagar algo, Proveedores ya lo cuenta: no se suma dos veces.
   assert.equal(ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [{ ...malCargado, total: 500 }], pagos })[0].monto, 800);
-  // Una factura de verdad —con número, con RUC o con la clave del SRI— cierra la compra…
-  for (const dato of [{ numero_factura: "001-001-000000123" }, { ruc: "1790000000001" }, { clave_acceso: "0812202601179000000000120010010000001231234567813" }]) {
+  // Una factura de verdad —con número o con la clave del SRI— cierra la compra…
+  for (const dato of [{ numero_factura: "001-001-000000123" }, { clave_acceso: "0812202601179000000000120010010000001231234567813" }]) {
     assert.deepEqual(ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [{ ...malCargado, ...dato }], pagos }), [], JSON.stringify(dato));
   }
+  // El RUC solo no (16/12/2026): sigue faltando la factura.
+  assert.equal(ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [{ ...malCargado, ruc: "1790000000001" }], pagos })[0].motivo, "a_cuenta");
   // …y también el recibo de un maestro, que no tiene ni número ni RUC y es el papel final.
   assert.deepEqual(ordenesPorPagarSinDocumento({ solicitudes: [s], facturas: [{ ...malCargado, clase: "recibo" }], pagos }), []);
   assert.equal(esACuenta(malCargado), true);

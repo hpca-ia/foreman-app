@@ -2263,6 +2263,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   };
 
   // La factura ya cargada o el comprobante de un pago: el papel y su monto.
+  // Una factura subida en la orden comprada que el control todavía no tiene: lo
+  // que la orden tiene allá es la proforma o el anticipo, o nada.
+  const facturaSinCargar = a => !!a?.es_factura && vaDirectoAlControl && editando && estado !== "anulada"
+    && (!loPagado?.documento || loPagado.documento.aCuenta);
   const filaDeCierre = a => (
     <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px",
       marginBottom: 4, background: colors.bg, borderRadius: 8 }}>
@@ -2275,6 +2279,21 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
         <div style={{ fontSize: 10.5, color: colors.muted }}>
           {a.tipo === "pago" ? "comprobante de pago" : a.es_factura ? "la factura" : "documento de la compra"}
           {a.monto ? ` · $${Number(a.monto).toFixed(2)}` : ""}
+          {/* LA FACTURA SUBIDA QUE TODAVÍA NO ESTÁ EN EL CONTROL (Hernán, 16/12/2026):
+              si al subirla no se terminó de cargar, quedaba acá diciendo «la factura»
+              y en el control seguía la proforma, sin un botón para pasarla. */}
+          {a.tipo !== "pago" && facturaSinCargar(a) && (
+            <>
+              <span className="falta-cargarla" style={{ color: colors.warning, fontWeight: 600 }}> · todavía no está en el control</span>
+              {puedeSubirPapeles && (
+                <button className="es-la-factura" disabled={subiendo || ocupado || !!llego?.leyendo} onClick={() => esLaFactura(a)}
+                  style={{ marginLeft: 6, background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 10.5,
+                    fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
+                  cargarla al control
+                </button>
+              )}
+            </>
+          )}
         </div>
         {a.tipo !== "pago" && (
           <LoQueDijoElSri respuesta={sriDelPapel(a)} preguntando={!!preguntandoSri[a.id]}
@@ -3118,6 +3137,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               <div className="entra-como-anticipo" style={{ fontSize: 11, color: colors.inkSoft, lineHeight: 1.45 }}>
                 Entra al control como <strong>anticipo a proveedor</strong>: es el anticipo aprobado y todavía falta la factura.
                 Cuando llegue, se sube en esta orden como factura. Si esto ya es la factura, escribí su número.
+              </div>
+            )}
+            {/* SIN NÚMERO NO ES LA FACTURA (Hernán, 16/12/2026): es la proforma que se
+                paga antes de tenerla. Cuenta como gasto, y la que llegue la reemplaza. */}
+            {claseQueEntra === "factura" && !String(compra.numero || "").trim() && (
+              <div className="entra-como-proforma" style={{ fontSize: 11, color: colors.inkSoft, lineHeight: 1.45 }}>
+                Sin número de factura, entra al control como <strong>proforma pagada</strong>: cuenta como gasto del proyecto y queda
+                pendiente de factura. Cuando llegue, subila en esta orden con «Subir la factura» y reemplaza a la proforma.
+                Si esto ya es la factura, escribí su número.
               </div>
             )}
 

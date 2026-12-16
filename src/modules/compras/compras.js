@@ -24,7 +24,7 @@ import { anotarCambio } from "../../lib/cambiosDeTR";
 import { sriParaElPapel, sriParaElControl } from "./sriDelPapel.js";
 import { alOlvidarElPapel } from "../controlObra/papelDeLaTR.js";
 import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, anticiposDeLaOrden, nombreDe, paraElTitulo, notaAlPedir, notaAlResolver,
-  tareasCumplidas, esACuenta, asignacionesAlCambiarElTotal } from "./anticipos.js";
+  tareasCumplidas, esACuenta, facturaSinDatos, asignacionesAlCambiarElTotal } from "./anticipos.js";
 
 // El flujo de una compra, de punta a punta.
 //
@@ -1512,8 +1512,12 @@ export async function facturarCompra(solicitud, datos, quien) {
     ...(solicitud.monto == null && fila.clase !== "anticipo" ? { monto: total } : {}),
   }).eq("id", solicitud.id);
 
+  // Sin número no es la factura: se dice que es la proforma y que la factura
+  // falta (Hernán, 16/12/2026). Cuenta como gasto igual, porque se pagó.
+  const queEs = fila.clase === "anticipo" ? "Anticipo" : fila.clase === "proforma" || facturaSinDatos(fila) ? "Proforma"
+    : fila.clase === "nota_venta" ? "Nota de venta" : fila.clase === "recibo" ? "Recibo" : "Factura";
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien,
-    `${(datos.clase || "factura") === "proforma" ? "Proforma" : "Factura"}${fila.numero_factura ? ` ${fila.numero_factura}` : ""} por $${total.toFixed(2)} cargada al control de obra${asignado ? "" : " — falta asignarle el rubro"}`);
+    `${queEs}${fila.numero_factura ? ` ${fila.numero_factura}` : ""} por $${total.toFixed(2)} cargad${queEs === "Anticipo" || queEs === "Recibo" ? "o" : "a"} al control de obra${facturaSinDatos(fila) ? ": falta la factura" : ""}${asignado ? "" : " — falta asignarle el rubro"}`);
 
   return { factura, sinDestino: !asignado, sinPlanilla: !abierta };
 }
