@@ -2147,6 +2147,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   const facturasDeLaOrden = proformas.filter(a => a.es_factura);
   const documentosDeLaCompra = papelesCierre.filter(a => a.tipo !== "pago");
   const comprobantesDePago = papelesCierre.filter(a => a.tipo === "pago");
+  // LOS TRES PAPELES A LA VISTA (Hernán, 16/12/2026: «se debe guardar la
+  // información de la proforma, factura y comprobante de pago… todas
+  // visibles»). Desde que se aprueba, cada grupo aparece aunque esté vacío, y
+  // dice qué falta: así se ve de un vistazo qué papel tiene la compra.
+  const losTresALaVista = editando && ["aprobada", "comprada", "recibida"].includes(estado);
+  const faltaPapel = { fontSize: 11, color: colors.muted, padding: "2px 2px 6px", lineHeight: 1.45 };
   // Una cotización o la factura subida como tal: con sus renglones y, para
   // quien decide, «Comprar con esta».
   // CADA PAPEL SE LEE Y SE BAJA DESDE SU TARJETA (Hernán, 14/12/2026: «revisa
@@ -2894,11 +2900,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               los comprobantes de pago; cada grupo en el orden en que se subió.
               Quien pidió la compra es el que después le reclama al proveedor:
               la factura y el comprobante siguen a la vista de todos. */}
-          {(cotizacionesSolas.length > 0 || (!facturasDeLaOrden.length && !papelesCierre.length)) && (
+          {(cotizacionesSolas.length > 0 || losTresALaVista || (!facturasDeLaOrden.length && !papelesCierre.length)) && (
             <label className="grupo-cotizaciones" style={lbl}>
               COTIZACIONES{cotizacionesSolas.length ? ` · ${cotizacionesSolas.length}` : ""}
             </label>
           )}
+          {losTresALaVista && !cotizacionesSolas.length && <div className="falta-papel falta-cotizacion" style={faltaPapel}>No hay: se pidió sin cotización.</div>}
           {cotizacionesSolas.map(filaDeCotizacion)}
           {/* Con varias cotizaciones y ninguna elegida, todavía no hay de cuál marcar. */}
           {puedoDecidir && renglones.sinTabla === false && !enJuego && proformas.length > 1 && renglones.items.length > 0 && (
@@ -2919,17 +2926,23 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             <div className="no-se-eligio" role="alert" style={{ fontSize: 11.5, color: colors.danger, lineHeight: 1.45, margin: "2px 0 6px" }}>{noSeEligio}</div>
           )}
           {/* Después de las cotizaciones y de con cuál se compra: la factura y los comprobantes. */}
-          {(facturasDeLaOrden.length > 0 || documentosDeLaCompra.length > 0) && (
-            <label className="grupo-factura" style={{ ...lbl, marginTop: cotizacionesSolas.length ? 10 : 0, display: "block" }}>
+          {(facturasDeLaOrden.length > 0 || documentosDeLaCompra.length > 0 || losTresALaVista) && (
+            <label className="grupo-factura" style={{ ...lbl, marginTop: cotizacionesSolas.length || losTresALaVista ? 10 : 0, display: "block" }}>
               FACTURA{facturasDeLaOrden.length + documentosDeLaCompra.length > 1 ? ` · ${facturasDeLaOrden.length + documentosDeLaCompra.length}` : ""}
             </label>
           )}
+          {losTresALaVista && !facturasDeLaOrden.length && !documentosDeLaCompra.length && (
+            <div className="falta-papel falta-factura" style={faltaPapel}>Falta. Cuando llegue, subila acá con «Subir la factura».</div>
+          )}
           {facturasDeLaOrden.map(filaDeCotizacion)}
           {documentosDeLaCompra.map(filaDeCierre)}
-          {comprobantesDePago.length > 0 && (
+          {(comprobantesDePago.length > 0 || losTresALaVista) && (
             <label className="grupo-comprobantes" style={{ ...lbl, marginTop: 10, display: "block" }}>
               COMPROBANTES DE PAGO{comprobantesDePago.length > 1 ? ` · ${comprobantesDePago.length}` : ""}
             </label>
+          )}
+          {losTresALaVista && !comprobantesDePago.length && (
+            <div className="falta-papel falta-comprobante" style={faltaPapel}>Todavía no hay. Se sube con «Subir comprobante de pago», en «La plata de esta compra».</div>
           )}
           {comprobantesDePago.map(filaDeCierre)}
 

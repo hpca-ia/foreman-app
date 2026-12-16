@@ -498,6 +498,21 @@ export async function ponerProveedor(solicitud, nombre, quien, { papel = null } 
   return { proveedor, papel: tambien.papel, factura: tambien.factura };
 }
 
+/**
+ * El archivo que tenía el documento del control antes de la factura, como
+ * anexo suyo. Apunta al mismo archivo: no se sube otra vez. Sin la 201 (anexos)
+ * no hay dónde, y el papel sigue en la orden de compra.
+ */
+async function guardarElPapelDeAntes(doc, quien) {
+  const era = doc.clase === "anticipo" ? "El anticipo" : "La proforma";
+  const numero = String(doc.numero_factura || "").trim();
+  await supabase.from("anexos_de_gasto").insert({
+    obra_factura_id: doc.id, storage_path: doc.archivo_url, nombre: doc.archivo_nombre || "proforma",
+    nota: `${era}${numero ? ` ${numero}` : ""} de $${Number(doc.total || 0).toFixed(2)} que estaba antes de la factura.`,
+    subido_por: quien?.id ?? null, subido_por_nombre: quien?.name || null,
+  }).then(() => {}, () => {});
+}
+
 /** «Es la factura» / «es una cotización», en un papel que ya está subido. @returns null o el error */
 export async function marcarComoFactura(adjuntoId, si) {
   return marcarPapel(adjuntoId, si ? "factura" : "cotizacion");
@@ -650,6 +665,13 @@ export async function facturaAlControl(solicitud, datos, quien) {
   const sinDestino = !!c.sinDestino;
   // Lo que NOVA había dicho del papel de antes ya no vale: ahora es la factura (227).
   if (doc.papel_revisado_at || doc.sin_factura_at) await olvidarLaRevisionDelPapel(doc.id);
+  // EL PAPEL DE ANTES NO SE PIERDE (Hernán, 16/12/2026: «se debe guardar la
+  // información de la proforma, factura y comprobante de pago… todas
+  // visibles»). La factura pasa a ser el archivo del documento, y la proforma
+  // que se pagó queda como su anexo, con lo que era y por cuánto.
+  if (doc.archivo_url && datos.archivo_url && doc.archivo_url !== datos.archivo_url) {
+    await guardarElPapelDeAntes(doc, quien);
+  }
 
   const eraQue = doc.clase === "anticipo" ? "el anticipo" : doc.clase === "proforma" ? "la proforma" : "el documento";
   await anotarCambio({ tr: doc.tr ?? null, facturaId: doc.id, tabla: "obra_facturas", filaId: doc.id,
