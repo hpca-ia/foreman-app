@@ -355,3 +355,69 @@ export function queLeyoLaFoto(antes = {}, leido = {}, cuentas = []) {
       faltan.length && `No leyó ${enLista(faltan.map(k => DICHO[k]))}: escribilo a mano.`].filter(Boolean).join(" "),
   };
 }
+
+// ── LA FICHA DEL PROVEEDOR ─────────────────────────────────────────────────
+//
+// Hernán, 16/12/2026: «es importante ir haciendo una base de datos de los
+// proveedores para que el llenado a futuro sea más rápido», y que en la orden
+// nueva «se llenan solos». Lo guardado en una orden queda también en la ficha
+// de ese proveedor (proveedores_cuentas, migración 232), y de ahí lo trae la
+// próxima. Es plata: se escribe y se lee solo cuando no hay duda de cuál es.
+
+/** Lo de la cuenta que va en la ficha. El lugar de entrega no: es de la obra. */
+export const DE_LA_FICHA = ["titular", "identificacion", "tipo_identificacion", "banco", "tipo_cuenta", "cuenta", "correo", "contacto"];
+
+/**
+ * A QUÉ FICHA VA lo guardado en una orden: la del proveedor que se llama igual
+ * (el mismo nombre, sacado lo que no distingue). Si hay dos así, o solo uno que
+ * se parece, no se adivina; si no hay ninguno, es un proveedor nuevo.
+ *
+ * @param lista     proveedores [{ id, nombre }]
+ * @param parecido  (a, b) => se parecen (lib/proveedores.js, esElMismo)
+ * @returns { id } | { nuevo: true } | null si no se escribe en ninguna
+ */
+export function aQueFicha({ lista = [], proveedor = "", nucleo = texto, parecido = () => false }) {
+  const suyo = texto(proveedor) ? nucleo(proveedor) : "";
+  if (!suyo) return null;
+  const iguales = lista.filter(p => nucleo(p.nombre) === suyo);
+  if (iguales.length === 1) return { id: iguales[0].id };
+  if (iguales.length > 1) return null;
+  return lista.some(p => parecido(p, { nombre: proveedor })) ? null : { nuevo: true };
+}
+
+/**
+ * DE QUÉ FICHA SE TRAEN: la del mismo RUC o, sin él, la del mismo nombre. Una
+ * sola: con dos no se sabe de quién es la cuenta.
+ * @returns el id del proveedor, o null
+ */
+export function deQueFicha({ lista = [], proveedor = "", ruc = "", nucleo = texto }) {
+  const suRuc = soloDigitos(ruc);
+  if (suRuc) {
+    const porRuc = lista.filter(p => soloDigitos(p.ruc) === suRuc);
+    if (porRuc.length === 1) return porRuc[0].id;
+  }
+  const suyo = texto(proveedor) ? nucleo(proveedor) : "";
+  if (!suyo) return null;
+  const iguales = lista.filter(p => nucleo(p.nombre) === suyo);
+  return iguales.length === 1 ? iguales[0].id : null;
+}
+
+/**
+ * Lo que se escribe en la ficha: lo guardado en la orden. Lo que la orden deja
+ * en blanco no borra lo que la ficha ya sabía.
+ * @returns la fila nueva, o null si no cambia nada
+ */
+export function paraLaFicha(guardado = {}, ficha = null) {
+  const d = paraGuardar(guardado);
+  const nuevo = Object.fromEntries(DE_LA_FICHA.map(k => [k, d[k] ?? ficha?.[k] ?? null]));
+  if (!DE_LA_FICHA.some(k => nuevo[k])) return null;
+  return DE_LA_FICHA.some(k => nuevo[k] !== (ficha?.[k] ?? null)) ? nuevo : null;
+}
+
+/** «Puestos de su ficha: Banco Pichincha · cuenta de ahorros terminada en 3456 · cobros@…». */
+export function dichoDeLosPuestos(puestos) {
+  if (!puestos?.fila) return "";
+  const de = puestos.de === "ficha" ? "su ficha de proveedor" : `la orden N° ${puestos.solicitudId} de este proveedor`;
+  return `Puestos de ${de}: ${enUnaLinea(puestos.fila)}. Si cambió algo, corregilo acá o leé una foto.`;
+}
+

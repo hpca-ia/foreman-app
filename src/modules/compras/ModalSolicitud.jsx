@@ -588,7 +588,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // (Hernán, 13/12/2026). Los escribe quien pide, compras o quien da el visto;
   // el correo sale solo cuando el pago lo registra compras o quien da el visto.
   const registraPagos = gestionaCompras || apruebo;
-  const transferencia = useTransferencia({ solicitud: viva, quien: currentUser, ruc: compra.ruc,
+  const transferencia = useTransferencia({ solicitud: viva, quien: currentUser, ruc: compra.ruc, llena: (puedeSubirPapeles || apruebo) && estado !== "anulada",
     leadId: viva ? viva.lead_id : form.lead_id === SIN_PROYECTO ? null : form.lead_id || null,
     proveedor: viva?.proveedor || compra.proveedor || (proformas.length === 1 ? proformas[0].proveedor : "") || "" });
   // El RUC que ya está en los datos del proveedor no se vuelve a escribir al cargar el documento.

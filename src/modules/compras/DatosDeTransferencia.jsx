@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Check, Copy } from "lucide-react";
 import { colors } from "../../theme/colors";
-import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, avisoDelTelefono, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta, queLeyoLaFoto, cuentaParaElegir } from "./transferencia.js";
+import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, avisoDelTelefono, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, loQuePaso, loQueFalta, queLeyoLaFoto, cuentaParaElegir, dichoDeLosPuestos } from "./transferencia.js";
 import { leerDatosDeCuenta } from "./leerDatosDeCuenta.js";
 import { BANCOS, estaEnLaLista } from "./bancos.js";
 import { esExpediente } from "./expedienteDelProveedor.js";
-import { hayTransferencias, transferenciaDe, guardarTransferencia, buscarLosDelProveedor, buscarElLugarDelProyecto, avisarAlProveedor } from "./transferenciaEnLaBase.js";
+import { hayTransferencias, transferenciaDe, guardarTransferencia, buscarSusDatos, buscarElLugarDelProyecto, avisarAlProveedor } from "./transferenciaEnLaBase.js";
 
 // PARA EL PROVEEDOR, en la orden de compra: su expediente, a dónde entrega, con
 // quién se habla y a qué cuenta se le transfiere (Hernán, 13 y 14/12/2026).
@@ -23,8 +23,9 @@ import { hayTransferencias, transferenciaDe, guardarTransferencia, buscarLosDelP
  * @param solicitud  la orden en la base, o null si todavía no existe
  * @param proveedor  de quién es, para ofrecer los de su última orden
  * @param leadId     de qué proyecto, para ofrecer a dónde se entregó la última
+ * @param llena      quien mira puede escribirlos: solo entonces se ponen solos
  */
-export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId = null, quien }) {
+export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId = null, quien, llena = true }) {
   const id = solicitud?.id ?? null;
   // null: todavía no se sabe. false: la base no tiene la migración 220 y no se muestra nada.
   const [hay, setHay] = useState(null);
@@ -36,7 +37,11 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   const [form, setForm] = useState(VACIA);
   const [fila, setFila] = useState(null);
   const [avisos, setAvisos] = useState([]);
-  const [sugerida, setSugerida] = useState(null);
+  // Los que se pusieron solos, de su ficha o de su última orden, mientras nadie los toque.
+  const [puestos, setPuestos] = useState(null);
+  const puestosRef = useRef(null);
+  // Ya se sabe lo que la orden tenía guardado: antes, no se pone nada solo.
+  const [cargada, setCargada] = useState(!id);
   const [estado, setEstado] = useState({ guardando: false, error: "" });
   // La foto con los datos de la cuenta: mientras NOVA la lee, y lo que dijo.
   const [leyendo, setLeyendo] = useState(false);
@@ -55,29 +60,22 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   }, []);
 
   useEffect(() => {
-    if (!id || !hay) return undefined;
+    if (!id || !hay) { setCargada(true); return undefined; }
+    setCargada(false);
     let vivo = true;
     transferenciaDe(id).then(r => {
-      if (!vivo || r.error) return;
-      // Lo que ya se escribió acá no se pisa con lo que llega de la base.
-      const tocado = !sonIguales(ahora.current.form, ahora.current.fila);
-      ahora.current.fila = r.fila;
-      setFila(r.fila); setAvisos(r.avisos);
-      if (!tocado) setForm(paraElFormulario(r.fila));
-    }, () => {});
+      if (!vivo) return;
+      if (!r.error) {
+        // Lo que ya se escribió acá no se pisa con lo que llega de la base.
+        const tocado = !sonIguales(ahora.current.form, ahora.current.fila);
+        ahora.current.fila = r.fila;
+        setFila(r.fila); setAvisos(r.avisos);
+        if (!tocado) { ahora.current.form = paraElFormulario(r.fila); setForm(ahora.current.form); }
+      }
+      setCargada(true);
+    }, () => { if (vivo) setCargada(true); });
     return () => { vivo = false; };
   }, [id, hay]);
-
-  // LOS DE SU ÚLTIMA ORDEN, si esta no tiene ninguno. Se ofrecen, no se ponen solos.
-  const vacia = !hayDatos(form);
-  useEffect(() => {
-    if (!hay || !vacia) { setSugerida(null); return undefined; }
-    let vivo = true;
-    const t = setTimeout(() => {
-      buscarLosDelProveedor({ proveedor, ruc, excepto: id }).then(r => { if (vivo) setSugerida(r); }, () => {});
-    }, 400);
-    return () => { vivo = false; clearTimeout(t); };
-  }, [hay, vacia, proveedor, ruc, id]);
 
   // Y EL LUGAR DE LA ÚLTIMA ORDEN DE ESE PROYECTO, si esta no lo tiene.
   const sinLugar = !String(form.entrega || "").trim();
@@ -107,13 +105,36 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   // CERRAR GUARDA: la ventana se puede cerrar con el cursor todavía en un casillero.
   useEffect(() => () => { guardar(); }, [guardar]);
 
-  const usar = async () => {
-    if (!sugerida) return;
-    // Lo suyo. El lugar de entrega es de esta obra: queda el que haya.
-    const datos = { ...paraElFormulario(sugerida.fila), entrega: ahora.current.form.entrega };
-    setForm(datos);
-    await guardar(null, datos);
-  };
+  // LOS DE SU FICHA, O LOS DE SU ÚLTIMA ORDEN, SE PONEN SOLOS (Hernán, 16/12/2026:
+  // «se llenan solos»; antes se ofrecían con «Usar estos»). Solo en una orden sin
+  // datos, o con los que se pusieron solos y nadie tocó: si mientras tanto cambia
+  // el proveedor, cambian con él. El lugar de entrega es de la obra: queda el que haya.
+  useEffect(() => {
+    if (!hay || !llena || !cargada) return undefined;
+    const libre = () => !hayDatos(ahora.current.form) || (!!puestosRef.current && sonIguales(ahora.current.form, puestosRef.current.datos));
+    if (!libre()) return undefined;
+    let vivo = true;
+    const t = setTimeout(async () => {
+      const r = await buscarSusDatos({ proveedor, ruc, excepto: id }).catch(() => null);
+      if (!vivo || !libre()) return;
+      const entrega = ahora.current.form.entrega;
+      let datos;
+      if (r) {
+        datos = { ...paraElFormulario(r.fila), entrega };
+        if (sonIguales(datos, ahora.current.form)) return;
+        puestosRef.current = { ...r, datos };
+      } else if (puestosRef.current) {
+        puestosRef.current = null;
+        datos = { ...VACIA, entrega };
+      } else return;
+      setPuestos(puestosRef.current);
+      ahora.current.form = datos;
+      setForm(datos);
+      await guardar(null, datos);
+    }, 400);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [hay, llena, cargada, proveedor, ruc, id, guardar]);
+
   /** Lo que se elige tocando —el banco, el tipo, un lugar ofrecido— se guarda en el momento. */
   const poner = async (k, v) => {
     const datos = { ...ahora.current.form, [k]: v };
@@ -174,9 +195,11 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   const releer = async () => { if (id) await transferenciaDe(id).then(x => { if (!x.error) setAvisos(x.avisos); }, () => {}); };
 
   return {
-    releer, hay: hay === true, conEntrega, conTitular, lugar, usarElLugar, form, fila, avisos, sugerida, estado, correo: hay ? correoDelProveedor(form) : "",
+    releer, hay: hay === true, conEntrega, conTitular, lugar, usarElLugar, form, fila, avisos, estado, correo: hay ? correoDelProveedor(form) : "",
+    // Se dice de dónde salieron mientras sigan como se pusieron.
+    puestos: puestos && sonIguales(form, puestos.datos) ? puestos : null,
     leerFoto, leyendo, leido, cuentasLeidas, elegirCuenta,
-    cambiar: (k, v) => setForm(f => ({ ...f, [k]: v })), poner, guardar, usar, avisar,
+    cambiar: (k, v) => setForm(f => ({ ...f, [k]: v })), poner, guardar, avisar,
     avisoDe: papel => avisos.find(a => a.papel === papel) || null,
   };
 }
@@ -334,10 +357,8 @@ export default function DatosDeTransferencia({ t, edita, papeles = [], proveedor
             En la orden N° {t.lugar.solicitudId} de este proyecto: {t.lugar.entrega}
           </Ofrecido>
         )}
-        {edita && !tiene && t.sugerida && (
-          <Ofrecido clase="los-de-la-ultima-orden" boton="usar-los-de-antes" onUsar={t.usar}>
-            En la orden N° {t.sugerida.solicitudId} de este proveedor: {enUnaLinea(t.sugerida.fila)}
-          </Ofrecido>
+        {edita && t.puestos && (
+          <div className="puestos-de-su-ficha" style={{ ...enSuCaja, fontSize: 11.5, color: colors.brand, lineHeight: 1.45, overflowWrap: "anywhere" }}>{dichoDeLosPuestos(t.puestos)}</div>
         )}
         {edita && <LeerDeUnaFoto t={t} />}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8 }}>
