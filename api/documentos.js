@@ -5,16 +5,18 @@
 // por api/aviso.js; cada cosa sigue en su archivo.
 //
 // POST /api/documentos?hace=traer     trae un archivo desde su enlace de la nube (alguien del equipo)
-// POST /api/documentos?hace=externo   el enlace de alguien de afuera: ver, descargar, comentar (sin sesión)
+// POST /api/documentos?hace=externo   el enlace de alguien de afuera: ver, descargar, comentar, y su lista de entrega (sin sesión)
+// POST /api/documentos?hace=entrega   le manda la lista de entrega (el punch list) a sus responsables, por correo (alguien del equipo)
 
 import traer from "./_traer.js";
 import externo from "./_externo.js";
+import entrega from "./_avisoDeEntrega.js";
 import { conAviso } from "./_errores.js";
 
 // Traer un archivo pesado tarda: sesenta segundos, no los diez de fábrica.
 export const config = { maxDuration: 60 };
 
-const HACE = { traer, externo };
+const HACE = { traer, externo, entrega };
 
 async function handler(req, res) {
   const hace = HACE[String(req.query?.hace || "")];

@@ -611,7 +611,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {entregaSel && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
           <PanelDeEntrega key={entregaSel.id} lead={lead} recorrido={entregaSel} observaciones={deLaEntrega} fotos={fotos} responsables={responsables}
-            editable={editable} quien={currentUser} verAnteriores={verAnteriores} onCambio={cargar} />
+            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} onCambio={cargar} />
         </Suspense>
       )}
       {recorridaSel && !entregaSel && (() => {

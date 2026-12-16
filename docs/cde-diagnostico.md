@@ -694,7 +694,7 @@ Hernán, 16/12/2026: «Hay algo relacionado a punch list?» y, a la pregunta de 
 
 ### Lo que NO hace todavía
 
-- **El contratista por su enlace** (ver los suyos, subir la foto de cómo quedó, marcar resuelto): espera a la entrega 2, que es la que les da entrada a los Externos. Hoy el contratista va escrito por su nombre y el equipo marca por él.
+- **El contratista por su enlace** (ver los suyos, subir la foto de cómo quedó, marcar resuelto): al 16/12 a la mañana esperaba a la entrega 2. **Hecho el mismo 16/12, ver §18:** Hernán preguntó si la lista les llegaba a los responsables y eligió que cada uno la vea entera.
 - **Cerrar un recorrido «Interno» o «Con el cliente».** El cierre se ofrece solo en la lista de entrega.
 - **En el enlace del cliente no sale el número de cada punto** ni el PDF.
 
@@ -716,3 +716,42 @@ Hernán, 16/12/2026: «Hay algo relacionado a punch list?» y, a la pregunta de 
 - **En un recorrido «Con el cliente», lo que se anota desde la lista no queda visible para el cliente** hasta que alguien le marca «La ve el cliente» en la observación: el formulario manda siempre «no», y eso le gana al tipo del recorrido (`ModuloObservaciones.jsx`, `NUEVA.visible_cliente`). El comentario de `crearObservacion` dice lo contrario. En la lista de entrega se manda «sí» a propósito. Lo de «Con el cliente» no se cambió: decide qué ve un cliente.
 
 **Probado antes de mandarlo (16/12/2026).** Las reglas, con 24 pruebas (`pruebas/listaDeEntrega.test.mjs`). En foreman-cde, solo leyendo: las columnas de `observacion_marcas`, que `obra_recorridas.tipo` no tiene regla que rechace «entrega», y sus permisos. Las pantallas, en un navegador de verdad con una base simulada y planos inventados: el panel en la computadora y en un teléfono, cerrar y volver a abrir (una sola escritura, `cerrada_at`), anotar una observación (queda en la lista y visible para el cliente), la lista vacía, sin `cde.ver`, alguien que entra solo a mirar, el enlace del cliente, y el PDF entero y de «solo lo que falta», hoja por hoja (fotos acostadas y paradas, una foto que no carga, un plano de dos hojas, uno que es una imagen, un CAD solo y una anulada con pin). **No se probó** con fotos y planos de verdad, ni en el iPad, ni el botón «Compartir» del aparato.
+
+## 18. La lista de entrega les llega a sus responsables, por un enlace (16/12/2026, en PRUEBAS CDE)
+
+Hernán, 16/12/2026, al ver el punch list: «El punch list llega a todos los responsables mediante un link, así todos tienen la misma info hecha en el recorrido?». Se le contestó que todavía no —FOREMAN no le mandaba la lista a nadie: el equipo la veía adentro, el cliente por su enlace, y el contratista era un nombre escrito a mano— y se le preguntó: «A» (cada uno ve la lista entera), «B» (cada uno ve solo lo suyo) o «después». Contestó **«A»**. El 9/12 había aprobado, en el §14, que el contratista suba la foto de cómo quedó y marque lo suyo, y que el equipo lo verifique.
+
+**Migración 517** (`entrega_avisos`): a quién se le mandó cada lista. Corrida solo en foreman-cde. **En producción hay que correrla desde ADMIN antes de publicar el código.** La próxima libre del CDE es la 518.
+
+**Dónde está.** En el servidor, `api/_entregaDelExterno.js` (lo que ve y hace un Externo) y `api/_avisoDeEntrega.js` (el correo), enganchados en `api/_externo.js` y en `api/documentos.js` (`?hace=entrega`): siguen siendo once funciones de Vercel. En las pantallas, todo en `src/modules/observaciones/entrega/`: `responsablesDeEntrega.js` (las reglas, sin traer nada de afuera), `datosDeResponsables.js`, `MandarALosResponsables.jsx` (en el panel de la lista; se carga al abrirlo) y `ListaDelExterno.jsx` (en la página del Externo, `documentos/PortalExterno.jsx`; se carga solo si tiene alguna lista).
+
+### Qué hace
+
+- **El equipo** la ve en FOREMAN, como antes. Ahora además se le puede mandar un correo a cada uno con sus puntos y el botón «Abrir FOREMAN».
+- **Un Externo la ve por su enlace de siempre**, el de sus documentos (`…/?docs=LLAVE`), sin cuenta ni PIN. Ve **la lista entera**: «Faltan 9 de 12», lo suyo arriba («Tenés 3 puntos a tu cargo: 2 por arreglar») y después los demás puntos, cada uno con su número —el mismo de la pantalla y del PDF—, dónde es, para cuándo, quién lo arregla, en qué está y sus fotos de cómo estaba y cómo quedó.
+- **En lo suyo, y solo en lo suyo,** sube la foto de cómo quedó y lo marca resuelto, con una nota si quiere. La observación pasa a «Resuelta» con su nombre, la foto queda en «Cómo quedó» y en la conversación de la observación queda escrito «Lo marcó resuelto desde su enlace… Falta verificarlo». Verificar lo sigue haciendo el equipo.
+- **«Mandar a los responsables»**, en el panel de la lista, para quien edita el proyecto. Muestra a cada uno con cuánto le falta: los del equipo, los Externos y los nombres escritos a mano que todavía no son de ningún Externo; y dice cuántos puntos no tienen responsable. De cada Externo: su correo, hasta cuándo vale su enlace, si ya lo abrió y cuándo se le mandó. Desde ahí se le copia el enlace, se le abre WhatsApp con el mensaje escrito, se le pone el correo, se le extiende el enlace vencido, o se manda el correo a los tildados.
+- **Al que está escrito a mano** se le da un enlace ahí mismo («Darle un enlace»: queda como un Externo del proyecto con ese nombre) o se dice cuál de los Externos que ya están es («Es un externo que ya está»: en sus puntos queda escrito ese nombre).
+- **En la base de pruebas no sale ningún correo:** lo dice, y el enlace se puede copiar y abrir igual.
+
+### Lo que NO hace
+
+- **No le avisa al equipo cuando un Externo marca un punto.** Queda en la observación (estado, foto y nota); hay que entrar a verla.
+- **Al anotar una observación, el contratista se sigue escribiendo a mano.** No se elige de una lista: se empareja después, por el nombre.
+- **El Externo no ve los planos con los pines ni el PDF**, ni por qué el equipo le devolvió un punto; no borra una foto que subió ni desmarca lo que marcó.
+- **El WhatsApp no lo manda FOREMAN:** abre WhatsApp con el mensaje y el enlace escritos, y lo manda la persona.
+
+### Decidido por Claude, sin confirmar
+
+- **El enlace es el mismo de sus documentos**, no uno por lista: vale hasta su fecha y se desactiva en Documentos → Externos.
+- **Un punto es de un Externo cuando lo escrito a mano es su nombre o el de su empresa**, sin mirar tildes, mayúsculas, espacios ni signos. No hay una tabla que lo diga. Si dos Externos son de la misma empresa y el punto dice la empresa, es de los dos.
+- **De los demás, un Externo ve lo que también ve el cliente.** Lo que el equipo dejó solo para adentro no sale por ningún enlace, y lo anulado de otros tampoco. Lo suyo lo ve siempre. Por eso su «faltan 9 de 12» puede ser menor que el del equipo, y su correo dice el mismo número que su página.
+- **Para marcar resuelto hace falta la foto de cómo quedó.** Adentro de FOREMAN el equipo puede marcar sin foto (pregunta antes); el Externo, no.
+- **No ve** quiénes caminaron la obra, quién anotó cada punto ni lo que contestó el cliente de un punto ajeno. De los suyos sí ve si el cliente lo dio por bueno o dijo que todavía no.
+- **Una lista cerrada** se sigue viendo y marcando: cerrada quiere decir que no recibe puntos nuevos.
+- **«Darle un enlace»** lo crea por 30 días (se puede cambiar la fecha ahí mismo), sin ningún documento elegido y sin dejarle subir documentos.
+- **El correo** sale al que está guardado —en la ficha del equipo o en el enlace—, nunca a uno escrito en el momento. Al Externo se le habla de usted, como en el correo de envío de documentos; su página lo trata de vos, como ya lo hacía. Queda tildado quien tiene algo por arreglar y todavía no recibió esta lista; volver a mandársela se tilda a mano. A la misma persona no se le manda dos veces en 90 segundos, ni a más de 40 de una vez.
+- **A alguien del equipo sin correo en su ficha** no se le manda nada: la ve al entrar a FOREMAN.
+- **Hasta 10 fotos de cómo quedó por punto**, de hasta 20 MB (se achican solas antes de salir).
+
+**Probado antes de mandarlo (16/12/2026).** Las reglas, con 23 pruebas (`pruebas/enlaceDeLaEntrega.test.mjs`), entre ellas que la regla de los nombres es la misma en el servidor y en la pantalla. En foreman-cde: las columnas de verdad de `observacion_fotos`, `observacion_notas` y `obra_observaciones` (solo leyendo), y los permisos de la 517 adentro de una transacción que se deshizo: el servidor guarda y lee, el equipo solo lee, y sin sesión no se ve nada. El servidor de verdad (`api/documentos.js`) contra una base inventada en la memoria: 40 comprobaciones de lo que un Externo ve, lo que no puede (marcar el punto de otro, uno de un recorrido que no es una lista de entrega, sin foto, con la ruta de la foto de otro punto, con el enlace vencido, el Externo del mismo nombre en otro proyecto) y a quién le sale el correo. Y las dos pantallas en un navegador de verdad, contra ese mismo servidor: el bloque «Mandar a los responsables» entero (guardar un correo, extender un enlace, darle un enlace, «es un externo que ya está», copiar, mandar, mandar en la base de pruebas, con la sesión vencida, y alguien que entra solo a mirar, que no lo ve), los dos correos, y la página del Externo en tamaño de teléfono (subir una foto, marcar con una nota, ver que el equipo lo encuentra «Resuelta» con la foto y la nota, un Externo emparejado por su empresa, uno sin puntos y un enlace vencido). **No se probó** con el depósito de archivos de verdad (la subida de la foto con su permiso), ni un correo de verdad (en pruebas no salen), ni la cámara de un teléfono de verdad, ni un enlace que tenga documentos y lista a la vez.

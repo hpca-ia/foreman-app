@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import { Download, Eye, FileText, Box, Image as Foto, MessageSquare, Send, Upload } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
@@ -13,6 +13,12 @@ import { ESTADOS, EMISIONES, pesoDice, porQueNoEntra } from "./reglas";
 //
 // Hernán, 1/12/2026: «los externos solo ven archivos elegidos»; «Ing. Pérez
 // puede verlo, comentarlos»; «deben poder ver comentarios de planos».
+//
+// Desde el 16/12/2026, por este mismo enlace ve también las listas de entrega
+// (el punch list) donde tiene puntos a cargo: van arriba de sus documentos, y
+// se cargan recién cuando hay alguna.
+
+const ListaDelExterno = lazy(() => import("../observaciones/entrega/ListaDelExterno"));
 
 const ICONO = { cad: Box, imagen: Foto };
 const fecha = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -54,6 +60,8 @@ export default function PortalExterno({ token }) {
     const d = await pedir(token, { que: "ver" });
     if (d.error) { setError(d.error); return; }
     setDatos(d);
+    // Quien entra solo por su lista de entrega no tiene que leer «Documentos» en la pestaña.
+    if ((d.entregas || []).length) document.title = (d.documentos || []).length ? "FOREMAN" : "Lista de entrega · FOREMAN";
   }, [token]);
   useEffect(() => { document.title = "Documentos · FOREMAN"; cargar(); }, [cargar]);
 
@@ -153,7 +161,9 @@ export default function PortalExterno({ token }) {
   const marco = hijo => (
     <div style={{ minHeight: "100vh", background: colors.bg, fontFamily: colors.font, padding: "22px 14px 50px" }}>
       <div style={{ maxWidth: 760, margin: "0 auto" }}>
-        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: colors.brand, marginBottom: 10 }}>FOREMAN · DOCUMENTOS</div>
+        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: colors.brand, marginBottom: 10 }}>
+          {datos?.entregas?.length ? (datos.documentos.length ? "FOREMAN" : "FOREMAN · LISTA DE ENTREGA") : "FOREMAN · DOCUMENTOS"}
+        </div>
         {hijo}
       </div>
     </div>
@@ -161,6 +171,9 @@ export default function PortalExterno({ token }) {
 
   if (error) return marco(<div role="alert" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 22, fontSize: 14, color: colors.ink, lineHeight: 1.6 }}>{error}</div>);
   if (!datos) return marco(<div style={{ color: colors.muted, fontSize: 13, padding: "40px 0", textAlign: "center" }}>Cargando…</div>);
+
+  // Las listas de entrega donde tiene puntos a cargo: si hay, van primero.
+  const conListas = (datos.entregas || []).length > 0;
 
   return marco(
     <div className="portal-externo">
@@ -170,7 +183,14 @@ export default function PortalExterno({ token }) {
         {datos.quien.vence_el ? ` Este enlace vale hasta el ${fecha(`${datos.quien.vence_el}T12:00:00`)}.` : ""} Es personal: no lo reenvíes.
       </div>
 
-      {!datos.documentos.length && (
+      {conListas && (
+        <Suspense fallback={<div style={{ color: colors.muted, fontSize: 13, padding: "14px 0" }}>Cargando la lista…</div>}>
+          <ListaDelExterno entregas={datos.entregas} pedir={cuerpo => pedir(token, cuerpo)} />
+        </Suspense>
+      )}
+      {conListas && datos.documentos.length > 0 && <div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, margin: "4px 0 8px" }}>DOCUMENTOS</div>}
+
+      {!datos.documentos.length && !conListas && (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 22, fontSize: 13, color: colors.muted, textAlign: "center" }}>{datos.quien.puede_subir ? "Todavía no te compartieron ningún documento para ver. Podés subir los tuyos acá abajo." : "Todavía no te compartieron ningún documento."}</div>
       )}
 
@@ -267,9 +287,11 @@ export default function PortalExterno({ token }) {
         </div>
       )}
 
-      <div style={{ fontSize: 11, color: colors.muted, marginTop: 18, lineHeight: 1.6 }}>
-        Se muestra siempre la revisión vigente de cada documento. Lo que comentes lo ve el equipo del proyecto y quienes tengan acceso a ese mismo documento.
-      </div>
+      {(datos.documentos.length > 0 || !conListas) && (
+        <div style={{ fontSize: 11, color: colors.muted, marginTop: 18, lineHeight: 1.6 }}>
+          Se muestra siempre la revisión vigente de cada documento. Lo que comentes lo ve el equipo del proyecto y quienes tengan acceso a ese mismo documento.
+        </div>
+      )}
     </div>
   );
 }

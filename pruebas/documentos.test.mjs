@@ -611,12 +611,16 @@ test("Documentos entra al servidor por una sola función, y siguen siendo once",
   assert.ok(funciones.includes("documentos.js") && !funciones.includes("traer.js"));
   assert.equal(funciones.length, 11);
   const puerta = readFileSync(new URL("../api/documentos.js", import.meta.url), "utf8");
-  assert.match(puerta, /const HACE = \{ traer, externo \};/);
+  // Desde el 16/12/2026 entra también «entrega»: mandarle la lista de entrega (el punch list) a sus responsables.
+  assert.match(puerta, /const HACE = \{ traer, externo, entrega \};/);
   assert.match(puerta, /export default conAviso\("documentos", handler\);/);
-  // El lado del externo no confía en ninguna sesión: no la mira.
+  // El lado del externo no confía en ninguna sesión: no la mira. Tampoco lo que hace con su lista de entrega.
   const externo = readFileSync(new URL("../api/_externo.js", import.meta.url), "utf8");
   assert.doesNotMatch(externo, /usuarioDeToken|sesionValida/);
   assert.match(externo, /if \(!esLlave\(llave\)\) return res\.status\(404\)/);
+  assert.doesNotMatch(readFileSync(new URL("../api/_entregaDelExterno.js", import.meta.url), "utf8"), /usuarioDeToken|sesionValida/);
+  // Mandar la lista, en cambio, es del equipo: sin sesión no se manda nada.
+  assert.match(readFileSync(new URL("../api/_avisoDeEntrega.js", import.meta.url), "utf8"), /const cuenta = await usuarioDeToken\(req\);\s*if \(!cuenta\) return res\.status\(401\)/);
 });
 
 test("el enlace de alguien de afuera: vale, venció o se cortó; y qué cambia al elegirle documentos", async () => {

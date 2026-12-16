@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { FileText, Lock, LockOpen } from "lucide-react";
+import { useState, lazy, Suspense } from "react";
+import { FileText, Lock, LockOpen, Send } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import CompartirPlano from "../planos/CompartirPlano";
@@ -11,6 +11,9 @@ import {
 import { filasDeLaLista } from "./filasDeEntrega";
 import { cerrarLaLista, abrirLaLista, loQueLlevaElPdf } from "./datosDeEntrega";
 import { armarPdfDeLaEntrega } from "./pdfDeEntrega";
+
+// A quién se le manda la lista, y por dónde: se carga recién al abrirlo.
+const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
 
 // EL PANEL DE LA LISTA DE ENTREGA, O PUNCH LIST (Hernán, 16/12/2026: «Sí punch list»).
 //
@@ -25,6 +28,10 @@ import { armarPdfDeLaEntrega } from "./pdfDeEntrega";
 // se siguen resolviendo y verificando. La cierra y la vuelve a abrir quien
 // edita el proyecto. No se pregunta con la ventana del navegador: en el iPad
 // tapa la pantalla, y acá se ve qué pasa al cerrarla.
+//
+// MANDARLA A LOS RESPONSABLES (Hernán, 16/12/2026, la «A»): cada uno ve la lista
+// entera, con lo suyo arriba. Los del equipo, en FOREMAN; los externos, por su
+// enlace. La manda quien edita el proyecto (MandarALosResponsables.jsx).
 
 const chico = { fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 };
 const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 };
@@ -33,11 +40,13 @@ const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpac
  * @param recorrido      el de la lista: { id, fecha, participantes, cerrada_at }
  * @param observaciones  las de esa lista, todas (también las verificadas y las anuladas)
  * @param fotos          { [observacion_id]: [foto] } y `responsables`, { [observacion_id]: [{ nombre }] }: los de la pantalla de Observaciones
- * @param editable       edita el proyecto: puede cerrarla y volver a abrirla
+ * @param editable       edita el proyecto: puede cerrarla, volver a abrirla y mandársela a los responsables
+ * @param users          los del equipo, como los tiene la app: [{ id, name, email }]
  */
-export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, editable = false, quien = null, verAnteriores = true, onCambio }) {
+export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, users = [], editable = false, quien = null, verAnteriores = true, onCambio }) {
   const [soloLoQueFalta, setSoloLoQueFalta] = useState(false);
   const [mandando, setMandando] = useState(null);
+  const [aLosResponsables, setALosResponsables] = useState(false);
   const [preguntando, setPreguntando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -123,6 +132,9 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
         <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: colors.inkSoft, cursor: "pointer" }}>
           <input type="checkbox" checked={soloLoQueFalta} onChange={e => setSoloLoQueFalta(e.target.checked)} /> Solo lo que falta
         </label>
+        {editable && !aLosResponsables && (
+          <Button variant="outline" size="sm" disabled={!observaciones.length} onClick={() => setALosResponsables(true)}><Send size={12} /> Mandar a los responsables</Button>
+        )}
         {editable && !cerrada && !preguntando && (
           <Button variant="secondary" size="sm" style={{ marginLeft: "auto" }} disabled={ocupado} onClick={() => setPreguntando(true)}><Lock size={12} /> Cerrar la lista</Button>
         )}
@@ -146,11 +158,19 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
 
       {aviso && <div role="alert" style={{ fontSize: 11.5, color: colors.warning, marginTop: 8 }}>{aviso}</div>}
 
+      {editable && aLosResponsables && (
+        <Suspense fallback={<div style={{ ...chico, marginTop: 10 }}>Cargando…</div>}>
+          <MandarALosResponsables lead={lead} recorrido={recorrido} observaciones={observaciones} responsables={responsables} users={users} quien={quien}
+            onCambio={onCambio} onCerrar={() => setALosResponsables(false)} />
+        </Suspense>
+      )}
+
       <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 9, lineHeight: 1.5 }}>
         {cerrada
           ? "Está cerrada: ya no recibe observaciones. Las que tiene se siguen resolviendo y verificando."
           : "Cada observación que se anote acá es un punto de la lista. También desde un plano, eligiendo esta lista en «De qué recorrida»."}
         {" "}Falta lo que todavía no está verificado. El cliente la ve por su enlace y da por bueno cada punto ya arreglado.
+        {" "}Cada responsable la ve entera: el equipo, en FOREMAN; un externo, por su enlace.
       </div>
 
       {mandando && (

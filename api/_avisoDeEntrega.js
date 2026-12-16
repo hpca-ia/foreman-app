@@ -1,0 +1,197 @@
+// MANDARLE LA LISTA DE ENTREGA (EL PUNCH LIST) A SUS RESPONSABLES, POR CORREO.
+// Entra por api/documentos.js?hace=entrega, con la sesión de alguien del equipo.
+//
+// Hernán, 16/12/2026: «El punch list llega a todos los responsables mediante un
+// link, así todos tienen la misma info hecha en el recorrido?».
+//
+// A CADA UNO LE LLEGA UN CORREO CON LO SUYO Y LA PUERTA A LA LISTA ENTERA:
+//  · a alguien del EQUIPO, con el botón «Abrir FOREMAN»: la lista está en
+//    Observaciones, en el recorrido «Entrega»;
+//  · a un EXTERNO, con SU enlace (el mismo de sus documentos, `documento_accesos`):
+//    ahí ve la lista completa, sube la foto de cómo quedó y marca lo suyo.
+//
+// Quién recibe lo elige quien la manda, en el panel de la lista. El servidor no
+// le cree: de cada persona vuelve a contar sus puntos, y a quien no tiene
+// ninguno, no tiene un correo válido o tiene el enlace vencido, no le manda.
+// El correo sale al que está guardado —en su ficha del equipo o en su enlace—,
+// nunca a uno que venga en el pedido.
+//
+// Cada correo que sale queda anotado en `entrega_avisos` (migración 517): a
+// quién, a qué correo, cuántos puntos tenía y quién lo mandó.
+//
+// En una vista previa o sobre una base de pruebas no sale nada (_vistaPrevia.js).
+//
+// POST { recorridaId, usuarios: [id…], accesos: [id…] }
+//   → { resultados: [{ tipo: "equipo" | "externo", id, nombre, ok, motivo }], enPruebas }
+
+import { rest, configurado, usuarioDeToken } from "./_supabase.js";
+import { enviarCorreo, plantilla, esc } from "./_correo.js";
+import { ENTREGA, nombraA, numerosDe, puntosQueSalen } from "./_entregaDelExterno.js";
+
+const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
+const APP = process.env.APP_URL || "https://foreman-app-ebon.vercel.app";
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const ES_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// A cuántos se les manda de una, y cada cuánto se le puede volver a mandar a la misma persona.
+const TOPE_DE_PERSONAS = 40;
+const ESPERA_SEGUNDOS = 90;
+
+/** «14 de diciembre de 2026», de una fecha «AAAA-MM-DD». */
+export function fechaLarga(fecha) {
+  const [a, m, d] = String(fecha || "").slice(0, 10).split("-").map(Number);
+  return a && m && d ? `${d} de ${MESES[m - 1]} de ${a}` : "";
+}
+const fechaCorta = fecha => {
+  const [a, m, d] = String(fecha || "").slice(0, 10).split("-").map(Number);
+  return a && m && d ? `${d} de ${MESES[m - 1]}` : "";
+};
+
+// Adentro se habla de «observaciones»; al externo, en su página y en su correo, de «puntos».
+const ESTADO = { abierta: "Abierta", en_proceso: "En proceso", resuelta: "Resuelta: falta verificarla", verificada: "Verificada" };
+const ESTADO_DE_AFUERA = { abierta: "Abierto", en_proceso: "En proceso", resuelta: "Resuelto: falta verificarlo", verificada: "Verificado" };
+const viva = o => !!o && o.estado !== "anulada";
+const porArreglar = o => o.estado === "abierta" || o.estado === "en_proceso";
+
+/**
+ * Los puntos de alguien del equipo: donde figura entre los responsables o, si
+ * la observación no tiene a nadie en esa lista, donde es el responsable de
+ * antes (`responsable_id`). Lo anulado no cuenta.
+ */
+export function puntosDelUsuario(usuarioId, observaciones = [], responsables = []) {
+  const conLista = new Set(responsables.map(r => String(r.observacion_id)));
+  const suyos = new Set(responsables.filter(r => String(r.usuario_id) === String(usuarioId)).map(r => String(r.observacion_id)));
+  return observaciones.filter(o => viva(o) && (suyos.has(String(o.id)) || (!conLista.has(String(o.id)) && o.responsable_id != null && String(o.responsable_id) === String(usuarioId))));
+}
+
+/** Los puntos de un externo: donde lo escrito lo nombra (la misma regla de su enlace). Lo anulado no cuenta. */
+export const puntosDelExterno = (acceso, observaciones = []) => observaciones.filter(o => viva(o) && nombraA(o.responsable_externo, acceso));
+
+/**
+ * Cuántos puntos tiene la lista y cuántos faltan, como lo ve quien recibe el
+ * correo. Para alguien del equipo, todos. Para un externo, los que le salen por
+ * su enlace: si no, el correo diría un número y su página otro.
+ */
+export function cuentaDeLaLista(observaciones = [], acceso = null) {
+  const vivas = (acceso ? puntosQueSalen(acceso, observaciones).salen : observaciones).filter(viva);
+  return { total: vivas.length, faltan: vivas.filter(o => o.estado !== "verificada").length };
+}
+
+/** Por qué el enlace de un externo no sirve para mandárselo, o "" si sirve. */
+export function porQueNoSirveSuEnlace(acceso, hoy) {
+  if (!acceso?.token) return "No tiene enlace.";
+  if (acceso.cortado_at) return "Su enlace está desactivado: activalo en Documentos → Externos.";
+  if (acceso.vence_el && String(acceso.vence_el).slice(0, 10) < hoy) return "Su enlace venció: extendelo antes de mandárselo.";
+  return "";
+}
+
+/**
+ * Lo que dice el correo. Todo lo que escribió una persona va escapado.
+ * Al externo se le habla de usted y lleva su enlace; al del equipo, la puerta de FOREMAN.
+ * @param puntos  los suyos: [{ numero, titulo, ubicacion, fecha_limite, estado }]
+ */
+export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha = "", puntos = [], total = 0, faltan = 0, enlace = "", venceEl = null, manda = "", app = APP }) {
+  const n = puntos.length;
+  const quedan = puntos.filter(porArreglar).length;
+  const filas = puntos.map(p => `
+    <tr>
+      <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap;color:#6B7280"><strong>${esc(p.numero ?? "")}</strong></td>
+      <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top"><strong>${esc(p.titulo || "")}</strong>${p.ubicacion ? `<br><span style="color:#6B7280;font-size:12.5px">${esc(p.ubicacion)}</span>` : ""}${p.fecha_limite ? `<br><span style="color:#6B7280;font-size:12.5px">Para el ${esc(fechaCorta(p.fecha_limite))}</span>` : ""}</td>
+      <td style="padding:7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap;font-size:12.5px">${esc((deAfuera ? ESTADO_DE_AFUERA : ESTADO)[p.estado] || p.estado || "")}</td>
+    </tr>`).join("");
+  const deQue = `la lista de entrega (punch list)${proyecto ? ` de <strong>${esc(proyecto)}</strong>` : ""}${fecha ? `, del recorrido del ${esc(fechaLarga(fecha))}` : ""}`;
+  const saludo = deAfuera
+    ? `${esc(nombre || "")}: ${manda ? `<strong>${esc(manda)}</strong> le envía` : "se le envía"} ${deQue}.`
+    : `${esc(nombre || "")}: ${manda ? `<strong>${esc(manda)}</strong> te manda` : "te mandan"} ${deQue}.`;
+  const cuenta = `${deAfuera ? "Tiene" : "Tenés"} <strong>${n} ${n === 1 ? "punto" : "puntos"}</strong> a ${deAfuera ? "su" : "tu"} cargo${quedan ? `; por arreglar, <strong>${quedan}</strong>` : ": ya están resueltos, falta que el equipo los verifique"}.`;
+  const puerta = deAfuera
+    ? `${enlace ? `<p style="margin:16px 0 0"><a href="${esc(enlace)}" style="background:#0F3D3E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;display:inline-block">Abrir la lista</a></p>` : ""}
+      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">En el enlace ve la lista completa, con las fotos. En cada punto suyo puede subir la foto de cómo quedó y marcarlo resuelto; el equipo lo verifica en obra.</p>
+      <p style="margin:8px 0 0;color:#6B7280;font-size:12.5px">El enlace es personal: no lo reenvíe.${venceEl ? ` Vale hasta el ${esc(fechaLarga(venceEl))}.` : ""}</p>`
+    : `<p style="margin:16px 0 0"><a href="${esc(app)}" style="background:#0F3D3E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;display:inline-block">Abrir FOREMAN</a></p>
+      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista completa está en «Observaciones»${proyecto ? `, en ${esc(proyecto)}` : ""}: es el recorrido «Entrega»${fecha ? ` del ${esc(fechaLarga(fecha))}` : ""}. Ahí se sube la foto de cómo quedó cada punto y se marca resuelto.</p>`;
+  return {
+    asunto: `${proyecto ? `${proyecto} · ` : ""}Lista de entrega: ${n} ${n === 1 ? "punto" : "puntos"} a ${deAfuera ? "su" : "tu"} cargo`,
+    cuerpo: `
+      <p style="margin:0 0 10px">${saludo}</p>
+      <p style="margin:0 0 12px">${cuenta}</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:13.5px">${filas}</table>
+      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista tiene ${total} ${total === 1 ? "punto" : "puntos"} en total${faltan ? `; ${faltan === 1 ? "falta 1" : `faltan ${faltan}`}` : ": están todos verificados"}.</p>
+      ${puerta}`,
+  };
+}
+
+const enLista = ids => `in.(${ids.join(",")})`;
+const ids = lista => [...new Set((Array.isArray(lista) ? lista : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return res.status(405).json({ error: "Método no permitido" });
+  if (!configurado()) return res.status(500).json({ error: "Falta la llave de la base en el servidor." });
+  const cuenta = await usuarioDeToken(req);
+  if (!cuenta) return res.status(401).json({ error: "Tu sesión venció. Volvé a entrar a FOREMAN." });
+
+  const recorridaId = Number(req.body?.recorridaId);
+  if (!Number.isInteger(recorridaId) || recorridaId <= 0) return res.status(400).json({ error: "Falta la lista." });
+  const usuarioIds = ids(req.body?.usuarios), accesoIds = ids(req.body?.accesos);
+  if (!usuarioIds.length && !accesoIds.length) return res.status(400).json({ error: "Elegí a quién mandársela." });
+  if (usuarioIds.length + accesoIds.length > TOPE_DE_PERSONAS) return res.status(400).json({ error: `Son muchas personas de una vez: mandala de a ${TOPE_DE_PERSONAS}.` });
+
+  const [recorrido] = await json(await rest(`obra_recorridas?id=eq.${recorridaId}&select=id,lead_id,fecha,tipo`));
+  if (!recorrido) return res.status(404).json({ error: "No se encontró la lista." });
+  if (recorrido.tipo !== ENTREGA) return res.status(400).json({ error: "Ese recorrido no es una lista de entrega." });
+
+  const yo = cuenta.app_metadata?.usuario_id;
+  const desde = new Date(Date.now() - ESPERA_SEGUNDOS * 1000).toISOString();
+  const [leads, observaciones, usuarios, accesos, quienManda, recien] = await Promise.all([
+    json(await rest(`leads?id=eq.${recorrido.lead_id}&select=nombre`)),
+    json(await rest(`obra_observaciones?recorrida_id=eq.${recorridaId}&lead_id=eq.${recorrido.lead_id}&select=id,titulo,ubicacion,estado,fecha_limite,responsable_id,responsable_externo,visible_cliente&order=id`)),
+    usuarioIds.length ? json(await rest(`usuarios?id=${enLista(usuarioIds)}&select=id,nombre,email,activo`)) : [],
+    // El enlace tiene que ser de ESE proyecto: el de otro no recibe esta lista.
+    accesoIds.length ? json(await rest(`documento_accesos?id=${enLista(accesoIds)}&lead_id=eq.${recorrido.lead_id}&select=id,nombre,empresa,email,token,vence_el,cortado_at`)) : [],
+    yo != null ? json(await rest(`usuarios?id=eq.${Number(yo)}&select=nombre`)) : [],
+    json(await rest(`entrega_avisos?recorrida_id=eq.${recorridaId}&created_at=gte.${desde}&select=usuario_id,acceso_id`)),
+  ]);
+  const responsables = observaciones.length ? await json(await rest(`observacion_responsables?observacion_id=${enLista(observaciones.map(o => o.id))}&select=observacion_id,usuario_id`)) : [];
+
+  const proyecto = leads[0]?.nombre || "";
+  const manda = quienManda[0]?.nombre || "";
+  const numeros = numerosDe(observaciones);
+  const hoy = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+  const conNumero = puntos => puntos.map(o => ({ ...o, numero: numeros[o.id] }));
+
+  const resultados = [];
+  let enPruebas = false;
+
+  async function mandar({ tipo, id, nombre, email, deAfuera, puntos, total, faltan, enlace = "", venceEl = null }) {
+    const dice = (ok, motivo = "") => resultados.push({ tipo, id, nombre, ok, motivo });
+    if (!puntos.length) return dice(false, "No tiene puntos a cargo en esta lista.");
+    const para = String(email || "").trim().toLowerCase();
+    if (!ES_CORREO.test(para)) return dice(false, deAfuera ? "No tiene un correo válido en su enlace." : "No tiene un correo válido en su ficha.");
+    if (recien.some(a => (deAfuera ? String(a.acceso_id) === String(id) : String(a.usuario_id) === String(id)))) return dice(false, "Se le acaba de mandar.");
+    const { asunto, cuerpo } = correoDeLaLista({ nombre, deAfuera, proyecto, fecha: recorrido.fecha, puntos: conNumero(puntos), total, faltan, enlace, venceEl, manda });
+    const r = await enviarCorreo({ to: [para], subject: asunto, html: plantilla({ titulo: "Lista de entrega · punch list", subtitulo: proyecto, cuerpo, ...(deAfuera ? { pie: "Correo automático de FOREMAN · HCA Studio." } : {}) }) });
+    if (r?.vistaPrevia) { enPruebas = true; return dice(true, "En pruebas no sale ningún correo."); }
+    if (r?.error) return dice(false, `No salió: ${r.error}`);
+    // La constancia. Si no se puede anotar, el correo igual salió.
+    await rest("entrega_avisos", { method: "POST", headers: { Prefer: "return=minimal" },
+      body: JSON.stringify({ lead_id: recorrido.lead_id, recorrida_id: recorridaId, usuario_id: deAfuera ? null : id, acceso_id: deAfuera ? id : null, para_nombre: nombre || para, para_email: para,
+        puntos: puntos.length, faltaban: puntos.filter(o => o.estado !== "verificada").length, enviado_por: yo != null ? Number(yo) : null, enviado_nombre: manda || null }) }).catch(() => {});
+    return dice(true);
+  }
+
+  // De a uno: cada correo lleva lo de esa persona, y el de un externo, su enlace.
+  for (const idPedido of usuarioIds) {
+    const u = usuarios.find(x => Number(x.id) === idPedido);
+    if (!u || u.activo === false) { resultados.push({ tipo: "equipo", id: idPedido, nombre: u?.nombre || "", ok: false, motivo: "Esa persona ya no está activa en el equipo." }); continue; }
+    await mandar({ tipo: "equipo", id: idPedido, nombre: u.nombre, email: u.email, deAfuera: false, puntos: puntosDelUsuario(idPedido, observaciones, responsables), ...cuentaDeLaLista(observaciones) });
+  }
+  for (const idPedido of accesoIds) {
+    const a = accesos.find(x => Number(x.id) === idPedido);
+    if (!a) { resultados.push({ tipo: "externo", id: idPedido, nombre: "", ok: false, motivo: "Ese externo no es de este proyecto." }); continue; }
+    const noSirve = porQueNoSirveSuEnlace(a, hoy);
+    if (noSirve) { resultados.push({ tipo: "externo", id: idPedido, nombre: a.nombre, ok: false, motivo: noSirve }); continue; }
+    await mandar({ tipo: "externo", id: idPedido, nombre: a.nombre, email: a.email, deAfuera: true, puntos: puntosDelExterno(a, observaciones), ...cuentaDeLaLista(observaciones, a),
+      enlace: `${APP}/?docs=${a.token}`, venceEl: a.vence_el });
+  }
+
+  return res.status(200).json({ resultados, enPruebas });
+}

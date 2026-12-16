@@ -22,9 +22,15 @@
 // ruta que eligió el servidor, el navegador sube directo al depósito, y después
 // avisa que terminó. Recién ahí queda anotado en Recibidos, donde espera a que
 // alguien del equipo lo acepte.
+//
+// LA LISTA DE ENTREGA, O PUNCH LIST (16/12/2026). Por este mismo enlace el
+// externo ve las listas de entrega donde tiene puntos a cargo, sube la foto de
+// cómo quedó y los marca resueltos. Eso está en _entregaDelExterno.js: acá solo
+// se comprueba la llave y se le pasa el pedido.
 
 import { rest, deposito, configurado, SUPABASE_URL } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
+import entregaDelExterno, { ES_DE_LA_ENTREGA, entregasDelExterno } from "./_entregaDelExterno.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const DEPOSITO = "task-files";
@@ -186,6 +192,9 @@ export default async function handler(req, res) {
   const motivo = porQueNoSirve(acceso);
   if (motivo) return res.status(acceso ? 410 : 404).json({ error: motivo });
 
+  // Lo de la lista de entrega no necesita los documentos: va por su lado.
+  if (ES_DE_LA_ENTREGA(que)) return entregaDelExterno(req, res, acceso);
+
   const todo = await cargar(acceso);
   const anotar = fila => rest("documento_aperturas", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ acceso_id: acceso.id, ...fila }) });
 
@@ -201,7 +210,9 @@ export default async function handler(req, res) {
       anotar({ que: "abrio" }),
       rest(`documento_accesos?id=eq.${acceso.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ultima_apertura_at: new Date().toISOString() }) }),
     ]);
-    return res.status(200).json(loQueVe({ acceso, ...todo, archivos, miniaturas, topeMb: await topeDeLaOrganizacion() }));
+    // Y las listas de entrega donde tiene puntos a cargo. Si eso falla, los documentos se ven igual.
+    const entregas = await entregasDelExterno(acceso).catch(() => []);
+    return res.status(200).json({ ...loQueVe({ acceso, ...todo, archivos, miniaturas, topeMb: await topeDeLaOrganizacion() }), entregas });
   }
 
   // ── Subir ──
