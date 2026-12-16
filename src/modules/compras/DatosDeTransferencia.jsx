@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Camera, Check, Copy } from "lucide-react";
 import { colors } from "../../theme/colors";
-import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, avisoDelTelefono, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta } from "./transferencia.js";
+import { CAMPOS, ENTREGA, TIPOS, VACIA, tipoDeCuenta, tipoDeIdentificacion, avisoDeIdentificacion, avisoDelTelefono, paraElFormulario, hayDatos, sonIguales, esCorreo, correoDelProveedor, enUnaLinea, loQuePaso, loQueFalta, queLeyoLaFoto } from "./transferencia.js";
+import { leerDatosDeCuenta } from "./leerDatosDeCuenta.js";
 import { BANCOS, estaEnLaLista } from "./bancos.js";
 import { esExpediente } from "./expedienteDelProveedor.js";
 import { hayTransferencias, transferenciaDe, guardarTransferencia, buscarLosDelProveedor, buscarElLugarDelProyecto, avisarAlProveedor } from "./transferenciaEnLaBase.js";
@@ -37,6 +38,9 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   const [avisos, setAvisos] = useState([]);
   const [sugerida, setSugerida] = useState(null);
   const [estado, setEstado] = useState({ guardando: false, error: "" });
+  // La foto con los datos de la cuenta: mientras NOVA la lee, y lo que dijo.
+  const [leyendo, setLeyendo] = useState(false);
+  const [leido, setLeido] = useState(null);
   // Lo último escrito y lo último guardado, para guardar al cerrar la ventana.
   const ahora = useRef({ form: VACIA, fila: null, solicitud: null, hay: null });
   ahora.current = { ...ahora.current, form, solicitud, quien, hay, conEntrega, conTitular };
@@ -118,6 +122,26 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
   const usarElLugar = async () => { if (lugar) await poner("entrega", lugar.entrega); };
 
   /**
+   * NOVA lee la foto con los datos de la cuenta y llena los casilleros que
+   * leyó (Hernán, 16/12/2026). Lo que no leyó queda como estaba, y todo se
+   * puede corregir a mano. Se guarda como si se hubiera escrito.
+   */
+  const leerFoto = async archivo => {
+    setLeyendo(true); setLeido(null);
+    const r = await leerDatosDeCuenta(archivo);
+    if (r.error) { setLeyendo(false); setLeido({ tono: "mal", texto: `NOVA no pudo leerla: ${String(r.error).replace(/\.$/, "")}. Escribilos a mano.` }); return; }
+    const antes = ahora.current.form;
+    const dicho = queLeyoLaFoto(antes, r.datos);
+    if (Object.keys(r.datos).length) {
+      const datos = { ...antes, ...r.datos };
+      ahora.current.form = datos;
+      setForm(datos);
+      await guardar(null, datos);
+    }
+    setLeyendo(false); setLeido(dicho);
+  };
+
+  /**
    * Mandarle al proveedor este comprobante. Guarda antes lo que esté escrito:
    * el correo que vale es el que se está viendo.
    * @returns { tono, texto } | null si no hay a quién mandárselo
@@ -137,6 +161,7 @@ export function useTransferencia({ solicitud, proveedor = "", ruc = "", leadId =
 
   return {
     releer, hay: hay === true, conEntrega, conTitular, lugar, usarElLugar, form, fila, avisos, sugerida, estado, correo: hay ? correoDelProveedor(form) : "",
+    leerFoto, leyendo, leido,
     cambiar: (k, v) => setForm(f => ({ ...f, [k]: v })), poner, guardar, usar, avisar,
     avisoDe: papel => avisos.find(a => a.papel === papel) || null,
   };
@@ -155,6 +180,26 @@ function Ofrecido({ clase, boton, onUsar, children }) {
         style={{ background: "#fff", border: `1px solid ${colors.brand}`, color: colors.brand, borderRadius: 7, padding: "5px 10px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
         {clase === "el-lugar-de-antes" ? "Usar este" : "Usar estos"}
       </button>
+    </div>
+  );
+}
+
+const TONO = { bien: colors.success, ojo: colors.warning, mal: colors.danger };
+
+/** «Leer de una foto»: la imagen con los datos de la cuenta, y NOVA llena los casilleros. A mano sigue igual. */
+function LeerDeUnaFoto({ t }) {
+  return (
+    <div className="leer-de-una-foto" style={{ display: "grid", gap: 5 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 11px", fontSize: 11.5, fontWeight: 600, color: colors.brand,
+          background: "#fff", border: `1px solid ${colors.brand}`, borderRadius: 7, cursor: t.leyendo ? "default" : "pointer", opacity: t.leyendo ? 0.6 : 1, fontFamily: colors.font }}>
+          <Camera size={13} /> {t.leyendo ? "NOVA está leyendo…" : "Leer de una foto"}
+          <input aria-label="Foto con los datos de la cuenta" type="file" accept="image/*,.pdf" disabled={t.leyendo} style={{ display: "none" }}
+            onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) t.leerFoto(f); }} />
+        </label>
+        <span style={{ flex: 1, minWidth: 160, fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>La foto o captura con los datos de la cuenta: NOVA llena los casilleros. También se escriben a mano.</span>
+      </div>
+      {t.leido && <div className="lo-que-leyo" style={{ fontSize: 11.5, color: TONO[t.leido.tono] || colors.inkSoft, lineHeight: 1.45 }}>{t.leido.texto}</div>}
     </div>
   );
 }
@@ -266,6 +311,7 @@ export default function DatosDeTransferencia({ t, edita, papeles = [], proveedor
             En la orden N° {t.sugerida.solicitudId} de este proveedor: {enUnaLinea(t.sugerida.fila)}
           </Ofrecido>
         )}
+        {edita && <LeerDeUnaFoto t={t} />}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 8 }}>
           {CAMPOS.filter(c => c.k !== "titular" || t.conTitular)
             .filter(c => edita || String(t.form[c.k] || "").trim()).map(campo)}

@@ -6,6 +6,7 @@
 // [compras] o admin haga la transferencia y ponga pagado, sea parcial o total,
 // FOREMAN envía un correo con el comprobante al proveedor».
 import { paraWhatsApp } from "../leads/aprobaciones.js";
+import { bancoDeLaLista } from "./bancos.js";
 
 // EN ESTE ORDEN Y CON ESTOS NOMBRES (Hernán, 14/12/2026): «correo: a quien se
 // envía; nombre de persona o empresa; RUC o cédula: número; teléfono: número
@@ -259,4 +260,64 @@ export function estadoDelComprobante({ aviso = null, correo = "", paga = false }
   if (aviso?.estado === "fallo") return { tono: "mal", texto: `No le llegó al proveedor${aviso.motivo ? `: ${String(aviso.motivo).replace(/\.$/, "")}` : ""}`, boton };
   if (aviso) return { tono: "ojo", texto: "Se está mandando, o quedó a medias", boton };
   return { tono: "", texto: "", boton };
+}
+
+// ── LA FOTO CON LOS DATOS DE LA CUENTA ─────────────────────────────────────
+//
+// Hernán, 16/12/2026: «en órdenes de compra subo una imagen con los datos de
+// cuenta de la persona a pagar. Que NOVA lea esa foto y se complete los datos,
+// o bien llenar manualmente como estaba». NOVA lee (leerDatosDeCuenta.js); acá
+// se decide qué entra a los casilleros.
+
+/**
+ * Lo que NOVA leyó, listo para los casilleros. Solo lo que vino: lo que no leyó
+ * no borra lo que ya estaba escrito. Los números, solo sus dígitos; el banco, el
+ * de la lista si es uno de ellos.
+ *
+ * @param leido  { titular, identificacion, tipo_identificacion, banco, tipo_cuenta, cuenta, correo, telefono }
+ * @returns los casilleros que se llenan, con su valor
+ */
+export function datosDeLaFoto(leido = {}) {
+  const d = {}, t = k => texto(leido?.[k]);
+  if (t("titular")) d.titular = t("titular");
+  const id = soloDigitos(leido?.identificacion);
+  if (id) {
+    d.identificacion = id;
+    // El largo manda: 13 números es un RUC y 10 una cédula. Si no, lo que dijo NOVA.
+    const tipo = id.length === 13 ? "ruc" : id.length === 10 ? "cedula" : t("tipo_identificacion").toLowerCase();
+    if (tipo === "ruc" || tipo === "cedula") d.tipo_identificacion = tipo;
+  }
+  if (t("banco")) d.banco = bancoDeLaLista(t("banco"));
+  const tipoCuenta = t("tipo_cuenta").toLowerCase();
+  if (tipoCuenta === "ahorros" || tipoCuenta === "corriente") d.tipo_cuenta = tipoCuenta;
+  const cuenta = soloDigitos(leido?.cuenta);
+  if (cuenta) d.cuenta = cuenta;
+  if (esCorreo(leido?.correo)) d.correo = t("correo").toLowerCase();
+  if (soloDigitos(leido?.telefono).length >= 7) d.contacto = t("telefono");
+  return d;
+}
+
+const DICHO = { titular: "el nombre", identificacion: "el número de RUC o cédula", banco: "el banco", tipo_cuenta: "si es de ahorros o corriente",
+  cuenta: "el N° de cuenta", correo: "el correo", contacto: "el teléfono" };
+const enLista = partes => (partes.length < 2 ? partes.join("") : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`);
+
+/**
+ * Qué llenó NOVA y qué no, en una línea, para mirarlo contra la foto.
+ *
+ * @param antes  lo que había en los casilleros
+ * @param leido  lo que devolvió datosDeLaFoto
+ * @returns { tono: "bien" | "ojo", texto }
+ */
+export function queLeyoLaFoto(antes = {}, leido = {}) {
+  const llenos = Object.keys(DICHO).filter(k => k in leido);
+  if (!llenos.length) return { tono: "ojo", texto: "NOVA no encontró los datos de una cuenta en esa imagen. Escribilos a mano." };
+  // Lo que hace falta para transferir y no se leyó.
+  const faltan = ["titular", "identificacion", "banco", "cuenta"].filter(k => !(k in leido) && !texto(antes?.[k]));
+  const otra = texto(antes?.cuenta) && leido.cuenta && soloDigitos(antes.cuenta) !== leido.cuenta ? cuentaEnCorto(antes.cuenta) : "";
+  return {
+    tono: faltan.length ? "ojo" : "bien",
+    texto: [`NOVA llenó ${enLista(llenos.map(k => DICHO[k]))}: miralos contra la foto antes de transferir.`,
+      otra && `Antes había otra cuenta (${otra}).`,
+      faltan.length && `No leyó ${enLista(faltan.map(k => DICHO[k]))}: escribilo a mano.`].filter(Boolean).join(" "),
+  };
 }
