@@ -57,11 +57,19 @@ const lleno = v => !!String(v ?? "").trim();
  */
 export function papelesPorRevisar(facturas = []) {
   return (facturas || []).filter(f => f && !f.anulada_at && !f.facturada_con_id
+    // EL ROL DE PAGOS NO LLEVA FACTURA (Hernán, 16/12/2026: «la mano de obra no
+    // lleva factura, el rol de pagos es el comprobante; esto firman los
+    // trabajadores»): NOVA no lo revisa.
+    && !esDelRol(f)
     && SE_REVISAN.includes(f.clase || "factura")
     && lleno(f.archivo_url)
     && !f.papel_revisado_at && !f.sin_factura_at
     && !YA_EN_EL_SRI.includes(f.sri_estado));
 }
+
+/** ¿Es un pago del rol de mano de obra? Su comprobante es el rol firmado, no una factura. */
+export const esDelRol = f => f?.origen === "rol";
+export const DEL_ROL = "Rol de pagos: es el comprobante de la mano de obra, firmado por los trabajadores. No lleva factura.";
 
 /** Lo que se le pide a NOVA: qué es el papel, y lo que trae. */
 export const PEDIDO_QUE_ES = `Eres NOVA. Miras el papel que respalda un gasto de una constructora de Ecuador y dices QUÉ ES. Devuelves SOLO JSON, sin markdown:
@@ -173,12 +181,19 @@ const articulo = es => ({
 export function estadoDelPapel(f) {
   if (!f) return null;
   const l = f.papel_lectura || {};
+  // Lo que NOVA haya dicho de un rol de pagos no cuenta: no lleva factura.
+  if (esDelRol(f)) return f.papel_revisado_at ? { clave: "", tono: "ok", texto: DEL_ROL } : null;
   if (f.sin_factura_at) {
     return { clave: "pagada_sin_factura", tono: "aviso",
       texto: `${QUE_ES[f.papel_es] || "El papel"}: no tiene factura${f.sin_factura_por ? ` · lo confirmó ${f.sin_factura_por}` : ""}` };
   }
   if (!f.papel_revisado_at) return null;
   const es = f.papel_es;
+  // DESCARTADO (Hernán, 16/12/2026: «un botón descartar en revisiones que
+  // detectamos que NOVA cometió un error, para que ya dé por aceptada»).
+  if (l.descartado_at) {
+    return { clave: "", tono: "ok", texto: `NOVA se equivocó: lo descartó ${l.descartado_por || "alguien"}, queda como estaba` };
+  }
   if (es === "factura") return { clave: "", tono: "ok", texto: `Factura${l.confirmo ? ` · lo dijo ${l.confirmo}` : ""}` };
   if (NO_ES_FACTURA.includes(es)) {
     return { clave: "no_es_factura", tono: "aviso",
@@ -199,5 +214,12 @@ export const alDecirQueEsFactura = (f, quien, ahora = new Date().toISOString()) 
   papel_es: "factura", sin_factura_at: null, sin_factura_por: null,
   papel_lectura: { ...(f?.papel_lectura || {}), confirmo: quien?.name || null, confirmo_at: ahora },
 });
+/** «Descartar»: NOVA se equivocó; lo que leyó queda guardado, pero ya no se le pide nada a la TR. */
+export const alDescartar = (f, quien, ahora = new Date().toISOString()) => ({
+  sin_factura_at: null, sin_factura_por: null,
+  papel_lectura: { ...(f?.papel_lectura || {}), descartado_por: quien?.name || null, descartado_at: ahora },
+});
+/** Lo que NOVA marcó y se puede descartar: lo que pide algo a la TR. */
+export const SE_DESCARTA = ["no_es_factura", "papel_distinto"];
 /** Un papel nuevo, o el número cambiado a mano: lo revisado ya no vale. */
 export const alOlvidarElPapel = () => ({ papel_es: null, papel_lectura: null, papel_revisado_at: null, sin_factura_at: null, sin_factura_por: null });

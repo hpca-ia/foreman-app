@@ -212,3 +212,29 @@ test("lo que NOVA dijo del papel se olvida cuando llega la factura o cambia el p
   const aCuenta = c.slice(c.indexOf("async function ordenesConPagoACuenta("));
   assert.match(aCuenta, /from\("obra_facturas"\)\s+\.select\("\*"\)/);
 });
+
+test("el rol de pagos no lleva factura: NOVA no lo revisa, y lo que dijo antes no pide nada (16/12/2026)", async () => {
+  const { esDelRol, DEL_ROL } = await import("../src/modules/controlObra/papelDeLaTR.js");
+  const rol = { id: 1, origen: "rol", clase: "recibo", archivo_url: "obra-1/rol.pdf" };
+  assert.equal(esDelRol(rol), true);
+  assert.deepEqual(papelesPorRevisar([rol, { ...rol, id: 2, origen: "manual" }]).map(f => f.id), [2]);
+  assert.equal(estadoDelPapel(rol), null);
+  assert.deepEqual(estadoDelPapel({ ...rol, papel_es: "transferencia", papel_revisado_at: "2026-12-15T10:00:00Z", papel_lectura: { nova: "transferencia" } }),
+    { clave: "", tono: "ok", texto: DEL_ROL });
+});
+
+test("«Descartar»: NOVA se equivocó, lo leído queda y la TR ya no pide nada (16/12/2026)", async () => {
+  const { alDescartar, SE_DESCARTA } = await import("../src/modules/controlObra/papelDeLaTR.js");
+  const f = { id: 3, clase: "factura", total: 500, papel_es: "factura_electronica", papel_revisado_at: "2026-12-16T10:00:00Z",
+    papel_lectura: { nova: "factura_electronica", distinto: "El papel es la factura por $1.150,00, y el documento dice $500,00." } };
+  assert.equal(estadoDelPapel(f).clave, "papel_distinto");
+  assert.deepEqual(SE_DESCARTA, ["no_es_factura", "papel_distinto"]);
+  const cambio = alDescartar(f, { name: "DIRECTOR DE PRUEBA" }, "2026-12-16T12:00:00Z");
+  assert.deepEqual(cambio, { sin_factura_at: null, sin_factura_por: null,
+    papel_lectura: { ...f.papel_lectura, descartado_por: "DIRECTOR DE PRUEBA", descartado_at: "2026-12-16T12:00:00Z" } });
+  const despues = estadoDelPapel({ ...f, ...cambio });
+  assert.equal(despues.clave, "");
+  assert.equal(despues.texto, "NOVA se equivocó: lo descartó DIRECTOR DE PRUEBA, queda como estaba");
+  // Y ya no se vuelve a revisar: sigue marcado como revisado.
+  assert.deepEqual(papelesPorRevisar([{ ...f, ...cambio, archivo_url: "obra-1/a.pdf" }]), []);
+});

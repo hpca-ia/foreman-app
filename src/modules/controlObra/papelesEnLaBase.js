@@ -8,7 +8,7 @@ import { LECTURA, textoDeNova } from "../../lib/modelos";
 import { anotarCambio } from "../../lib/cambiosDeTR";
 import { preguntarAlSri } from "../compras/sriDelPapel.js";
 import { PEDIDO_QUE_ES, loQueEs, queHacerConElPapel, QUE_ES,
-  alConfirmarSinFactura, alDeshacerSinFactura, alDecirQueEsFactura } from "./papelDeLaTR.js";
+  alConfirmarSinFactura, alDeshacerSinFactura, alDecirQueEsFactura, alDescartar } from "./papelDeLaTR.js";
 
 const FALTA_LA_227 = "Falta la migración 227 en esta base: avisale a Claude.";
 const porLaBase = e => (/papel_|sin_factura|column|schema cache/i.test(e?.message || "") ? FALTA_LA_227 : e?.message || "No se pudo guardar.");
@@ -124,6 +124,18 @@ export async function deshacerSinFactura(doc, quien) {
   if (error) return { error: porLaBase(error) };
   await anotarCambio({ tr: doc.tr ?? null, facturaId: doc.id, tabla: "obra_facturas", filaId: doc.id,
     que: "Ya no figura sin factura", nota: "", antes: { sin_factura_at: doc.sin_factura_at }, despues: alDeshacerSinFactura(), quien });
+  return { ok: true };
+}
+
+/** «Descartar»: NOVA se equivocó. La TR queda como estaba y no se le pide nada más por su papel. */
+export async function descartarLoDeNova(doc, quien) {
+  const cambio = alDescartar(doc, quien);
+  const { error } = await supabase.from("obra_facturas").update(cambio).eq("id", doc.id);
+  if (error) return { error: porLaBase(error) };
+  await anotarCambio({ tr: doc.tr ?? null, facturaId: doc.id, tabla: "obra_facturas", filaId: doc.id,
+    que: "Se descartó lo que dijo NOVA del papel",
+    nota: `NOVA había dicho: ${String(QUE_ES[doc.papel_es] || "otro papel").toLowerCase()}${doc.papel_lectura?.distinto ? ` · ${doc.papel_lectura.distinto}` : ""}.`,
+    antes: { papel_es: doc.papel_es ?? null }, despues: { descartado_por: cambio.papel_lectura.descartado_por }, quien });
   return { ok: true };
 }
 

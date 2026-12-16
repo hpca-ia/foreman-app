@@ -7,6 +7,7 @@ import { ERRORES_TR, ORDEN_DE_ERRORES } from "./estadoDeLasTR.js";
 import { codigoODC, codigosEnLaBusqueda, esLaBuscada, trazaEnTexto } from "../../lib/trazabilidad";
 import BotonExpediente from "../../components/BotonExpediente";
 import { enLetras } from "./fechaDudosa.js";
+import { SE_DESCARTA } from "./papelDeLaTR.js";
 
 // EL RESUMEN DE LAS TR, EN ALERTAS (Hernán, 28/11/2026: «arma resumen de TR
 // con errores... creo que puede ser en Alertas»).
@@ -183,6 +184,13 @@ export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null, r
                           No, es factura
                         </button>
                       </>
+                    )}
+                    {/* NOVA SE EQUIVOCÓ (Hernán, 16/12/2026): se descarta y queda aceptada. */}
+                    {onPapel && !t.anulada && SE_DESCARTA.includes(p.clave) && (
+                      <button className="descartar-lo-de-nova" disabled={ocupado === p.facturaId} onClick={() => onPapel("descartar", p.facturaId)}
+                        title="NOVA se equivocó: la TR queda como estaba y no se le pide nada más por su papel" style={botonChico(colors.inkSoft)}>
+                        Descartar
+                      </button>
                     )}
                     {onPapel && !t.anulada && p.clave === "pagada_sin_factura" && (
                       <button className="deshacer-sin-factura" disabled={ocupado === p.facturaId} onClick={() => onPapel("deshacer", p.facturaId)} style={botonChico(colors.inkSoft)}>
