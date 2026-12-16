@@ -8,6 +8,11 @@ import { revisarUnPapel } from "./papelesEnLaBase.js";
 // 15/12/2026: «NOVA en control revise y vea qué TR tienen factura y cuáles
 // no»). Revisa de a dos, guarda cada uno apenas lo termina —se puede parar y
 // seguir otro día— y al final dice cuántas eran facturas y cuántas no.
+//
+// LO QUE FALLÓ, EN UNA LISTA (Hernán, 16/12/2026: «no envíes este tipo de error
+// al correo cuando se haga la revisión; todo, haz un listado»): cada papel que
+// no se pudo leer, con por qué, y cada factura que el SRI no acepta. Nada de
+// esto sale por correo.
 
 const DE_A = 2;
 const CADA = 10; // cada cuántos se recarga la obra, para ver las TR al día
@@ -25,14 +30,18 @@ export default function RevisarLosPapeles({ facturas = [], onCambio = null }) {
     if (!lista.length) return;
     parar.current = false;
     setCorriendo(true);
-    const a = { hechos: 0, total: lista.length, facturas: 0, sinFactura: 0, distintos: 0, otros: 0, fallaron: 0, ultimoError: "" };
+    const a = { hechos: 0, total: lista.length, facturas: 0, sinFactura: 0, distintos: 0, otros: 0, fallaron: 0, graves: 0, errores: [] };
     setAvance({ ...a });
     let i = 0;
     const uno = async () => {
       while (!parar.current && i < lista.length) {
         const doc = lista[i++];
         const r = await revisarUnPapel(doc).catch(e => ({ error: e.message }));
-        if (r.error) { a.fallaron += 1; a.ultimoError = r.error; }
+        if (r.error) { a.fallaron += 1; a.errores = [...a.errores, { doc, texto: r.error, tono: "no_se_leyo" }]; }
+        else if (r.grave) {
+          a.graves += 1;
+          a.errores = [...a.errores, { doc, texto: r.papel?.papel_lectura?.sri?.texto || "El SRI no la acepta.", tono: "sri" }];
+        }
         else if (r.distinto) a.distintos += 1;
         else if (NO_ES_FACTURA.includes(r.papel.papel_es)) a.sinFactura += 1;
         else if (r.papel.papel_es === "otro") a.otros += 1;
@@ -80,11 +89,33 @@ export default function RevisarLosPapeles({ facturas = [], onCambio = null }) {
             {` ${avance.facturas} ${avance.facturas === 1 ? "es factura" : "son facturas"} · ${avance.sinFactura} sin factura`}
             {avance.distintos ? ` · ${avance.distintos} no ${avance.distintos === 1 ? "coincide" : "coinciden"} con su documento` : ""}
             {avance.otros ? ` · ${avance.otros} sin saber qué ${avance.otros === 1 ? "es" : "son"}` : ""}
-            {avance.fallaron ? ` · ${avance.fallaron} no se ${avance.fallaron === 1 ? "pudo" : "pudieron"} leer (${avance.ultimoError})` : ""}
+            {avance.graves ? ` · ${avance.graves} que el SRI no acepta` : ""}
+            {avance.fallaron ? ` · ${avance.fallaron} no se ${avance.fallaron === 1 ? "pudo" : "pudieron"} leer` : ""}
             {!corriendo && pendientes.length ? ` Quedan ${pendientes.length}: se pueden revisar de nuevo.` : ""}
           </span>
         )}
       </div>
+      {avance?.errores?.length > 0 && (
+        <div className="errores-de-la-revision" style={{ flexBasis: "100%", fontSize: 11, lineHeight: 1.55, marginTop: 2 }}>
+          <div style={{ fontWeight: 700, color: colors.inkSoft, marginBottom: 2 }}>Errores · {avance.errores.length}</div>
+          {avance.errores.map(({ doc, texto, tono }, k) => (
+            <div key={`${doc.id}-${k}`} className={`error-de-la-revision ${tono}`} style={{ display: "flex", gap: 8, flexWrap: "wrap",
+              borderTop: `1px solid ${colors.neutralSoft}`, padding: "3px 0" }}>
+              <span style={{ color: colors.ink, minWidth: 190 }}>
+                {[doc.tr ? `TR ${doc.tr}` : "", doc.razon_social || "", doc.numero_factura ? `N° ${doc.numero_factura}` : "",
+                  doc.total != null ? `$${(Number(doc.total) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ""]
+                  .filter(Boolean).join(" · ") || `Documento ${doc.id}`}
+              </span>
+              <span style={{ color: tono === "sri" ? colors.danger : colors.warning, flex: "1 1 220px" }}>
+                {tono === "sri" ? "El SRI no la acepta: " : "No se pudo leer: "}{texto}
+              </span>
+            </div>
+          ))}
+          {!corriendo && avance.fallaron > 0 && (
+            <div style={{ color: colors.muted, marginTop: 3 }}>Los que no se pudieron leer siguen sin revisar: «NOVA: revisar los papeles» los intenta de nuevo.</div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
