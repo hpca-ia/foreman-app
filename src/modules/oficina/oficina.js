@@ -238,6 +238,14 @@ const conLa231 = mal => (mal && /comprobante/i.test(mal) && /column|schema cache
 export async function subirComprobanteDelSueldo(id, archivo, quien) {
   const papel = await subirPapel("sueldos", archivo);
   if (papel.error) return papel.error;
+  return guardarComprobanteDelSueldo(id, papel, quien);
+}
+
+/**
+ * Anota en el sueldo un comprobante ya subido. La base lo acepta recién con el
+ * sueldo pagado: al pagar uno solo, se sube antes y se anota después.
+ */
+export async function guardarComprobanteDelSueldo(id, papel, quien) {
   return conLa231(await guardarLinea(id, { comprobante_url: papel.ruta, comprobante_nombre: papel.nombre, comprobante_por: quien?.name || null }));
 }
 

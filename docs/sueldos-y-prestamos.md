@@ -91,6 +91,7 @@ Cada proyecto se queda con el gasto de su parte, y la diferencia con lo que pag�
   - Al marcar pagado ya no se pide un comprobante para todos: cada sueldo pagado tiene su «Subir su comprobante».
   - Al subirlo, a esa persona le llega un correo con su mes, su monto, la fecha del pago y el papel adjunto. La respuesta le llega a quien lo subió. Nadie ve el sueldo de otro.
   - Sale una vez por comprobante. Si falló, o la ficha no tenía correo, se manda después con un toque. Si se cambia el papel, se manda de nuevo.
+- **Pagar de uno en uno** (Hernán, 16/12/2026: «botón de marcar pagado de uno en uno y subir comprobante»): con el rol aprobado, cada sueldo listo tiene su «Marcar pagado». Ahí mismo se sube su comprobante, y al marcarlo le sale el correo a esa persona. El papel se sube antes de pagar: si no sube, no se paga nada. Las casillas y «Marcar pagados» para varios a la vez siguen igual.
 - **Avisos por correo:** al Director, lo que hay que aprobar; a la administración, lo que hay que pagar; a quien lo pidió, lo devuelto. El de los sueldos dice el mes y el total, nunca lo de cada uno.
 
 ## 4 · Préstamos
