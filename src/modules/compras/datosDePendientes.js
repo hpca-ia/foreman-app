@@ -1,5 +1,6 @@
 import { supabase } from "../../lib/supabase";
-import { anotar, subirAdjunto, facturarCompra, pedidoAhora } from "./compras";
+import { anotar, subirAdjunto, facturarCompra, pedidoAhora, guardarSriDelPapel } from "./compras";
+import { preguntarAlSri, sriParaElControl } from "./sriDelPapel.js";
 import { buscarDuplicados } from "../controlObra/duplicados";
 import { numeroDeCompra } from "./devueltas.js";
 import { TIPOS_PENDIENTE, queHacerConLaFactura, puedeResolver, loLeido, lineaAlDejar, lineaAlResolver } from "./pendientes.js";
@@ -146,6 +147,11 @@ export async function registrarPapel(solicitud, p, { archivo, leido }, quien) {
   if (sub.error) return { error: `No se pudo subir el papel: ${sub.error}` };
   const ruta = sub.adjunto?.storage_path;
 
+  // EL SRI, con el número de autorización (Hernán, 15/12/2026): lo que
+  // contestó queda con el papel y con la factura del control.
+  const sri = leido.clave ? await preguntarAlSri({ clave: leido.clave, ruc: leido.ruc, montos: { iva: leido.iva } }) : null;
+  if (sri && sub.adjunto?.id) await guardarSriDelPapel(sub.adjunto.id, sri);
+
   if (decision?.accion === "completar") {
     const clase = ["factura", "nota_venta", "recibo"].includes(leido.clase) ? leido.clase : "factura";
     const { error } = await supabase.from("obra_facturas").update({
@@ -155,6 +161,7 @@ export async function registrarPapel(solicitud, p, { archivo, leido }, quien) {
       razon_social: leido.proveedor?.trim() || factura.razon_social || null,
       ...(leido.fecha ? { fecha: leido.fecha } : {}),
       clase, tipo_documento: clase.toUpperCase(), origen: "nova",
+      ...sriParaElControl(sri),
     }).eq("id", factura.id);
     if (error) return { error: `El papel quedó en la compra, pero la factura del control no se completó: ${error.message}` };
     await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien,
@@ -162,7 +169,7 @@ export async function registrarPapel(solicitud, p, { archivo, leido }, quien) {
   } else if (decision?.accion === "nueva") {
     const r = await facturarCompra(solicitud, {
       clase: leido.clase, proveedor: leido.proveedor || solicitud.proveedor || "", ruc: leido.ruc, numero: leido.numero,
-      fecha: leido.fecha, total: leido.monto, archivo_url: ruta, archivo_nombre: archivo.name, origen: "nova",
+      fecha: leido.fecha, total: leido.monto, archivo_url: ruta, archivo_nombre: archivo.name, origen: "nova", sri,
     }, quien);
     if (r.error) return { error: `El papel quedó en la compra, pero la factura no entró al control: ${r.error}` };
     factura = r.factura;

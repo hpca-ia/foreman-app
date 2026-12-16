@@ -1,17 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Pencil, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { fmt } from "../controlObra/calculos";
 import { Confirmar } from "../controlObra/PiezasDelPrestamo";
-import { guardarEmpleado, guardarRol, guardarLinea, quitarLinea, agregarAlRol, armarRol, anularPago, avisar, alPedir, alAprobar } from "./oficina";
+import {
+  guardarEmpleado, guardarRol, guardarLinea, quitarLinea, agregarAlRol, armarRol, anularPago, avisar, alPedir, alAprobar, dejarPendiente, sacarDePendiente, aprobarLaLinea,
+  subirComprobanteDelSueldo, mandarComprobante,
+} from "./oficina";
 import { origenDeLaClave, origenParaOtroMonto } from "./repartoDeOficina.js";
 import {
   apruebaOficina, mesDe, otroMes, textoDelMes, estadoDelRol, sinPagar, problemaDelRol, problemaParaAprobarElRol, origenesAnteriores,
-  comoLaVezPasada, faltanEnElRol, costoDelRol, conceptoDelRol,
+  comoLaVezPasada, faltanEnElRol, costoDelRol, conceptoDelRol, pendientes, totalPendiente, problemaParaAprobarLaLinea, mesesConPendientes,
+  esCorreo, estadoDelCorreo,
 } from "./gastosYSueldos.js";
 import {
   mini, lbl, tabla, columnas, enlace, icono, Estado, Titulo, Aviso, useSeGuardaSolo, DeDondeSePaga, OpcionesDeOrigen, textoDelOrigen, Dedicacion, textoDeLaDedicacion,
+  BotonDeArchivo, VerPapel,
 } from "./piezasDeOficina";
 import PagarDeOficina, { PagosHechos } from "./PagarDeOficina";
 
@@ -20,8 +25,13 @@ import PagarDeOficina, { PagosHechos } from "./PagarDeOficina";
 // La administración arma el rol, el Director lo aprueba y dice de dónde se paga
 // cada sueldo, y se marca pagado. A quién le corresponde el costo y de dónde sale
 // la plata son dos cosas aparte: la diferencia se anota sola como préstamo.
+//
+// Un sueldo que espera resolver algo se deja PENDIENTE (Hernán, 15/12/2026): el
+// rol se aprueba sin él, y después el Director lo aprueba solo, o se borra.
 
-const TEXTO = { "sin armar": "Sin armar", borrador: "Sin pedir", pedido: "Por aprobar", aprobado: "Por pagar", pagado: "Pagado" };
+const TEXTO = { "sin armar": "Sin armar", borrador: "Sin pedir", pedido: "Por aprobar", aprobado: "Por pagar", "con pendientes": "Con pendientes", pagado: "Pagado" };
+const conMayuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
+const sueldos = k => (k === 1 ? "1 sueldo" : `${k} sueldos`);
 
 export default function SueldosDeOficina({ datos, cuentas, nombreDe, currentUser, onCambio, hoy }) {
   const [mes, setMes] = useState(() => mesDe(hoy));
@@ -32,6 +42,7 @@ export default function SueldosDeOficina({ datos, cuentas, nombreDe, currentUser
   const lineas = useMemo(() => (rol ? datos.lineas.filter(l => Number(l.rol_id) === Number(rol.id)) : []), [datos.lineas, rol]);
   const activos = empleados.filter(e => e.activo !== false);
   const estado = estadoDelRol(rol, lineas);
+  const otrosMeses = mesesConPendientes({ mes, roles, lineas: datos.lineas });
 
   async function escribir(hacer, despues) {
     setGuardando(true); setError("");
@@ -53,6 +64,18 @@ export default function SueldosDeOficina({ datos, cuentas, nombreDe, currentUser
           <div className="oficina-mes" style={{ fontSize: 13.5, fontWeight: 700, color: colors.ink, minWidth: 126, textAlign: "center", textTransform: "capitalize" }}>{textoDelMes(mes)}</div>
           <button type="button" onClick={() => setMes(otroMes(mes, 1))} aria-label="Mes siguiente" style={icono}><ChevronRight size={16} /></button>
           <span style={{ marginLeft: 6 }}><Estado estado={estado} texto={TEXTO[estado]} /></span>
+        </div>
+      )}
+      {otrosMeses.length > 0 && (
+        <div className="otros-meses-pendientes" style={{ marginBottom: 10 }}>
+          <Aviso>
+            {otrosMeses.map(o => (
+              <div key={o.mes}>
+                {conMayuscula(textoDelMes(o.mes))} tiene {sueldos(o.cuantos)} {o.cuantos === 1 ? "pendiente" : "pendientes"}.{" "}
+                <button type="button" onClick={() => setMes(o.mes)} style={{ ...enlace, padding: 0 }}>Ir</button>
+              </div>
+            ))}
+          </Aviso>
         </div>
       )}
       {error && <div style={{ color: colors.danger, fontSize: 12, marginBottom: 8 }}>{error}</div>}
@@ -83,10 +106,12 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
   const costo = useMemo(() => costoDelRol(lineas), [lineas]);
   const anteriores = useMemo(() => origenesAnteriores({ mes, roles: datos.roles, lineas: datos.lineas }), [mes, datos.roles, datos.lineas]);
   const porPagar = sinPagar(lineas);
+  const enEspera = pendientes(lineas);
   const marcados = porPagar.filter(l => !elegidos || elegidos.has(l.id));
   const sinOrigen = porPagar.filter(l => !l.origen?.length);
   const conAnterior = sinOrigen.filter(l => anteriores.get(Number(l.empleado_id)));
   const pagos = datos.pagos.filter(p => Number(p.rol_id) === Number(rol.id));
+  const correoDe = id => datos.empleados.find(e => Number(e.id) === Number(id))?.email || "";
 
   // Lo que faltaba se va cuando cambia algo: si no, sigue en rojo después de corregirlo.
   useEffect(() => { setFalta(""); }, [lineas]);
@@ -114,15 +139,17 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
         {lineas.map((l, i) => (
           <div key={l.id} style={{ borderTop: i ? `1px solid ${colors.border}` : "none" }}>
             <Linea linea={l} cerrado={cerrado} aprueba={aprueba} marcada={marcados.some(x => x.id === l.id)} onMarcar={() => marcar(l.id)} elegible={cerrado && porPagar.length > 1 && !pagando}
-              {...{ cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }} />
+              correo={correoDe(l.empleado_id)} {...{ mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }} />
           </div>
         ))}
         {!lineas.length && <div style={{ padding: 12, fontSize: 12, color: colors.muted }}>No quedó nadie en este mes.</div>}
         {lineas.length > 0 && (
           <div className="oficina-total" style={{ borderTop: `1px solid ${colors.border}`, background: colors.bg, padding: "10px 12px", display: "flex", flexWrap: "wrap", gap: "4px 14px", alignItems: "baseline" }}>
             <span style={{ flex: "1 1 220px", fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 }}>
-              {[...costo.proyectos.map(p => `${nombreDe(p.lead_id) || "Un proyecto"} $${fmt(p.monto)}`), costo.oficina > 0 && `Oficina $${fmt(costo.oficina)}`].filter(Boolean).join(" · ")}
+              {[...costo.proyectos.map(p => `${nombreDe(p.lead_id) || "Un proyecto"} $${fmt(p.monto)}`), costo.oficina > 0 && `Oficina $${fmt(costo.oficina)}`,
+                costo.afuera > 0 && `Fuera de FOREMAN $${fmt(costo.afuera)}`].filter(Boolean).join(" · ")}
             </span>
+            {enEspera.length > 0 && <span className="total-pendiente" style={{ fontSize: 12.5, fontWeight: 700, color: colors.warning }}>Pendiente ${fmt(totalPendiente(lineas))}</span>}
             <span style={{ fontSize: 14, fontWeight: 700, color: colors.ink }}>Total ${fmt(costo.total)}</span>
           </div>
         )}
@@ -138,12 +165,14 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
         <div style={{ marginTop: 10 }}>
           <div style={{ fontSize: 12, color: colors.inkSoft, marginBottom: 6 }}>{marcados.map(l => l.nombre).join(", ")}</div>
           <PagarDeOficina que={{ rol_id: rol.id, lineas: marcados.map(l => l.id) }} partidas={marcados} concepto={conceptoDelRol(mes)} hoy={hoy} quien={currentUser}
-            nombreDe={nombreDe} cuentas={cuentas} onCancelar={() => setPagando(false)} onListo={async () => { setPagando(false); setElegidos(null); await onCambio?.(); }} />
+            nombreDe={nombreDe} cuentas={cuentas} sinComprobante onCancelar={() => setPagando(false)} onListo={async () => { setPagando(false); setElegidos(null); await onCambio?.(); }} />
         </div>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 12px", alignItems: "center", marginTop: 10 }}>
           {aprueba && !cerrado && (
-            <Button size="sm" disabled={guardando} onClick={() => seguir(problemaParaAprobarElRol(lineas), () => guardarRol(rol.id, { ...(rol.estado === "pedido" ? {} : alPedir(currentUser)), ...alAprobar(currentUser), nota: null }), () => avisar("rol", rol.id))}>Aprobar</Button>
+            <Button size="sm" disabled={guardando} onClick={() => seguir(problemaParaAprobarElRol(lineas), () => guardarRol(rol.id, { ...(rol.estado === "pedido" ? {} : alPedir(currentUser)), ...alAprobar(currentUser), nota: null }), () => avisar("rol", rol.id))}>
+              {enEspera.length && porPagar.length ? `Aprobar ${sueldos(porPagar.length)} · ${enEspera.length} ${enEspera.length === 1 ? "pendiente" : "pendientes"}` : "Aprobar"}
+            </Button>
           )}
           {aprueba && rol.estado === "pedido" && <Button variant="outline" size="sm" disabled={guardando} onClick={() => setDevolviendo(true)}>Devolver</Button>}
           {!aprueba && rol.estado === "borrador" && (
@@ -179,12 +208,20 @@ function Rol({ rol, lineas, estado, datos, mes, hoy, currentUser, cuentas, nombr
   );
 }
 
-function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio }) {
+function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, mes, currentUser, cuentas, nombreDe, proyectos, sinObra, escribir, guardando, onCambio, correo = "" }) {
   const [monto, setMonto] = useState(String(Number(l.monto) || ""));
+  const [nota, setNota] = useState(l.pendiente_nota || "");
+  const [apunte, setApunte] = useState(l.nota || "");
   const [reparto, setReparto] = useState(false);
   const [quitando, setQuitando] = useState(false);
+  const [falta, setFalta] = useState("");
   useEffect(() => { setMonto(String(Number(l.monto) || "")); }, [l.monto]);
-  const pagada = !!l.pago_id, fija = cerrado || pagada;
+  useEffect(() => { setNota(l.pendiente_nota || ""); }, [l.pendiente_nota]);
+  useEffect(() => { setApunte(l.nota || ""); }, [l.nota]);
+  useEffect(() => { setFalta(""); }, [l]);
+  const pagada = !!l.pago_id, pendiente = !!l.pendiente && !pagada;
+  // Un pendiente no está aprobado: se corrige aunque el rol ya lo esté.
+  const fija = pagada || (cerrado && !pendiente);
   const { anotar, soltar, error } = useSeGuardaSolo(async campos => {
     const c = { ...campos };
     if ("monto" in c) {
@@ -201,18 +238,18 @@ function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, cuenta
   return (
     <div className="oficina-sueldo" data-linea={l.id} style={{ padding: "11px 12px", display: "grid", gap: 8 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 12px", alignItems: "center" }}>
-        {elegible && !pagada && Number(l.monto) > 0 && <input type="checkbox" aria-label={`Pagar a ${l.nombre}`} checked={marcada} onChange={onMarcar} style={{ width: 17, height: 17, flexShrink: 0 }} />}
+        {elegible && !pagada && !pendiente && Number(l.monto) > 0 && <input type="checkbox" aria-label={`Pagar a ${l.nombre}`} checked={marcada} onChange={onMarcar} style={{ width: 17, height: 17, flexShrink: 0 }} />}
         <div style={{ flex: "1 1 150px", minWidth: 0 }}>
           <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink }}>{l.nombre}</div>
           {l.cargo && <div style={{ fontSize: 11, color: colors.muted }}>{l.cargo}</div>}
         </div>
         {pagada && <Estado estado="pagado" texto="Pagado" />}
+        {pendiente && <Estado estado="con pendientes" texto="Pendiente" />}
         {fija ? <span style={{ fontSize: 14, fontWeight: 700, color: colors.ink }}>${fmt(l.monto)}</span> : (
           <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
             <span style={{ fontSize: 12, color: colors.muted }}>US$</span>
             <input aria-label={`Sueldo de ${l.nombre}`} type="number" inputMode="decimal" step="0.01" min="0" value={monto}
               onChange={e => { setMonto(e.target.value); anotar({ monto: e.target.value }); }} onBlur={soltar} style={{ ...mini, width: 104, textAlign: "right", fontWeight: 700 }} />
-            <button type="button" onClick={() => setQuitando(true)} title="Quitar de este mes" aria-label={`Quitar a ${l.nombre} de este mes`} style={icono}><X size={14} /></button>
           </span>
         )}
       </div>
@@ -227,12 +264,80 @@ function Linea({ linea: l, cerrado, aprueba, marcada, onMarcar, elegible, cuenta
         <div>
           <span style={lbl}>DE DÓNDE SE PAGA</span>
           {aprueba && !fija
-            ? <DeDondeSePaga monto={l.monto} origen={l.origen} cuentas={cuentas} proyectos={proyectos} de={l.nombre} onCambio={o => guardar({ origen: o })} />
+            ? <DeDondeSePaga aMano monto={l.monto} origen={l.origen} cuentas={cuentas} proyectos={proyectos} de={l.nombre} onCambio={o => guardar({ origen: o })} />
             : <div style={{ fontSize: 12.5, color: deDonde ? colors.ink : colors.muted, lineHeight: 1.45 }}>{deDonde || "Lo dice el Director al aprobar"}</div>}
         </div>
       </div>
+      <div style={{ ...columnas(230), gap: "8px 20px" }}>
+        {pendiente && (
+          <div>
+            <label style={lbl}>QUÉ FALTA RESOLVER</label>
+            <input aria-label={`Qué falta resolver con el sueldo de ${l.nombre}`} value={nota} placeholder="Se puede dejar en blanco"
+              onChange={e => { setNota(e.target.value); anotar({ pendiente_nota: e.target.value.trim() || null }); }} onBlur={soltar} style={mini} />
+          </div>
+        )}
+        {/* La nota de este mes: la ven quien arma el rol y el Director, y se escribe también con el rol aprobado o pagado. */}
+        <div className="nota-del-sueldo">
+          <label style={lbl}>NOTA</label>
+          <input aria-label={`Nota del sueldo de ${l.nombre}`} value={apunte} placeholder="Comentarios de este mes"
+            onChange={e => { setApunte(e.target.value); anotar({ nota: e.target.value.trim() || null }); }} onBlur={soltar} style={mini} />
+        </div>
+      </div>
+      {pagada && <ComprobanteDelSueldo linea={l} correo={correo} currentUser={currentUser} onCambio={onCambio} />}
       {error && <div style={{ fontSize: 12, color: colors.danger }}>{error}</div>}
-      {quitando && <Confirmar texto={`¿Quitar a ${l.nombre} de este mes? Su ficha queda igual.`} si="Sí, quitar" ocupado={guardando} onSi={() => escribir(() => quitarLinea(l.id))} onNo={() => setQuitando(false)} />}
+      {falta && <div style={{ fontSize: 12, color: colors.danger }}>{falta}</div>}
+      {!pagada && (
+        <div className="acciones-del-sueldo" style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", alignItems: "center" }}>
+          {pendiente && cerrado && aprueba && (
+            <Button size="sm" disabled={guardando} onClick={() => {
+              const mal = problemaParaAprobarLaLinea(l);
+              if (mal) { setFalta(mal); return; }
+              escribir(() => aprobarLaLinea(l.id, currentUser), () => avisar("rol", l.rol_id));
+            }}>Aprobar este sueldo</Button>
+          )}
+          {pendiente && cerrado && !aprueba && <span style={{ fontSize: 11.5, color: colors.muted }}>Espera que el Director lo apruebe y diga de dónde se paga.</span>}
+          {pendiente && !cerrado && <button type="button" disabled={guardando} style={enlace} onClick={() => escribir(() => sacarDePendiente(l.id))}>Ya no está pendiente</button>}
+          {!pendiente && <button type="button" disabled={guardando} style={enlace} onClick={() => escribir(() => dejarPendiente(l.id, currentUser))}>Dejar pendiente</button>}
+          <button type="button" disabled={guardando} style={{ ...enlace, color: colors.danger }} onClick={() => setQuitando(true)}>Borrar</button>
+        </div>
+      )}
+      {quitando && <Confirmar texto={`¿Borrar el sueldo de ${l.nombre} de ${textoDelMes(mes)}? Su ficha queda igual.`} si="Sí, borrar" ocupado={guardando} onSi={() => escribir(() => quitarLinea(l.id))} onNo={() => setQuitando(false)} />}
+    </div>
+  );
+}
+
+/**
+ * El comprobante de un sueldo pagado: uno por persona (Hernán, 15/12/2026). Al
+ * subirlo le llega por correo a esa persona, si su ficha tiene correo.
+ */
+function ComprobanteDelSueldo({ linea: l, correo, currentUser, onCambio }) {
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState("");
+  const estado = estadoDelCorreo(l, correo);
+  const mandar = async () => {
+    const r = await mandarComprobante(l.id);
+    // Lo que pasó después de intentarlo queda anotado en el sueldo; antes, se dice acá.
+    if (!r?.ok && !r?.correo && !r?.sinCorreo && r?.error) setError(r.error);
+  };
+  const hacer = async paso => {
+    setOcupado(true); setError("");
+    await paso();
+    await onCambio?.();
+    setOcupado(false);
+  };
+  const subir = archivo => hacer(async () => {
+    const mal = await subirComprobanteDelSueldo(l.id, archivo, currentUser);
+    if (mal) { setError(mal); return; }
+    if (esCorreo(correo)) await mandar();
+  });
+  return (
+    <div className="comprobante-del-sueldo" style={{ display: "flex", flexWrap: "wrap", gap: "4px 12px", alignItems: "center" }}>
+      <span style={{ ...lbl, marginBottom: 0 }}>COMPROBANTE</span>
+      <VerPapel ruta={l.comprobante_url} nombre={l.comprobante_nombre} texto="Ver el comprobante" />
+      <BotonDeArchivo texto={ocupado ? "Un momento…" : l.comprobante_url ? "Cambiar" : "Subir su comprobante"} etiqueta={`Comprobante del sueldo de ${l.nombre}`} onArchivo={subir} ocupado={ocupado} />
+      {estado && <span style={{ fontSize: 11.5, color: estado.bien ? colors.success : estado.falta ? colors.warning : colors.muted }}>{estado.texto}</span>}
+      {estado?.mandar && <button type="button" disabled={ocupado} style={{ ...enlace, fontSize: 11.5 }} onClick={() => hacer(mandar)}>{estado.mandar}</button>}
+      {error && <span style={{ fontSize: 11.5, color: colors.danger }}>{error}</span>}
     </div>
   );
 }
@@ -276,11 +381,15 @@ function Gente({ empleados, currentUser, nombreDe, proyectos, sinObra, guardando
 }
 
 function Ficha({ empleado, currentUser, proyectos, sinObra, onCerrar, onCambio }) {
-  const [form, setForm] = useState({ nombre: empleado?.nombre || "", cargo: empleado?.cargo || "", sueldo: empleado ? String(Number(empleado.sueldo) || "") : "" });
+  const [form, setForm] = useState({ nombre: empleado?.nombre || "", cargo: empleado?.cargo || "", sueldo: empleado ? String(Number(empleado.sueldo) || "") : "", email: empleado?.email || "" });
   const id = useRef(empleado?.id || null);
   const { anotar, soltar, error } = useSeGuardaSolo(async campos => {
     const c = { ...campos };
     if ("sueldo" in c) c.sueldo = Math.round((Number(c.sueldo) || 0) * 100) / 100;
+    if ("email" in c) {
+      c.email = String(c.email || "").trim().toLowerCase() || null;
+      if (c.email && !esCorreo(c.email)) return { error: "Ese correo no está bien escrito." };
+    }
     // Sin nombre todavía no es nadie: lo demás espera a que lo tenga.
     if ("nombre" in c ? !c.nombre.trim() : !id.current) return { error: "Falta el nombre." };
     const r = await guardarEmpleado(id.current, c, currentUser);
@@ -298,6 +407,11 @@ function Ficha({ empleado, currentUser, proyectos, sinObra, onCerrar, onCambio }
         <div>
           <label style={lbl}>LO QUE SE LE PAGA AL MES (US$)</label>
           <input aria-label="Sueldo al mes" type="number" inputMode="decimal" step="0.01" min="0" value={form.sueldo} onChange={e => pon("sueldo", e.target.value)} onBlur={alSalir} style={mini} />
+        </div>
+        <div>
+          <label style={lbl}>CORREO</label>
+          <input aria-label="Correo de la persona" type="email" inputMode="email" autoComplete="off" value={form.email} placeholder="Ahí le llega su comprobante"
+            onChange={e => pon("email", e.target.value)} onBlur={alSalir} style={mini} />
         </div>
       </div>
       <div style={{ maxWidth: 460 }}>

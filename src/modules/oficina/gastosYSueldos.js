@@ -2,7 +2,7 @@
 // base. La cuenta de la plata está en repartoDeOficina.js.
 
 import { claseCentral } from "./cuentaCentral.js";
-import { costoDe, origenParaOtroMonto, problemaDelOrigen, problemaDeLaDedicacion } from "./repartoDeOficina.js";
+import { costoDe, deAfuera, montoEnCajas, origenParaOtroMonto, problemaDelOrigen, problemaDeLaDedicacion } from "./repartoDeOficina.js";
 
 const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
@@ -77,24 +77,37 @@ export const lineaDelEmpleado = (e, rolId) => ({
 });
 
 /**
- * El estado del rol de un mes: "sin armar", lo que diga la base, o "pagado" si
- * está aprobado y ya no queda ninguno por pagar.
+ * Los sueldos que esperan una segunda aprobación (Hernán, 15/12/2026: «poner
+ * pendiente hasta una segunda aprobación»). No entran en la aprobación del rol
+ * ni se pagan.
+ */
+export const pendientes = (lineas = []) => (lineas || []).filter(l => l.pendiente && !l.pago_id);
+
+/** Lo que suman los pendientes de un rol. */
+export const totalPendiente = (lineas = []) => r2(pendientes(lineas).reduce((t, l) => t + n(l.monto), 0));
+
+/** Los que faltan pagar de un rol, sin los pendientes. */
+export const sinPagar = (lineas = []) => (lineas || []).filter(l => !l.pago_id && !l.pendiente && n(l.monto) > 0);
+
+/**
+ * El estado del rol de un mes: "sin armar", lo que diga la base, "pagado" si
+ * está aprobado y ya no queda ninguno por pagar, o "con pendientes" si lo único
+ * que queda son pendientes.
  */
 export function estadoDelRol(rol, lineas = []) {
   if (!rol) return "sin armar";
-  const conMonto = (lineas || []).filter(l => n(l.monto) > 0);
-  if (rol.estado === "aprobado" && conMonto.length && conMonto.every(l => l.pago_id)) return "pagado";
-  return rol.estado;
+  if (rol.estado !== "aprobado" || sinPagar(lineas).length) return rol.estado;
+  if (pendientes(lineas).length) return "con pendientes";
+  return (lineas || []).some(l => l.pago_id) ? "pagado" : rol.estado;
 }
-
-/** Los que faltan pagar de un rol. */
-export const sinPagar = (lineas = []) => (lineas || []).filter(l => !l.pago_id && n(l.monto) > 0);
 
 /** Lo que falta para pedir la aprobación del rol, o null. */
 export function problemaDelRol(lineas = []) {
-  if (!sinPagar(lineas).length && !(lineas || []).some(l => l.pago_id)) return "Falta el monto de los sueldos.";
+  if (!sinPagar(lineas).length && !(lineas || []).some(l => l.pago_id)) {
+    return pendientes(lineas).length ? "Están todos pendientes: no queda ningún sueldo para aprobar." : "Falta el monto de los sueldos.";
+  }
   for (const l of lineas || []) {
-    const mal = !l.pago_id && problemaDeLaDedicacion(l.dedicacion);
+    const mal = !l.pago_id && !l.pendiente && problemaDeLaDedicacion(l.dedicacion);
     if (mal) return `${l.nombre}: ${mal}`;
   }
   return null;
@@ -111,6 +124,28 @@ export function problemaParaAprobarElRol(lineas = []) {
   return null;
 }
 
+/** Lo que falta para la segunda aprobación de un sueldo pendiente, o null. */
+export function problemaParaAprobarLaLinea(l) {
+  if (!(n(l?.monto) > 0)) return "Falta el monto.";
+  return problemaDeLaDedicacion(l.dedicacion) || problemaDelOrigen(l.origen, l.monto);
+}
+
+/**
+ * Los meses que tienen sueldos pendientes, menos el que se está mirando: para
+ * avisarlo desde cualquier mes. El más viejo primero.
+ *
+ * @returns [{ mes, cuantos }]
+ */
+export function mesesConPendientes({ mes, roles = [], lineas = [] }) {
+  const delRol = new Map((roles || []).map(r => [n(r.id), String(r.mes).slice(0, 10)]));
+  const cuenta = new Map();
+  pendientes(lineas).forEach(l => {
+    const m = delRol.get(n(l.rol_id));
+    if (m && m !== mes) cuenta.set(m, (cuenta.get(m) || 0) + 1);
+  });
+  return [...cuenta].map(([m, cuantos]) => ({ mes: m, cuantos })).sort((a, b) => a.mes.localeCompare(b.mes));
+}
+
 /**
  * De dónde se le pagó a cada uno la última vez, para ofrecerlo: nunca se pone solo.
  *
@@ -121,7 +156,7 @@ export function origenesAnteriores({ mes, roles = [], lineas = [] }) {
   const ultimo = new Map();
   (lineas || []).forEach(l => {
     const m = mesDelRol.get(n(l.rol_id));
-    if (!m || !l.origen?.length) return;
+    if (!m || !l.origen?.length || l.pendiente) return;
     const ya = ultimo.get(n(l.empleado_id));
     if (!ya || ya.mes < m) ultimo.set(n(l.empleado_id), { mes: m, origen: l.origen });
   });
@@ -137,16 +172,17 @@ export function faltanEnElRol(empleados = [], lineas = []) {
   return (empleados || []).filter(e => e.activo !== false && !estan.has(n(e.id)));
 }
 
-/** Lo que le toca a cada uno de todo el rol: { proyectos: [{ lead_id, monto }], oficina, total }. */
+/** Lo que le toca a cada uno de todo el rol, sin los pendientes: { proyectos: [{ lead_id, monto }], oficina, total }. */
 export function costoDelRol(lineas = []) {
   const por = new Map();
-  let oficina = 0, total = 0;
-  (lineas || []).forEach(l => {
-    const c = costoDe(l.monto, l.dedicacion);
+  let oficina = 0, total = 0, afuera = 0;
+  (lineas || []).filter(l => !l.pendiente).forEach(l => {
+    // Lo que paga «Otro» queda fuera de FOREMAN: no es de ningún proyecto.
+    const c = costoDe(montoEnCajas(l.monto, l.origen), l.dedicacion);
     c.proyectos.forEach(p => por.set(p.lead_id, r2((por.get(p.lead_id) || 0) + p.monto)));
-    oficina = r2(oficina + c.oficina); total = r2(total + n(l.monto));
+    oficina = r2(oficina + c.oficina); total = r2(total + n(l.monto)); afuera = r2(afuera + deAfuera(l.origen));
   });
-  return { proyectos: [...por].map(([lead_id, monto]) => ({ lead_id, monto })).sort((a, b) => b.monto - a.monto), oficina, total };
+  return { proyectos: [...por].map(([lead_id, monto]) => ({ lead_id, monto })).sort((a, b) => b.monto - a.monto), oficina, afuera, total };
 }
 
 export const conceptoDelRol = mes => `Sueldos de oficina · ${textoDelMes(mes)}`;
@@ -158,7 +194,7 @@ export const conceptoDelRol = mes => `Sueldos de oficina · ${textoDelMes(mes)}`
  * asientos que se guardan, así que no pueden decir cosas distintas.
  *
  * @param asientos  lo que da asientosDelPago
- * @returns { sale: [{ quien, monto }], costo: [{ quien, monto }], debe: [{ deudor, acreedor, monto }] }
+ * @returns { sale: [{ quien, monto }], costo: [{ quien, monto }], debe: [{ deudor, acreedor, monto }], afuera: [{ quien, monto }] }
  */
 export function loQueSeAnota(asientos, { nombreDe = () => "", nombreDeCuenta = () => "" } = {}) {
   const proyecto = id => nombreDe(n(id)) || "un proyecto";
@@ -177,8 +213,10 @@ export function loQueSeAnota(asientos, { nombreDe = () => "", nombreDeCuenta = (
   ]).map(x => (x.cuenta ? x : { ...x, monto: r2(x.monto - deProyectos) })).filter(x => x.monto > 0.005)
     .map(x => ({ quien: x.cuenta ? nombreDeCuenta(x.cuenta) || "una cuenta de HCARQ" : "Cuenta central (HCARQ)", monto: x.monto }));
   const parte = id => (id ? proyecto(id) : "la cuenta central");
+  const afuera = (asientos.afuera || []).filter(a => a.monto > 0.005).map(a => ({ quien: a.texto, monto: a.monto }));
   return {
-    sale: [...deCuentas, ...asientos.porProyecto.filter(p => p.pago > 0).map(p => ({ quien: proyecto(p.lead_id), monto: p.pago }))],
+    afuera,
+    sale: [...deCuentas, ...asientos.porProyecto.filter(p => p.pago > 0).map(p => ({ quien: proyecto(p.lead_id), monto: p.pago })), ...afuera],
     costo: [...asientos.porProyecto.filter(p => p.costo > 0).map(p => ({ quien: proyecto(p.lead_id), monto: p.costo })),
       ...(asientos.central.costo > 0 ? [{ quien: central, monto: asientos.central.costo }] : [])],
     debe: juntar(asientos.prestamos.map(p => ({ clave: `${n(p.recibe_lead_id)}|${n(p.presta_lead_id)}`, deudor: parte(p.recibe_lead_id), acreedor: parte(p.presta_lead_id), monto: p.monto }))),
@@ -205,6 +243,29 @@ export function personalDelProyecto({ leadId, fondos = [], prestamos = [] }) {
   });
   return [...meses].map(([mes, x]) => ({ mes, costo: r2(x.costo), dif: r2(x.dif), pagado: r2(x.costo + x.dif) }))
     .sort((a, b) => b.mes.localeCompare(a.mes));
+}
+
+// ── EL COMPROBANTE DE CADA SUELDO, POR CORREO ───────────────────────────────
+
+export const esCorreo = c => /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]{2,}$/.test(String(c || "").trim());
+
+/**
+ * Qué pasó con el correo del comprobante de un sueldo, en palabras (migración 231).
+ * @param correo  el de su ficha
+ * @returns null sin comprobante; si no, { texto, bien?, falta?, mandar? }  `mandar` es el botón para (re)mandarlo
+ */
+export function estadoDelCorreo(l, correo) {
+  if (!l?.comprobante_url) return null;
+  if (l.correo_estado === "enviado") return { texto: `Se le mandó por correo a ${l.correo_a}.`, bien: true };
+  // Si quedó colgado a la mitad, el servidor lo deja volver a tomar a los 5 minutos.
+  if (l.correo_estado === "enviando") return { texto: "Se le está mandando por correo…", mandar: "Volver a mandar" };
+  if (!esCorreo(correo)) return { texto: "Sin correo en su ficha: no se le mandó.", falta: true };
+  if (l.correo_estado === "fallo") {
+    return /vista previa|base de pruebas/i.test(l.correo_motivo || "")
+      ? { texto: "En PRUEBAS no sale ningún correo.", mandar: "Volver a mandar" }
+      : { texto: `No salió el correo${l.correo_motivo ? `: ${l.correo_motivo}` : ""}.`, falta: true, mandar: "Volver a mandar" };
+  }
+  return { texto: "Todavía no se le mandó.", mandar: "Mandar por correo" };
 }
 
 /** Cómo se llama un movimiento de la central, también los que se anotan solos. */

@@ -60,7 +60,9 @@ test("la ventana: con la factura en el control el botón dice «Autorizar otro p
   assert.match(ventana, /conFactura=\{!!facturaDeLaOrden\} cambiar=/);
   assert.match(ventana, /paraPagar: personaDeCompras\(\),\s+conFactura: !!facturaDeLaOrden \}\);/);
   const compras = codigoDe("../src/modules/compras/compras.js");
-  // La lista sabe si el documento ya es la factura, con los mismos datos que usa esACuenta.
-  assert.match(compras, /\.select\("id,facturada_con_id,clase,numero_factura,ruc,clave_acceso"\)/);
+  // La lista sabe si el documento ya es la factura, con los mismos datos que usa esACuenta:
+  // el documento entero, que trae también la marca de «sin factura» (227).
+  const lasDeLaLista = compras.slice(compras.indexOf("export async function pagadoDeLasCompras("));
+  assert.match(lasDeLaLista, /\.select\("\*"\)\.in\("id", ids\.slice\(i, i \+ 100\)\);/);
   assert.match(compras, /if \(f && res\[s\.id\]\) res\[s\.id\]\.conFactura = !esACuenta\(f\);/);
 });

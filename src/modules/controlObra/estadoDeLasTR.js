@@ -13,6 +13,8 @@
 
 import { loQueDicenSusRenglones } from "../compras/repartoDeLaCompra.js";
 import { codigoTR, codigoODC, traza as armarTraza } from "../../lib/trazabilidad.js";
+import { estadoDelPapel } from "./papelDeLaTR.js";
+import { fechaDudosaDelDocumento } from "./fechaDudosa.js";
 
 const n = v => Number(v) || 0;
 
@@ -30,6 +32,18 @@ export const ERRORES_TR = {
     hacer: "La orden está comprada y todavía no tiene su factura en el control." },
   anticipo: { corto: "Falta la factura del anticipo",
     hacer: "La plata salió y ya cuenta como gasto; falta el comprobante. Si nunca va a tener, se marca «no espera factura»." },
+  // Lo que NOVA leyó en el papel de cada TR (Hernán, 15/12/2026: «NOVA en
+  // control revise y vea qué TR tienen factura y cuáles no»). papelDeLaTR.js.
+  pagada_sin_factura: { corto: "Pagada sin factura",
+    hacer: "El papel de esta TR no es una factura y alguien lo confirmó. Está en Pendientes de factura hasta que el proveedor la mande. Cuando llegue: «Llegó la factura» en su orden de compra o, si no tiene orden, se abre el documento, se sube la factura y se completa el número." },
+  no_es_factura: { corto: "¿Sin factura?",
+    hacer: "NOVA leyó el papel y no es una factura: es una transferencia o una proforma. Si es así, tocá «Sí, no tiene factura» y pasa a Pendientes de factura con su proveedor. Si el papel sí es la factura, tocá «No, es factura»." },
+  papel_distinto: { corto: "El papel no coincide",
+    hacer: "El papel dice otra cosa que el documento: otro total, u otra clase de comprobante. Se abre el documento y se corrige." },
+  // Hernán, 15/12/2026: «¿el llenado de fechas debería ser por mes, no por
+  // número? Pon eso en Alertas para arreglo». fechaDudosa.js.
+  fecha_dudosa: { corto: "Fecha dudosa",
+    hacer: "La fecha del documento está lejos del día en que se cargó. En Ecuador el papel pone primero el día: 01/12 es el 1 de diciembre, no el 12 de enero. Si la fecha que se propone es la del papel, tocá «Sí, es el …»; si la fecha está bien, «No, está bien». Con la fecha mal, al cerrar la planilla el gasto queda en el período equivocado." },
   pendiente: { corto: "Pendiente abierto",
     hacer: "Alguien dejó un pendiente en la orden de compra (falta la factura, una devolución) y nadie lo cerró." },
   devuelto: { corto: "Gasto devuelto",
@@ -113,11 +127,16 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       if (repetidas.has(Number(f.id))) pone("repetida");
       if (deMas.has(Number(f.id))) pone("de_mas");
       if (f.sri_estado === "grave") pone("sri", (f.sri_hallazgos || []).filter(h => h.nivel === "grave").map(h => h.dice).join(" · "));
+      // Lo que NOVA dijo del papel: el texto va en la línea del papel, no se repite acá.
+      const papel = estadoDelPapel(f);
+      if (papel?.clave) pone(papel.clave);
+      if (fechaDudosaDelDocumento(f)) pone("fecha_dudosa");
       const clase = f.clase || "factura";
       if (clase === "anticipo") { if (!f.facturada_con_id) pone("anticipo"); }
       else {
         if (!f.archivo_url) pone("sin_papel");
-        if (CON_NUMERO.includes(clase) && !String(f.numero_factura || "").trim()) pone("sin_numero");
+        // Confirmada sin factura, que no tenga número es lo esperable.
+        if (CON_NUMERO.includes(clase) && !String(f.numero_factura || "").trim() && !f.sin_factura_at) pone("sin_numero");
       }
       if (!f.planilla_id) pone("sin_planilla");
       if (sinAsignar.has(Number(f.id))) pone("sin_asignar", `$${sinAsignar.get(Number(f.id)).toFixed(2)} sin rubro`);
@@ -153,6 +172,10 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       // El monto de una orden sin factura es el pedido, no un gasto hecho.
       montoEsEstimado: !f && !x,
       facturaId: f?.id ?? null, solicitudId: s?.id ?? null, gastoId: x?.id ?? null,
+      // Qué es el papel de cada documento de la TR, si NOVA ya lo revisó.
+      papeles: g.facturas.map(d => ({ facturaId: d.id, ...estadoDelPapel(d) })).filter(p => p.texto),
+      // La fecha dudosa de cada documento, con la que probablemente dice el papel.
+      fechas: g.facturas.map(d => { const x = fechaDudosaDelDocumento(d); return x && { facturaId: d.id, ...x }; }).filter(Boolean),
     };
   });
 

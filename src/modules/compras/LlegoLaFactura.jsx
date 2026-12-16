@@ -2,6 +2,8 @@ import { Sparkles, Check } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { CLASES_DOC } from "../controlObra/pagos";
+import LoQueDijoElSri from "./LoQueDijoElSri";
+import FechaEnLetras from "../../components/FechaEnLetras";
 
 // LLEGÓ LA FACTURA DE UNA COMPRA QUE YA SE HIZO (Hernán, 8/12/2026: «cuando es
 // factura puede ir directo a control, como en caja chica»).
@@ -19,12 +21,13 @@ const DEFINITIVOS = ["factura", "nota_venta", "recibo"];
  * @param onDatos    (datos) => lo que se corrigió
  * @param leyendo    NOVA todavía está leyendo
  * @param aviso      lo que no se pudo leer
+ * @param sri        lo que contestó el SRI con el número de autorización (sriDelPapel.js), o null
  * @param enControl  lo que la orden ya tiene en el control: { clase, total, aCuenta } o null
  * @param pagado     lo ya pagado de la orden
  * @param ocupado    la ventana está guardando algo
  * @param children   los renglones de la factura, cada uno a su rubro, y el reparto
  */
-export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso = "", enControl = null, pagado = 0, ocupado = false, onCargar, onCancelar, mini = {}, children = null }) {
+export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso = "", sri = null, enControl = null, pagado = 0, ocupado = false, onCargar, onCancelar, mini = {}, children = null }) {
   const pone = campos => onDatos?.({ ...datos, ...campos });
   // La orden ya tiene su factura definitiva: esta no la reemplaza.
   const yaTiene = !!enControl && !enControl.aCuenta;
@@ -48,7 +51,9 @@ export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso 
             <input type="date" value={datos.fecha || ""} onChange={ev => pone({ fecha: ev.target.value })} style={mini} />
             <input type="number" step="0.01" value={datos.total ?? ""} onChange={ev => pone({ total: ev.target.value })} placeholder="Total" style={mini} />
           </div>
+          <FechaEnLetras fecha={datos.fecha} onCambiar={f => pone({ fecha: f })} />
           {aviso && <div style={{ fontSize: 11, color: colors.warning, lineHeight: 1.45 }}>{aviso}</div>}
+          {sri && <LoQueDijoElSri respuesta={sri} />}
           <div className="que-pasa-en-el-control" style={{ fontSize: 11.5, color: colors.ink, lineHeight: 1.5 }}>
             {enControl?.aCuenta
               ? <>En el control, {eraQue} de <strong>{plata(enControl.total)}</strong> pasa a ser esta factura. {pagado > 0.005 ? `Lo ya pagado, ${plata(pagado)}, queda como abono` : "No se carga un documento más"}

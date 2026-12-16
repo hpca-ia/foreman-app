@@ -10,7 +10,9 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara,
   hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud,
   anticiposDe, pedirAnticipo, resolverAnticipo, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura,
-  ponerProveedor, avisarElPago, cerrarElAvisoDePago, avisosDePagoAbiertos, aQuienLeLlega } from "./compras";
+  ponerProveedor, avisarElPago, cerrarElAvisoDePago, avisosDePagoAbiertos, aQuienLeLlega, guardarSriDelPapel } from "./compras";
+import { preguntarAlSri, elSriConfirmaFactura, sriDelPapel, queDijoElSri, datosDelSri } from "./sriDelPapel.js";
+import LoQueDijoElSri from "./LoQueDijoElSri";
 import { faltaPagarAhora, loQueLlevaDePago } from "./avisoDePago.js";
 import { pareceNombreDeArchivo } from "./proveedorDeLaOrden.js";
 import EscribirProveedor from "./EscribirProveedor";
@@ -338,6 +340,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // persona revisa.
   const docRef = useRef(null);
   const [leyendoDoc, setLeyendoDoc] = useState(false);
+  // Los papeles por los que se le está preguntando al SRI ahora: { [id]: true }.
+  const [preguntandoSri, setPreguntandoSri] = useState({});
   const [avisoDoc, setAvisoDoc] = useState("");
   // Los renglones que NOVA leyó del documento, cada uno con el rubro al que va.
   const [itemsFactura, setItemsFactura] = useState([]);
@@ -975,11 +979,66 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // y quien sube tiene que poder pedir el visto ya. Quedan guardados cuando
     // NOVA termina, aunque la ventana se haya cerrado.
     if (r.adjunto && seLeeSola(archivo)) { yaSeIntento.current.add(r.adjunto.id); leerRenglones(r.adjunto, { archivo }); }
+    // ¿QUÉ ES ESTE PAPEL? (Hernán, 15/12/2026: «puede ser proforma o
+    // cotización, revisa qué es. Si es factura dice FACTURA y puedes revisar
+    // en el SRI qué es, ya que tiene un número»). Con los 49 dígitos de la
+    // autorización, lo dice el SRI: si la tiene autorizada como factura, queda
+    // marcada como factura, se haya subido con el botón que sea.
+    const delSri = r.adjunto && !leido.error && leido.clave
+      ? await preguntarPorElPapel(r.adjunto, leido, { marcar: true }) : null;
+    if (delSri) {
+      const q = queDijoElSri(delSri);
+      if (q.tono === "grave") return { aviso: `Se subió, y el SRI no va a aceptar este papel: ${q.texto}` };
+      if (elSriConfirmaFactura(delSri)) {
+        if (esFactura) return {};
+        return { aviso: `Se subió como cotización, y el SRI dice que es ${q.texto.replace(/^Factura/, "la factura")}. Quedó marcada como factura.`
+          + (vaDirectoAlControl ? " Para cargarla al control, tocá «es la factura: cargarla al control» en su fila." : "") };
+      }
+    }
     if (leido.error) return { aviso: "Se subió, pero NOVA no pudo leerla: completá proveedor y monto." };
     if (!canon.proveedor) return { aviso: "Se subió, pero NOVA no encontró de qué proveedor es: escribilo en su fila." };
     // Se subió como cotización y NOVA ve una factura: se avisa, y decide quien la subió.
     if (!esFactura && leido.esFactura) return { aviso: "Se subió como cotización, y NOVA dice que este papel es una factura. Si lo es, tocá «es la factura» en su fila." };
+    // Y al revés: se subió como factura y no tiene nada de factura.
+    if (esFactura && !leido.esFactura && !leido.clave) return { aviso: "Se subió como factura, pero NOVA no ve una factura: no dice FACTURA ni trae número de autorización. Si es una cotización o una proforma, tocá «no es la factura» en su fila." };
     return {};
+  }
+
+  /**
+   * LE PREGUNTA AL SRI POR UN PAPEL DE LA ORDEN y guarda lo que contestó con el
+   * papel (migración 226), para verlo en su fila y para que la factura entre
+   * al control ya revisada.
+   *
+   * Si el SRI la tiene autorizada como factura, lo que dice manda sobre lo que
+   * se leyó: el nombre legal del proveedor y el total. Y con `marcar`, el papel
+   * queda marcado como factura.
+   *
+   * @param leido  { clave, ruc, iva } como lo leyó NOVA
+   * @returns lo que contestó el SRI, o null si el papel no trae número de autorización
+   */
+  async function preguntarPorElPapel(adjunto, leido, { marcar = false } = {}) {
+    if (!adjunto?.id || !leido?.clave) return null;
+    setPreguntandoSri(p => ({ ...p, [adjunto.id]: true }));
+    try {
+      const r = await preguntarAlSri({ clave: leido.clave, ruc: leido.ruc, montos: { iva: leido.iva } });
+      await guardarSriDelPapel(adjunto.id, r);
+      const delSri = datosDelSri(r);
+      if (delSri) {
+        const canon = delSri.proveedor ? await proveedorCanonico({ proveedor: delSri.proveedor, ruc: delSri.ruc }).catch(() => ({})) : {};
+        await actualizarAdjunto(adjunto.id, { proveedor: canon.proveedor || delSri.proveedor || adjunto.proveedor,
+          monto: delSri.total ?? adjunto.monto });
+        if (marcar && !adjunto.es_factura) await marcarComoFactura(adjunto.id, true);
+      }
+      return r;
+    } finally {
+      setPreguntandoSri(p => { const q = { ...p }; delete q[adjunto.id]; return q; });
+    }
+  }
+
+  /** «Volver a preguntar», en la fila del papel: el SRI no contestó la primera vez. */
+  async function volverAPreguntarAlSri(a) {
+    await preguntarPorElPapel(a, { clave: a.clave_acceso, ruc: "" }, { marcar: !vaDirectoAlControl });
+    await cargarPapeles();
   }
 
   /**
@@ -1054,20 +1113,28 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   async function leerLaFacturaQueLlego(archivo, adjunto) {
     setLlego({ leyendo: true, adjunto, datos: {}, aviso: "" });
     const leido = await leerDocumentoDeCompra(archivo, { rubros }).catch(e => ({ error: e.message }));
-    const canon = !leido.error && leido.proveedor ? await proveedorCanonico(leido).catch(() => ({})) : {};
-    const dejado = quedaLoEscogido(adjunto, leido.monto);
-    const faltan = leido.error ? [] : [!leido.numero && "el número", !leido.fecha && "la fecha", leido.monto == null && !dejado && "el total"].filter(Boolean);
-    const total = dejado ? String(dejado.total) : leido.monto != null ? String(leido.monto) : adjunto?.monto != null ? String(adjunto.monto) : "";
+    // Y EL SRI, con el número de autorización (Hernán, 15/12/2026): lo que
+    // tiene autorizado manda sobre lo que se leyó del papel.
+    const sri = !leido.error && leido.clave ? await preguntarPorElPapel(adjunto, leido) : null;
+    const delSri = datosDelSri(sri);
+    const canon = !leido.error && (delSri?.proveedor || leido.proveedor)
+      ? await proveedorCanonico({ proveedor: delSri?.proveedor || leido.proveedor, ruc: delSri?.ruc || leido.ruc }).catch(() => ({})) : {};
+    const dejado = quedaLoEscogido(adjunto, delSri?.total ?? leido.monto);
+    const faltan = leido.error || delSri ? [] : [!leido.numero && "el número", !leido.fecha && "la fecha", leido.monto == null && !dejado && "el total"].filter(Boolean);
+    const total = dejado ? String(dejado.total) : delSri?.total != null ? String(delSri.total) : leido.monto != null ? String(leido.monto) : adjunto?.monto != null ? String(adjunto.monto) : "";
+    // NOVA ve una proforma o una cotización y el SRI no dice lo contrario: se avisa antes de cargarla.
+    const noEsFactura = !leido.error && !delSri && leido.clase === "proforma"
+      ? "NOVA dice que este papel es una proforma o una cotización, no la factura: no tiene número de autorización. Revisalo antes de cargarlo al control." : "";
     setLlego({
-      leyendo: false, adjunto,
+      leyendo: false, adjunto, sri,
       datos: {
-        clase: ["nota_venta", "recibo"].includes(leido.clase) ? leido.clase : "factura",
-        proveedor: canon.proveedor || leido.proveedor || adjunto?.proveedor || viva?.proveedor || "",
-        ruc: leido.ruc || canon.ruc || "", numero: leido.numero || "",
-        fecha: leido.fecha || new Date().toISOString().slice(0, 10),
+        clase: delSri ? "factura" : ["nota_venta", "recibo"].includes(leido.clase) ? leido.clase : "factura",
+        proveedor: canon.proveedor || delSri?.proveedor || leido.proveedor || adjunto?.proveedor || viva?.proveedor || "",
+        ruc: delSri?.ruc || leido.ruc || canon.ruc || "", numero: delSri?.numero || leido.numero || "",
+        fecha: delSri?.fecha || leido.fecha || new Date().toISOString().slice(0, 10),
         total,
       },
-      aviso: [dejado?.aviso, leido.error ? `NOVA no pudo leerla (${leido.error}). Completá los datos a mano.`
+      aviso: [noEsFactura, dejado?.aviso, leido.error ? `NOVA no pudo leerla (${leido.error}). Completá los datos a mano.`
         : faltan.length ? `Revisá ${faltan.join(" y ")}: no se leyó del papel.` : ""].filter(Boolean).join(" "),
     });
     // Sus renglones, cada uno con el rubro que propone NOVA (Hernán, 11/12/2026).
@@ -1622,19 +1689,41 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       monto: dejado ? String(dejado.total) : leido.monto != null ? String(leido.monto) : c.monto,
       // Con qué papel entra al control: este.
       ...(yaEsta ? { archivo_url: yaEsta.storage_path, archivo_nombre: yaEsta.nombre } : { archivo_url: undefined, archivo_nombre: undefined }),
+      // Lo que dijo el SRI del papel anterior no vale para este.
+      sri: null,
     }));
     // Y el papel queda guardado: leerlo y no conservarlo deja el número
     // cargado sin respaldo de dónde salió.
+    let papel = yaEsta;
     if (!yaEsta) {
       const sol = await asegurarSolicitud();
       if (sol) {
-        await subirAdjunto(sol, archivo, {
+        const sub = await subirAdjunto(sol, archivo, {
           tipo: "respaldo", quien: currentUser,
           proveedor: canon.proveedor || leido.proveedor || null,
           monto: leido.monto || null, nota: leido.detalle || null,
         });
+        papel = sub.adjunto || null;
         await cargarPapeles();
       }
+    }
+    // Y EL SRI (Hernán, 15/12/2026): con el número de autorización se le
+    // pregunta qué es. Si la tiene autorizada como factura, lo suyo manda, y la
+    // factura entra al control ya revisada.
+    if (leido.clave) {
+      const sri = papel ? await preguntarPorElPapel(papel, leido) : await preguntarAlSri({ clave: leido.clave, ruc: leido.ruc, montos: { iva: leido.iva } });
+      const delSri = datosDelSri(sri);
+      const canonSri = delSri?.proveedor ? await proveedorCanonico({ proveedor: delSri.proveedor, ruc: delSri.ruc }).catch(() => ({})) : {};
+      setCompra(c => ({
+        ...c, sri,
+        ...(delSri ? {
+          clase: "factura",
+          proveedor: canonSri.proveedor || delSri.proveedor || c.proveedor,
+          ruc: delSri.ruc || c.ruc, numero: delSri.numero || c.numero, fecha: delSri.fecha || c.fecha,
+          monto: dejado || delSri.total == null ? c.monto : String(delSri.total),
+        } : {}),
+      }));
+      if (papel) await cargarPapeles();
     }
     setLeyendoDoc(false);
     const faltan = [!leido.numero && "el número", !leido.fecha && "la fecha", !leido.monto && !dejado && "el total"].filter(Boolean);
@@ -1767,7 +1856,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const { repartos } = repartosParaElControl(reparto, total, destinoDeLaOrden);
     const pasado = avisoDeSobra(repartos, total, "la factura");
     if (pasado) return { error: pasado };
-    const r = await facturaAlControl(viva, { ...d, total, proveedor, origen: "nova", repartos,
+    const r = await facturaAlControl(viva, { ...d, total, proveedor, origen: "nova", repartos, sri: llego.sri || null,
       archivo_url: llego.adjunto?.storage_path, archivo_nombre: llego.adjunto?.nombre }, currentUser);
     if (r.error) return { error: r.error };
     if (llego.adjunto?.id) {
@@ -2011,6 +2100,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               </button>
             )}
           </div>
+          {/* LO QUE DIJO EL SRI de este papel (Hernán, 15/12/2026). */}
+          <LoQueDijoElSri respuesta={sriDelPapel(a)} preguntando={!!preguntandoSri[a.id]}
+            onPreguntar={puedeSubirPapeles && editando && a.clave_acceso ? () => volverAPreguntarAlSri(a) : null} />
           {/* El número de arriba es el de la orden; acá, cuánto era el papel entero. Cuáles renglones son, en «Qué se compra». */}
           {loEscogido && Number(a.monto) > 0 && (
             <div className="lo-escogido-de-la-cotizacion" style={{ fontSize: 11, color: colors.inkSoft, marginTop: 3, lineHeight: 1.4 }}>
@@ -2084,6 +2176,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           {a.tipo === "pago" ? "comprobante de pago" : a.es_factura ? "la factura" : "documento de la compra"}
           {a.monto ? ` · $${Number(a.monto).toFixed(2)}` : ""}
         </div>
+        {a.tipo !== "pago" && (
+          <LoQueDijoElSri respuesta={sriDelPapel(a)} preguntando={!!preguntandoSri[a.id]}
+            onPreguntar={puedeSubirPapeles && editando && a.clave_acceso ? () => volverAPreguntarAlSri(a) : null} />
+        )}
         {a.tipo === "pago" && transferencia.hay && alProveedor(a)}
       </div>
       {verYBajar(a)}
@@ -2695,7 +2791,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   // Otro total: lo repartido por renglones se lleva al nuevo.
                   if (deRenglones && String(datos.total) !== String(llego.datos?.total)) cambiarRenglones(itemsFactura, Number(datos.total) || 0);
                 }}
-                leyendo={llego.leyendo} aviso={llego.aviso} enControl={loPagado?.documento || null} pagado={loPagado?.pagado || 0}
+                leyendo={llego.leyendo} aviso={llego.aviso} sri={llego.sri || null} enControl={loPagado?.documento || null} pagado={loPagado?.pagado || 0}
                 ocupado={ocupado} onCargar={cargarLaFactura} onCancelar={cerrarLaQueLlego} mini={mini}>
                 {!llego.leyendo && repartoALosRubros(llego.datos?.total)}
               </LlegoLaFactura>
@@ -2905,6 +3001,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 }} />
             </div>
             {avisoDoc && <div style={{ fontSize: 11, color: colors.warning }}>{avisoDoc}</div>}
+            {compra.sri && <LoQueDijoElSri respuesta={compra.sri} />}
 
             <div className="documento-de-la-compra" style={{ display: "grid", gridTemplateColumns: "110px 1fr 130px 120px", gap: 8 }}>
               <select value={compra.clase} onChange={ev => setCompra(c => ({ ...c, clase: ev.target.value }))} style={mini}>

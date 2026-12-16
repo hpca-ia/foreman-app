@@ -3,7 +3,8 @@ import { LECTURA, textoDeNova } from "../../lib/modelos";
 // La suma del pie la hace el código, no NOVA: es la misma regla que en el
 // control de obra, y vive una sola vez en el motor de lectura.
 import { montoDe } from "../lectura/aritmetica.js";
-import { datosDelDocumento, listaDeRubros } from "./datosDelDocumento.js";
+import { datosDelDocumento, listaDeRubros, claveLeida } from "./datosDelDocumento.js";
+import { FECHA_DEL_PAPEL } from "../controlObra/fechaDudosa.js";
 
 // NOVA lee la proforma que acaban de subir.
 //
@@ -29,14 +30,19 @@ export async function leerProforma(archivo) {
     body: JSON.stringify({
       model: LECTURA, max_tokens: 700,
       system: `Eres NOVA. Lees proformas y cotizaciones de proveedores de construcción en Ecuador y devuelves SOLO JSON, sin markdown:
-{"proveedor":"","ruc":"","subtotal":null,"iva":null,"total":null,"validez":"","detalle":"","es_factura":false}
+{"proveedor":"","ruc":"","subtotal":null,"iva":null,"total":null,"validez":"","detalle":"","es_factura":false,"clave_acceso":""}
 "proveedor" es la razón social o el nombre comercial de QUIEN COTIZA, nunca el cliente.
 Escríbelo tal como aparece en el membrete, completo, sin abreviar ni agregar nada.
 "subtotal", "iva" y "total" son los tres números del pie, COPIADOS TAL COMO ESTÁN IMPRESOS.
 No los calcules, no los completes y no los corrijas: el que no esté escrito va en null.
-"validez" es hasta cuándo vale el precio, en YYYY-MM-DD, o "" si no lo dice.
+"validez" es hasta cuándo vale el precio, en YYYY-MM-DD, o "" si no lo dice. ${FECHA_DEL_PAPEL}
 "detalle" es en una línea qué se está cotizando.
-"es_factura" es true solo si el papel NO es una cotización sino un documento ya emitido: dice FACTURA, NOTA DE VENTA o RECIBO y tiene su número de documento o su autorización del SRI. Una proforma, una cotización o un presupuesto es false. Si dudas, false.`,
+"es_factura" es true solo si el papel NO es una cotización sino un documento ya emitido: dice FACTURA, NOTA DE VENTA o RECIBO y tiene su número de documento o su autorización del SRI. Una proforma, una cotización o un presupuesto es false. Si dudas, false.
+"clave_acceso" son los 49 dígitos seguidos que aparecen como NÚMERO DE AUTORIZACIÓN o CLAVE
+DE ACCESO, normalmente debajo del código de barras. Cópialos tal cual, sin espacios ni
+guiones. Con eso se le pregunta al SRI qué es el papel, así que un dígito mal copiado hace
+fallar la consulta: si no se leen con certeza, devuelve "". Una proforma, una cotización,
+un recibo o una nota de venta de papel no la tienen: ahí va "".`,
       messages: [{
         role: "user",
         content: [
@@ -72,6 +78,11 @@ No los calcules, no los completes y no los corrijas: el que no esté escrito va 
       // Lo que NOVA cree que es el papel. No decide nada: quien sube elige
       // «cotización» o «factura», y esto solo sirve para avisarle.
       esFactura: p.es_factura === true,
+      // LOS 49 DÍGITOS DE LA AUTORIZACIÓN (Hernán, 15/12/2026: «si es factura
+      // dice FACTURA y puedes revisar en el SRI qué es, ya que tiene un
+      // número»). Con ellos se le pregunta al SRI: es él el que decide.
+      clave: claveLeida(p.clave_acceso),
+      iva: p.iva == null ? null : Number(p.iva) || 0,
     };
   } catch {
     return { error: "NOVA devolvió algo que no se entiende. Cargalo a mano." };
@@ -134,7 +145,7 @@ export async function leerDocumentoDeCompra(archivo, { rubros = [] } = {}) {
       system: `Eres NOVA. Lees documentos de compra de proveedores de construcción en Ecuador
 —facturas, notas de venta, recibos y proformas— y devuelves SOLO JSON, sin markdown:
 
-{"clase":"factura","proveedor":"","ruc":"","numero":"","fecha":"","subtotal":null,"iva":null,"total":null,"detalle":"",
+{"clase":"factura","proveedor":"","ruc":"","numero":"","fecha":"","subtotal":null,"iva":null,"total":null,"detalle":"","clave_acceso":"",
  "items":[{"descripcion":"","cantidad":0,"unidad":"","unitario":0,"monto":0,"rubro_id":null}]}
 
 "clase" es qué documento es, mirando lo que dice el papel:
@@ -153,7 +164,13 @@ sin abreviar ni agregar nada.
 "numero" es el número del documento tal como está impreso, con sus ceros y guiones:
 "001-002-000012345". NO el número de autorización, que es largo y va aparte.
 
-"fecha" es la fecha de emisión en YYYY-MM-DD. "" si no se lee.
+"clave_acceso" son los 49 dígitos seguidos que aparecen como NÚMERO DE AUTORIZACIÓN o CLAVE
+DE ACCESO, normalmente debajo del código de barras. Cópialos tal cual, sin espacios ni
+guiones. Con eso se le pregunta al SRI qué es el papel, así que un dígito mal copiado hace
+fallar la consulta: si no se leen con certeza, devuelve "". Una proforma, una cotización,
+un recibo o una nota de venta de papel no la tienen: ahí va "".
+
+"fecha" es la fecha de emisión en YYYY-MM-DD. ${FECHA_DEL_PAPEL} "" si no se lee.
 
 "subtotal", "iva" y "total" son los tres números del pie, COPIADOS TAL COMO ESTÁN
 IMPRESOS. No los calcules, no los completes y no los corrijas: el que no esté

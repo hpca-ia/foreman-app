@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   apruebaOficina, gruposDeGastos, problemaDelGasto, problemaParaAprobar, loQueCompletaElPapel, mesDe, textoDelMes, otroMes, lineaDelEmpleado,
   estadoDelRol, sinPagar, problemaDelRol, problemaParaAprobarElRol, origenesAnteriores, comoLaVezPasada, faltanEnElRol, costoDelRol, loQueSeAnota,
-  personalDelProyecto, conceptoDelRol, conceptoDelGasto,
+  personalDelProyecto, conceptoDelRol, conceptoDelGasto, pendientes, totalPendiente, problemaParaAprobarLaLinea, mesesConPendientes,
+  estadoDelCorreo, esCorreo,
 } from "../src/modules/oficina/gastosYSueldos.js";
 import { asientosDelPago } from "../src/modules/oficina/repartoDeOficina.js";
 
@@ -73,6 +74,40 @@ test("LO QUE FALTA en el rol dice de quién", () => {
   assert.equal(problemaParaAprobarElRol([{ ...l, origen: [{ monto: 1 }], pago_id: 4 }]), null, "lo pagado no se revisa de nuevo");
 });
 
+test("PENDIENTE: no se aprueba con el rol, no se paga y no deja el mes como pagado", () => {
+  const l = { id: 1, rol_id: 5, nombre: "Persona Uno", monto: 1000, dedicacion: [], origen: [{ cuenta_id: 7, monto: 1000 }] };
+  const p = { id: 2, rol_id: 5, nombre: "Persona Dos", monto: 600, dedicacion: [], origen: [], pendiente: true };
+  assert.deepEqual(sinPagar([l, p]).map(x => x.id), [1]);
+  assert.deepEqual(pendientes([l, p]).map(x => x.id), [2]);
+  assert.equal(totalPendiente([l, p, { ...p, id: 3, monto: 150.5 }]), 750.5);
+  assert.equal(problemaParaAprobarElRol([l, p]), null, "el pendiente no necesita de dónde se paga");
+  assert.match(problemaDelRol([p]), /Están todos pendientes/);
+  assert.equal(estadoDelRol({ estado: "aprobado" }, [l, p]), "aprobado", "queda Persona Uno por pagar");
+  assert.equal(estadoDelRol({ estado: "aprobado" }, [{ ...l, pago_id: 4 }, p]), "con pendientes");
+  assert.equal(estadoDelRol({ estado: "aprobado" }, [{ ...l, pago_id: 4 }, { ...p, pendiente: false, origen: [{ cuenta_id: 7, monto: 600 }] }]), "aprobado",
+    "con la segunda aprobación vuelve a haber algo por pagar");
+  assert.equal(estadoDelRol({ estado: "aprobado" }, [{ ...l, pago_id: 4 }]), "pagado", "si se borra el pendiente, el mes queda pagado");
+  assert.deepEqual(costoDelRol([l, p]).total, 1000, "el total no cuenta lo pendiente");
+});
+
+test("LA SEGUNDA APROBACIÓN pide lo mismo que el rol, de ese sueldo solo", () => {
+  const p = { nombre: "Persona Dos", monto: 600, dedicacion: [], origen: [], pendiente: true };
+  assert.match(problemaParaAprobarLaLinea(p), /Falta de dónde se paga/);
+  assert.match(problemaParaAprobarLaLinea({ ...p, monto: 0 }), /Falta el monto/);
+  assert.match(problemaParaAprobarLaLinea({ ...p, dedicacion: [{ lead_id: 1, pct: 130 }], origen: [{ cuenta_id: 7, monto: 600 }] }), /130 %/);
+  assert.equal(problemaParaAprobarLaLinea({ ...p, origen: [{ cuenta_id: 7, monto: 400 }, { lead_id: 1, monto: 200 }] }), null);
+});
+
+test("LOS OTROS MESES con pendientes se avisan desde cualquier mes, el más viejo primero", () => {
+  const roles = [{ id: 1, mes: "2026-11-01" }, { id: 2, mes: "2026-12-01" }, { id: 3, mes: "2027-01-01" }];
+  const lineas = [
+    { rol_id: 2, pendiente: true }, { rol_id: 2, pendiente: true }, { rol_id: 1, pendiente: true },
+    { rol_id: 3, pendiente: true }, { rol_id: 3, pendiente: false }, { rol_id: 1, pendiente: true, pago_id: 9 },
+  ];
+  assert.deepEqual(mesesConPendientes({ mes: "2027-01-01", roles, lineas }), [{ mes: "2026-11-01", cuantos: 1 }, { mes: "2026-12-01", cuantos: 2 }]);
+  assert.deepEqual(mesesConPendientes({ mes: "2026-10-01", roles, lineas: [] }), []);
+});
+
 test("COMO LA VEZ PASADA: lo último aprobado de cada uno, llevado al monto de ahora", () => {
   const roles = [{ id: 1, mes: "2026-10-01", estado: "aprobado" }, { id: 2, mes: "2026-11-01", estado: "aprobado" }, { id: 3, mes: "2026-12-01", estado: "borrador" }];
   const lineas = [
@@ -89,9 +124,19 @@ test("COMO LA VEZ PASADA: lo último aprobado de cada uno, llevado al monto de a
 test("LO QUE SE ANOTA, dicho antes de pagar: los tres casos del diseño", () => {
   const decir = origen => loQueSeAnota(asientosDelPago([{ monto: 1000, dedicacion: seis, origen }]), { nombreDe, nombreDeCuenta });
   const costo = [{ quien: "Obra Norte", monto: 600 }, { quien: "Oficina", monto: 400 }];
-  assert.deepEqual(decir([{ cuenta_id: 7, monto: 1000 }]), { sale: [{ quien: "Banco Uno ··1234", monto: 1000 }], costo, debe: [{ deudor: "Obra Norte", acreedor: "la cuenta central", monto: 600 }] });
-  assert.deepEqual(decir([{ lead_id: 1, monto: 1000 }]), { sale: [{ quien: "Obra Norte", monto: 1000 }], costo, debe: [{ deudor: "la cuenta central", acreedor: "Obra Norte", monto: 400 }] });
-  assert.deepEqual(decir([{ lead_id: 1, monto: 600 }, { monto: 400 }]), { sale: [{ quien: "Cuenta central (HCARQ)", monto: 400 }, { quien: "Obra Norte", monto: 600 }], costo, debe: [] });
+  assert.deepEqual(decir([{ cuenta_id: 7, monto: 1000 }]), { afuera: [], sale: [{ quien: "Banco Uno ··1234", monto: 1000 }], costo, debe: [{ deudor: "Obra Norte", acreedor: "la cuenta central", monto: 600 }] });
+  assert.deepEqual(decir([{ lead_id: 1, monto: 1000 }]), { afuera: [], sale: [{ quien: "Obra Norte", monto: 1000 }], costo, debe: [{ deudor: "la cuenta central", acreedor: "Obra Norte", monto: 400 }] });
+  assert.deepEqual(decir([{ lead_id: 1, monto: 600 }, { monto: 400 }]), { afuera: [], sale: [{ quien: "Cuenta central (HCARQ)", monto: 400 }, { quien: "Obra Norte", monto: 600 }], costo, debe: [] });
+});
+
+test("LO QUE SE ANOTA con «Otro»: sale de afuera y no se le carga a nadie", () => {
+  const decir = origen => loQueSeAnota(asientosDelPago([{ monto: 1000, dedicacion: seis, origen }]), { nombreDe, nombreDeCuenta });
+  const viejo = [{ quien: "Proyecto viejo", monto: 1000 }];
+  assert.deepEqual(decir([{ otro: "Proyecto viejo", monto: 1000 }]), { afuera: viejo, sale: viejo, costo: [], debe: [] });
+  const mitad = decir([{ otro: "Proyecto viejo", monto: 400 }, { cuenta_id: 7, monto: 600 }]);
+  assert.deepEqual(mitad.sale, [{ quien: "Banco Uno ··1234", monto: 600 }, { quien: "Proyecto viejo", monto: 400 }]);
+  assert.deepEqual(mitad.costo, [{ quien: "Obra Norte", monto: 360 }, { quien: "Oficina", monto: 240 }]);
+  assert.deepEqual(mitad.debe, [{ deudor: "Obra Norte", acreedor: "la cuenta central", monto: 360 }]);
 });
 
 test("LO QUE SALE suma siempre lo que se paga, con cuentas y proyectos mezclados", () => {
@@ -120,9 +165,24 @@ test("EN LA CAJA DEL PROYECTO: costo asignado contra pagado, por mes", () => {
   assert.deepEqual(otros, [], "un préstamo común o un anticipo no es personal");
 });
 
+test("EL CORREO DEL COMPROBANTE, dicho en la pantalla", () => {
+  const con = { comprobante_url: "oficina/sueldos/1-a.pdf" };
+  assert.equal(estadoDelCorreo({}, "a@b.invalid"), null, "sin comprobante no hay nada que decir");
+  assert.deepEqual(estadoDelCorreo({ ...con, correo_estado: "enviado", correo_a: "a@b.invalid" }, "a@b.invalid"), { texto: "Se le mandó por correo a a@b.invalid.", bien: true });
+  assert.deepEqual(estadoDelCorreo(con, ""), { texto: "Sin correo en su ficha: no se le mandó.", falta: true });
+  assert.deepEqual(estadoDelCorreo(con, "a@b.invalid"), { texto: "Todavía no se le mandó.", mandar: "Mandar por correo" });
+  assert.equal(estadoDelCorreo({ ...con, correo_estado: "fallo", correo_motivo: "Es una vista previa o la base de pruebas: no se manda nada de verdad." }, "a@b.invalid").texto, "En PRUEBAS no sale ningún correo.");
+  assert.deepEqual(estadoDelCorreo({ ...con, correo_estado: "fallo", correo_motivo: "no se pudo abrir el comprobante" }, "a@b.invalid"),
+    { texto: "No salió el correo: no se pudo abrir el comprobante.", falta: true, mandar: "Volver a mandar" });
+  assert.equal(esCorreo(" uno@prueba.invalid "), true);
+  for (const mal of ["", "uno", "uno@", "uno@prueba", "a@b.c, d@e.f"]) assert.equal(esCorreo(mal), false, mal);
+});
+
 test("EL ROL entero, por a quién le corresponde", () => {
   const c = costoDelRol([{ monto: 1000, dedicacion: seis }, { monto: 800, dedicacion: [{ lead_id: 2, pct: 100 }] }, { monto: 500 }]);
-  assert.deepEqual(c, { proyectos: [{ lead_id: 2, monto: 800 }, { lead_id: 1, monto: 600 }], oficina: 900, total: 2300 });
+  assert.deepEqual(c, { proyectos: [{ lead_id: 2, monto: 800 }, { lead_id: 1, monto: 600 }], oficina: 900, afuera: 0, total: 2300 });
+  const conOtro = costoDelRol([{ monto: 1000, dedicacion: seis, origen: [{ otro: "Proyecto viejo", monto: 400 }, { monto: 600 }] }]);
+  assert.deepEqual(conOtro, { proyectos: [{ lead_id: 1, monto: 360 }], oficina: 240, afuera: 400, total: 1000 }, "lo de «Otro» no es de ningún proyecto");
 });
 
 test("una orden de compra nueva ya no ofrece «gasto de oficina»; la que nació así lo sigue diciendo", async () => {

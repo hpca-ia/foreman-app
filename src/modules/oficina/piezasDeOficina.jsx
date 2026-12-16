@@ -5,7 +5,7 @@ import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { abrirArchivo } from "../../lib/archivos";
 import { fmt } from "../controlObra/calculos";
-import { claveDelOrigen, origenDeLaClave, problemaDelOrigen, problemaDeLaDedicacion, sumaDelPct } from "./repartoDeOficina.js";
+import { claveDelOrigen, esOtro, origenDeLaClave, problemaDelOrigen, problemaDeLaDedicacion, sumaDelPct } from "./repartoDeOficina.js";
 
 // Lo que se repite en Gastos y en Sueldos: de dónde se paga, a quién le
 // corresponde y los papeles.
@@ -21,7 +21,7 @@ const n = v => Number(v) || 0;
 const r2 = v => Math.round(n(v) * 100) / 100;
 
 export const COLOR_ESTADO = {
-  borrador: colors.muted, "sin armar": colors.muted, devuelto: colors.warning, pedido: colors.warning, aprobado: colors.brand, pagado: colors.success, anulado: colors.muted,
+  borrador: colors.muted, "sin armar": colors.muted, devuelto: colors.warning, pedido: colors.warning, "con pendientes": colors.warning, aprobado: colors.brand, pagado: colors.success, anulado: colors.muted,
 };
 
 export function Estado({ estado, texto }) {
@@ -105,14 +105,17 @@ export function useSeGuardaSolo(guardar, alSalir) {
 
 // ── DE DÓNDE SE PAGA ────────────────────────────────────────────────────────
 
-const filasDe = (origen = []) => (origen.length ? origen.map(o => ({ clave: claveDelOrigen(o), monto: String(o.monto ?? "") })) : [{ clave: "", monto: "" }]);
-const huella = (origen = []) => (origen || []).map(o => `${claveDelOrigen(o)}=${Math.round(n(o.monto) * 100)}`).join("|");
+const filasDe = (origen = []) => (origen.length ? origen.map(o => ({ clave: claveDelOrigen(o), monto: String(o.monto ?? ""), otro: o.otro ?? "" })) : [{ clave: "", monto: "", otro: "" }]);
+const huella = (origen = []) => (origen || []).map(o => `${claveDelOrigen(o)}=${Math.round(n(o.monto) * 100)}${esOtro(o) ? `=${o.otro}` : ""}`).join("|");
 const origenDeFilas = (filas, monto) => (filas.length === 1
-  ? (filas[0].clave ? [origenDeLaClave(filas[0].clave, r2(monto))] : [])
-  : filas.filter(f => f.clave).map(f => origenDeLaClave(f.clave, r2(f.monto))));
+  ? (filas[0].clave ? [origenDeLaClave(filas[0].clave, r2(monto), filas[0].otro)] : [])
+  : filas.filter(f => f.clave).map(f => origenDeLaClave(f.clave, r2(f.monto), f.otro)));
 
-/** Las cuentas de HCARQ y los proyectos, para elegir uno. Sin cuentas cargadas, la central a secas. */
-export function OpcionesDeOrigen({ cuentas = [], proyectos = [], elegida = "" }) {
+/**
+ * Las cuentas de HCARQ y los proyectos, para elegir uno. Sin cuentas cargadas, la
+ * central a secas. Con `aMano`, también «Otro»: plata que no está en FOREMAN.
+ */
+export function OpcionesDeOrigen({ cuentas = [], proyectos = [], elegida = "", aMano = false }) {
   const activas = cuentas.filter(c => c.activa || `cuenta:${c.id}` === elegida);
   return (
     <>
@@ -124,15 +127,21 @@ export function OpcionesDeOrigen({ cuentas = [], proyectos = [], elegida = "" })
       <optgroup label="Proyectos">
         {proyectos.map(p => <option key={p.id} value={`proyecto:${p.id}`}>{p.nombre}</option>)}
       </optgroup>
+      {(aMano || elegida === "otro") && (
+        <optgroup label="Fuera de FOREMAN">
+          <option value="otro">Otro (escribir a mano)</option>
+        </optgroup>
+      )}
     </>
   );
 }
 
 /**
  * Elegir de dónde sale la plata: un solo lugar, o repartido entre varios.
- * Con dos, al escribir uno el otro se completa con lo que falta.
+ * Con dos, al escribir uno el otro se completa con lo que falta. Con `aMano`,
+ * también «Otro», y al lado se escribe de dónde sale.
  */
-export function DeDondeSePaga({ monto, origen = [], onCambio, cuentas, proyectos, de = "" }) {
+export function DeDondeSePaga({ monto, origen = [], onCambio, cuentas, proyectos, de = "", aMano = false }) {
   const [filas, setFilas] = useState(() => filasDe(origen));
   const ultimo = useRef(huella(origen));
   useEffect(() => {
@@ -147,22 +156,29 @@ export function DeDondeSePaga({ monto, origen = [], onCambio, cuentas, proyectos
   };
   const conOtro = filas.length > 1;
   const elegir = (i, clave) => emitir(filas.map((f, k) => (k === i ? { ...f, clave } : f)));
+  const nombrar = (i, otro) => setFilas(filas.map((f, k) => (k === i ? { ...f, otro } : f)));
+  const hayOtro = filas.some(f => f.clave === "otro");
   const escribir = (i, texto) => setFilas(filas.map((f, k) => {
     if (k === i) return { ...f, monto: texto };
     return filas.length === 2 ? { ...f, monto: texto === "" ? "" : String(Math.max(0, r2(n(monto) - n(texto)))) } : f;
   }));
-  const repartir = () => setFilas([...(conOtro ? filas : [{ ...filas[0], monto: "" }]), { clave: "", monto: "" }]);
+  const repartir = () => setFilas([...(conOtro ? filas : [{ ...filas[0], monto: "" }]), { clave: "", monto: "", otro: "" }]);
   const quitar = i => emitir(filas.filter((_, k) => k !== i));
-  const problema = conOtro ? problemaDelOrigen(origenDeFilas(filas, monto), monto) : null;
+  const sinNombre = filas.some(f => f.clave === "otro" && !String(f.otro || "").trim());
+  const problema = conOtro ? problemaDelOrigen(origenDeFilas(filas, monto), monto) : sinNombre ? "Falta escribir de dónde sale." : null;
   const sufijo = de ? ` de ${de}` : "";
 
   return (
     <div className="de-donde-se-paga" style={{ display: "grid", gap: 6 }}>
       {filas.map((f, i) => (
-        <div key={i} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <div key={i} style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
           <select aria-label={`De dónde se paga${sufijo}${conOtro ? ` ${i + 1}` : ""}`} value={f.clave} onChange={e => elegir(i, e.target.value)} style={{ ...mini, flex: "1 1 150px", minWidth: 0 }}>
-            <OpcionesDeOrigen cuentas={cuentas} proyectos={proyectos} elegida={f.clave} />
+            <OpcionesDeOrigen cuentas={cuentas} proyectos={proyectos} elegida={f.clave} aMano={aMano} />
           </select>
+          {f.clave === "otro" && (
+            <input aria-label={`De dónde sale${sufijo}${conOtro ? ` ${i + 1}` : ""}`} value={f.otro} placeholder="Ej.: lo que quedó de un proyecto viejo"
+              onChange={e => nombrar(i, e.target.value)} onBlur={() => emitir(filas)} style={{ ...mini, flex: "1 1 150px", minWidth: 0 }} />
+          )}
           {conOtro && (
             <input aria-label={`Cuánto sale${sufijo} ${i + 1}`} type="number" inputMode="decimal" step="0.01" min="0" value={f.monto} placeholder="US$"
               onChange={e => escribir(i, e.target.value)} onBlur={() => emitir(filas)} style={{ ...mini, width: 96, flexShrink: 0, textAlign: "right" }} />
@@ -174,13 +190,15 @@ export function DeDondeSePaga({ monto, origen = [], onCambio, cuentas, proyectos
         {(conOtro || filas[0].clave) && <button type="button" onClick={repartir} style={{ ...enlace, fontSize: 11.5, padding: 0 }}>{conOtro ? "Agregar otro" : "Repartir entre varios"}</button>}
         {problema && <span style={{ fontSize: 11.5, color: colors.warning }}>{problema}</span>}
       </div>
+      {hayOtro && <div style={{ fontSize: 11, color: colors.muted, lineHeight: 1.4 }}>Lo de «Otro» no baja ninguna caja de FOREMAN ni arma préstamo.</div>}
     </div>
   );
 }
 
 /** Un origen ya guardado, en palabras. */
 export function textoDelOrigen(origen = [], { nombreDe, cuentas = [] }) {
-  const uno = o => (o.lead_id ? nombreDe(o.lead_id) || "un proyecto" : cuentas.find(c => n(c.id) === n(o.cuenta_id))?.texto || "Cuenta central (HCARQ)");
+  const uno = o => (esOtro(o) ? `${String(o.otro || "").trim() || "Otro"} (fuera de FOREMAN)`
+    : o.lead_id ? nombreDe(o.lead_id) || "un proyecto" : cuentas.find(c => n(c.id) === n(o.cuenta_id))?.texto || "Cuenta central (HCARQ)");
   if (!origen?.length) return "";
   return origen.length === 1 ? uno(origen[0]) : origen.map(o => `${uno(o)} $${fmt(o.monto)}`).join(" y ");
 }

@@ -21,6 +21,8 @@ import { quienMasTieneEseNombre } from "./proveedorDeLaOrden.js";
 import { loQueDicenSusRenglones } from "./repartoDeLaCompra.js";
 import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
 import { anotarCambio } from "../../lib/cambiosDeTR";
+import { sriParaElPapel, sriParaElControl } from "./sriDelPapel.js";
+import { alOlvidarElPapel } from "../controlObra/papelDeLaTR.js";
 import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, anticiposDeLaOrden, nombreDe, paraElTitulo, notaAlPedir, notaAlResolver,
   tareasCumplidas, esACuenta, asignacionesAlCambiarElTotal } from "./anticipos.js";
 
@@ -624,12 +626,16 @@ export async function facturaAlControl(solicitud, datos, quien) {
     razon_social: proveedor, ruc: datos.ruc?.trim() || null,
     fecha: datos.fecha || new Date().toISOString().slice(0, 10),
     ...(datos.archivo_url ? { archivo_url: datos.archivo_url, archivo_nombre: datos.archivo_nombre || null } : {}),
+    // Lo que dijo el SRI al subirla en la orden: entra al control ya revisada.
+    ...sriParaElControl(datos.sri),
   };
   const c = repartos.length
     ? await cambiarElDocumentoConSuReparto(doc, total, repartos, campos)
     : await cambiarElTotalDelDocumento(doc, total, destinoDe(solicitud), campos);
   if (c.error) return { error: "No se pudo cargar la factura: " + c.error };
   const sinDestino = !!c.sinDestino;
+  // Lo que NOVA había dicho del papel de antes ya no vale: ahora es la factura (227).
+  if (doc.papel_revisado_at || doc.sin_factura_at) await olvidarLaRevisionDelPapel(doc.id);
 
   const eraQue = doc.clase === "anticipo" ? "el anticipo" : doc.clase === "proforma" ? "la proforma" : "el documento";
   await anotarCambio({ tr: doc.tr ?? null, facturaId: doc.id, tabla: "obra_facturas", filaId: doc.id,
@@ -638,6 +644,7 @@ export async function facturaAlControl(solicitud, datos, quien) {
     antes: { clase: doc.clase, total: doc.total, razon_social: doc.razon_social, ruc: doc.ruc, numero_factura: doc.numero_factura },
     despues: { ...campos, total }, quien });
 
+  avisarSiElSriNoLaAcepta(doc.id, datos.sri);
   await supabase.from("compras_solicitudes").update({ monto: total, ...(proveedor ? { proveedor } : {}) }).eq("id", solicitud.id);
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien,
     `Llegó la factura${campos.numero_factura ? ` ${campos.numero_factura}` : ""} por $${total.toFixed(2)}: en el control, ${eraQue} de $${Number(doc.total).toFixed(2)} pasó a ser esta factura${pagado > 0.005 ? `, con $${pagado.toFixed(2)} ya pagados` : ""}${sinDestino ? " — falta asignarle el rubro a la diferencia" : ""}.`);
@@ -659,8 +666,9 @@ export async function facturaAlControl(solicitud, datos, quien) {
 export async function pagadoDeLaCompra(solicitud) {
   const delPedido = { pagado: solicitud?.pagado_at ? Number(solicitud.pagado_monto) || 0 : 0, segun: "pedido", documento: null, comprobantes: [] };
   if (!solicitud?.factura_id) return delPedido;
+  // Entero: si es «a cuenta» lo dicen también la clave y la marca de «sin factura» (227).
   const { data: f, error } = await supabase.from("obra_facturas")
-    .select("id,total,clase,numero_factura,facturada_con_id,ruc").eq("id", solicitud.factura_id).maybeSingle();
+    .select("*").eq("id", solicitud.factura_id).maybeSingle();
   // El documento ya no está en el control: queda lo que dice el pedido.
   if (error || !f) return delPedido;
   const suyos = [f.id, f.facturada_con_id].filter(Boolean);
@@ -694,7 +702,7 @@ export async function pagadoDeLasCompras(solicitudes) {
   const documentos = [];
   for (let i = 0; i < ids.length; i += 100) {
     const { data, error } = await supabase.from("obra_facturas")
-      .select("id,facturada_con_id,clase,numero_factura,ruc,clave_acceso").in("id", ids.slice(i, i + 100));
+      .select("*").in("id", ids.slice(i, i + 100));
     if (error) return pagadoDeLasOrdenes(conVisto);
     documentos.push(...(data || []));
   }
@@ -1134,6 +1142,46 @@ export async function subirAdjunto(solicitud, archivo, { tipo = "respaldo", prov
   return e2 ? { error: e2.message } : { adjunto: data };
 }
 
+/**
+ * LO QUE DIJO EL SRI DE UN PAPEL DE LA ORDEN (migración 226).
+ *
+ * Se guarda con el papel para verlo en su fila y para que la factura entre al
+ * control ya revisada. Sin la 226 no hay dónde: el papel queda igual, y lo que
+ * contestó el SRI se ve mientras la ventana esté abierta.
+ *
+ * @returns null, o el error
+ */
+/**
+ * Lo que NOVA dijo del papel de un documento del control deja de valer: llegó
+ * la factura, se subió otro papel o se cambió el número (migración 227). Sin la
+ * 227 no hay nada que olvidar, y el error no frena lo demás.
+ */
+export async function olvidarLaRevisionDelPapel(facturaId) {
+  if (!facturaId) return;
+  await supabase.from("obra_facturas").update(alOlvidarElPapel()).eq("id", facturaId).then(() => {}, () => {});
+}
+
+export async function guardarSriDelPapel(adjuntoId, respuesta) {
+  const campos = sriParaElPapel(respuesta);
+  if (!adjuntoId || !campos) return null;
+  const { error } = await supabase.from("compras_adjuntos").update(campos).eq("id", adjuntoId);
+  if (error && /column|schema cache/i.test(error.message)) return null;
+  return error ? error.message : null;
+}
+
+/**
+ * UNA FACTURA QUE EL SRI NO ACEPTA, avisada por correo a quien paga: el mismo
+ * aviso que manda el control (api/_aviso-sri.js). Solo las graves. Si el correo
+ * falla, la factura ya está en el control: lo que no se pierde es el gasto.
+ */
+function avisarSiElSriNoLaAcepta(facturaId, sri) {
+  if (sri?.estado !== "grave" || !facturaId || typeof fetch !== "function") return;
+  fetch("/api/aviso?de=sri", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ factura_id: facturaId }),
+  }).catch(() => {});
+}
+
 /** Ponerle nombre y precio a una proforma después de subirla. */
 export async function actualizarAdjunto(id, campos) {
   const { error } = await supabase.from("compras_adjuntos").update({
@@ -1404,16 +1452,20 @@ export async function facturarCompra(solicitud, datos, quien) {
     // un pendiente de la compra (pendientes.js).
     origen: datos.origen === "nova" ? "nova" : "manual",
     subido_por: quien?.id ?? null, subido_por_nombre: quien?.name || null,
+    // Lo que dijo el SRI al subirla en la orden (sriDelPapel.js): entra al
+    // control ya revisada, como si se hubiera cargado allá.
+    ...sriParaElControl(datos.sri),
     // LA MISMA TR QUE LA ORDEN (migración 202): la factura no abre una
     // transacción nueva, es el papel de la que ya existe.
     ...(solicitud.tr ? { tr: solicitud.tr } : {}),
   };
   let { data: factura, error } = await supabase.from("obra_facturas").insert(fila).select().single();
   if (error && /column|schema cache/i.test(error.message)) {
-    const { clase, tr, ...resto } = fila;
+    const { clase, tr, clave_acceso, sri_estado, sri_hallazgos, sri_revisado_at, ...resto } = fila;
     ({ data: factura, error } = await supabase.from("obra_facturas").insert(resto).select().single());
   }
   if (error) return { error: "No se pudo cargar el documento: " + error.message };
+  avisarSiElSriNoLaAcepta(factura.id, datos.sri);
 
   // Contra qué del presupuesto.
   //
@@ -1749,17 +1801,111 @@ export async function comprasSinFacturar(obraId, leadId) {
  * @returns { pedidos, adjuntos }
  */
 export async function pedidosParaEnganchar(obraId, leadId) {
-  if (!obraId) return { pedidos: [], adjuntos: [] };
+  if (!obraId) return { pedidos: [], adjuntos: [], aCuenta: [] };
   let lead = leadId;
   if (lead === undefined) {
     const { data } = await supabase.from("obras").select("lead_id").eq("id", obraId).maybeSingle();
     lead = data?.lead_id ?? null;
   }
-  const pedidos = await comprasSinFacturar(obraId, lead);
-  if (!pedidos.length) return { pedidos: [], adjuntos: [] };
+  const [pedidos, aCuenta] = await Promise.all([
+    comprasSinFacturar(obraId, lead),
+    ordenesConPagoACuenta(obraId, lead).catch(() => []),
+  ]);
+  const ids = [...pedidos.map(p => p.id), ...aCuenta.map(x => x.pedido.id)];
+  if (!ids.length) return { pedidos: [], adjuntos: [], aCuenta: [] };
   const { data: adjuntos } = await supabase.from("compras_adjuntos")
-    .select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", pedidos.map(p => p.id));
-  return { pedidos, adjuntos: adjuntos || [] };
+    .select("id,solicitud_id,monto,proveedor,tipo").in("solicitud_id", ids);
+  return { pedidos, adjuntos: adjuntos || [], aCuenta };
+}
+
+/**
+ * LAS ÓRDENES QUE YA TIENEN UN PAGO A CUENTA EN EL CONTROL y esperan su
+ * factura: se pagó un anticipo, una proforma o un pago sin papel.
+ *
+ * Hernán, 15/12/2026: «¿se puede regularizar una orden de compra desde el
+ * control? ¿En control se ve ese gasto y ahí se lo sube y cierra el ciclo de la
+ * orden?». No se podía: el control solo ofrecía las órdenes sin ningún
+ * documento, y la factura de una con pago a cuenta entraba como un gasto
+ * aparte. Eran 26.
+ *
+ * Solo las de esta obra: su documento está en ella.
+ *
+ * @returns [{ pedido, documento: { id, clase, total, razon_social, ruc, tr, fecha, pagado } }]
+ */
+async function ordenesConPagoACuenta(obraId, leadId) {
+  const vivas = ["aprobada", "comprada", "recibida"];
+  const base = () => supabase.from("compras_solicitudes").select("*")
+    .not("factura_id", "is", null).in("estado", vivas);
+  const [a, b] = await Promise.all([
+    obraId ? base().eq("obra_id", obraId) : Promise.resolve({ data: [] }),
+    leadId ? base().eq("lead_id", leadId) : Promise.resolve({ data: [] }),
+  ]);
+  const ordenes = [...new Map([...(a.data || []), ...(b.data || [])].map(s => [s.id, s])).values()];
+  if (!ordenes.length) return [];
+  const { data: docs, error } = await supabase.from("obra_facturas")
+    .select("*")
+    .in("id", [...new Set(ordenes.map(s => s.factura_id))]).eq("obra_id", obraId);
+  if (error) return [];
+  const porId = new Map((docs || []).filter(d => !d.anulada_at && esACuenta(d)).map(d => [Number(d.id), d]));
+  if (!porId.size) return [];
+  const { data: pagos } = await supabase.from("obra_pagos").select("factura_id,monto").in("factura_id", [...porId.keys()]);
+  const pagadoDe = {};
+  (pagos || []).forEach(p => { pagadoDe[p.factura_id] = (pagadoDe[p.factura_id] || 0) + (Number(p.monto) || 0); });
+  return ordenes
+    .filter(s => porId.has(Number(s.factura_id)))
+    .map(s => {
+      const d = porId.get(Number(s.factura_id));
+      return { pedido: s, documento: { ...d, pagado: Math.round((pagadoDe[d.id] || 0) * 100) / 100 } };
+    });
+}
+
+/**
+ * LA FACTURA DE UNA ORDEN CON PAGO A CUENTA, CARGADA DESDE EL CONTROL.
+ *
+ * Es lo mismo que «Llegó la factura» en la orden (`facturaAlControl`): el pago
+ * a cuenta PASA A SER esta factura, con sus pagos. No queda un gasto aparte, y
+ * la orden sale de «Pendientes de factura». Después se le pone lo que el
+ * control sabe y la orden no: los subtotales, el IVA, el tipo de gasto, el
+ * papel y lo que dijo el SRI.
+ *
+ * @param solicitud  la orden
+ * @param payload    la factura como la arma el control (columnas de obra_facturas)
+ * @param repartos   [{ tipo: "rubro" | "actividad" | "capitulo", id, monto }]
+ * @returns { factura, convertido, sinDestino } o { error }
+ */
+export async function facturaSobreElPagoACuenta(solicitud, payload, repartos, quien) {
+  const conPlata = (repartos || []).filter(x => Math.abs(Number(x.monto) || 0) > 0.005);
+  if (conPlata.some(x => x.tipo === "capitulo")) {
+    return { error: "Una parte va a un capítulo entero sin rubros. Para juntarla con la orden, elegí rubros o una agrupación." };
+  }
+  const r = await facturaAlControl(solicitud, {
+    clase: payload.clase, proveedor: payload.razon_social, ruc: payload.ruc,
+    numero: payload.numero_factura, fecha: payload.fecha, total: payload.total,
+    ...(payload.archivo_url ? { archivo_url: payload.archivo_url, archivo_nombre: payload.archivo_nombre } : {}),
+    repartos: conPlata.map(x => ({
+      obra_rubro_id: x.tipo === "rubro" ? x.id : null,
+      obra_actividad_id: x.tipo === "actividad" ? x.id : null,
+      monto: Number(x.monto),
+    })),
+  }, quien);
+  if (r.error) return r;
+  const extra = {
+    subtotal_0: payload.subtotal_0, subtotal_5: payload.subtotal_5, subtotal_15: payload.subtotal_15,
+    iva: payload.iva, tipo: payload.tipo || "material",
+    tipo_documento: payload.tipo_documento || String(payload.clase || "factura").toUpperCase(),
+    ...(payload.detalle ? { detalle: payload.detalle } : {}),
+    ...(payload.numero_cheque ? { numero_cheque: payload.numero_cheque } : {}),
+    ...(payload.archivo_url ? { origen: payload.origen || "nova", archivo_hash: payload.archivo_hash || null } : {}),
+    ...(payload.duplicado_de ? { duplicado_de: payload.duplicado_de, duplicado_justificacion: payload.duplicado_justificacion } : {}),
+    ...(payload.clave_acceso || payload.sri_estado ? {
+      clave_acceso: payload.clave_acceso || null, sri_estado: payload.sri_estado || null,
+      sri_hallazgos: payload.sri_hallazgos || null, sri_revisado_at: payload.sri_revisado_at || null,
+    } : {}),
+  };
+  // Si esto falla, la factura ya está y la orden ya la tiene: falta un detalle,
+  // que se corrige abriendo la factura.
+  const { error } = await supabase.from("obra_facturas").update(extra).eq("id", r.factura.id);
+  return { ...r, factura: { ...r.factura, ...(error ? {} : extra) }, faltoElDetalle: !!error };
 }
 
 /**

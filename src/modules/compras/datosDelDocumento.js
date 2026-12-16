@@ -18,6 +18,16 @@ export function listaDeRubros(rubros = []) {
  * El rubro de un renglón se queda solo si existe en la obra: un número
  * inventado mandaría plata a un rubro que nadie puede encontrar.
  */
+/**
+ * Los 49 dígitos de la autorización, como los leyó NOVA: solo si son 49. Un
+ * número a medias no sirve para preguntarle al SRI, y guardarlo haría creer que
+ * el papel se puede revisar.
+ */
+export function claveLeida(v) {
+  const c = String(v ?? "").replace(/\D/g, "");
+  return c.length === 49 ? c : "";
+}
+
 export function datosDelDocumento(p = {}, rubros = []) {
   const clases = ["factura", "nota_venta", "recibo", "proforma"];
   const hay = new Set((rubros || []).map(r => Number(r.id)));
@@ -27,6 +37,8 @@ export function datosDelDocumento(p = {}, rubros = []) {
     proveedor: (p.proveedor || "").trim(),
     ruc: String(p.ruc || "").replace(/\D/g, "").slice(0, 13),
     numero: (p.numero || "").trim().slice(0, 40),
+    // Con esto se le pregunta al SRI (sriDelPapel.js).
+    clave: claveLeida(p.clave_acceso),
     // Solo si es una fecha de verdad: "15 de marzo" guardado como fecha
     // rompe la planilla, y vacío se completa a mano en dos segundos.
     fecha: /^\d{4}-\d{2}-\d{2}$/.test(p.fecha || "") ? p.fecha : "",

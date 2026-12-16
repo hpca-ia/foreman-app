@@ -75,8 +75,8 @@ export async function pendientesDeOficina({ aprueba }) {
   const aprobados = roles.filter(x => x.estado === "aprobado").map(x => x.id);
   let porPagar = [];
   if (aprobados.length) {
-    const { data } = await supabase.from("oficina_rol_lineas").select("rol_id,monto").in("rol_id", aprobados).is("pago_id", null).gt("monto", 0);
-    porPagar = [...new Set((data || []).map(l => l.rol_id))];
+    const { data } = await supabase.from("oficina_rol_lineas").select("*").in("rol_id", aprobados).is("pago_id", null).gt("monto", 0);
+    porPagar = [...new Set((data || []).filter(l => !l.pendiente).map(l => l.rol_id))];
   }
   return (g.data || []).length + porPagar.length + roles.filter(x => x.estado === "borrador" && x.nota).length;
 }
@@ -104,7 +104,7 @@ async function guardarUno(tabla, id, campos, quien) {
     ? supabase.from(tabla).update(campos).eq("id", id)
     : supabase.from(tabla).insert({ ...campos, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null });
   const { data, error } = await q.select("id");
-  if (error) return { error: falta(error) ? `Falta correr la migración ${tabla === "oficina_deudas" || campos.deuda_id ? 224 : 223}.` : error.message };
+  if (error) return { error: falta(error) ? `Falta correr la migración ${tabla === "oficina_deudas" || campos.deuda_id ? 224 : "email" in campos ? 231 : 223}.` : error.message };
   if (!data?.length) return { error: "No se guardó: volvé a entrar a Oficina y probá de nuevo." };
   return { id: data[0].id };
 }
@@ -212,7 +212,49 @@ export async function quitarLinea(id) {
   return error ? error.message : null;
 }
 
+const FALTA_LA_229 = "Falta correr la migración 229 para dejar sueldos pendientes.";
+const conLa229 = mal => (mal && /pendiente/i.test(mal) && /column|schema cache/i.test(mal) ? FALTA_LA_229 : mal);
+
+/** Deja un sueldo pendiente hasta su segunda aprobación: no entra en la del rol ni se paga. */
+export async function dejarPendiente(id, quien) {
+  return conLa229(await guardarLinea(id, { pendiente: true, pendiente_nombre: quien?.name || null }));
+}
+
+/** Antes de aprobar el rol: vuelve con los demás, y se aprueba con ellos. */
+export async function sacarDePendiente(id) {
+  return conLa229(await guardarLinea(id, { pendiente: false, pendiente_nota: null, pendiente_at: null, pendiente_nombre: null }));
+}
+
+/** Con el rol ya aprobado: la segunda aprobación, del Director. La base comprueba de dónde se paga. */
+export async function aprobarLaLinea(id, quien) {
+  return conLa229(await guardarLinea(id, { pendiente: false, aprobado_nombre: quien?.name || null }));
+}
+
 /** Sube un papel a la carpeta de la oficina: solo la abre quien entra a Oficina. */
+const FALTA_LA_231 = "Falta correr la migración 231 para el comprobante de cada sueldo.";
+const conLa231 = mal => (mal && /comprobante/i.test(mal) && /column|schema cache/i.test(mal) ? FALTA_LA_231 : mal);
+
+/** El comprobante de un sueldo ya pagado. Se le manda a esa persona aparte, con mandarComprobante. */
+export async function subirComprobanteDelSueldo(id, archivo, quien) {
+  const papel = await subirPapel("sueldos", archivo);
+  if (papel.error) return papel.error;
+  return conLa231(await guardarLinea(id, { comprobante_url: papel.ruta, comprobante_nombre: papel.nombre, comprobante_por: quien?.name || null }));
+}
+
+/**
+ * Le manda a esa persona, al correo de su ficha, el comprobante de su sueldo. El
+ * servidor lo manda una vez por comprobante y anota en qué quedó.
+ * @returns lo que contestó: { ok, correo, sinCorreo, yaEnviado, vistaPrevia, error }
+ */
+export async function mandarComprobante(id) {
+  try {
+    const r = await fetch("/api/aviso?de=oficina", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ que: "comprobante", id }) });
+    return await r.json().catch(() => ({ ok: false, error: "El servidor no contestó: no salió el correo." }));
+  } catch {
+    return { ok: false, error: "Sin señal: no salió el correo." };
+  }
+}
+
 export async function subirPapel(carpeta, archivo) {
   const limpio = archivo.name.replace(/[^a-zA-Z0-9._-]/g, "_");
   const { ruta, error } = await subirArchivo(`oficina/${carpeta}/${Date.now()}-${limpio}`, archivo);
