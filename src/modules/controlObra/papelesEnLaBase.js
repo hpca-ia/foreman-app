@@ -45,12 +45,16 @@ export async function revisarUnPapel(doc, { pedir = fetch } = {}) {
   const b64 = await enBase64(archivo);
   if (noEntraElArchivo(b64, archivo)) return { error: "El papel pesa demasiado para leerlo.", noSeLee: true };
 
-  let p;
-  try {
+  // LA RESPUESTA ENTERA (Hernán, 16/12/2026: «sale un error»). Con 700 de
+  // espacio, el modelo pensaba primero —en un PDF de varias hojas, bastante—
+  // y la respuesta se cortaba a la mitad: «Unterminated string in JSON», en 15
+  // de 65 papeles. Ahora tiene espacio de sobra y piensa poco (es leer, no
+  // razonar); si igual se corta, se pide una vez más con el doble.
+  const preguntar = async espacio => {
     const res = await pedir("/api/nova", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: LECTURA, max_tokens: 700, system: PEDIDO_QUE_ES,
+        model: LECTURA, max_tokens: espacio, system: PEDIDO_QUE_ES, output_config: { effort: "low" },
         messages: [{ role: "user", content: [
           tipo === "application/pdf"
             ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } }
@@ -61,7 +65,19 @@ export async function revisarUnPapel(doc, { pedir = fetch } = {}) {
     });
     const data = await res.json().catch(() => null);
     if (!res.ok || !data) return { error: `NOVA no contestó (${res.status}).` };
-    p = JSON.parse((textoDeNova(data) || "{}").replace(/```json|```/g, "").trim());
+    try {
+      return { p: JSON.parse((textoDeNova(data) || "{}").replace(/```json|```/g, "").trim()) };
+    } catch {
+      return { cortada: true };
+    }
+  };
+  let p;
+  try {
+    let r = await preguntar(2000);
+    if (r.cortada) r = await preguntar(4000);
+    if (r.error) return { error: r.error };
+    if (r.cortada) return { error: "NOVA no terminó de contestar: se vuelve a intentar en la próxima revisión." };
+    p = r.p;
   } catch (e) {
     return { error: `NOVA no pudo leerlo: ${e.message}` };
   }
