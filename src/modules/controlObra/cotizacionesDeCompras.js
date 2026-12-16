@@ -174,7 +174,23 @@ const GRUPOS = [
  */
 export function cotizacionesPorGrupo(cotizaciones = []) {
   const conocidos = new Set(GRUPOS.flatMap(([, , estados]) => estados));
-  const nuevaPrimero = (a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""));
+  // LOS PAPELES DE CADA ORDEN, JUNTOS Y CON LA FACTURA ARRIBA (Hernán,
+  // 16/12/2026: «trae la cotización, debería traer la factura, que es el
+  // último documento; ¿alguna manera de consultar cuál es el que debe
+  // traer?»). Las órdenes, de la del papel más nuevo a la más vieja; adentro
+  // de cada una, primero la factura y después sus cotizaciones.
+  const deLaOrden = c => String(c.pedidoId ?? `papel-${c.id}`);
+  const ultimo = new Map(), primero = new Map();
+  (cotizaciones || []).forEach((c, i) => {
+    const k = deLaOrden(c), f = String(c.fecha || "");
+    if (!(ultimo.get(k) >= f)) ultimo.set(k, f);
+    if (!primero.has(k)) primero.set(k, i);
+  });
+  const nuevaPrimero = (a, b) => {
+    const ka = deLaOrden(a), kb = deLaOrden(b);
+    return ultimo.get(kb).localeCompare(ultimo.get(ka)) || primero.get(ka) - primero.get(kb)
+      || Number(!!b.esFactura) - Number(!!a.esFactura) || String(b.fecha || "").localeCompare(String(a.fecha || ""));
+  };
   const grupos = GRUPOS.map(([clave, titulo, estados, palabras]) => ({
     clave, titulo, palabras, cotizaciones: (cotizaciones || []).filter(c => estados.includes(c.estado)).sort(nuevaPrimero),
   }));

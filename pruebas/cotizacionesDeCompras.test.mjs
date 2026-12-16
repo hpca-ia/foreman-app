@@ -111,3 +111,16 @@ test("se busca por código, proveedor o pedido", () => {
   assert.equal(coincideLaCotizacion(c, "drenaje"), true);
   assert.equal(coincideLaCotizacion(c, "pintura"), false);
 });
+
+test("los papeles de cada orden van juntos, con la factura arriba (16/12/2026)", () => {
+  const lista = [
+    { id: 11, pedidoId: 74, codigo: "ODC74", estado: "comprada", fecha: "2026-12-14", esFactura: true },
+    { id: 12, pedidoId: 75, codigo: "ODC75", estado: "comprada", fecha: "2026-12-12" },
+    { id: 13, pedidoId: 74, codigo: "ODC74", estado: "comprada", fecha: "2026-12-10" },
+    { id: 14, pedidoId: 60, codigo: "ODC60", estado: "comprada", fecha: "2026-12-01" },
+    { id: 15, pedidoId: 60, codigo: "ODC60", estado: "comprada", fecha: "2026-12-05", esFactura: true },
+  ];
+  const [g] = cotizacionesPorGrupo(lista);
+  assert.deepEqual(g.cotizaciones.map(c => `${c.codigo}${c.esFactura ? " factura" : ""}`),
+    ["ODC74 factura", "ODC74", "ODC75", "ODC60 factura", "ODC60"]);
+});

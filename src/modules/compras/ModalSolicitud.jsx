@@ -3133,6 +3133,18 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               {laPlata.avisos.map(a => (
                 <div key={a} className="aviso-de-la-plata" style={{ fontSize: 11.5, color: colors.warning, lineHeight: 1.45, marginTop: 2 }}>{a}</div>
               ))}
+              {/* LA CUENTA CONTRA LA COTIZACIÓN (Hernán, 16/12/2026, orden de
+                  Boyacá: «el resumen está mal: lo está atando a la cotización, no
+                  ata el pago contra la factura»). Mientras la factura subida no
+                  entra al control, lo que el control tiene es la cotización:
+                  se dice, y cómo se arregla. */}
+              {documentosDeLaCompra.some(facturaSinCargar) && (
+                <div className="plata-contra-la-cotizacion" style={{ fontSize: 11.5, color: colors.warning, lineHeight: 1.45, marginTop: 2 }}>
+                  Esta cuenta todavía va contra la cotización
+                  {loPagado?.documento?.total > 0 ? ` (${enPlata(loPagado.documento.total)})` : ""}: la factura que se subió
+                  no está en el control de obra. Tocá «cargarla al control» en su fila y la cuenta pasa a ser lo pagado contra la factura.
+                </div>
+              )}
               {anticipos}
             </div>
           );
