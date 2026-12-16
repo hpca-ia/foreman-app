@@ -685,7 +685,7 @@ Hernán, 16/12/2026: «Hay algo relacionado a punch list?» y, a la pregunta de 
 
 ### Qué hace
 
-- **Un tipo de recorrido más, «Entrega».** Se ofrece al empezar un recorrido solo a quien tiene `cde.ver`. Cada punto de la lista es una observación de obra de las de siempre: su foto de cómo estaba y de cómo quedó, quién la arregla, su estado, y su pin si se anotó desde un plano.
+- **Un tipo de recorrido más, «Entrega».** Se ofrecía al empezar un recorrido a quien tiene `cde.ver`; **desde el mismo 16/12 ya no se ofrece ahí: el punch list tiene su entrada en el menú y se empieza desde ella (§19).** Cada punto de la lista es una observación de obra de las de siempre: su foto de cómo estaba y de cómo quedó, quién la arregla, su estado, y su pin si se anotó desde un plano.
 - **El panel de la lista**, arriba de sus observaciones (`entrega/PanelDeEntrega.jsx`): «Faltan 7 de 32» con su barra, el detalle por estado, lo que contestó el cliente, y **por responsable** («faltan 2 de 3»; al final, «Sin responsable»).
 - **Cada observación con su número en la lista**, antes del título.
 - **«PDF de la lista»**, entera o «solo lo que falta»: la carátula con el avance, la tabla por responsable, la tabla N° · Observación · Cómo estaba · Cómo quedó · Estado (el número con el color de su estado, las fotos en su casillero y lo que dijo el cliente) y, después, cada hoja de plano que tiene pines de la lista, con el mismo número. Se manda con la ventana de «Compartir» del plano: compartir, descargar, o la lista escrita por WhatsApp o por correo.
@@ -708,7 +708,7 @@ Hernán, 16/12/2026: «Hay algo relacionado a punch list?» y, a la pregunta de 
 - **El pin que se dibuja** es el de la revisión abierta de Observaciones de ese plano; si ahí no tiene, el más nuevo. De una anulada no se dibuja. Una hoja sale solo si la persona ve ese documento, en la versión del pin (una anterior, solo con `cde.anteriores`) y si se puede dibujar: un CAD sin su PDF al lado no sale, y la observación queda igual en la tabla.
 - **De cada observación van al PDF la primera foto de cómo estaba y la primera de cómo quedó**, achicadas a 640 píxeles.
 - **Cerrar no guarda quién cerró**, solo cuándo. Y lo cuida la pantalla, no la base: no hay un disparador que rechace una observación en una lista cerrada.
-- **Quien no tiene `cde.ver`** ve ese recorrido como uno más, con su nombre «Entrega», sin el panel ni los números; si está cerrado, tampoco le deja anotar.
+- **Quien no tiene `cde.ver`** ve ese recorrido como uno más en Observaciones, con su nombre «Punch list» (hasta el §19 decía «Entrega»), sin el panel ni los números; si está cerrado, tampoco le deja anotar.
 - **Lo que ve el cliente** dice «puntos» («11 puntos · 5 arreglados · 2 que diste por buenos»); adentro de FOREMAN dice «observaciones».
 
 ### Encontrado de paso, sin tocar (es de ADMIN)
@@ -727,7 +727,7 @@ Hernán, 16/12/2026, al ver el punch list: «El punch list llega a todos los res
 
 ### Qué hace
 
-- **El equipo** la ve en FOREMAN, como antes. Ahora además se le puede mandar un correo a cada uno con sus puntos y el botón «Abrir FOREMAN».
+- **El equipo** la ve en FOREMAN, como antes (desde el §19, en «Punch list», en el menú). Ahora además se le puede mandar un correo a cada uno con sus puntos y el botón «Abrir FOREMAN».
 - **Un Externo la ve por su enlace de siempre**, el de sus documentos (`…/?docs=LLAVE`), sin cuenta ni PIN. Ve **la lista entera**: «Faltan 9 de 12», lo suyo arriba («Tenés 3 puntos a tu cargo: 2 por arreglar») y después los demás puntos, cada uno con su número —el mismo de la pantalla y del PDF—, dónde es, para cuándo, quién lo arregla, en qué está y sus fotos de cómo estaba y cómo quedó.
 - **En lo suyo, y solo en lo suyo,** sube la foto de cómo quedó y lo marca resuelto, con una nota si quiere. La observación pasa a «Resuelta» con su nombre, la foto queda en «Cómo quedó» y en la conversación de la observación queda escrito «Lo marcó resuelto desde su enlace… Falta verificarlo». Verificar lo sigue haciendo el equipo.
 - **Si el equipo le devuelve un punto («No quedó bien»), lo ve ahí mismo:** «El equipo lo revisó el 16 dic y no quedó bien: «dos tornillos quedaron flojos»». Para volver a marcarlo hace falta una foto nueva: la de antes ya la vio el equipo.
@@ -785,3 +785,44 @@ Con el código ya escrito, lo leyó entero un revisor que no lo había hecho, bu
 - **`api/aviso.js` elige qué aviso mandar igual que lo hacía la puerta de Documentos:** `/api/aviso?de=constructor` se queda colgado un minuto y `?de=__proto__` da un error que le llega a Sentry. No expone ningún dato. El arreglo es una línea, y le toca al chat de ADMIN.
 
 **Probado antes de mandarlo (16/12/2026).** Las reglas, con 27 pruebas (`pruebas/enlaceDeLaEntrega.test.mjs`), entre ellas que la regla de los nombres es la misma en el servidor y en la pantalla, y que la frase con que FOREMAN anota una devolución es la que busca el servidor. En foreman-cde: las columnas de verdad de `observacion_fotos`, `observacion_notas` y `obra_observaciones` (solo leyendo), y los permisos de la 517 y de la 518 adentro de una transacción que se deshizo: en la 517 el servidor guarda y lee, el equipo solo lee, y sin sesión no se ve nada; en la 518 solo el servidor, y al borrar un enlace se van sus permisos. El servidor de verdad (`api/documentos.js`) contra una base inventada en la memoria: 64 comprobaciones de lo que un Externo ve, lo que no puede (marcar el punto de otro, uno de un recorrido que no es una lista de entrega, sin foto, con la ruta de la foto de otro punto, con el enlace vencido, el Externo del mismo nombre en otro proyecto) los topes de subida (el archivo que no es una foto o pesa de más se saca, cinco pedidos a la vez con dos permisos libres dan dos, y sin la tabla de los permisos no se da ninguno), la devolución (con la foto de antes no se puede volver a marcar) y a quién le sale el correo (la pausa y el reintento, las cinco veces por día, y alguien con sesión pero sin el CDE). Y las dos pantallas en un navegador de verdad, contra ese mismo servidor: el bloque «Mandar a los responsables» entero (guardar un correo, extender un enlace, darle un enlace, «es un externo que ya está», copiar, mandar, mandar en la base de pruebas, con la sesión vencida, y alguien que entra solo a mirar, que no lo ve), los dos correos, y la página del Externo en tamaño de teléfono (subir una foto, marcar con una nota, ver que el equipo lo encuentra «Resuelta» con la foto y la nota, un Externo emparejado por su empresa, uno sin puntos y un enlace vencido). Después de los arreglos de la revisión se volvió a pasar en el navegador lo principal: subir la foto y marcar, devolverlo desde FOREMAN con el botón de verdad («No quedó bien»), ver el cartel con el motivo en la página del Externo, que sin una foto nueva no deje marcar, subir una con dos puntos seguidos en el nombre y volver a marcar; mandar los correos, y que a alguien sin el CDE le diga «No tenés permiso para mandar esta lista». **No se probó** con el depósito de archivos de verdad (la subida de la foto con su permiso, lo que el depósito informa de un archivo y sacarlo), ni un correo de verdad (en pruebas no salen), ni la cámara de un teléfono de verdad, ni un enlace que tenga documentos y lista a la vez.
+
+## 19. El punch list tiene su entrada en el menú (16/12/2026, en PRUEBAS CDE)
+
+Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde no veo nada nuevo». La versión era la correcta. Lo que pasaba: en foreman-cde no había ninguna lista de tipo «Entrega», y todo lo nuevo aparecía recién adentro de una, que había que empezar desde Observaciones eligiendo el tercer tipo de recorrido. A la pregunta de cómo dejarlo más a la vista contestó «Creo que punch list puede estar afuera» —se leyó mal, como «una pestaña del proyecto», y no se programó nada— y lo aclaró: **«quería decir que lo pongas en el menú principal… Digamos que las observaciones son internas o con el cliente en recorrido. Punch list tiene otro esquema distinto»**.
+
+**Sin migración y sin tablas nuevas.** En la base no cambia nada: un punch list sigue siendo un `obra_recorridas` de tipo «entrega» y cada punto una `obra_observaciones` con su `recorrida_id`. Cambió dónde se ve y dónde se empieza. (La 517 y la 518 siguen siendo las del §18; la próxima libre del CDE es la **519**.)
+
+**Dónde está.** El renglón del menú, en `src/components/Sidebar.jsx`. La pantalla es **la misma de Observaciones** (`ModuloObservaciones.jsx`) abierta con `punchList`: cada punto es una observación de obra —su foto de cómo estaba y de cómo quedó, quién lo arregla, su estado—, y escribirla dos veces sería tener dos lugares donde arreglar lo mismo. Qué va en cada entrada lo dicen las reglas de `entrega/listaDeEntrega.js` (`loQueVaEnCadaPantalla`, `listaQueSeAbre`, `punchListPorProyecto`, `repartirLasMias`); lo que lee de la base, `entrega/datosDelPunchList.js`, que se carga recién cuando se usa. En `src/App.jsx`: la vista `punchList`, el reparto de los pendientes y lo que Observaciones le pide a «Punch list».
+
+### Qué hace
+
+- **«Punch list» en el menú**, en Gestión técnica, debajo de Observaciones. Es del CDE: sale detrás de `cde.ver`. En el teléfono está en «Más».
+- **Su lista de proyectos** pone arriba los que ya tienen punch list, con cuánto les falta («Faltan 7 de 32», «Completo · 32 puntos», «Sin puntos todavía»), y abajo los demás.
+- **Adentro de un proyecto, solo el punch list:** sin pestañas y sin los recorridos internos ni con el cliente. Siempre hay una lista elegida —la más nueva que sigue abierta—, con su panel (cuánto falta, por responsable, el PDF, mandarla y cerrarla) y sus puntos. El botón de arriba dice «Punto». Otra visita es otra lista: «+ Otra lista».
+- **Un proyecto sin punch list lo dice**, explica qué es y tiene en el medio el botón «Empezar el punch list». Una lista sin puntos dice «Tocá «Punto»…».
+- **En Observaciones, un recorrido es interno o con el cliente.** «Entrega» ya no se ofrece, a nadie. A quien tiene la entrada «Punch list» no se le muestran ahí las listas ni sus puntos; si el proyecto tiene punch list, una línea lo dice con cuánto le falta —«El punch list de este proyecto tiene 13 puntos: faltan 10. Se ve en «Punch list», en el menú.»— y el botón «Ir al punch list» lleva a ese proyecto.
+- **Los pendientes de cada uno se cuentan donde se resuelven:** los puntos de punch list que alguien tiene a su cargo van en el número de «Punch list» del menú y en un aviso aparte del Tablero («2 puntos de punch list para arreglar»), no en el de Observaciones.
+- **El correo al equipo** («Mandar a los responsables») dice que la lista está en el menú, en «Punch list», y —para quien no tiene esa entrada— en Observaciones, como el recorrido «Punch list».
+
+### Lo que NO hace
+
+- **Desde un punto del punch list no se le consulta al diseñador.** En Observaciones sí.
+- **No se anota un punto con pin desde «Punch list».** Desde un plano se sigue haciendo en Observaciones → «Planos», eligiendo la lista en «De qué recorrida» (ahí se llama «… · Punch list»). El punto anotado así aparece en «Punch list».
+- **Las fotos de avance y «Para aprobar» siguen en Observaciones.**
+- **Dos listas del mismo proyecto con la misma fecha se llaman igual** («Lista del 16 dic»): se distinguen por la cantidad de puntos.
+
+### Decidido por Claude, sin confirmar
+
+- **El lugar y el nombre:** «Punch list» (en la barra del teléfono, «Punch»), en Gestión técnica, justo debajo de Observaciones.
+- **Quien NO tiene `cde.ver` lo sigue viendo en Observaciones**, como un recorrido más que ahora se llama «Punch list»: si no, el responsable de un punto que no tiene el permiso del CDE no tendría dónde subir su foto ni marcarlo resuelto. Sus pendientes se le siguen contando en Observaciones.
+- **En «Punch list» no hay «Todas»:** se mira de a una lista, porque cuánto falta, el PDF, mandarla y cerrarla son de una.
+- **Los puntos anotados en un plano sin pin se ven en «Punch list»** (la excepción del §17 sigue valiendo); una observación común sin pin sigue viéndose solo en la lista de su plano.
+- **La lista de proyectos de «Punch list» cuenta juntas todas las listas del proyecto.** Si los puntos no se pueden leer, dice «Tiene punch list» y nada más.
+- **El aviso del Tablero y el número del menú llevan a la lista de proyectos** de «Punch list», no directo al punto, igual que los de Observaciones.
+- **Cuáles de los recorridos de una persona son un punch list se pregunta solo para quien tiene el CDE y tiene algo a su cargo en un recorrido.** Para los demás no hay un pedido más al entrar. Si no se puede saber, sus pendientes quedan todos en Observaciones.
+- **El cajón «Más» del teléfono mide una fila más, 544,** que es justo lo que deja el teléfono más chico (320 × 568): ya había medido eso entre el 12/12 y el 14/12, con «Consultas» en el menú. No queda lugar para otra fila; la prueba del cajón se cae si se agrega.
+- **Las frases del avance no cambiaron:** adentro de FOREMAN el panel sigue diciendo «6 abiertas · 2 por verificar».
+
+**A quién le cambia.** Solo a quien tiene `cde.ver`. Para los demás cambia una palabra: el recorrido que decía «Entrega» dice «Punch list» (hoy no hay ninguno en producción, donde este módulo todavía no se publicó).
+
+**Probado antes de mandarlo (16/12/2026).** Las reglas nuevas y cómo está enganchado, con 9 pruebas más en `pruebas/listaDeEntrega.test.mjs` (33 en total), y las del cajón, de consultas, de los planos y del correo puestas al día. En un navegador de verdad, con los módulos de verdad sobre una base simulada (ninguna base de verdad): la entrada del menú; la lista de proyectos con y sin punch list; un proyecto sin lista, empezarla, anotarle un punto y verlo; «Otra lista»; Observaciones sin «Entrega» y con «Ir al punch list»; llegar a un punto de la lista más vieja de un proyecto con dos; los números del menú y los dos avisos del Tablero; alguien sin `cde.ver`; y en un teléfono de 320 × 568, la pantalla y el cajón «Más» (mide 544 y no hay que deslizar). **No se pudo probar desde acá:** PRUEBAS CDE con la sesión de Hernán, el iPad y un teléfono de verdad.

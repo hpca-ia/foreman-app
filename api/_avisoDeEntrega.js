@@ -6,7 +6,8 @@
 //
 // A CADA UNO LE LLEGA UN CORREO CON LO SUYO Y LA PUERTA A LA LISTA ENTERA:
 //  · a alguien del EQUIPO, con el botón «Abrir FOREMAN»: la lista está en
-//    Observaciones, en el recorrido «Entrega»;
+//    «Punch list», su entrada del menú (16/12/2026); quien no tiene esa entrada
+//    —es del CDE— la ve en «Observaciones», y el correo dice las dos cosas;
 //  · a un EXTERNO, con SU enlace (el mismo de sus documentos, `documento_accesos`):
 //    ahí ve la lista completa, sube la foto de cómo quedó y marca lo suyo.
 //
@@ -138,7 +139,8 @@ export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha
       <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">En el enlace ve la lista completa, con las fotos. En cada punto suyo puede subir la foto de cómo quedó y marcarlo resuelto; el equipo lo verifica en obra.</p>
       <p style="margin:8px 0 0;color:#6B7280;font-size:12.5px">El enlace es personal: no lo reenvíe.${venceEl ? ` Vale hasta el ${esc(fechaLarga(venceEl))}.` : ""}</p>`
     : `<p style="margin:16px 0 0"><a href="${esc(app)}" style="background:#0F3D3E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;display:inline-block">Abrir FOREMAN</a></p>
-      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista completa está en «Observaciones»${proyecto ? `, en ${esc(proyecto)}` : ""}: es el recorrido «Entrega»${fecha ? ` del ${esc(fechaLarga(fecha))}` : ""}. Ahí se sube la foto de cómo quedó cada punto y se marca resuelto.</p>`;
+      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista completa está en el menú, en «Punch list»${proyecto ? `, adentro de ${esc(proyecto)}` : ""}. Ahí se sube la foto de cómo quedó cada punto y se marca resuelto.</p>
+      <p style="margin:8px 0 0;color:#6B7280;font-size:12.5px">Si en tu menú no está «Punch list», buscala en «Observaciones», en el mismo proyecto: es el recorrido «Punch list»${fecha ? ` del ${esc(fechaLarga(fecha))}` : ""}.</p>`;
   return {
     asunto: `${proyecto ? `${proyecto} · ` : ""}Lista de entrega: ${n} ${n === 1 ? "punto" : "puntos"} a ${deAfuera ? "su" : "tu"} cargo`,
     cuerpo: `

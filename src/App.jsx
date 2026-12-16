@@ -10,6 +10,7 @@ import { unirProyectos } from "./lib/proyectos";
 import { nivelDeAcceso, nivelDeArea, veLaTarea } from "./lib/acceso";
 import { volvioAlVisto } from "./lib/estadoDeCompra";
 import { misObservaciones } from "./modules/observaciones/observaciones";
+import { repartirLasMias } from "./modules/observaciones/entrega/listaDeEntrega";
 import { misConsultas } from "./modules/consultas/datos";
 import { claseDe } from "./theme/constants";
 import { esAvisoDePago } from "./modules/controlObra/pagosAutorizados.js";
@@ -156,6 +157,10 @@ export default function App() {
   // sobre él o abrir una de sus consultas; desde una consulta, ver su documento.
   const [consultaPedida, setConsultaPedida] = useState(null);
   const [documentoPedido, setDocumentoPedido] = useState(null);
+  // Y lo que Observaciones le pide a «Punch list»: abrir el de un proyecto, o uno de sus puntos.
+  const [punchListPedido, setPunchListPedido] = useState(null);
+  // De los recorridos donde esta persona tiene observaciones a su cargo, los que son un punch list.
+  const [listasMias, setListasMias] = useState([]);
   const [misCompras, setMisCompras] = useState([]);
   // Lo que espera a esta persona en Oficina: aprobar, pagar o corregir. Sin el
   // permiso, la base contesta vacío.
@@ -200,6 +205,21 @@ export default function App() {
     else setMisCons(antes => (antes.length ? [] : antes));
   }, [miId, conElCde]);
   useEffect(() => { refrescarConsultas(); }, [refrescarConsultas]);
+  // LOS PUNTOS DE UN PUNCH LIST SE CUENTAN EN SU ENTRADA DEL MENÚ, no en Observaciones (16/12/2026): un
+  // pendiente contado donde no se lo encuentra no lo resuelve nadie. Para repartirlos hay que saber cuáles
+  // de sus recorridos son un punch list. Se pregunta SOLO para quien tiene el CDE y tiene algo a su cargo
+  // en un recorrido: a los demás no les cambia nada, y es un pedido menos al entrar. Si no se puede saber,
+  // quedan todas en Observaciones, como antes. Va acá, antes de la pantalla de ingreso.
+  useEffect(() => {
+    const enRecorrido = conElCde ? misObs.map(o => o.recorrida_id).filter(id => id != null) : [];
+    if (!enRecorrido.length) { setListasMias(antes => (antes.length ? [] : antes)); return undefined; }
+    let vivo = true;
+    import("./modules/observaciones/entrega/datosDelPunchList")
+      .then(m => m.cualesSonListas(enRecorrido))
+      .then(ids => { if (vivo) setListasMias(ids); })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [conElCde, misObs]);
   useEffect(() => {
     if (!usuario) return;
     // Quién entra a cada proyecto del pipeline: es lo que antes decían los
@@ -511,6 +531,8 @@ export default function App() {
   // documento, o porque ahí había quedado— va a Observaciones. La pantalla suelta queda solo para
   // quien tiene el CDE y no ve Observaciones: si no, no tendría por dónde entrar.
   const consultasEnObservaciones = puede("cde.ver") && puede("observaciones.ver");
+  // Lo que esta persona tiene encima, repartido entre «Observaciones» y «Punch list».
+  const mias = repartirLasMias(misObs, listasMias, puede("cde.ver"));
   const vista = vistaQueToca === "consultas" && consultasEnObservaciones ? "observaciones" : vistaQueToca;
   // CAMBIAR DE MÓDULO CON UNA VERSIÓN NUEVA PUBLICADA: se recarga ahí, ya en el
   // módulo pedido. Lo que se deja atrás se iba a cerrar igual; si queda algo a
@@ -644,7 +666,8 @@ export default function App() {
       : [],
     compras: puede("compras.ver") ? comprasQueMeTocan : [],
     devueltas: puede("compras.ver") ? comprasQueMeTocan.filter(volvioAlVisto).length : 0,
-    observaciones: puede("observaciones.ver") ? misObs : [],
+    observaciones: puede("observaciones.ver") ? mias.observaciones : [],
+    punchList: mias.puntos,
     modulos: avisosDeModulos,
     // Lo que el cliente no aprobó a tiempo, de los proyectos a los que llega.
     aprobaciones: verPipeline
@@ -710,8 +733,8 @@ export default function App() {
 
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
-          pendientes={{ observaciones: misObs.length + (consultasEnObservaciones ? misCons.length : 0), compras: comprasQueMeTocan.length,
-            oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length }} />
+          pendientes={{ observaciones: mias.observaciones.length + (consultasEnObservaciones ? misCons.length : 0), punchList: mias.puntos.length,
+            compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
           {puede("tareas.ver") && vista === "tareas" && (
@@ -801,7 +824,14 @@ export default function App() {
                   esperan: misCons, gente: conCde, nivel: nivelProyecto,
                   pedido: consultaPedida, onPedidoTomado: () => setConsultaPedida(null), onCambio: refrescarConsultas,
                   onVerDocumento: pedido => { setDocumentoPedido(pedido); setVista("documentos"); },
-                } : null} />
+                } : null}
+                onPunchList={puede("cde.ver") ? pedido => { setPunchListPedido(pedido); setVista("punchList"); } : null} />
+            )}
+            {/* EL PUNCH LIST TIENE SU ENTRADA EN EL MENÚ (Hernán, 16/12/2026). Es la pantalla de Observaciones
+                abierta con `punchList`: solo las listas de entrega y sus puntos. Es del CDE: detrás de `cde.ver`. */}
+            {puede("cde.ver") && vista === "punchList" && (
+              <ModuloObservaciones key="punchList" punchList currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra}
+                abrir={punchListPedido} onAbierto={() => setPunchListPedido(null)} />
             )}
             {puede("actas.ver") && vista === "actas" && (
               <ModuloActas currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra} />

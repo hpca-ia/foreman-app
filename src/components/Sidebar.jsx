@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ListTodo, Wallet, HardHat, PiggyBank, Target, ShoppingCart, BookOpen, ClipboardList,
-  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2, MessageCircleQuestion } from "lucide-react";
+  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2, MessageCircleQuestion, ListChecks } from "lucide-react";
 import { rolInfo } from "../lib/roles";
 import { colors } from "../theme/colors";
 import Avatar from "./ui/Avatar";
@@ -139,6 +139,12 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
     ["GESTIÓN TÉCNICA", [
       puede("cde.ver") && item("documentos", "Documentos", FolderOpen, "Docs"),
       puede("observaciones.ver") && item("observaciones", "Observaciones", ClipboardList, "Observ."),
+      // EL PUNCH LIST (la lista de entrega) TIENE SU ENTRADA (Hernán, 16/12/2026: «quería decir que lo pongas
+      // en el menú principal… Digamos que las observaciones son internas o con el cliente en recorrido. Punch
+      // list tiene otro esquema distinto»). Estaba adentro de Observaciones, como un tipo más de recorrido, y
+      // no se lo encontraba. Es del CDE: va detrás de su permiso. Quien tiene algún punto a su cargo lo ve
+      // contado acá, no en Observaciones.
+      puede("cde.ver") && item("punchList", "Punch list", ListChecks, "Punch"),
       // Las consultas al diseñador (Hernán, 12/12/2026) van adentro de Observaciones, como una pestaña
       // más de cada proyecto (14/12/2026: de tres maneras dibujadas, «La A»): las que esperan algo de
       // quien mira se suman al número de Observaciones. Esta entrada queda solo para quien tiene el

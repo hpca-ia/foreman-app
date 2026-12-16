@@ -17,6 +17,12 @@
 // No hay tablas nuevas: el tipo va en `obra_recorridas.tipo` y el cierre en
 // `cerrada_at`, que están desde la migración 072. Va detrás de `cde.ver`.
 //
+// TIENE SU ENTRADA EN EL MENÚ, «Punch list» (Hernán, 16/12/2026: «quería decir
+// que lo pongas en el menú principal… Digamos que las observaciones son
+// internas o con el cliente en recorrido. Punch list tiene otro esquema
+// distinto»). En la base sigue siendo lo mismo; lo que cambió es dónde se ve y
+// dónde se empieza: ver, más abajo, «Dónde se ve».
+//
 // ESTE ARCHIVO NO TRAE NADA DE AFUERA, a propósito: lo usan la pantalla de
 // Observaciones y el enlace del cliente, que se cargan de entrada, y no tiene
 // que arrastrar con él las reglas de los planos. Lo que va escrito en el PDF y
@@ -211,6 +217,122 @@ export function hojasDeLaLista(pines = [], documentos = [], { verAnteriores = tr
   return [...grupos.values()].sort((a, b) =>
     String(a.documento.codigo || "").localeCompare(String(b.documento.codigo || ""), "es", { numeric: true })
     || Number(a.documento.id) - Number(b.documento.id) || Number(a.revision.id) - Number(b.revision.id) || a.hoja - b.hoja);
+}
+
+// ── Dónde se ve: su entrada en el menú ──────────────────────────────────
+//
+// El punch list no es un tipo más de recorrido de Observaciones: tiene su
+// entrada en el menú, detrás de `cde.ver`.
+//  · En «Punch list» van solo las listas de entrega y sus puntos, y ahí se
+//    empieza una.
+//  · En «Observaciones», quien tiene esa entrada ve solo los recorridos
+//    internos y con el cliente; de los puntos del punch list se le dice dónde
+//    están. Al empezar un recorrido ya no se ofrece «Entrega», a nadie.
+//  · Quien NO tiene esa entrada sigue viendo la lista en «Observaciones», como
+//    un recorrido más: si no, el responsable de un punto que no tiene el
+//    permiso del CDE no tendría dónde subir su foto ni marcarlo resuelto.
+
+/**
+ * Qué observaciones y qué recorridos van en la pantalla que se está mirando.
+ * @param punchList     se está mirando «Punch list»
+ * @param conPunchList  esta persona tiene esa entrada en el menú (`cde.ver`)
+ * @param sinPin        Set con los ids de las observaciones anotadas en un plano sin pin: esas se ven solo en la
+ *                      lista de su plano (Hernán, 10/12/2026), salvo los puntos de un punch list, que no pierde renglones
+ * @returns { observaciones, recorridos, enSuPlano, listasAparte, puntosAparte }
+ *   `enSuPlano`: las que no van acá porque se ven en la lista de su plano.
+ *   `listasAparte` y `puntosAparte`: el punch list del proyecto, cuando se ve en su entrada y no acá.
+ */
+export function loQueVaEnCadaPantalla(observaciones = [], recorridos = [], { punchList = false, conPunchList = false, sinPin = null } = {}) {
+  const todas = (Array.isArray(observaciones) ? observaciones : []).filter(Boolean);
+  const todos = (Array.isArray(recorridos) ? recorridos : []).filter(Boolean);
+  const esPunto = o => esDeUnaEntrega(o, todos);
+  const nada = { enSuPlano: [], listasAparte: [], puntosAparte: [] };
+  if (punchList) return { ...nada, observaciones: todas.filter(esPunto), recorridos: todos.filter(esEntrega) };
+  const sinSuPin = o => !!sinPin && typeof sinPin.has === "function" && sinPin.has(o.id);
+  const soloEnSuPlano = o => sinSuPin(o) && !esPunto(o);
+  const deAca = conPunchList ? todas.filter(o => !esPunto(o)) : todas;
+  return {
+    observaciones: deAca.filter(o => !soloEnSuPlano(o)),
+    recorridos: conPunchList ? todos.filter(r => !esEntrega(r)) : todos,
+    enSuPlano: deAca.filter(soloEnSuPlano),
+    listasAparte: conPunchList ? todos.filter(esEntrega) : [],
+    puntosAparte: conPunchList ? todas.filter(esPunto) : [],
+  };
+}
+
+/**
+ * La lista que se abre al entrar al punch list de un proyecto: la más nueva que
+ * sigue abierta; si están todas cerradas, la más nueva. Nunca «todas juntas»:
+ * cuánto falta, el PDF, mandarla y cerrarla son de UNA lista.
+ * @param recorridos  los del proyecto, del más nuevo al más viejo (observaciones.js → cargarRecorridas)
+ */
+export function listaQueSeAbre(recorridos = []) {
+  const listas = (Array.isArray(recorridos) ? recorridos : []).filter(esEntrega);
+  return listas.find(r => !estaCerrada(r)) || listas[0] || null;
+}
+
+/**
+ * En «Observaciones», para quien tiene la entrada «Punch list»: qué pasa con
+ * el punch list de este proyecto, que ahí no se ve.
+ */
+export function elPunchListDeAcaDice(puntos = []) {
+  const a = avanceDe(puntos);
+  if (!a.total) return "Este proyecto tiene punch list, todavía sin puntos.";
+  if (!a.faltan) return a.total === 1 ? "El punch list de este proyecto está completo: su punto está verificado." : `El punch list de este proyecto está completo: sus ${a.total} puntos están verificados.`;
+  return `El punch list de este proyecto tiene ${a.total === 1 ? "1 punto" : `${a.total} puntos`}: ${a.faltan === 1 ? "falta 1" : `faltan ${a.faltan}`}.`;
+}
+
+/** Lo que dice de su punch list cada proyecto, en la lista de proyectos de «Punch list». */
+export function enLaListaDeProyectosDice(avance) {
+  const a = avance || {};
+  if (!a.total) return "Sin puntos todavía";
+  if (!a.faltan) return a.total === 1 ? "Completo · 1 punto" : `Completo · ${a.total} puntos`;
+  return a.faltan === 1 ? `Falta 1 de ${a.total}` : `Faltan ${a.faltan} de ${a.total}`;
+}
+
+/**
+ * El punch list de cada proyecto, para la lista de proyectos de «Punch list»:
+ * cuántas listas tiene y cuánto le falta, sumando todas las suyas.
+ * @param listas     las de todos los proyectos: [{ id, lead_id }]
+ * @param puntos     los de esas listas: [{ recorrida_id, estado }]
+ * @param sinPuntos  los puntos no se pudieron leer: se dice que tiene lista, sin un número que sería mentira
+ * @returns { [lead_id]: { listas, avance, completo, dice } }  un proyecto sin lista no está
+ */
+export function punchListPorProyecto(listas = [], puntos = [], { sinPuntos = false } = {}) {
+  const deQuien = new Map();
+  const juntos = new Map();
+  for (const l of Array.isArray(listas) ? listas : []) {
+    if (!l || l.id == null || l.lead_id == null) continue;
+    deQuien.set(String(l.id), String(l.lead_id));
+    if (!juntos.has(String(l.lead_id))) juntos.set(String(l.lead_id), { listas: 0, puntos: [] });
+    juntos.get(String(l.lead_id)).listas += 1;
+  }
+  for (const p of Array.isArray(puntos) ? puntos : []) {
+    const lead = p && p.recorrida_id != null ? deQuien.get(String(p.recorrida_id)) : undefined;
+    if (lead !== undefined) juntos.get(lead).puntos.push(p);
+  }
+  return Object.fromEntries([...juntos].map(([lead, x]) => {
+    const avance = avanceDe(sinPuntos ? [] : x.puntos);
+    return [lead, { listas: x.listas, avance, completo: avance.total > 0 && !avance.faltan, dice: sinPuntos ? "Tiene punch list" : enLaListaDeProyectosDice(avance) }];
+  }));
+}
+
+/**
+ * Las observaciones que una persona tiene encima, repartidas entre las dos
+ * entradas del menú: los puntos de un punch list se cuentan en «Punch list», y
+ * el resto en «Observaciones». Un pendiente contado donde no se lo encuentra es
+ * un pendiente que nadie resuelve. Quien no tiene «Punch list» los tiene todos
+ * en Observaciones, que es donde los ve.
+ * @param mias          [{ id, recorrida_id }]  (observaciones.js → misObservaciones)
+ * @param idsDeListas   de los recorridos de esas observaciones, los que son listas de entrega
+ * @returns { observaciones, puntos }
+ */
+export function repartirLasMias(mias = [], idsDeListas = [], conPunchList = false) {
+  const todas = (Array.isArray(mias) ? mias : []).filter(Boolean);
+  if (!conPunchList) return { observaciones: todas, puntos: [] };
+  const listas = new Set((Array.isArray(idsDeListas) ? idsDeListas : []).map(String));
+  const esPunto = o => o.recorrida_id != null && listas.has(String(o.recorrida_id));
+  return { observaciones: todas.filter(o => !esPunto(o)), puntos: todas.filter(esPunto) };
 }
 
 /**

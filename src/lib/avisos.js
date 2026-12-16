@@ -29,6 +29,8 @@ const DEL_PIPELINE = {
  * @param compras        las compras que esperan por ella
  * @param devueltas      cuántas de esas le volvieron después de aprobadas
  * @param observaciones  las observaciones de obra que tiene encima
+ * @param punchList      los puntos de un punch list que tiene encima: van aparte,
+ *                       porque se resuelven en su entrada del menú y no en Observaciones
  * @param modulos        lo que trae cargarAvisosDeModulos: órdenes de cambio,
  *                       las revisiones de Control, alquileres y actas
  * @param aprobaciones   lo que devuelve aprobacionesVencidas, ya filtrado a lo
@@ -36,7 +38,7 @@ const DEL_PIPELINE = {
  * @returns [{ clave, modulo, vista, tono, cuenta, texto, detalle }]
  *   `vista` es a dónde lleva tocarlo; `tono`, qué tan fuerte se pinta.
  */
-export function avisosDelTablero({ pipeline = [], compras = [], devueltas = 0, observaciones = [], modulos = null, aprobaciones = [] }) {
+export function avisosDelTablero({ pipeline = [], compras = [], devueltas = 0, observaciones = [], punchList = [], modulos = null, aprobaciones = [] }) {
   const lista = [];
 
   // PRIMERO LA PLATA QUE NO CUADRA. Si el control dejó de decir lo mismo que
@@ -132,6 +134,17 @@ export function avisosDelTablero({ pipeline = [], compras = [], devueltas = 0, o
       clave: "observaciones", modulo: "Observaciones de obra", vista: "observaciones", tono: urgentes ? "peligro" : "atencion",
       cuenta: observaciones.length,
       texto: observaciones.length === 1 ? "observación de obra para arreglar" : "observaciones de obra para arreglar",
+      detalle: urgentes ? `${urgentes} urgente${urgentes === 1 ? "" : "s"}` : "",
+    });
+  }
+
+  // LOS PUNTOS DE UN PUNCH LIST, aparte: tocar el aviso lleva a «Punch list», que es donde se resuelven.
+  if (punchList.length) {
+    const urgentes = punchList.filter(o => o.prioridad === "urgente").length;
+    lista.push({
+      clave: "punch-list", modulo: "Punch list", vista: "punchList", tono: urgentes ? "peligro" : "atencion",
+      cuenta: punchList.length,
+      texto: punchList.length === 1 ? "punto de punch list para arreglar" : "puntos de punch list para arreglar",
       detalle: urgentes ? `${urgentes} urgente${urgentes === 1 ? "" : "s"}` : "",
     });
   }

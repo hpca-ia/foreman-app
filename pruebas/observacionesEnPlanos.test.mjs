@@ -897,7 +897,7 @@ test("en la lista de Observaciones del proyecto no van las que no tienen pin: se
   assert.match(lee, /\.in\("observacion_id", tanda\)\.not\("documento_id", "is", null\)\.is\("borrada_at", null\)/, "solo las marcas de un plano, sin las borradas");
   assert.match(lee, /if \(r\.error\) return observacionesDePlanos\(\[\]\);/, "si no se puede leer, ninguna queda escondida");
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
-  assert.match(modulo, /if \(conPlanos && r\.observaciones\.length\) \{/, "solo para quien ve los planos: los demás las siguen viendo en la lista");
+  assert.match(modulo, /if \(conPlanos && !enPunchList && r\.observaciones\.length\) \{/, "solo para quien ve los planos: los demás las siguen viendo en la lista (y en «Punch list» no se pregunta: ahí van todos los puntos)");
   assert.match(modulo, /const \{ observacionesMarcadasEnPlanos \} = await import\("\.\/planos\/datosDePlanos"\);/, "lo del CDE se carga recién cuando se usa");
   assert.match(modulo, /\} catch \{ \/\* se ven todas \*\/ \}/);
   assert.match(modulo, /setObservaciones\(deAca\);/, "la lista y sus cuentas, sin las que están en la lista de su plano");
@@ -1533,10 +1533,12 @@ test("el pin recién puesto ya es un pin: redondo, con su borde y con el número
 
 test("«Empezar una recorrida» lleva a la solapa donde está su formulario: desde «Planos» parecía que no hacía nada", () => {
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
-  assert.match(modulo, /onClick=\{\(\) => \{ setSolapa\("observaciones"\); setNuevaRec\(\{ fecha: hoyISO, tipo: "interna", participantes: "", nota: "" \}\); \}\}>\s*<Plus size=\{13\} \/> Empezar una recorrida/);
+  assert.match(modulo, /const empezarUna = \(\) => \{ setSolapa\("observaciones"\); setNuevaRec\(\{ fecha: hoyISO, tipo: enPunchList \? ENTREGA : "interna", participantes: "", nota: "" \}\); \};/);
+  assert.match(modulo, /onClick=\{empezarUna\}>\s*<Plus size=\{13\} \/> \{dice\.empezar\}/);
+  assert.match(modulo, /: \{ volver: "Observaciones", anotar: "Observación", empezar: "Empezar una recorrida", verCerradas: "Ver también las cerradas" \};/, "en Observaciones se sigue llamando igual");
   // El formulario de la recorrida y sus fichas están en esa solapa, y en ninguna otra.
   const desde = modulo.indexOf('{solapa === "observaciones" && (<>');
-  assert.ok(desde > 0 && modulo.indexOf("{nuevaRec && (") > desde && modulo.indexOf("Empezar la recorrida</Button>") > desde);
+  assert.ok(desde > 0 && modulo.indexOf("{nuevaRec && (") > desde && modulo.indexOf('"Empezar la recorrida"}</Button>') > desde);
   // El de la observación nueva está arriba de las solapas: se ve desde cualquiera.
   assert.ok(modulo.indexOf("{nueva && (") > 0 && modulo.indexOf("{nueva && (") < modulo.indexOf('[["observaciones", "Observaciones"]'));
 });

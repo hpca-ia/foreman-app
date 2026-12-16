@@ -17,9 +17,9 @@ const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
 
 // EL PANEL DE LA LISTA DE ENTREGA, O PUNCH LIST (Hernán, 16/12/2026: «Sí punch list»).
 //
-// Va arriba de la lista de un recorrido de tipo «Entrega», y dice lo que la
-// lista sola no dice: cuánto falta —«faltan 7 de 32»—, a quién le falta, y deja
-// sacarla en PDF y cerrarla.
+// Va arriba de cada lista, en «Punch list» —su entrada del menú—, y dice lo que
+// la lista sola no dice: cuánto falta —«faltan 7 de 32»—, a quién le falta, y
+// deja sacarla en PDF, mandarla y cerrarla.
 //
 // FALTA lo que todavía no está verificado: «resuelta» es que dicen que está, y
 // en una entrega lo que vale es que alguien fue a verlo.
@@ -168,7 +168,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
       <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 9, lineHeight: 1.5 }}>
         {cerrada
           ? "Está cerrada: ya no recibe observaciones. Las que tiene se siguen resolviendo y verificando."
-          : "Cada observación que se anote acá es un punto de la lista. También desde un plano, eligiendo esta lista en «De qué recorrida»."}
+          : "Cada cosa que se anote acá es un punto de la lista. También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»."}
         {" "}Falta lo que todavía no está verificado. El cliente la ve por su enlace y da por bueno cada punto ya arreglado.
         {" "}Cada responsable la ve entera: el equipo, en FOREMAN; un externo, por su enlace.
       </div>

@@ -73,7 +73,8 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
   const cerrada = estaCerrada(recorrido);
   const delCliente = loQueDijoElClienteDeLaLista(avance, { corto: true });
   doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
-  doc.text("FOREMAN · OBSERVACIONES", m, y);
+  // De dónde sale: de «Punch list», su entrada del menú (16/12/2026). Antes decía «OBSERVACIONES».
+  doc.text("FOREMAN · PUNCH LIST", m, y);
   y += 8;
   doc.setFontSize(15); doc.setTextColor(20, 20, 20);
   doc.text(soloLoQueFalta ? "Lista de entrega: lo que falta" : "Lista de entrega", m, y);

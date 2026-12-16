@@ -885,8 +885,9 @@ test("Consultas va adentro de Observaciones, detrás del permiso del CDE, y se c
   // —desde un documento, o porque ahí había quedado— lleva a Observaciones.
   assert.match(app, /const consultasEnObservaciones = puede\("cde\.ver"\) && puede\("observaciones\.ver"\);/);
   assert.match(app, /const vista = vistaQueToca === "consultas" && consultasEnObservaciones \? "observaciones" : vistaQueToca;/);
-  // Las que esperan se suman al número de Observaciones, que es por donde se entra.
-  assert.match(app, /observaciones: misObs\.length \+ \(consultasEnObservaciones \? misCons\.length : 0\)/);
+  // Las que esperan se suman al número de Observaciones, que es por donde se entra. (Desde el 16/12/2026 ese
+  // número cuenta las observaciones que NO son de un punch list: esas van en su entrada del menú.)
+  assert.match(app, /observaciones: mias\.observaciones\.length \+ \(consultasEnObservaciones \? misCons\.length : 0\)/);
   // Observaciones recibe lo de las consultas solo si la persona tiene el CDE.
   assert.match(app, /<ModuloObservaciones currentUser=\{usuario\} users=\{users\} puede=\{puede\} nivelProyecto=\{nivelObra\}\s+consultas=\{puede\("cde\.ver"\) \? \{\s+esperan: misCons, gente: conCde, nivel: nivelProyecto,\s+pedido: consultaPedida, onPedidoTomado: \(\) => setConsultaPedida\(null\), onCambio: refrescarConsultas,/);
   // La pantalla suelta queda para quien tiene el CDE y no ve Observaciones: si no, no tendría por dónde entrar.
@@ -910,7 +911,8 @@ test("Consultas va adentro de Observaciones, detrás del permiso del CDE, y se c
   assert.match(obs, /if \(!leadId \|\| !conConsultas\) \{ setConsultasDe\(\{\}\); return; \}/);
   assert.equal((obs.match(/consultasDeObservaciones\(/g) || []).length, 1);
   // En la lista de proyectos: cuántas esperan en cada uno, y la lista de todos.
-  assert.match(obs, /\{esperanPor\[l\.id\] > 0 && \(\s+<span className="consultas-que-esperan"[^>]*>\s+\{teEsperanDice\(esperanPor\[l\.id\]\)\}/);
+  // (En «Punch list», que es esta misma pantalla, ese lugar dice cuánto le falta al punch list del proyecto.)
+  assert.match(obs, /\{!enPunchList && esperanPor\[l\.id\] > 0 && \(\s+<span className="consultas-que-esperan"[^>]*>\s+\{teEsperanDice\(esperanPor\[l\.id\]\)\}/);
   assert.match(obs, /const esperanPor = conConsultas \? cuantasPorProyecto\(consultas\.esperan \|\| \[\]\) : \{\};/);
   assert.match(obs, /Consultas de todos los proyectos/);
   // En cada observación: «Consultar al diseñador», con la observación y su plano.
@@ -919,7 +921,8 @@ test("Consultas va adentro de Observaciones, detrás del permiso del CDE, y se c
   // Al entrar a OTRO proyecto no queda la recorrida elegida en el anterior ni lo que se estaba por anotar: eran de
   // aquella obra. Al volver al mismo —salir sin querer— lo escrito sigue ahí, como antes de este cambio.
   assert.match(obs, /const entrarA = useCallback\(proyecto => \{\s+setObservaciones\(\[\]\); setEnSuPlano\(\[\]\); setAbierta\(null\);/);
-  assert.match(obs, /if \(proyecto && String\(proyecto\.id\) !== String\(ultimoProyecto\.current\)\) \{ setRecorridaSel\(null\); setNueva\(null\); setNuevaRec\(null\); \}\s+if \(proyecto\) ultimoProyecto\.current = proyecto\.id;\s+setLead\(proyecto\);/);
+  // (Desde el 16/12/2026 tampoco quedan sus recorridas: en «Punch list» se elegiría sola una lista de la otra obra.)
+  assert.match(obs, /if \(proyecto && String\(proyecto\.id\) !== String\(ultimoProyecto\.current\)\) \{ setRecorridaSel\(null\); setNueva\(null\); setNuevaRec\(null\); setRecorridas\(\[\]\); \}\s+if \(proyecto\) ultimoProyecto\.current = proyecto\.id;\s+setLead\(proyecto\);/);
   assert.equal(obs.split("setLead(").length, 2, "al proyecto se entra y se sale por un solo lugar");
   assert.equal((obs.match(/setLead\(/g) || []).length, 1, "se entra y se sale de un proyecto por un solo lugar");
 

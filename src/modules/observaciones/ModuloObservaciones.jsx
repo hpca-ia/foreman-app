@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ChevronRight, ClipboardList, AlertTriangle, MessageCircleQuestion, Lock } from "lucide-react";
+import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ChevronRight, ClipboardList, AlertTriangle, MessageCircleQuestion, Lock, ListChecks } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
@@ -18,7 +18,7 @@ import PanelAvance from "./PanelAvance";
 import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
 import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
-import { ENTREGA, esEntrega, estaCerrada, esDeUnaEntrega, numerosDeLaLista } from "./entrega/listaDeEntrega";
+import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto } from "./entrega/listaDeEntrega";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
 // Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
@@ -35,9 +35,16 @@ const EnElPlano = lazy(() => import("./planos/EnElPlano"));
 const Consultas = lazy(() => import("../consultas/ModuloConsultas"));
 const ConsultasDeLaObservacion = lazy(() => import("../consultas/ConsultasDeLaObservacion"));
 
-// LA LISTA DE ENTREGA, O PUNCH LIST (Hernán, 16/12/2026: «Sí punch list»). Es un recorrido más, de tipo
-// «Entrega»: lo que falta para entregar la obra. Arriba de su lista va su panel —cuánto falta, por
-// responsable, el PDF y cerrarla—. Es del CDE: el tipo se ofrece y el panel se ve detrás de `cde.ver`.
+// LA LISTA DE ENTREGA, O PUNCH LIST (Hernán, 16/12/2026: «Sí punch list»): lo que falta para entregar la
+// obra. Arriba de su lista va su panel —cuánto falta, por responsable, el PDF, mandarla y cerrarla—.
+//
+// TIENE SU ENTRADA EN EL MENÚ, «Punch list» (Hernán, 16/12/2026: «quería decir que lo pongas en el menú
+// principal… Digamos que las observaciones son internas o con el cliente en recorrido. Punch list tiene
+// otro esquema distinto»). Es ESTA MISMA pantalla, abierta con `punchList`: cada punto es una observación
+// de obra —su foto de cómo estaba y de cómo quedó, quién lo arregla, su estado—, y escribirla dos veces
+// sería tener dos lugares donde arreglar lo mismo. Con `punchList` se ven solo las listas de entrega y sus
+// puntos, sin pestañas; sin él, quien tiene esa entrada ve solo los recorridos internos y con el cliente.
+// Qué va en cada lado lo dice entrega/listaDeEntrega.js → loQueVaEnCadaPantalla. Es del CDE: `cde.ver`.
 const PanelDeEntrega = lazy(() => import("./entrega/PanelDeEntrega"));
 
 // Observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
@@ -78,8 +85,12 @@ const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDat
  * @param consultas  lo de las consultas al diseñador, para quien tiene el CDE (si no, null):
  *   { esperan: [las que esperan algo de quien mira], gente: [a quién se le puede preguntar],
  *     nivel: leadId => nivel, pedido, onPedidoTomado, onCambio, onVerDocumento }
+ * @param punchList    es la entrada «Punch list» del menú: solo las listas de entrega y sus puntos
+ * @param abrir        con `punchList`, lo que se pidió desde otra pantalla: { leadId, observacionId? }; `onAbierto` avisa que ya se tomó
+ * @param onPunchList  sin `punchList`: ({ leadId, observacionId? }) => lleva al punch list de ese proyecto
  */
-export default function ModuloObservaciones({ currentUser, users = [], puede, nivelProyecto = () => null, consultas = null }) {
+export default function ModuloObservaciones({ currentUser, users = [], puede, nivelProyecto = () => null, consultas = null,
+  punchList = false, abrir = null, onAbierto, onPunchList = null }) {
   const [proyectos, setProyectos] = useState([]);
   const [lead, setLead] = useState(null);
   const [observaciones, setObservaciones] = useState([]);
@@ -107,6 +118,13 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // Con el CDE, las observaciones sin pin de un plano se ven solo en la lista de su plano
   // (Hernán, 10/12/2026: «que se vean en el listado lateral, no afuera»). Acá se dice cuántas son.
   const [enSuPlano, setEnSuPlano] = useState([]);
+  // El punch list de este proyecto, cuando se ve en su entrada del menú y no acá: sus listas y sus puntos.
+  const [aparte, setAparte] = useState({ listas: [], puntos: [] });
+  // De qué proyecto es lo que está cargado. Hasta que llega, en «Punch list» no se ofrece empezar una
+  // lista: tocarlo un segundo antes de que aparezca la que ya existe sería abrir otra sin querer.
+  const [cargadoDe, setCargadoDe] = useState(null);
+  // En «Punch list», cuánto le falta al de cada proyecto: se dice en la lista de proyectos. `null`: todavía no llegó.
+  const [deCadaProyecto, setDeCadaProyecto] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
   const [nota, setNota] = useState("");
@@ -141,6 +159,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const puedeAnotar = entra;
   // El CDE: la pestaña «Planos» y, en cada observación, dónde está en el plano.
   const conPlanos = !!puede?.("cde.ver");
+  // La entrada «Punch list» del menú: esta pantalla, con solo las listas de entrega.
+  const enPunchList = !!punchList && conPlanos;
   // Y las consultas al diseñador: su pestaña y, en cada observación, las suyas.
   const conConsultas = conPlanos && !!consultas;
   const verAnteriores = currentUser?.role === "owner" || !!puede?.("cde.anteriores");
@@ -167,31 +187,53 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // Se filtra al pintar: los accesos llegan después que la lista.
   useEffect(() => { setProyectos(todos.filter(l => !!nivelProyecto(l.id))); }, [todos, nivelProyecto]);
 
+  // El proyecto que está a la vista. Lo que llega tarde —la carga del proyecto del que ya se salió— no
+  // pisa lo de este: en «Punch list» elegiría sola una lista de otra obra.
+  const aLaVista = useRef(null);
+  aLaVista.current = lead?.id ?? null;
+
   const cargar = useCallback(async () => {
     if (!lead?.id) return;
+    const sigue = () => aLaVista.current === lead.id;
     const r = await cargarObservaciones(lead.id);
     // Las que se anotaron en un plano sin pin no van en esta lista: se ven en la de su plano. Solo
     // para quien ve los planos; y si no se puede saber cuáles son, se ven todas: nada queda escondido.
+    // En «Punch list» no hace falta preguntarlo: de una lista de entrega se ven todos los puntos.
     let sinPin = new Set();
-    if (conPlanos && r.observaciones.length) {
+    if (conPlanos && !enPunchList && r.observaciones.length) {
       try {
         const { observacionesMarcadasEnPlanos } = await import("./planos/datosDePlanos");
         sinPin = (await observacionesMarcadasEnPlanos(r.observaciones.map(o => o.id))).sinPin;
       } catch { /* se ven todas */ }
     }
     const rec = await cargarRecorridas(lead.id);
-    // Los de una lista de entrega se ven siempre en su lista, también los anotados en un plano sin pin.
-    const soloEnSuPlano = o => sinPin.has(o.id) && !esDeUnaEntrega(o, rec.recorridas);
-    const deAca = r.observaciones.filter(o => !soloEnSuPlano(o));
-    setEnSuPlano(r.observaciones.filter(soloEnSuPlano));
+    if (!sigue()) return;
+    // QUÉ VA ACÁ Y QUÉ EN LA OTRA ENTRADA DEL MENÚ. El punch list tiene la suya: ahí van las listas de
+    // entrega con sus puntos —todos, también los anotados en un plano sin pin—, y acá el resto. Quien no
+    // tiene esa entrada lo sigue viendo todo acá.
+    const va = loQueVaEnCadaPantalla(r.observaciones, rec.recorridas, { punchList: enPunchList, conPunchList: conPlanos, sinPin });
+    const deAca = va.observaciones;
+    // Las fotos, solo las de lo que se ve acá: pedir el enlace de las de toda la obra para mostrar una lista es esperar de más.
+    const susFotos = Object.fromEntries(deAca.filter(o => r.fotos[o.id]?.length).map(o => [o.id, r.fotos[o.id]]));
+    setEnSuPlano(va.enSuPlano);
+    setAparte({ listas: va.listasAparte, puntos: va.puntosAparte });
     setSinTablas(r.sinTablas);
     setObservaciones(deAca);
-    setFotos(r.fotos);
-    setEnlaces(await enlacesDeFotosObs(Object.values(r.fotos).flat()));
-    setResponsables(await responsablesDe(deAca.map(o => o.id)));
-    setRecorridas(rec.recorridas);
-  }, [lead?.id, conPlanos]);
+    setFotos(susFotos);
+    setRecorridas(va.recorridos);
+    // En «Punch list» siempre hay una lista elegida —cuánto falta, el PDF y cerrarla son de UNA—: la que
+    // se estaba mirando, o la más nueva que sigue abierta.
+    if (enPunchList) setRecorridaSel(sel => (va.recorridos.some(x => x.id === sel) ? sel : listaQueSeAbre(va.recorridos)?.id ?? null));
+    setCargadoDe(lead.id);
+    const susEnlaces = await enlacesDeFotosObs(Object.values(susFotos).flat());
+    if (!sigue()) return;
+    setEnlaces(susEnlaces);
+    const susResponsables = await responsablesDe(deAca.map(o => o.id));
+    if (!sigue()) return;
+    setResponsables(susResponsables);
+  }, [lead?.id, conPlanos, enPunchList]);
   useEffect(() => { cargar(); }, [cargar]);
+  const cargado = cargadoDe != null && cargadoDe === lead?.id;
 
   // Las consultas que salieron de las observaciones de este proyecto. Van aparte: si no llegan,
   // la lista de observaciones sale igual.
@@ -211,9 +253,10 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const ultimoProyecto = useRef(null);
   const entrarA = useCallback(proyecto => {
     setObservaciones([]); setEnSuPlano([]); setAbierta(null);
+    setAparte({ listas: [], puntos: [] }); setCargadoDe(null);
     setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso("");
     setConsultasDeTodos(false);
-    if (proyecto && String(proyecto.id) !== String(ultimoProyecto.current)) { setRecorridaSel(null); setNueva(null); setNuevaRec(null); }
+    if (proyecto && String(proyecto.id) !== String(ultimoProyecto.current)) { setRecorridaSel(null); setNueva(null); setNuevaRec(null); setRecorridas([]); }
     if (proyecto) ultimoProyecto.current = proyecto.id;
     setLead(proyecto);
   }, []);
@@ -240,12 +283,43 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     if (!o) {
       // Sin pin y anotada en un plano: está en la lista de su plano.
       if (enSuPlano.some(es)) { setSolapa("planos"); setBuscada(null); }
+      // Es un punto de un punch list: se ve en su entrada del menú.
+      else if (aparte.puntos.some(es) && onPunchList) { setBuscada(null); onPunchList({ leadId: lead.id, observacionId: buscada }); }
+      // En «Punch list», con todo cargado y sin ese punto: ya no está en ninguna lista. No se lo sigue buscando.
+      else if (enPunchList && cargado) setBuscada(null);
       return;
     }
     if (!ABIERTAS_OBS.includes(o.estado)) setVerCerradas(true);
-    setRecorridaSel(null); setSolapa("observaciones"); setAbierta(o.id); setBuscada(null);
+    // En «Punch list» se va a la lista del punto; en Observaciones, a «Todas».
+    setRecorridaSel(enPunchList ? o.recorrida_id : null); setSolapa("observaciones"); setAbierta(o.id); setBuscada(null);
     setTimeout(() => document.querySelector(`[data-observacion="${o.id}"]`)?.scrollIntoView({ block: "center" }), 80);
-  }, [buscada, lead, observaciones, enSuPlano]);
+  }, [buscada, lead, observaciones, enSuPlano, aparte, cargado]);
+
+  // EN «PUNCH LIST», LO QUE SE PIDIÓ DESDE OTRA PANTALLA —desde Observaciones, «Ir al punch list»—: entra a ese
+  // proyecto y, si se pidió un punto, lo abre. Si el proyecto no está en la lista de esta persona, queda
+  // en la lista de proyectos.
+  useEffect(() => {
+    if (!enPunchList || !abrir || cargando) return;
+    const proyecto = todos.find(l => String(l.id) === String(abrir.leadId) && !!nivelProyecto(l.id)) || null;
+    if (proyecto) {
+      if (String(aLaVista.current) !== String(proyecto.id)) entrarA(proyecto);
+      if (abrir.observacionId != null) setBuscada(abrir.observacionId);
+    }
+    onAbierto?.();
+  }, [enPunchList, abrir, cargando, todos]);
+
+  // Y EN SU LISTA DE PROYECTOS, cuáles tienen punch list y cuánto les falta. Se vuelve a pedir al salir de
+  // un proyecto: lo que se anotó o se verificó adentro cambia la cuenta.
+  const enLaLista = enPunchList && !lead;
+  useEffect(() => {
+    if (!enLaLista) return undefined;
+    let vivo = true;
+    import("./entrega/datosDelPunchList")
+      .then(m => m.punchListsDeTodos())
+      .then(r => { if (vivo) setDeCadaProyecto(punchListPorProyecto(r.listas, r.puntos, { sinPuntos: !!r.sinPuntos })); })
+      .catch(() => { /* la lista de proyectos sale igual, sin la cuenta */ });
+    return () => { vivo = false; };
+  }, [enLaLista]);
 
   /** «Ver la observación», desde una consulta: va a su proyecto y la abre. */
   const verObservacion = ({ leadId: deCual, observacionId }) => {
@@ -332,11 +406,42 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         <ChevronRight size={15} color={colors.muted} style={{ flexShrink: 0 }} />
       </button>
     );
+    const deCada = deCadaProyecto || {};
+    const caja = { background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" };
+    const globito = { fontSize: 11, fontWeight: 700, borderRadius: 10, padding: "2px 8px", whiteSpace: "nowrap" };
+    const fila = l => {
+      const suyo = enPunchList ? deCada[l.id] : null;
+      return (
+        <div key={l.id} onClick={() => entrarA(l)}
+          style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer", flexWrap: "wrap" }}>
+          {enPunchList ? <ListChecks size={15} color={suyo ? colors.brand : colors.muted} /> : <ClipboardList size={15} color={colors.muted} />}
+          <span style={{ flex: "1 1 160px", minWidth: 0, fontSize: 13.5, fontWeight: 600, color: colors.ink }}>{l.nombre}</span>
+          {/* En «Punch list», cuánto le falta al de este proyecto. */}
+          {suyo && (
+            <span className="cuanto-le-falta" style={{ ...globito, color: suyo.completo ? colors.success : colors.brand, background: suyo.completo ? colors.successSoft : colors.brandSoft }}>
+              {suyo.dice}
+            </span>
+          )}
+          {/* Las consultas al diseñador que esperan algo de quien mira, en este proyecto. */}
+          {!enPunchList && esperanPor[l.id] > 0 && (
+            <span className="consultas-que-esperan" style={{ ...globito, color: colors.brand, background: colors.brandSoft }}>
+              {teEsperanDice(esperanPor[l.id])}
+            </span>
+          )}
+        </div>
+      );
+    };
+    // En «Punch list», arriba los proyectos que ya tienen uno: entre cuarenta obras, los que importan son esos.
+    const conLista = enPunchList ? proyectos.filter(l => deCada[l.id]) : [];
+    const losDemas = enPunchList ? proyectos.filter(l => !deCada[l.id]) : proyectos;
+    const titulito = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, margin: "0 2px 5px" };
     return (
       <div style={{ fontFamily: colors.font }}>
-        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink, marginBottom: 4 }}>Observaciones de obra</div>
+        <div style={{ fontSize: 17, fontWeight: 700, color: colors.ink, marginBottom: 4 }}>{enPunchList ? "Punch list" : "Observaciones de obra"}</div>
         <div style={{ fontSize: 12, color: colors.muted, marginBottom: 14, lineHeight: 1.5 }}>
-          Lo que se ve en la recorrida y hay que arreglar. Se anota con una foto y se cierra con otra.
+          {enPunchList
+            ? "La lista de entrega: lo que falta para entregar la obra. Cada punto lleva su foto de cómo estaba y de cómo quedó, y quién lo arregla. Elegí el proyecto."
+            : "Lo que se ve en la recorrida y hay que arreglar. Se anota con una foto y se cierra con otra."}
         </div>
         {cargando ? <div style={{ textAlign: "center", color: colors.muted, padding: "40px 0", fontSize: 13 }}>Cargando…</div>
           : !proyectos.length ? (
@@ -346,21 +451,26 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
               Cuando un proyecto entre a Arquitectura o Construcción, aparece acá.
             </div>
           ) : (
-            <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, overflow: "hidden" }}>
-              {proyectos.map(l => (
-                <div key={l.id} onClick={() => entrarA(l)}
-                  style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderTop: `1px solid ${colors.neutralSoft}`, cursor: "pointer", flexWrap: "wrap" }}>
-                  <ClipboardList size={15} color={colors.muted} />
-                  <span style={{ flex: "1 1 160px", minWidth: 0, fontSize: 13.5, fontWeight: 600, color: colors.ink }}>{l.nombre}</span>
-                  {/* Las consultas al diseñador que esperan algo de quien mira, en este proyecto. */}
-                  {esperanPor[l.id] > 0 && (
-                    <span className="consultas-que-esperan" style={{ fontSize: 11, fontWeight: 700, color: colors.brand, background: colors.brandSoft, borderRadius: 10, padding: "2px 8px", whiteSpace: "nowrap" }}>
-                      {teEsperanDice(esperanPor[l.id])}
-                    </span>
-                  )}
+            <>
+              {conLista.length > 0 && (
+                <div className="con-punch-list" style={{ marginBottom: 14 }}>
+                  <div style={titulito}>CON PUNCH LIST</div>
+                  <div style={caja}>{conLista.map(fila)}</div>
                 </div>
-              ))}
-            </div>
+              )}
+              {losDemas.length > 0 && (
+                <>
+                  {enPunchList && conLista.length > 0 && <div style={titulito}>LOS DEMÁS PROYECTOS</div>}
+                  {/* Recién cuando llegó la cuenta: antes no se sabe si alguno tiene. */}
+                  {enPunchList && !conLista.length && deCadaProyecto && (
+                    <div className="ninguno-tiene" style={{ fontSize: 12, color: colors.inkSoft, margin: "0 2px 8px", lineHeight: 1.5 }}>
+                      Todavía ningún proyecto tiene punch list. Elegí uno para empezarlo.
+                    </div>
+                  )}
+                  <div style={caja}>{losDemas.map(fila)}</div>
+                </>
+              )}
+            </>
           )}
         {!cargando && deTodos}
       </div>
@@ -371,7 +481,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     return (
       <div style={{ fontFamily: colors.font }}>
         <button onClick={salir} style={volver}>
-          <ChevronLeft size={14} /> Observaciones
+          <ChevronLeft size={14} /> {enPunchList ? "Punch list" : "Observaciones"}
         </button>
         <div style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: colors.radiusMd, padding: 14 }}>
           Falta correr la migración 062 para usar las observaciones de obra.
@@ -380,7 +490,6 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     );
   }
 
-  const r = resumenObservaciones(observaciones);
   const lista = ordenarObservaciones(observaciones)
     .filter(o => verCerradas || ABIERTAS_OBS.includes(o.estado))
     .filter(o => !recorridaSel || o.recorrida_id === recorridaSel);
@@ -397,11 +506,19 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const deLaEntrega = entregaSel ? observaciones.filter(o => o.recorrida_id === entregaSel.id) : [];
   const numeroEnLaLista = entregaSel ? numerosDeLaLista(deLaEntrega) : {};
   const enListaCerrada = o => estaCerrada(recorridas.find(x => x.id === o.recorrida_id));
+  // Las cuentas de arriba. En «Punch list» son las de la lista que se mira: las de otra lista del mismo
+  // proyecto no tienen por qué avisar acá.
+  const r = resumenObservaciones(enPunchList ? deLaEntrega : observaciones);
+  // Cómo se llama cada cosa en cada entrada del menú.
+  const dice = enPunchList
+    ? { volver: "Punch list", anotar: "Punto", empezar: "Empezar el punch list", verCerradas: "Ver también lo ya verificado" }
+    : { volver: "Observaciones", anotar: "Observación", empezar: "Empezar una recorrida", verCerradas: "Ver también las cerradas" };
+  const empezarUna = () => { setSolapa("observaciones"); setNuevaRec({ fecha: hoyISO, tipo: enPunchList ? ENTREGA : "interna", participantes: "", nota: "" }); };
 
   return (
     <div style={{ fontFamily: colors.font }}>
       <button onClick={salir} style={volver}>
-        <ChevronLeft size={14} /> Observaciones
+        <ChevronLeft size={14} /> {dice.volver}
       </button>
 
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 10, flexWrap: "wrap" }}>
@@ -417,21 +534,23 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           // En un recorrido cerrado no se anota: lo dice su panel, y ahí se vuelve a abrir.
           ? !cerradoSel && <Button variant="primary" size="sm"
               onClick={() => setNueva({ ...NUEVA, recorrida_id: recorridaSel })}>
-              <Plus size={13} /> Observación
+              <Plus size={13} /> {dice.anotar}
             </Button>
-          : <Button variant="primary" size="sm"
+          // En «Punch list» no va: sin ninguna lista, el botón está en el medio, al lado de lo que explica qué es;
+          // y con una, siempre hay una elegida y la que sigue se empieza con «Otra lista».
+          : !enPunchList && <Button variant="primary" size="sm"
               // Las recorridas están en la solapa «Observaciones»: desde «Planos» o «Fotos de avance» el botón
               // abría el formulario donde no se veía, y parecía que no hacía nada (Hernán, 11/12/2026: «el
               // recorrido de obra no funciona»). Lleva a esa solapa.
-              onClick={() => { setSolapa("observaciones"); setNuevaRec({ fecha: hoyISO, tipo: "interna", participantes: "", nota: "" }); }}>
-              <Plus size={13} /> Empezar una recorrida
+              onClick={empezarUna}>
+              <Plus size={13} /> {dice.empezar}
             </Button>
         )}
       </div>
 
       {/* Los números que dicen cómo va la obra. El de la más vieja es el que
           incomoda, y por eso está. */}
-      <div style={{ display: "flex", gap: 16, flexWrap: "wrap", background: colors.bg, borderRadius: colors.radiusMd, padding: "10px 13px", marginBottom: 12 }}>
+      {!enPunchList && <div style={{ display: "flex", gap: 16, flexWrap: "wrap", background: colors.bg, borderRadius: colors.radiusMd, padding: "10px 13px", marginBottom: 12 }}>
         {[["ABIERTAS", r.abiertas, r.abiertas ? colors.danger : colors.muted],
           ["EN PROCESO", r.enProceso, colors.warning],
           ["POR VERIFICAR", r.porVerificar, colors.brand],
@@ -447,7 +566,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             <div style={{ fontSize: 16, fontWeight: 700, color: r.masVieja > 30 ? colors.danger : colors.inkSoft }}>{r.masVieja} días</div>
           </div>
         )}
-      </div>
+      </div>}
 
       {r.vencidas > 0 && (
         <div style={{ display: "flex", alignItems: "center", gap: 6, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`,
@@ -468,7 +587,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           <FotosAlVuelo fotos={nueva.fotos} onCambio={f => setNueva(n => ({ ...n, fotos: f }))} />
 
           <input autoFocus value={nueva.titulo} onChange={e => setNueva(n => ({ ...n, titulo: e.target.value }))}
-            placeholder="¿Qué se observó? Ej: junta mal tomada en baño 2" style={inputStyle} />
+            placeholder={enPunchList ? "¿Qué falta? Ej: falta sellar la mesada del baño 2" : "¿Qué se observó? Ej: junta mal tomada en baño 2"} style={inputStyle} />
           <input value={nueva.ubicacion} onChange={e => setNueva(n => ({ ...n, ubicacion: e.target.value }))}
             placeholder="¿Dónde? Planta baja, eje 3…" style={inputStyle} />
 
@@ -546,7 +665,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           cuatro no entran en una fila —se partían los nombres y «Para aprobar» se salía de la pantalla—, y ahí van
           de a dos. Por eso no llevan estilo puesto acá: le ganaría a la regla del teléfono.
           «Consultas» va al final, con el número de las que esperan algo de quien mira en este proyecto. */}
-      <div className="obs-solapas">
+      {!enPunchList && <div className="obs-solapas">
         {[["observaciones", "Observaciones"], ...(conPlanos ? [["planos", "Planos"]] : []), ["avance", "Fotos de avance"], ["entregas", "Para aprobar"],
           ...(conConsultas ? [["consultas", "Consultas", esperanPor[lead.id] || 0]] : [])].map(([id, label, esperan]) => (
           <button key={id} type="button" aria-current={solapa === id ? "true" : undefined} onClick={() => setSolapa(id)}
@@ -555,7 +674,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             {esperan > 0 && <span className="esperan">{esperan > 99 ? "99+" : esperan}</span>}
           </button>
         ))}
-      </div>
+      </div>}
 
       {solapa === "consultas" && conConsultas && (
         <Suspense fallback={cargandoConsultas}>
@@ -588,24 +707,104 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {/* Las vueltas. En la obra nadie anota observaciones sueltas: se camina
           la obra un martes y de ahí salen once, que se discuten juntas y se
           mandan juntas. Elegir una recorrida acá es ponerse en ese día. */}
-      <div style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
-        <button onClick={() => setRecorridaSel(null)}
-          style={fichaRec(recorridaSel === null, colors.ink)}>
-          Todas <span style={{ opacity: 0.7, fontWeight: 400 }}>{observaciones.length}</span>
-        </button>
+      {/* EN «PUNCH LIST» SON LAS LISTAS DE ENTREGA DEL PROYECTO, cada una por su fecha. Siempre hay una
+          elegida y no hay «Todas»: cuánto falta, el PDF, mandarla y cerrarla son de UNA lista. Casi siempre
+          es una sola; la segunda es otra visita, y se empieza desde acá. */}
+      {(!enPunchList || recorridas.length > 0) && (
+      <div className={enPunchList ? "listas-del-proyecto" : undefined} style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginBottom: 10 }}>
+        {!enPunchList && (
+          <button onClick={() => setRecorridaSel(null)}
+            style={fichaRec(recorridaSel === null, colors.ink)}>
+            Todas <span style={{ opacity: 0.7, fontWeight: 400 }}>{observaciones.length}</span>
+          </button>
+        )}
         {recorridas.map(rec => {
           const t = TIPOS_RECORRIDA[rec.tipo] || TIPOS_RECORRIDA.interna;
           const color = COLOR[t.color] || colors.inkSoft;
           const cuantas = observaciones.filter(o => o.recorrida_id === rec.id).length;
           return (
-            <button key={rec.id} onClick={() => setRecorridaSel(recorridaSel === rec.id ? null : rec.id)}
+            <button key={rec.id} onClick={() => setRecorridaSel(recorridaSel === rec.id && !enPunchList ? null : rec.id)}
+              aria-current={enPunchList && recorridaSel === rec.id ? "true" : undefined}
               title={`${t.label} · ${t.pista}${estaCerrada(rec) ? " · Cerrado" : ""}`} style={fichaRec(recorridaSel === rec.id, color)}>
               {estaCerrada(rec) && <Lock size={10} aria-label="Cerrado" style={{ marginRight: 4, verticalAlign: "-1px" }} />}
-              {dia(rec.fecha)} · {t.label} <span style={{ opacity: 0.7, fontWeight: 400 }}>{cuantas}</span>
+              {enPunchList ? `Lista del ${dia(rec.fecha)}` : `${dia(rec.fecha)} · ${t.label}`} <span style={{ opacity: 0.7, fontWeight: 400 }}>{cuantas}</span>
             </button>
           );
         })}
+        {enPunchList && puedeAnotar && !nuevaRec && (
+          <button onClick={empezarUna} className="otra-lista"
+            style={{ background: "none", border: `1px dashed ${colors.border}`, borderRadius: 20, padding: "4px 11px", color: colors.inkSoft, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap" }}>
+            <Plus size={11} style={{ verticalAlign: "-1px" }} /> Otra lista
+          </button>
+        )}
       </div>
+      )}
+
+      {/* EL PUNCH LIST DE ESTE PROYECTO NO SE VE ACÁ: tiene su entrada en el menú. Se dice, con cuánto le
+          falta y cómo ir, para que nadie lo busque entre los recorridos. */}
+      {!enPunchList && conPlanos && aparte.listas.length > 0 && (
+        <div className="el-punch-list-esta-aparte" style={{ display: "flex", alignItems: "center", gap: "4px 8px", flexWrap: "wrap", fontSize: 11.5, color: colors.inkSoft,
+          background: colors.bg, borderRadius: colors.radiusMd, padding: "7px 10px", marginBottom: 10, lineHeight: 1.5 }}>
+          <ListChecks size={13} color={colors.brand} style={{ flexShrink: 0 }} />
+          <span>{elPunchListDeAcaDice(aparte.puntos)} Se ve en «Punch list», en el menú.</span>
+          {onPunchList && (
+            <button onClick={() => onPunchList({ leadId: lead.id })}
+              style={{ background: "none", border: "none", padding: 0, color: colors.brand, fontWeight: 600, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font }}>
+              Ir al punch list
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* EMPEZAR UN RECORRIDO, O UNA LISTA. Va ARRIBA de lo elegido: en «Punch list» siempre hay una lista
+          a la vista, con su panel, y debajo de él «Otra lista» abría el formulario donde no se veía (lo mismo
+          que pasó con «Empezar una recorrida» el 11/12/2026: «el recorrido de obra no funciona»). */}
+      {nuevaRec && (
+        <div className={enPunchList ? "punch-list-nuevo" : undefined} style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 12, marginBottom: 12, display: "grid", gap: 8 }}>
+          {enPunchList && (
+            <div style={{ fontSize: 12, color: colors.inkSoft, lineHeight: 1.5 }}>
+              <strong style={{ color: colors.ink }}>{recorridas.length ? "Otra lista de entrega" : "El punch list de este proyecto"}.</strong>{" "}
+              Poné qué día se camina la obra y con quién. Después se anota cada punto que falta.
+            </div>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 8 }}>
+            <input type="date" value={nuevaRec.fecha} onChange={e => setNuevaRec(v => ({ ...v, fecha: e.target.value }))} style={inputStyle} />
+            <input value={nuevaRec.participantes} onChange={e => setNuevaRec(v => ({ ...v, participantes: e.target.value }))}
+              placeholder="¿Quiénes caminaron la obra?" style={inputStyle} />
+          </div>
+          {/* El tipo no es decoración: una recorrida interna es interna, y ahí
+              se dicen cosas que no se le muestran al cliente. Una con el
+              cliente es un acta. De ahí sale si él ve cada observación. */}
+          {/* Un recorrido es interno o con el cliente (Hernán, 16/12/2026). «Entrega» no se ofrece: el punch
+              list se empieza desde su entrada del menú, y ahí no se elige el tipo. */}
+          {!enPunchList && <div style={{ display: "flex", gap: 6 }}>
+            {Object.entries(TIPOS_RECORRIDA).filter(([id]) => id !== ENTREGA).map(([id, t]) => {
+              const puesto = nuevaRec.tipo === id;
+              return (
+                <button key={id} onClick={() => setNuevaRec(v => ({ ...v, tipo: id }))}
+                  style={{ flex: 1, textAlign: "left", border: `1px solid ${puesto ? colors.brand : colors.border}`,
+                    background: puesto ? colors.brandSoft : "#fff", color: puesto ? colors.brand : colors.inkSoft,
+                    borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: colors.font,
+                    fontSize: 12.5, fontWeight: puesto ? 700 : 500 }}>
+                  {t.label}
+                  <div style={{ fontSize: 10, fontWeight: 400, opacity: 0.85, marginTop: 1 }}>{t.pista}</div>
+                </button>
+              );
+            })}
+          </div>}
+          <div style={{ display: "flex", gap: 6 }}>
+            <Button variant="primary" size="sm" disabled={ocupado} onClick={async () => {
+              setOcupado(true);
+              // En «Punch list» el tipo no se elige ni se hereda de lo que quedó escrito: es una lista de entrega.
+              const res = await crearRecorrida(lead, enPunchList ? { ...nuevaRec, tipo: ENTREGA } : nuevaRec, currentUser);
+              setOcupado(false);
+              if (res.error) { setAviso(res.error); return; }
+              setNuevaRec(null); setRecorridaSel(res.recorrida.id); await cargar();
+            }}>{enPunchList ? "Empezar la lista" : "Empezar la recorrida"}</Button>
+            <Button variant="secondary" size="sm" onClick={() => setNuevaRec(null)}>Cancelar</Button>
+          </div>
+        </div>
+      )}
 
       {/* Dentro de una vuelta se dice cuál, porque lo que se anote va ahí. */}
       {entregaSel && (
@@ -627,49 +826,46 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         );
       })()}
 
-      {nuevaRec && (
-        <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 12, marginBottom: 12, display: "grid", gap: 8 }}>
-          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 8 }}>
-            <input type="date" value={nuevaRec.fecha} onChange={e => setNuevaRec(v => ({ ...v, fecha: e.target.value }))} style={inputStyle} />
-            <input value={nuevaRec.participantes} onChange={e => setNuevaRec(v => ({ ...v, participantes: e.target.value }))}
-              placeholder="¿Quiénes caminaron la obra?" style={inputStyle} />
-          </div>
-          {/* El tipo no es decoración: una recorrida interna es interna, y ahí
-              se dicen cosas que no se le muestran al cliente. Una con el
-              cliente es un acta. De ahí sale si él ve cada observación. */}
-          <div style={{ display: "flex", gap: 6, flexWrap: conPlanos ? "wrap" : undefined }}>
-            {Object.entries(TIPOS_RECORRIDA).filter(([id]) => id !== ENTREGA || conPlanos).map(([id, t]) => {
-              const puesto = nuevaRec.tipo === id;
-              return (
-                <button key={id} onClick={() => setNuevaRec(v => ({ ...v, tipo: id }))}
-                  style={{ flex: conPlanos ? "1 1 150px" : 1, textAlign: "left", border: `1px solid ${puesto ? colors.brand : colors.border}`,
-                    background: puesto ? colors.brandSoft : "#fff", color: puesto ? colors.brand : colors.inkSoft,
-                    borderRadius: 8, padding: "8px 10px", cursor: "pointer", fontFamily: colors.font,
-                    fontSize: 12.5, fontWeight: puesto ? 700 : 500 }}>
-                  {t.label}
-                  <div style={{ fontSize: 10, fontWeight: 400, opacity: 0.85, marginTop: 1 }}>{t.pista}</div>
-                </button>
-              );
-            })}
-          </div>
-          <div style={{ display: "flex", gap: 6 }}>
-            <Button variant="primary" size="sm" disabled={ocupado} onClick={async () => {
-              setOcupado(true);
-              const res = await crearRecorrida(lead, nuevaRec, currentUser);
-              setOcupado(false);
-              if (res.error) { setAviso(res.error); return; }
-              setNuevaRec(null); setRecorridaSel(res.recorrida.id); await cargar();
-            }}>Empezar la recorrida</Button>
-            <Button variant="secondary" size="sm" onClick={() => setNuevaRec(null)}>Cancelar</Button>
-          </div>
-        </div>
+      {(!enPunchList || deLaEntrega.length > 0) && (
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: colors.inkSoft, cursor: "pointer", marginBottom: 8 }}>
+          <input type="checkbox" checked={verCerradas} onChange={e => setVerCerradas(e.target.checked)} /> {dice.verCerradas}
+        </label>
       )}
 
-      <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: colors.inkSoft, cursor: "pointer", marginBottom: 8 }}>
-        <input type="checkbox" checked={verCerradas} onChange={e => setVerCerradas(e.target.checked)} /> Ver también las cerradas
-      </label>
-
-      {!lista.length && (
+      {/* EN «PUNCH LIST», SIN NADA QUE MOSTRAR, SE DICE POR QUÉ Y QUÉ TOCAR (Hernán, 16/12/2026: «no veo nada
+          nuevo»; no había ninguna lista, y nada decía cómo empezarla). Mientras carga no se ofrece empezar. */}
+      {!lista.length && enPunchList && !(nuevaRec && cargado && !recorridas.length) && (
+        <div className="punch-list-vacio" style={{ textAlign: "center", color: colors.muted, padding: "40px 20px", fontSize: 13, lineHeight: 1.6,
+          background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
+          {!cargado ? "Cargando…" : !recorridas.length ? (
+            <>
+              <ListChecks size={24} style={{ marginBottom: 6 }} />
+              <div>Este proyecto todavía no tiene punch list.</div>
+              {puedeAnotar && (
+                <>
+                  <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
+                    Es la lista de lo que falta para entregar la obra. Cada punto lleva su foto, qué falta y quién lo arregla.
+                  </div>
+                  <div style={{ marginTop: 12 }}>
+                    <Button variant="primary" size="sm" onClick={empezarUna}><Plus size={13} /> Empezar el punch list</Button>
+                  </div>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <Check size={24} style={{ marginBottom: 6 }} />
+              <div>{deLaEntrega.length ? "No queda ningún punto por verificar." : "Esta lista todavía no tiene puntos."}</div>
+              {puedeAnotar && !cerradoSel && !deLaEntrega.length && (
+                <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
+                  Tocá «Punto» y anotá cada cosa que falta: la foto, qué es y quién lo arregla.
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {!lista.length && !enPunchList && (
         <div style={{ textAlign: "center", color: colors.muted, padding: "40px 20px", fontSize: 13, lineHeight: 1.6,
           background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
           <Check size={24} style={{ marginBottom: 6 }} />

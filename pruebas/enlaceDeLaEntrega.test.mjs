@@ -494,6 +494,12 @@ test("el correo: al externo, de usted y con su enlace; al del equipo, con la pue
   assert.equal(en("verificada", "resuelta", "verificada"), ": no queda ninguno por arreglar; falta que el equipo verifique <strong>1</strong>");
   assert.ok(adentro.cuerpo.includes('href="https://foreman.test"') && adentro.cuerpo.includes("Abrir FOREMAN"));
   assert.ok(!adentro.cuerpo.includes("docs="), "al del equipo no le va el enlace de nadie");
+  // Dónde está, adentro de FOREMAN: en «Punch list», su entrada del menú (16/12/2026). Y quien no tiene esa
+  // entrada —es del CDE— la ve en Observaciones: el correo dice las dos cosas, porque no sabe cuál le toca.
+  assert.match(adentro.cuerpo, /La lista completa está en el menú, en «Punch list», adentro de Casa Lasso\. Ahí se sube la foto de cómo quedó cada punto y se marca resuelto\./);
+  assert.match(adentro.cuerpo, /Si en tu menú no está «Punch list», buscala en «Observaciones», en el mismo proyecto: es el recorrido «Punch list» del 14 de diciembre de 2026\./);
+  assert.ok(!adentro.cuerpo.includes("recorrido «Entrega»"), "ya no se llama «Entrega»");
+  assert.ok(!afuera.cuerpo.includes("«Punch list»") && !afuera.cuerpo.includes("Observaciones"), "al externo no se le habla del menú de FOREMAN: entra por su enlace");
   assert.equal(fechaLarga("2026-12-14"), "14 de diciembre de 2026");
   assert.equal(fechaLarga(""), "");
 });

@@ -8,6 +8,12 @@
 // estado. El tipo agrega cuánto falta —«faltan 7 de 32», y por responsable—,
 // el PDF de la lista, que el cliente la vea por su enlace, y cerrarla.
 //
+// TIENE SU ENTRADA EN EL MENÚ (16/12/2026: «en pruebas cde no veo nada nuevo»,
+// y después «quería decir que lo pongas en el menú principal… Digamos que las
+// observaciones son internas o con el cliente en recorrido. Punch list tiene
+// otro esquema distinto»). En la base sigue siendo un recorrido de tipo
+// «entrega»; lo que cambió es dónde se ve y dónde se empieza. Va al final.
+//
 // Un número de la lista que se corre manda a arreglar otra cosa, y un «faltan»
 // que cuenta mal entrega una obra con pendientes: estas reglas no se dejan a ojo.
 import { test } from "node:test";
@@ -17,7 +23,9 @@ import {
   ENTREGA, esEntrega, estaCerrada, laVeElCliente, TIPOS_QUE_VE_EL_CLIENTE, ESTADO_DE_LA_OBSERVACION, esDeUnaEntrega,
   numerosDeLaLista, avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, quienesLaArreglan, avancePorResponsable, SIN_RESPONSABLE,
   loQueDijoElCliente, leFalta, pinesDeLaLista, hojasDeLaLista, avanceParaElCliente,
+  loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, enLaListaDeProyectosDice, punchListPorProyecto, repartirLasMias,
 } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
+import { avisosDelTablero } from "../src/lib/avisos.js";
 import { filasDeLaLista, nombreDelPdfDeLaLista, resumenDeLaLista, textoDeLaFila, estadoDeLaFila } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
 
 const leer = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
@@ -25,7 +33,7 @@ const obs = (id, estado = "abierta", mas = {}) => ({ id, estado, titulo: `Observ
 
 // ── Qué es ──
 
-test("la lista de entrega es un recorrido de tipo «Entrega», y al cliente le llega igual que uno «Con el cliente»", () => {
+test("en la base, la lista de entrega es un recorrido de tipo «entrega», y al cliente le llega igual que uno «Con el cliente»", () => {
   assert.equal(ENTREGA, "entrega");
   assert.equal(esEntrega({ tipo: "entrega" }), true);
   assert.equal(esEntrega({ tipo: "cliente" }), false);
@@ -55,7 +63,7 @@ test("los estados se leen igual que en Observaciones de obra", () => {
   for (const [id, dice] of Object.entries(ESTADO_DE_LA_OBSERVACION)) {
     assert.match(fuente, new RegExp(`${id}:\\s+\\{ label: "${dice}"`), `«${dice}»`);
   }
-  assert.match(fuente, /entrega: \{ label: "Entrega"/, "el tipo está entre los de un recorrido");
+  assert.match(fuente, /entrega: \{ label: "Punch list"/, "el tipo tiene su nombre, para donde se lo nombra: la lista de un plano, y Observaciones para quien no tiene la entrada del menú");
   assert.match(fuente, /visible_cliente: datos\.visible_cliente \?\? laVeElCliente\(datos\.tipo_recorrida\)/, "anotada en una lista de entrega, la ve el cliente");
 });
 
@@ -284,10 +292,9 @@ test("al cliente se le dice cuántos puntos son, cuántos ya se arreglaron y cu�
 
 // ── En la pantalla de Observaciones ──
 
-test("la lista de entrega es del CDE: el tipo se ofrece y su panel se ve solo con el permiso cde.ver", () => {
+test("la lista de entrega es del CDE: su panel se ve solo con el permiso cde.ver", () => {
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
   assert.match(modulo, /const conPlanos = !!puede\?\.\("cde\.ver"\);/);
-  assert.match(modulo, /Object\.entries\(TIPOS_RECORRIDA\)\.filter\(\(\[id\]\) => id !== ENTREGA \|\| conPlanos\)/, "sin el permiso, al empezar un recorrido no está «Entrega»");
   assert.match(modulo, /const entregaSel = conPlanos && esEntrega\(recorridoSel\) \? recorridoSel : null;/);
   assert.match(modulo, /const PanelDeEntrega = lazy\(\(\) => import\("\.\/entrega\/PanelDeEntrega"\)\);/, "el panel se carga recién cuando se usa");
   assert.match(modulo, /\{entregaSel && \(\s*<Suspense[\s\S]{0,200}?<PanelDeEntrega key=\{entregaSel\.id\}/);
@@ -298,14 +305,23 @@ test("en una lista de entrega no falta ningún renglón: también se ven las ano
   const recorridos = [{ id: 1, tipo: "interna" }, { id: 2, tipo: "entrega" }, { id: 3, tipo: "cliente" }];
   assert.deepEqual([esDeUnaEntrega({ recorrida_id: 2 }, recorridos), esDeUnaEntrega({ recorrida_id: "2" }, recorridos), esDeUnaEntrega({ recorrida_id: 1 }, recorridos),
     esDeUnaEntrega({ recorrida_id: 3 }, recorridos), esDeUnaEntrega({ recorrida_id: null }, recorridos), esDeUnaEntrega({ recorrida_id: 2 }, null)], [true, true, false, false, false, false]);
+  // El anotado en un plano sin pin: una observación común se ve solo en la lista de su plano; un punto del punch list, también en su lista.
+  const sinPin = new Set([20, 21]);
+  const anotadas = [{ id: 20, recorrida_id: 1 }, { id: 21, recorrida_id: 2 }];
+  for (const conPunchList of [true, false]) {
+    const enObservaciones = loQueVaEnCadaPantalla(anotadas, recorridos, { conPunchList, sinPin });
+    assert.deepEqual(enObservaciones.enSuPlano.map(o => o.id), [20], "la común, solo en la lista de su plano");
+    assert.ok(!enObservaciones.enSuPlano.some(o => o.id === 21), "el punto nunca queda solo en la lista de su plano");
+  }
+  assert.deepEqual(loQueVaEnCadaPantalla(anotadas, recorridos, { punchList: true, conPunchList: true, sinPin }).observaciones.map(o => o.id), [21], "en «Punch list» está");
+  assert.deepEqual(loQueVaEnCadaPantalla(anotadas, recorridos, { conPunchList: false, sinPin }).observaciones.map(o => o.id), [21], "y sin esa entrada, en Observaciones");
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
-  assert.match(modulo, /const soloEnSuPlano = o => sinPin\.has\(o\.id\) && !esDeUnaEntrega\(o, rec\.recorridas\);/);
   assert.match(modulo, /\.\.\.\(esEntrega\(rec\) \? \{ visible_cliente: true \} : \{\}\)/, "anotada desde la lista, la ve el cliente");
 });
 
 test("una lista cerrada ya no recibe observaciones ni pierde las que tiene: se siguen resolviendo y verificando", () => {
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
-  assert.match(modulo, /\? !cerradoSel && <Button variant="primary" size="sm"\s+onClick=\{\(\) => setNueva\(\{ \.\.\.NUEVA, recorrida_id: recorridaSel \}\)\}>/, "sin el botón «Observación»");
+  assert.match(modulo, /\? !cerradoSel && <Button variant="primary" size="sm"\s+onClick=\{\(\) => setNueva\(\{ \.\.\.NUEVA, recorrida_id: recorridaSel \}\)\}>/, "sin el botón para anotar («Punto», o «Observación»)");
   assert.match(modulo, /if \(estaCerrada\(rec\)\) \{ setAviso\("Ese recorrido está cerrado: ya no recibe observaciones\."\); return; \}/, "y si el formulario ya estaba abierto, no la guarda");
   assert.match(modulo, /\{editable && !enListaCerrada\(o\) && \(\s*<button onClick=\{\(\) => \{ if \(window\.confirm\(`¿Borrar/, "de una lista cerrada no se borra: los números no se corren");
   // Desde un plano, «De qué recorrida» no ofrece las cerradas.
@@ -351,4 +367,228 @@ test("las reglas que se cargan de entrada, con Observaciones y con el enlace del
     assert.ok(!/from "[^"]*entrega\/PanelDeEntrega"/.test(fuente), `${ruta} no trae el panel de entrada`);
   }
   assert.match(leer("../src/modules/observaciones/ModuloObservaciones.jsx"), /const PanelDeEntrega = lazy\(\(\) => import\("\.\/entrega\/PanelDeEntrega"\)\);/);
+});
+
+// ── Su entrada en el menú (16/12/2026) ──
+
+const MODULO = "../src/modules/observaciones/ModuloObservaciones.jsx";
+
+test("el punch list tiene su entrada en el menú, en Gestión técnica y detrás del permiso del CDE", () => {
+  const menu = leer("../src/components/Sidebar.jsx");
+  const tecnica = menu.indexOf('["GESTIÓN TÉCNICA", ['), observaciones = menu.indexOf('item("observaciones"'), suya = menu.indexOf('item("punchList"');
+  assert.ok(tecnica > 0 && observaciones > tecnica && suya > observaciones, "va en Gestión técnica, debajo de Observaciones");
+  assert.match(menu, /puede\("cde\.ver"\) && item\("punchList", "Punch list", ListChecks, "Punch"\),/);
+  assert.equal(menu.split('item("punchList"').length, 2, "una sola vez");
+  // El nombre de la vista es de solo letras: así un aviso de error dice en qué módulo fue (avisoDeErrores.js → anotarPantalla).
+  assert.match("punchList", /^[A-Za-z]{2,30}$/);
+  // Y donde se prenden los permisos, «Gestión técnica (CDE)» dice que también prende esto.
+  assert.match(leer("../src/lib/permisos.js"), /id: "cde\.ver", label: "Gestión técnica \(CDE\)", nota: "[^"]*el punch list \(la lista de entrega\), con su entrada en el menú/);
+  // El PDF de la lista dice de dónde sale.
+  assert.match(leer("../src/modules/observaciones/entrega/pdfDeEntrega.js"), /doc\.text\("FOREMAN · PUNCH LIST", m, y\);/);
+
+  // Es la pantalla de las observaciones, abierta con `punchList`: cada punto es una observación de obra, y
+  // escribirla dos veces sería tener dos lugares donde arreglar lo mismo.
+  const app = leer("../src/App.jsx");
+  assert.match(app, /\{puede\("cde\.ver"\) && vista === "punchList" && \(\s+<ModuloObservaciones key="punchList" punchList currentUser=\{usuario\} users=\{users\} puede=\{puede\} nivelProyecto=\{nivelObra\}\s+abrir=\{punchListPedido\} onAbierto=\{\(\) => setPunchListPedido\(null\)\} \/>/);
+  assert.equal((app.match(/vista === "punchList"/g) || []).length, 1);
+  const modulo = leer(MODULO);
+  assert.match(modulo, /const enPunchList = !!punchList && conPlanos;/, "y adentro vuelve a mirar el permiso");
+  // Sin pestañas: es una sola lista. Las de Observaciones —Planos, Fotos de avance, Para aprobar, Consultas— no van.
+  assert.match(modulo, /\{!enPunchList && <div className="obs-solapas">/);
+  assert.match(modulo, /\? \{ volver: "Punch list", anotar: "Punto", empezar: "Empezar el punch list", verCerradas: "Ver también lo ya verificado" \}/);
+});
+
+test("qué va en cada entrada: en «Punch list», las listas de entrega con todos sus puntos; en «Observaciones», lo demás", () => {
+  const recorridos = [{ id: 3, tipo: "entrega" }, { id: 2, tipo: "cliente" }, { id: 1, tipo: "interna" }];
+  const observaciones = [
+    { id: 10, recorrida_id: 1 }, { id: 11, recorrida_id: 2 }, { id: 12, recorrida_id: 3 }, { id: 13, recorrida_id: 3 },
+    { id: 14, recorrida_id: null }, { id: 15, recorrida_id: 1 },
+  ];
+  const sinPin = new Set([13, 15]);   // anotadas en un plano, sin pin
+  const ids = lista => lista.map(x => x.id);
+
+  // En «Punch list»: solo las listas y sus puntos. Ninguno falta: tampoco el anotado en un plano sin pin.
+  const enPunchList = loQueVaEnCadaPantalla(observaciones, recorridos, { punchList: true, conPunchList: true, sinPin });
+  assert.deepEqual(ids(enPunchList.recorridos), [3]);
+  assert.deepEqual(ids(enPunchList.observaciones), [12, 13]);
+  assert.deepEqual([enPunchList.enSuPlano, enPunchList.listasAparte, enPunchList.puntosAparte], [[], [], []]);
+
+  // En «Observaciones», para quien tiene esa entrada: los recorridos internos y con el cliente, y lo suyo.
+  const enObservaciones = loQueVaEnCadaPantalla(observaciones, recorridos, { conPunchList: true, sinPin });
+  assert.deepEqual(ids(enObservaciones.recorridos), [2, 1]);
+  assert.deepEqual(ids(enObservaciones.observaciones), [10, 11, 14]);
+  assert.deepEqual(ids(enObservaciones.enSuPlano), [15], "la que no tiene pin sigue en la lista de su plano");
+  assert.deepEqual(ids(enObservaciones.listasAparte), [3], "y se sabe que el proyecto tiene punch list, para decir dónde está");
+  assert.deepEqual(ids(enObservaciones.puntosAparte), [12, 13]);
+
+  // Quien NO tiene «Punch list» lo sigue viendo todo en Observaciones: si no, el responsable de un punto que no
+  // tiene el permiso del CDE no tendría dónde subir su foto ni marcarlo resuelto.
+  const sinLaEntrada = loQueVaEnCadaPantalla(observaciones, recorridos, { conPunchList: false });
+  assert.deepEqual(ids(sinLaEntrada.recorridos), [3, 2, 1]);
+  assert.deepEqual(ids(sinLaEntrada.observaciones), [10, 11, 12, 13, 14, 15]);
+  assert.deepEqual([sinLaEntrada.listasAparte, sinLaEntrada.puntosAparte], [[], []]);
+
+  // Nada se pierde: lo que no está en una pantalla está en la otra, o en la lista de su plano.
+  const juntas = [...ids(enPunchList.observaciones), ...ids(enObservaciones.observaciones), ...ids(enObservaciones.enSuPlano)].sort();
+  assert.deepEqual(juntas, ids(observaciones).sort());
+  // Con datos rotos no se cae.
+  assert.deepEqual(loQueVaEnCadaPantalla(null, undefined).observaciones, []);
+  assert.deepEqual(loQueVaEnCadaPantalla([null, { id: 1 }], [null], { conPunchList: true, sinPin: "roto" }).observaciones, [{ id: 1 }]);
+
+  // La pantalla lo decide con esa regla, y pide las fotos solo de lo que muestra.
+  const modulo = leer(MODULO);
+  assert.match(modulo, /const va = loQueVaEnCadaPantalla\(r\.observaciones, rec\.recorridas, \{ punchList: enPunchList, conPunchList: conPlanos, sinPin \}\);/);
+  assert.match(modulo, /const susFotos = Object\.fromEntries\(deAca\.filter\(o => r\.fotos\[o\.id\]\?\.length\)\.map\(o => \[o\.id, r\.fotos\[o\.id\]\]\)\);/);
+  assert.match(modulo, /setRecorridas\(va\.recorridos\);/);
+});
+
+test("al empezar un recorrido en Observaciones ya no se ofrece «Entrega»: es interno o con el cliente; el punch list se empieza desde su entrada", () => {
+  const modulo = leer(MODULO);
+  assert.match(modulo, /Object\.entries\(TIPOS_RECORRIDA\)\.filter\(\(\[id\]\) => id !== ENTREGA\)\.map\(/, "a nadie, tampoco con el permiso del CDE");
+  assert.ok(!/id !== ENTREGA \|\|/.test(modulo));
+  // En «Punch list» el tipo no se elige: es una lista de entrega, se escriba lo que se escriba en el formulario.
+  assert.match(modulo, /\{!enPunchList && <div style=\{\{ display: "flex", gap: 6 \}\}>\s+\{Object\.entries\(TIPOS_RECORRIDA\)/);
+  assert.match(modulo, /const res = await crearRecorrida\(lead, enPunchList \? \{ \.\.\.nuevaRec, tipo: ENTREGA \} : nuevaRec, currentUser\);/);
+  assert.match(modulo, /\}\}>\{enPunchList \? "Empezar la lista" : "Empezar la recorrida"\}<\/Button>/);
+  // Un proyecto sin punch list lo dice, y dice qué tocar (16/12/2026: «no veo nada nuevo»). Con el formulario
+  // ya abierto ese cartel no va: el formulario dice lo mismo.
+  assert.match(modulo, /<div>Este proyecto todavía no tiene punch list\.<\/div>/);
+  assert.match(modulo, /\{!lista\.length && enPunchList && !\(nuevaRec && cargado && !recorridas\.length\) && \(\s+<div className="punch-list-vacio"/);
+  // «Ver también lo ya verificado» sale cuando la lista tiene algún punto.
+  assert.match(modulo, /\{\(!enPunchList \|\| deLaEntrega\.length > 0\) && \(\s+<label/);
+  assert.match(modulo, /<Button variant="primary" size="sm" onClick=\{empezarUna\}><Plus size=\{13\} \/> Empezar el punch list<\/Button>/);
+});
+
+test("en «Punch list» siempre hay una lista elegida —la más nueva que sigue abierta— y no hay «Todas»", () => {
+  // Llegan del más nuevo al más viejo (observaciones.js → cargarRecorridas).
+  assert.equal(listaQueSeAbre([{ id: 5, tipo: "entrega", cerrada_at: "2026-12-10T10:00:00Z" }, { id: 4, tipo: "cliente" }, { id: 3, tipo: "entrega" }, { id: 2, tipo: "entrega" }]).id, 3);
+  assert.equal(listaQueSeAbre([{ id: 5, tipo: "entrega", cerrada_at: "x" }, { id: 3, tipo: "entrega", cerrada_at: "y" }]).id, 5, "todas cerradas: la más nueva");
+  assert.equal(listaQueSeAbre([{ id: 4, tipo: "cliente" }, { id: 1, tipo: "interna" }]), null, "sin ninguna lista, ninguna");
+  assert.equal(listaQueSeAbre(null), null);
+  const modulo = leer(MODULO);
+  // Al cargar: la que se estaba mirando, si sigue estando; si no, la que toca.
+  assert.match(modulo, /if \(enPunchList\) setRecorridaSel\(sel => \(va\.recorridos\.some\(x => x\.id === sel\) \? sel : listaQueSeAbre\(va\.recorridos\)\?\.id \?\? null\)\);/);
+  // Cuánto falta, el PDF, mandarla y cerrarla son de UNA lista: no hay «Todas», y tocar la elegida no la suelta.
+  assert.match(modulo, /\{!enPunchList && \(\s+<button onClick=\{\(\) => setRecorridaSel\(null\)\}/);
+  assert.match(modulo, /onClick=\{\(\) => setRecorridaSel\(recorridaSel === rec\.id && !enPunchList \? null : rec\.id\)\}/);
+  // Otra visita es otra lista: se empieza desde ahí mismo. Y su formulario se abre ARRIBA del panel de la lista
+  // elegida: debajo no se veía, y el botón parecía no hacer nada.
+  assert.match(modulo, /\{enPunchList && puedeAnotar && !nuevaRec && \(\s+<button onClick=\{empezarUna\} className="otra-lista"/);
+  const formulario = modulo.indexOf("{nuevaRec && ("), panel = modulo.indexOf("<PanelDeEntrega key={entregaSel.id}"), fichas = modulo.indexOf('className="otra-lista"');
+  assert.ok(fichas > 0 && formulario > fichas && panel > formulario, "las listas, el formulario y recién después el panel");
+  assert.equal(modulo.split("{nuevaRec && (").length, 2, "el formulario está una sola vez");
+  // Las cuentas de arriba son las de la lista que se mira; los números grandes los dice su panel.
+  assert.match(modulo, /const r = resumenObservaciones\(enPunchList \? deLaEntrega : observaciones\);/);
+  assert.match(modulo, /\{!enPunchList && <div style=\{\{ display: "flex", gap: 16, flexWrap: "wrap", background: colors\.bg/);
+});
+
+test("mientras carga el proyecto, «Punch list» no ofrece empezar una lista: tocarlo antes de que aparezca la que ya hay abriría otra", () => {
+  const modulo = leer(MODULO);
+  assert.match(modulo, /const cargado = cargadoDe != null && cargadoDe === lead\?\.id;/);
+  assert.match(modulo, /\{!cargado \? "Cargando…" : !recorridas\.length \? \(/, "el botón del medio sale recién cuando se sabe que no hay ninguna");
+  // Arriba no hay otro igual: en «Punch list» ese lugar es de «Punto», que anota en la lista elegida.
+  assert.match(modulo, /: !enPunchList && <Button variant="primary" size="sm"\s+(?:\/\/[^\n]*\s+)*onClick=\{empezarUna\}>/);
+  assert.equal((modulo.match(/Empezar el punch list<\/Button>/g) || []).length, 1, "un solo botón para empezarlo");
+  // Al entrar a un proyecto, lo cargado deja de valer; y lo que llega tarde, de la obra de la que ya se salió, no pisa lo de esta.
+  assert.match(modulo, /setAparte\(\{ listas: \[\], puntos: \[\] \}\); setCargadoDe\(null\);/);
+  assert.match(modulo, /const sigue = \(\) => aLaVista\.current === lead\.id;/);
+  assert.match(modulo, /const rec = await cargarRecorridas\(lead\.id\);\s+if \(!sigue\(\)\) return;/);
+  assert.match(modulo, /setCargadoDe\(lead\.id\);/);
+});
+
+test("la lista de proyectos de «Punch list» dice cuáles tienen uno y cuánto les falta, sumando sus listas", () => {
+  const listas = [{ id: 1, lead_id: 7 }, { id: 2, lead_id: 7 }, { id: 3, lead_id: 9 }, { id: 4, lead_id: 11 }, { id: 5, lead_id: null }, null];
+  const puntos = [
+    { recorrida_id: 1, estado: "abierta" }, { recorrida_id: 1, estado: "verificada" }, { recorrida_id: 2, estado: "resuelta" }, { recorrida_id: 2, estado: "anulada" },
+    { recorrida_id: 3, estado: "verificada" }, { recorrida_id: 99, estado: "abierta" }, { recorrida_id: null, estado: "abierta" }, null,
+  ];
+  const de = punchListPorProyecto(listas, puntos);
+  assert.deepEqual(Object.keys(de).sort(), ["11", "7", "9"], "un proyecto sin lista no está");
+  assert.deepEqual([de[7].listas, de[7].dice, de[7].completo], [2, "Faltan 2 de 3", false], "sus dos listas juntas; «resuelta» todavía falta y lo anulado no cuenta");
+  assert.deepEqual([de[9].dice, de[9].completo], ["Completo · 1 punto", true]);
+  assert.deepEqual([de[11].dice, de[11].completo], ["Sin puntos todavía", false]);
+  assert.deepEqual(punchListPorProyecto(null, null), {});
+  // Si los puntos no se pudieron leer, se dice que tiene lista y nada más: un «faltan» a medias sería mentira.
+  assert.deepEqual([punchListPorProyecto(listas, [], { sinPuntos: true })[7].dice, punchListPorProyecto(listas, puntos, { sinPuntos: true })[9].completo], ["Tiene punch list", false]);
+  const dice = (faltan, total) => enLaListaDeProyectosDice({ total, faltan });
+  assert.deepEqual([dice(7, 32), dice(1, 32), dice(0, 32), dice(0, 1), dice(0, 0), enLaListaDeProyectosDice(null)],
+    ["Faltan 7 de 32", "Falta 1 de 32", "Completo · 32 puntos", "Completo · 1 punto", "Sin puntos todavía", "Sin puntos todavía"]);
+
+  const modulo = leer(MODULO);
+  // Arriba van los que ya tienen punch list; y hasta que llega la cuenta no se dice que ninguno tiene.
+  assert.match(modulo, /const conLista = enPunchList \? proyectos\.filter\(l => deCada\[l\.id\]\) : \[\];/);
+  assert.match(modulo, /\{enPunchList && !conLista\.length && deCadaProyecto && \(/);
+  assert.match(modulo, /const \[deCadaProyecto, setDeCadaProyecto\] = useState\(null\);/);
+  // Se vuelve a pedir al salir de un proyecto: lo que se anotó o se verificó adentro cambia la cuenta.
+  assert.match(modulo, /const enLaLista = enPunchList && !lead;/);
+  assert.match(modulo, /\}, \[enLaLista\]\);/);
+});
+
+test("lo que «Punch list» lee de la base: solo lee, recorridos de tipo entrega, y se carga recién cuando se usa", () => {
+  const datos = leer("../src/modules/observaciones/entrega/datosDelPunchList.js");
+  assert.ok(!/\.(insert|update|delete|upsert|rpc)\(/.test(datos), "no escribe nada");
+  assert.match(datos, /from\("obra_recorridas"\)\.select\("id,lead_id"\)\.eq\("tipo", ENTREGA\)/);
+  assert.match(datos, /from\("obra_observaciones"\)\.select\("id,recorrida_id,estado"\)\.in\("recorrida_id", tanda\)/);
+  assert.match(datos, /from\("obra_recorridas"\)\.select\("id"\)\.eq\("tipo", ENTREGA\)\.in\("id", tanda\)/);
+  assert.match(datos, /\.range\(desde, desde \+ MIL - 1\)/, "de a mil: la base no entrega más por vez");
+  assert.match(datos, /if \(p\.error\) return \{ listas: l\.filas, puntos: \[\], sinPuntos: true \};/);
+  // No tiene tablas propias ni toca las del CDE: los recorridos y las observaciones están desde antes.
+  assert.deepEqual([...new Set([...datos.matchAll(/from\("([a-z_]+)"\)/g)].map(m => m[1]))].sort(), ["obra_observaciones", "obra_recorridas"]);
+  // Ninguna de las dos pantallas lo trae de entrada.
+  const modulo = leer(MODULO), app = leer("../src/App.jsx");
+  for (const fuente of [modulo, app]) assert.ok(!/^import [^;]*datosDelPunchList/m.test(fuente));
+  assert.match(modulo, /import\("\.\/entrega\/datosDelPunchList"\)\s+\.then\(m => m\.punchListsDeTodos\(\)\)/);
+  assert.match(app, /import\("\.\/modules\/observaciones\/entrega\/datosDelPunchList"\)\s+\.then\(m => m\.cualesSonListas\(enRecorrido\)\)/);
+});
+
+test("los puntos que alguien tiene a su cargo se cuentan en «Punch list» y no en Observaciones; sin esa entrada, siguen en Observaciones", () => {
+  const mias = [{ id: 1, recorrida_id: 5, prioridad: "urgente" }, { id: 2, recorrida_id: 6 }, { id: 3, recorrida_id: null }, { id: 4, recorrida_id: 5 }];
+  const ids = lista => lista.map(o => o.id);
+  const con = repartirLasMias(mias, [5], true);
+  assert.deepEqual([ids(con.observaciones), ids(con.puntos)], [[2, 3], [1, 4]]);
+  assert.deepEqual(ids(repartirLasMias(mias, ["5"], true).puntos), [1, 4], "el número de la lista puede llegar como texto");
+  const sin = repartirLasMias(mias, [5], false);
+  assert.deepEqual([ids(sin.observaciones), sin.puntos], [[1, 2, 3, 4], []], "sin la entrada, todas donde las ve");
+  assert.deepEqual(repartirLasMias(mias, [], true).puntos, [], "si no se pudo saber cuáles son de un punch list, quedan todas en Observaciones");
+  assert.deepEqual(repartirLasMias(null, null, true), { observaciones: [], puntos: [] });
+
+  // En el tablero son dos avisos, y cada uno lleva a donde se resuelve.
+  const avisos = avisosDelTablero({ observaciones: con.observaciones, punchList: con.puntos });
+  const deObservaciones = avisos.find(a => a.clave === "observaciones"), delPunchList = avisos.find(a => a.clave === "punch-list");
+  assert.deepEqual([deObservaciones.cuenta, deObservaciones.vista], [2, "observaciones"]);
+  assert.deepEqual([delPunchList.cuenta, delPunchList.vista, delPunchList.modulo, delPunchList.tono, delPunchList.texto, delPunchList.detalle],
+    [2, "punchList", "Punch list", "peligro", "puntos de punch list para arreglar", "1 urgente"]);
+  assert.deepEqual(avisosDelTablero({ punchList: [{ prioridad: "media" }] }).map(a => [a.texto, a.tono, a.detalle]), [["punto de punch list para arreglar", "atencion", ""]]);
+  assert.ok(!avisosDelTablero({ observaciones: [{}] }).some(a => a.clave === "punch-list"), "sin puntos no hay aviso");
+
+  const app = leer("../src/App.jsx");
+  assert.match(app, /const mias = repartirLasMias\(misObs, listasMias, puede\("cde\.ver"\)\);/);
+  assert.match(app, /observaciones: puede\("observaciones\.ver"\) \? mias\.observaciones : \[\],\s+punchList: mias\.puntos,/);
+  assert.match(app, /punchList: mias\.puntos\.length,/, "el número al lado de «Punch list», en el menú");
+  // Cuáles de sus recorridos son un punch list se pregunta SOLO para quien tiene el CDE y tiene algo a su cargo
+  // en un recorrido: para los demás no hay un pedido más al entrar. Y va antes de la pantalla de ingreso.
+  assert.match(app, /const enRecorrido = conElCde \? misObs\.map\(o => o\.recorrida_id\)\.filter\(id => id != null\) : \[\];\s+if \(!enRecorrido\.length\) \{ setListasMias\(antes => \(antes\.length \? \[\] : antes\)\); return undefined; \}/);
+  assert.equal((app.match(/cualesSonListas\(/g) || []).length, 1);
+  assert.ok(app.indexOf("cualesSonListas(") < app.indexOf("if (!usuario) return <LoginScreen"), "los hooks van antes de la pantalla de ingreso");
+  assert.match(leer("../src/modules/observaciones/observaciones.js"), /\.select\("id,titulo,estado,prioridad,lead_id,ubicacion,fecha_limite,recorrida_id"\)/, "las que tiene encima traen de qué recorrido son");
+});
+
+test("en Observaciones, a quien tiene «Punch list» se le dice que el del proyecto está en su entrada, y cómo ir", () => {
+  const p = (...estados) => estados.map((estado, i) => ({ id: i + 1, estado }));
+  assert.equal(elPunchListDeAcaDice([]), "Este proyecto tiene punch list, todavía sin puntos.");
+  assert.equal(elPunchListDeAcaDice(p("abierta", "resuelta", "verificada", "anulada")), "El punch list de este proyecto tiene 3 puntos: faltan 2.");
+  assert.equal(elPunchListDeAcaDice(p("abierta", "verificada")), "El punch list de este proyecto tiene 2 puntos: falta 1.");
+  assert.equal(elPunchListDeAcaDice(p("abierta")), "El punch list de este proyecto tiene 1 punto: falta 1.");
+  assert.equal(elPunchListDeAcaDice(p("verificada", "verificada")), "El punch list de este proyecto está completo: sus 2 puntos están verificados.");
+  assert.equal(elPunchListDeAcaDice(p("verificada")), "El punch list de este proyecto está completo: su punto está verificado.");
+
+  const modulo = leer(MODULO);
+  assert.match(modulo, /\{!enPunchList && conPlanos && aparte\.listas\.length > 0 && \(\s+<div className="el-punch-list-esta-aparte"/, "solo si el proyecto tiene uno, y solo a quien tiene la entrada");
+  assert.match(modulo, /<span>\{elPunchListDeAcaDice\(aparte\.puntos\)\} Se ve en «Punch list», en el menú\.<\/span>/);
+  assert.match(modulo, /<button onClick=\{\(\) => onPunchList\(\{ leadId: lead\.id \}\)\}/);
+  // Quien llega a un punto desde otro lado —su consulta— va a «Punch list», a la lista de ese punto.
+  assert.match(modulo, /else if \(aparte\.puntos\.some\(es\) && onPunchList\) \{ setBuscada\(null\); onPunchList\(\{ leadId: lead\.id, observacionId: buscada \}\); \}/);
+  assert.match(modulo, /setRecorridaSel\(enPunchList \? o\.recorrida_id : null\); setSolapa\("observaciones"\); setAbierta\(o\.id\); setBuscada\(null\);/);
+  assert.match(modulo, /if \(!enPunchList \|\| !abrir \|\| cargando\) return;/);
+  assert.match(leer("../src/App.jsx"), /onPunchList=\{puede\("cde\.ver"\) \? pedido => \{ setPunchListPedido\(pedido\); setVista\("punchList"\); \} : null\} \/>/);
 });

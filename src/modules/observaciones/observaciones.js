@@ -112,8 +112,10 @@ export async function crearObservacion(lead, datos, quien) {
 export const TIPOS_RECORRIDA = {
   interna: { label: "Interna", pista: "Entre nosotros. Lo que se anota no lo ve el cliente", color: "inkSoft" },
   cliente: { label: "Con el cliente", pista: "Es un acta: lo anotado lo vio él, y lo puede dar por bueno", color: "brand" },
-  // La lista de entrega, o punch list (CDE): se ofrece solo a quien tiene `cde.ver`. Sus reglas están en entrega/listaDeEntrega.js.
-  entrega: { label: "Entrega", pista: "El punch list: lo que falta para entregar la obra. Lo ve el cliente, y da por bueno cada punto", color: "brand" },
+  // La lista de entrega, o punch list (CDE). No se ofrece al empezar un recorrido: se empieza desde su entrada del
+  // menú, «Punch list» (Hernán, 16/12/2026). Está acá para ponerle nombre donde se la nombra: en la lista de un
+  // plano, y en Observaciones para quien no tiene esa entrada. Sus reglas están en entrega/listaDeEntrega.js.
+  entrega: { label: "Punch list", pista: "La lista de entrega: lo que falta para entregar la obra. Lo ve el cliente, y da por bueno cada punto", color: "brand" },
 };
 
 export async function cargarRecorridas(leadId) {
@@ -208,7 +210,8 @@ export async function misObservaciones(usuarioId) {
     .select("observacion_id").eq("usuario_id", usuarioId);
   if (error || !data?.length) return [];
   const { data: obs } = await supabase.from("obra_observaciones")
-    .select("id,titulo,estado,prioridad,lead_id,ubicacion,fecha_limite")
+    // `recorrida_id`: para saber cuáles son puntos de un punch list, que se cuentan en su entrada del menú.
+    .select("id,titulo,estado,prioridad,lead_id,ubicacion,fecha_limite,recorrida_id")
     .in("id", data.map(r => r.observacion_id))
     .in("estado", ["abierta", "en_proceso"]);
   return obs || [];
