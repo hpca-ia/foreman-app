@@ -52,6 +52,16 @@ export function diaCorto(fecha) {
   const [a, m, d] = partes(fecha);
   return a && m && d ? `${d} ${MESES[m - 1]}` : "";
 }
+/**
+ * El día, en Ecuador, de un momento guardado en la base: «2026-12-17T01:30:00+00:00»
+ * es todavía el 16 a la noche. Una fecha sola («2026-12-16») queda como está.
+ */
+export function diaDeUnMomento(momento) {
+  const texto = String(momento || "");
+  if (!texto.includes("T")) return texto.slice(0, 10);
+  const n = Date.parse(texto);
+  return Number.isFinite(n) ? new Date(n - 5 * 3600 * 1000).toISOString().slice(0, 10) : "";
+}
 /** «20/12/2026», como escribe Hernán las fechas: para lo que se lee adentro de FOREMAN. */
 export function diaConBarras(fecha) {
   const [a, m, d] = partes(fecha);
@@ -236,7 +246,20 @@ export function loSuyoDice(lista) {
 export function enQueQuedo(punto) {
   if (!punto?.mio) return "";
   if (punto.estado === "anulada") return "Anulado: ya no hace falta.";
-  if (punto.estado === "verificada") return `El equipo lo verificó${punto.verificadaEl ? ` el ${diaCorto(punto.verificadaEl)}` : ""}: quedó bien.`;
-  if (punto.estado === "resuelta") return `Marcado como resuelto${punto.resueltaEl ? ` el ${diaCorto(punto.resueltaEl)}` : ""}${punto.resueltaPor ? ` por ${punto.resueltaPor}` : ""}. Falta que el equipo lo verifique.`;
+  if (punto.estado === "verificada") return `El equipo lo verificó${punto.verificadaEl ? ` el ${diaCorto(diaDeUnMomento(punto.verificadaEl))}` : ""}: quedó bien.`;
+  if (punto.estado === "resuelta") return `Marcado como resuelto${punto.resueltaEl ? ` el ${diaCorto(diaDeUnMomento(punto.resueltaEl))}` : ""}${punto.resueltaPor ? ` por ${punto.resueltaPor}` : ""}. Falta que el equipo lo verifique.`;
   return "";
 }
+
+/** Lo que se le dice cuando el equipo le devolvió un punto: cuándo y, si lo escribieron, por qué. */
+export function devueltoDice(devuelto) {
+  if (!devuelto) return "";
+  const dia = diaCorto(diaDeUnMomento(devuelto.el));
+  const motivo = String(devuelto.motivo || "").trim();
+  return `El equipo lo revisó${dia ? ` el ${dia}` : ""} y no quedó bien${motivo ? `: «${motivo}»` : "."}`;
+}
+
+/** Qué le falta para poder marcarlo, dicho al tocar «Ya lo arreglé» sin la foto. Si se lo devolvieron y ya había subido una, hace falta otra. */
+export const faltaLaFotoDice = punto => (punto?.devuelto && punto.despues?.length
+  ? "Subí una foto nueva de cómo quedó: la anterior ya la vio el equipo."
+  : "Subí primero la foto de cómo quedó: con la foto, el equipo lo puede verificar.");

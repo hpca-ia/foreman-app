@@ -3,7 +3,7 @@ import { Camera, Check, Lock } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
 import { colors } from "../../../theme/colors";
 import { comprimirImagen } from "../../../lib/imagenes";
-import { ESTADO_PARA_EL_EXTERNO, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
+import { ESTADO_PARA_EL_EXTERNO, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, devueltoDice, faltaLaFotoDice, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
 
 // LA LISTA DE ENTREGA (EL PUNCH LIST), EN LA PÁGINA DE UN EXTERNO.
 //
@@ -19,6 +19,8 @@ import { ESTADO_PARA_EL_EXTERNO, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, d
 // En lo suyo sube la foto de cómo quedó y lo marca «resuelto». «Ya lo arreglé»
 // sin foto es una promesa; con foto es algo que el equipo puede ir a verificar.
 // Por eso primero va la foto, y el botón dice qué falta en vez de apagarse.
+// Si el equipo le devolvió un punto, lo ve ahí mismo, con el motivo, y para
+// volver a marcarlo hace falta una foto nueva.
 
 const TONO = { danger: colors.danger, warning: colors.warning, brand: colors.brand, success: colors.success, muted: colors.muted };
 const rotulo = { fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5 };
@@ -143,6 +145,11 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
           <Fotos titulo="CÓMO QUEDÓ" fotos={p.despues} vacio={p.puedeSubir ? "Todavía no hay foto." : ""} />
         </div>
 
+        {p.devuelto && (
+          <div className="devuelto" style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "8px 11px", marginTop: 9, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+            {devueltoDice(p.devuelto)}
+          </div>
+        )}
         {quedo && <div className="en-que-quedo" style={{ fontSize: 12, color: p.estado === "verificada" ? colors.success : colors.inkSoft, marginTop: 8, lineHeight: 1.5 }}>{quedo}</div>}
         {p.cliente && (
           <div className="lo-que-dijo-el-cliente" style={{ fontSize: 12, color: p.cliente.conforme ? colors.success : colors.warning, marginTop: 4, lineHeight: 1.5 }}>
@@ -154,12 +161,12 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
           <div style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 10 }}>
             {p.puedeSubir && (
               <button style={p.faltaLaFoto ? principal : boton} disabled={!!ocupado} onClick={() => elegirFoto(p)}>
-                <Camera size={14} /> {enEste(p, "foto") ? "Subiendo…" : p.despues.length ? "Subir otra foto" : "Subir la foto de cómo quedó"}
+                <Camera size={14} /> {enEste(p, "foto") ? "Subiendo…" : !p.despues.length ? "Subir la foto de cómo quedó" : p.devuelto && p.faltaLaFoto ? "Subir una foto nueva" : "Subir otra foto"}
               </button>
             )}
             {p.puedeMarcar && (
               <button style={p.faltaLaFoto ? boton : principal} disabled={!!ocupado}
-                onClick={() => (p.faltaLaFoto ? avisar(p, "Subí primero la foto de cómo quedó: con la foto, el equipo lo puede verificar.") : (avisar(p, ""), setMarcando({ id: p.id, nota: "" })))}>
+                onClick={() => (p.faltaLaFoto ? avisar(p, faltaLaFotoDice(p)) : (avisar(p, ""), setMarcando({ id: p.id, nota: "" })))}>
                 <Check size={14} /> Ya lo arreglé
               </button>
             )}

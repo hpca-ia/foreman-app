@@ -118,7 +118,8 @@ export function estaLleno(filas, cupo, tamano = 0) {
 
 /** Dónde sube un externo: una carpeta propia de su enlace. La ruta la arma el servidor. */
 export function rutaDeRecibido(leadId, accesoId, nombre, ahora = Date.now()) {
-  const limpio = String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]/g, "_").replace(/^\.+/, "").slice(-80) || "archivo";
+  // Dos puntos seguidos («Plano rev..pdf») no pasan después la comprobación de la ruta: se deja uno.
+  const limpio = String(nombre || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]/g, "_").replace(/\.{2,}/g, ".").replace(/^\.+/, "").slice(-80) || "archivo";
   return `proyecto-${leadId}/documentos/recibidos/${accesoId}/${ahora}-${limpio}`;
 }
 

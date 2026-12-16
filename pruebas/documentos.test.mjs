@@ -613,6 +613,8 @@ test("Documentos entra al servidor por una sola función, y siguen siendo once",
   const puerta = readFileSync(new URL("../api/documentos.js", import.meta.url), "utf8");
   // Desde el 16/12/2026 entra también «entrega»: mandarle la lista de entrega (el punch list) a sus responsables.
   assert.match(puerta, /const HACE = \{ traer, externo, entrega \};/);
+  // Solo lo que está en esa lista: «constructor» o «__proto__» no son nada de esto.
+  assert.match(puerta, /Object\.prototype\.hasOwnProperty\.call\(HACE, clave\) \? HACE\[clave\] : null/);
   assert.match(puerta, /export default conAviso\("documentos", handler\);/);
   // El lado del externo no confía en ninguna sesión: no la mira. Tampoco lo que hace con su lista de entrega.
   const externo = readFileSync(new URL("../api/_externo.js", import.meta.url), "utf8");

@@ -16,6 +16,11 @@
 // El correo sale al que está guardado —en su ficha del equipo o en su enlace—,
 // nunca a uno que venga en el pedido.
 //
+// La manda quien tiene prendido «Gestión técnica (CDE)», que es donde está el
+// panel: el servidor lo vuelve a mirar. A la misma persona no se le manda dos
+// veces seguidas ni más de cinco veces en un día. Y salen de a uno y con una
+// pausa: el servicio de correo acepta dos por segundo (ver _aviso-acta.js).
+//
 // Cada correo que sale queda anotado en `entrega_avisos` (migración 517): a
 // quién, a qué correo, cuántos puntos tenía y quién lo mandó.
 //
@@ -27,6 +32,7 @@
 import { rest, configurado, usuarioDeToken } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
 import { ENTREGA, nombraA, numerosDe, puntosQueSalen } from "./_entregaDelExterno.js";
+import { esLlave } from "./_externo.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const APP = process.env.APP_URL || "https://foreman-app-ebon.vercel.app";
@@ -35,6 +41,13 @@ const ES_CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // A cuántos se les manda de una, y cada cuánto se le puede volver a mandar a la misma persona.
 const TOPE_DE_PERSONAS = 40;
 const ESPERA_SEGUNDOS = 90;
+const VECES_AL_DIA = 5;
+// Resend acepta dos pedidos por segundo: de a uno, con una pausa y, si igual choca, un reintento.
+const PAUSA_MS = 550;
+const pausa = ms => new Promise(ok => setTimeout(ok, ms));
+const esTope = e => /429|rate|too many/i.test(String(e || ""));
+// La función se corta a los 60 segundos: lo que no llegó a salir se dice, y se vuelve a tocar «Mandar».
+const TIEMPO_MS = 45000;
 
 /** «14 de diciembre de 2026», de una fecha «AAAA-MM-DD». */
 export function fechaLarga(fecha) {
@@ -78,10 +91,28 @@ export function cuentaDeLaLista(observaciones = [], acceso = null) {
 
 /** Por qué el enlace de un externo no sirve para mandárselo, o "" si sirve. */
 export function porQueNoSirveSuEnlace(acceso, hoy) {
-  if (!acceso?.token) return "No tiene enlace.";
+  // La llave la escribe la pantalla al crear el enlace: una que no tenga forma de llave no va a ningún correo.
+  if (!acceso?.token || !esLlave(acceso.token)) return "No tiene enlace.";
   if (acceso.cortado_at) return "Su enlace está desactivado: activalo en Documentos → Externos.";
   if (acceso.vence_el && String(acceso.vence_el).slice(0, 10) < hoy) return "Su enlace venció: extendelo antes de mandárselo.";
   return "";
+}
+
+/** Cómo sigue «Tiene N puntos a su cargo…»: lo que queda por arreglar o, si no queda nada, en qué están. */
+export function comoVanSusPuntos(puntos = []) {
+  const n = puntos.length, quedan = puntos.filter(porArreglar).length, resueltos = puntos.filter(p => p.estado === "resuelta").length;
+  if (quedan) return `; por arreglar, <strong>${quedan}</strong>`;
+  if (!resueltos) return n === 1 ? ": ya está verificado" : ": ya están todos verificados";
+  if (resueltos === n) return n === 1 ? ": ya está resuelto, falta que el equipo lo verifique" : ": ya están resueltos, falta que el equipo los verifique";
+  return `: no queda ninguno por arreglar; falta que el equipo verifique <strong>${resueltos}</strong>`;
+}
+
+/** ¿Tiene prendido «Gestión técnica (CDE)»? El Director, siempre; los demás, si su cargo lo tiene (de fábrica, apagado: src/lib/permisos.js). */
+async function tieneElCde(usuario) {
+  if (!usuario || usuario.activo === false) return false;
+  if (usuario.rol === "owner") return true;
+  const [permiso] = await json(await rest(`permisos_rol?rol=eq.${encodeURIComponent(usuario.rol || "")}&permiso=eq.cde.ver&select=activo`));
+  return permiso?.activo === true;
 }
 
 /**
@@ -91,7 +122,6 @@ export function porQueNoSirveSuEnlace(acceso, hoy) {
  */
 export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha = "", puntos = [], total = 0, faltan = 0, enlace = "", venceEl = null, manda = "", app = APP }) {
   const n = puntos.length;
-  const quedan = puntos.filter(porArreglar).length;
   const filas = puntos.map(p => `
     <tr>
       <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap;color:#6B7280"><strong>${esc(p.numero ?? "")}</strong></td>
@@ -102,7 +132,7 @@ export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha
   const saludo = deAfuera
     ? `${esc(nombre || "")}: ${manda ? `<strong>${esc(manda)}</strong> le envía` : "se le envía"} ${deQue}.`
     : `${esc(nombre || "")}: ${manda ? `<strong>${esc(manda)}</strong> te manda` : "te mandan"} ${deQue}.`;
-  const cuenta = `${deAfuera ? "Tiene" : "Tenés"} <strong>${n} ${n === 1 ? "punto" : "puntos"}</strong> a ${deAfuera ? "su" : "tu"} cargo${quedan ? `; por arreglar, <strong>${quedan}</strong>` : ": ya están resueltos, falta que el equipo los verifique"}.`;
+  const cuenta = `${deAfuera ? "Tiene" : "Tenés"} <strong>${n} ${n === 1 ? "punto" : "puntos"}</strong> a ${deAfuera ? "su" : "tu"} cargo${comoVanSusPuntos(puntos)}.`;
   const puerta = deAfuera
     ? `${enlace ? `<p style="margin:16px 0 0"><a href="${esc(enlace)}" style="background:#0F3D3E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;display:inline-block">Abrir la lista</a></p>` : ""}
       <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">En el enlace ve la lista completa, con las fotos. En cada punto suyo puede subir la foto de cómo quedó y marcarlo resuelto; el equipo lo verifica en obra.</p>
@@ -121,7 +151,7 @@ export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha
 }
 
 const enLista = ids => `in.(${ids.join(",")})`;
-const ids = lista => [...new Set((Array.isArray(lista) ? lista : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+const ids = lista => [...new Set((Array.isArray(lista) ? lista : []).map(Number).filter(n => Number.isSafeInteger(n) && n > 0))];
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Método no permitido" });
@@ -129,8 +159,13 @@ export default async function handler(req, res) {
   const cuenta = await usuarioDeToken(req);
   if (!cuenta) return res.status(401).json({ error: "Tu sesión venció. Volvé a entrar a FOREMAN." });
 
+  // Mandarla es del panel de la lista, que está detrás de «Gestión técnica (CDE)»: no alcanza con tener sesión.
+  const yo = Number(cuenta.app_metadata?.usuario_id) || 0;
+  const [quien] = yo ? await json(await rest(`usuarios?id=eq.${yo}&select=id,nombre,rol,activo`)) : [];
+  if (!(await tieneElCde(quien))) return res.status(403).json({ error: "No tenés permiso para mandar esta lista." });
+
   const recorridaId = Number(req.body?.recorridaId);
-  if (!Number.isInteger(recorridaId) || recorridaId <= 0) return res.status(400).json({ error: "Falta la lista." });
+  if (!Number.isSafeInteger(recorridaId) || recorridaId <= 0) return res.status(400).json({ error: "Falta la lista." });
   const usuarioIds = ids(req.body?.usuarios), accesoIds = ids(req.body?.accesos);
   if (!usuarioIds.length && !accesoIds.length) return res.status(400).json({ error: "Elegí a quién mandársela." });
   if (usuarioIds.length + accesoIds.length > TOPE_DE_PERSONAS) return res.status(400).json({ error: `Son muchas personas de una vez: mandala de a ${TOPE_DE_PERSONAS}.` });
@@ -139,43 +174,50 @@ export default async function handler(req, res) {
   if (!recorrido) return res.status(404).json({ error: "No se encontró la lista." });
   if (recorrido.tipo !== ENTREGA) return res.status(400).json({ error: "Ese recorrido no es una lista de entrega." });
 
-  const yo = cuenta.app_metadata?.usuario_id;
-  const desde = new Date(Date.now() - ESPERA_SEGUNDOS * 1000).toISOString();
-  const [leads, observaciones, usuarios, accesos, quienManda, recien] = await Promise.all([
+  const empezo = Date.now();
+  const desdeAyer = new Date(empezo - 24 * 3600 * 1000).toISOString();
+  const [leads, observaciones, usuarios, accesos, deHoy] = await Promise.all([
     json(await rest(`leads?id=eq.${recorrido.lead_id}&select=nombre`)),
     json(await rest(`obra_observaciones?recorrida_id=eq.${recorridaId}&lead_id=eq.${recorrido.lead_id}&select=id,titulo,ubicacion,estado,fecha_limite,responsable_id,responsable_externo,visible_cliente&order=id`)),
     usuarioIds.length ? json(await rest(`usuarios?id=${enLista(usuarioIds)}&select=id,nombre,email,activo`)) : [],
     // El enlace tiene que ser de ESE proyecto: el de otro no recibe esta lista.
     accesoIds.length ? json(await rest(`documento_accesos?id=${enLista(accesoIds)}&lead_id=eq.${recorrido.lead_id}&select=id,nombre,empresa,email,token,vence_el,cortado_at`)) : [],
-    yo != null ? json(await rest(`usuarios?id=eq.${Number(yo)}&select=nombre`)) : [],
-    json(await rest(`entrega_avisos?recorrida_id=eq.${recorridaId}&created_at=gte.${desde}&select=usuario_id,acceso_id`)),
+    json(await rest(`entrega_avisos?recorrida_id=eq.${recorridaId}&created_at=gte.${desdeAyer}&select=usuario_id,acceso_id,created_at&order=id&limit=1000`)),
   ]);
   const responsables = observaciones.length ? await json(await rest(`observacion_responsables?observacion_id=${enLista(observaciones.map(o => o.id))}&select=observacion_id,usuario_id`)) : [];
 
   const proyecto = leads[0]?.nombre || "";
-  const manda = quienManda[0]?.nombre || "";
+  const manda = quien.nombre || "";
   const numeros = numerosDe(observaciones);
   const hoy = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
   const conNumero = puntos => puntos.map(o => ({ ...o, numero: numeros[o.id] }));
 
   const resultados = [];
   let enPruebas = false;
+  let salioAlguno = false;   // antes del correo siguiente va la pausa
 
   async function mandar({ tipo, id, nombre, email, deAfuera, puntos, total, faltan, enlace = "", venceEl = null }) {
-    const dice = (ok, motivo = "") => resultados.push({ tipo, id, nombre, ok, motivo });
+    const dice = (ok, motivo = "", mas = {}) => resultados.push({ tipo, id, nombre, ok, motivo, ...mas });
     if (!puntos.length) return dice(false, "No tiene puntos a cargo en esta lista.");
     const para = String(email || "").trim().toLowerCase();
     if (!ES_CORREO.test(para)) return dice(false, deAfuera ? "No tiene un correo válido en su enlace." : "No tiene un correo válido en su ficha.");
-    if (recien.some(a => (deAfuera ? String(a.acceso_id) === String(id) : String(a.usuario_id) === String(id)))) return dice(false, "Se le acaba de mandar.");
+    const yaSeLeMando = deHoy.filter(a => (deAfuera ? String(a.acceso_id) === String(id) : String(a.usuario_id) === String(id)));
+    if (yaSeLeMando.some(a => empezo - Date.parse(a.created_at) < ESPERA_SEGUNDOS * 1000)) return dice(false, "Se le acaba de mandar.");
+    if (yaSeLeMando.length >= VECES_AL_DIA) return dice(false, `Hoy ya se le mandó ${VECES_AL_DIA} veces.`);
+    if (Date.now() - empezo > TIEMPO_MS) return dice(false, "No se llegó a mandar: volvé a tocar «Mandar».");
     const { asunto, cuerpo } = correoDeLaLista({ nombre, deAfuera, proyecto, fecha: recorrido.fecha, puntos: conNumero(puntos), total, faltan, enlace, venceEl, manda });
-    const r = await enviarCorreo({ to: [para], subject: asunto, html: plantilla({ titulo: "Lista de entrega · punch list", subtitulo: proyecto, cuerpo, ...(deAfuera ? { pie: "Correo automático de FOREMAN · HCA Studio." } : {}) }) });
+    const enviar = () => enviarCorreo({ to: [para], subject: asunto, html: plantilla({ titulo: "Lista de entrega · punch list", subtitulo: proyecto, cuerpo, ...(deAfuera ? { pie: "Correo automático de FOREMAN · HCA Studio." } : {}) }) });
+    if (salioAlguno) await pausa(PAUSA_MS);
+    let r = await enviar();
     if (r?.vistaPrevia) { enPruebas = true; return dice(true, "En pruebas no sale ningún correo."); }
+    salioAlguno = true;
+    if (r?.error && esTope(r.error)) { await pausa(1500); r = await enviar(); }
     if (r?.error) return dice(false, `No salió: ${r.error}`);
-    // La constancia. Si no se puede anotar, el correo igual salió.
-    await rest("entrega_avisos", { method: "POST", headers: { Prefer: "return=minimal" },
+    // La constancia. Si no se puede anotar, el correo igual salió: se dice, para que la pantalla no lo deje listo para mandar otra vez.
+    const anotado = await rest("entrega_avisos", { method: "POST", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({ lead_id: recorrido.lead_id, recorrida_id: recorridaId, usuario_id: deAfuera ? null : id, acceso_id: deAfuera ? id : null, para_nombre: nombre || para, para_email: para,
-        puntos: puntos.length, faltaban: puntos.filter(o => o.estado !== "verificada").length, enviado_por: yo != null ? Number(yo) : null, enviado_nombre: manda || null }) }).catch(() => {});
-    return dice(true);
+        puntos: puntos.length, faltaban: puntos.filter(o => o.estado !== "verificada").length, enviado_por: yo, enviado_nombre: manda || null }) }).then(x => !!x?.ok, () => false);
+    return dice(true, "", { anotado });
   }
 
   // De a uno: cada correo lleva lo de esa persona, y el de un externo, su enlace.
@@ -190,7 +232,7 @@ export default async function handler(req, res) {
     const noSirve = porQueNoSirveSuEnlace(a, hoy);
     if (noSirve) { resultados.push({ tipo: "externo", id: idPedido, nombre: a.nombre, ok: false, motivo: noSirve }); continue; }
     await mandar({ tipo: "externo", id: idPedido, nombre: a.nombre, email: a.email, deAfuera: true, puntos: puntosDelExterno(a, observaciones), ...cuentaDeLaLista(observaciones, a),
-      enlace: `${APP}/?docs=${a.token}`, venceEl: a.vence_el });
+      enlace: `${APP}/?docs=${encodeURIComponent(a.token)}`, venceEl: a.vence_el });
   }
 
   return res.status(200).json({ resultados, enPruebas });

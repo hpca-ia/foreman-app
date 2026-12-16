@@ -33,6 +33,8 @@ const campo = { ...inputStyle, padding: "6px 9px", fontSize: 12.5 };
 const renglon = { padding: "8px 0", borderTop: `1px solid ${colors.neutralSoft}` };
 // Lo que va debajo del nombre, alineado con él (pasando la casilla).
 const SANGRIA = 24;
+// A cuántos se les manda por pedido (el servidor acepta hasta 40).
+const DE_A_CUANTOS = 20;
 const fechaHora = f => (f ? new Date(f).toLocaleString("es-EC", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const clave = fila => (fila.tipo === "suelto" ? `suelto:${fila.nombre}` : `${fila.tipo}:${fila.id}`);
 
@@ -102,17 +104,26 @@ export default function MandarALosResponsables({ lead, recorrido, observaciones 
   async function mandar() {
     if (ocupado || !aMandar.length) return;
     setOcupado(true); avisar("", ""); setResultados({});
-    const r = await mandarLaLista({ recorridaId, usuarios: aMandar.filter(f => f.tipo === "equipo").map(f => f.id), accesos: aMandar.filter(f => f.tipo === "externo").map(f => f.id) });
-    if (r.error) { setOcupado(false); avisar("", r.error); return; }
-    const porPersona = Object.fromEntries((r.resultados || []).map(x => [`${x.tipo}:${x.id}`, x]));
+    const porPersona = {};
+    let fallo = "", pruebas = false;
+    // De a 20: los correos salen de a uno y con una pausa, y el servidor tiene un minuto por pedido.
+    for (let i = 0; i < aMandar.length; i += DE_A_CUANTOS) {
+      const tanda = aMandar.slice(i, i + DE_A_CUANTOS);
+      const r = await mandarLaLista({ recorridaId, usuarios: tanda.filter(f => f.tipo === "equipo").map(f => f.id), accesos: tanda.filter(f => f.tipo === "externo").map(f => f.id) });
+      if (r.error) { fallo = r.error; break; }
+      (r.resultados || []).forEach(x => { porPersona[`${x.tipo}:${x.id}`] = x; });
+      pruebas = pruebas || !!r.enPruebas;
+    }
     setResultados(porPersona);
-    setEnPruebas(!!r.enPruebas);
-    // A quien ya le salió no se le deja la casilla puesta: un segundo toque no le manda otro.
+    setEnPruebas(pruebas);
+    // A quien ya le salió no se le deja la casilla puesta, haya quedado anotado o no: un segundo toque no le manda otro.
     const salieron = Object.keys(porPersona).filter(k => porPersona[k].ok);
     setTildados(v => { const n = new Set(v); salieron.forEach(k => n.delete(k)); return n; });
-    if (r.enPruebas) setDestildados(v => { const n = new Set(v); salieron.forEach(k => n.add(k)); return n; });
+    setDestildados(v => { const n = new Set(v); salieron.forEach(k => n.add(k)); return n; });
+    // Aunque una tanda haya fallado, se vuelve a leer: lo que ya salió queda dicho.
     await cargar();
     setOcupado(false);
+    if (fallo) avisar("", fallo);
   }
 
   async function copiar(f) {

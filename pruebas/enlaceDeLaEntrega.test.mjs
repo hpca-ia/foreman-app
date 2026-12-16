@@ -15,11 +15,14 @@ import { readFileSync } from "node:fs";
 import {
   ENTREGA, ES_DE_LA_ENTREGA, nombreLlano as llanoDelServidor, nombraA as nombraDelServidor, numerosDe, puedeSubirFoto, puedeMarcar,
   puntosQueSalen, listasQueVe, rutaDeLaFoto, esFotoDeEsteAcceso, porQueNoEntraLaFoto, firmaDe,
+  SE_DEVOLVIO, devolucionesDe, tieneFotoQueSirve, porQueNoQuedaLaFoto, yaSubioMucho, leTocaElPermiso,
 } from "../api/_entregaDelExterno.js";
-import { correoDeLaLista, puntosDelUsuario, puntosDelExterno, porQueNoSirveSuEnlace, fechaLarga, cuentaDeLaLista } from "../api/_avisoDeEntrega.js";
+import { correoDeLaLista, puntosDelUsuario, puntosDelExterno, porQueNoSirveSuEnlace, fechaLarga, cuentaDeLaLista, comoVanSusPuntos } from "../api/_avisoDeEntrega.js";
+import { rutaDeRecibido, esRutaDeEsteAcceso } from "../api/_externo.js";
 import {
   nombreLlano, nombraA, esCorreo, diaCorto, diaLargo, diaConBarras, enlaceDelExternoDice, aQuienesMandar, porQueNoPorCorreo, vaMarcado, cuantoLeFalta,
   enlaceDe, mensajeConElEnlace, ESTADO_PARA_EL_EXTERNO, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, nombreParaSubir,
+  devueltoDice, faltaLaFotoDice, diaDeUnMomento,
 } from "../src/modules/observaciones/entrega/responsablesDeEntrega.js";
 import { ENTREGA as ENTREGA_DE_LA_APP, numerosDeLaLista } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
 
@@ -124,7 +127,9 @@ test("de cada punto ve lo que se anotó en el recorrido: qué, dónde, para cuá
   assert.equal(lista.puntos.find(p => p.id === 101).urgente, false);
 });
 
-test("por el enlace no sale nada de más: ni rutas de archivo, ni quién anotó, ni lo que el cliente dijo de un punto ajeno", () => {
+test("por el enlace no sale nada de más: ni la ruta de cada archivo como dato, ni quién anotó, ni lo que el cliente dijo de un punto ajeno", () => {
+  // De cada foto sale solo su enlace temporal. (Ese enlace lo arma el depósito y lleva adentro la carpeta y el nombre
+  // del archivo: acá los enlaces son inventados. No es una llave, y vence solo.)
   const [lista] = laDeRuiz();
   const todo = JSON.stringify(lista);
   for (const prohibido of ["storage_path", "obs-102/", "created_by", "responsable_id", "resuelta_por", "lead_id", "La mancha se sigue viendo", "visible_cliente", "participantes"]) {
@@ -155,13 +160,20 @@ test("solo en lo suyo sube la foto de cómo quedó y lo marca resuelto: una vez,
   assert.match(servidor, /todo\.observaciones\.find\(o => o\.id === id && nombraA\(o\.responsable_externo, acceso\)\)/);
   assert.match(servidor, /obra_recorridas\?lead_id=eq\.\$\{acceso\.lead_id\}&tipo=eq\.\$\{ENTREGA\}/);
   assert.match(servidor, /obra_observaciones\?lead_id=eq\.\$\{acceso\.lead_id\}&recorrida_id=/);
-  // Al marcar: tiene que haber una foto de cómo quedó, y la base no pisa lo que el equipo ya cambió.
-  assert.match(servidor, /momento=eq\.solucion&select=id&limit=1/);
+  // Al marcar: tiene que haber una foto de cómo quedó que sirva, y la base no pisa lo que el equipo ya cambió.
+  assert.match(servidor, /if \(!tieneFotoQueSirve\(punto, fotos, devuelto\)\) \{\s*return res\.status\(400\)/);
   assert.match(servidor, /obra_observaciones\?id=eq\.\$\{punto\.id\}&lead_id=eq\.\$\{acceso\.lead_id\}&estado=in\.\(abierta,en_proceso\)/);
   // Lo único que escribe en la observación es «resuelta», con su firma. Nunca verificada ni anulada.
   assert.match(servidor, /estado: "resuelta"/);
   assert.ok(!/estado: "(verificada|anulada|abierta|en_proceso)"/.test(servidor));
-  assert.ok(!/method: "DELETE"/.test(servidor), "no borra nada");
+  // Lo único que saca es su propia foto recién subida: el renglón repetido de esa misma ruta, o el archivo que no va.
+  const saca = servidor.split("\n").filter(l => /method: "DELETE"/.test(l));
+  assert.equal(saca.length, 2);
+  assert.ok(saca.some(l => /observacion_fotos\?storage_path=eq\.\$\{encodeURIComponent\(ruta\)\}&id=/.test(l)));
+  assert.ok(saca.some(l => /const sacarDelDeposito = ruta => alDeposito\(`object\/\$\{DEPOSITO\}\//.test(l)));
+  const comprueba = servidor.indexOf("if (!esFotoDeEsteAcceso(ruta, acceso, punto.id))");
+  assert.ok(comprueba > 0 && comprueba < servidor.indexOf("await sacarDelDeposito(ruta)"), "y solo después de comprobar que esa ruta es de este enlace y de este punto");
+  assert.ok(!/obra_observaciones[^`]*`, \{ method: "DELETE"/.test(servidor), "una observación no se borra nunca");
   assert.equal(firmaDe(perez), "Ing. Pérez · Estructuras S.A.");
   assert.equal(firmaDe(ruiz), "Carpintería Ruiz");
 });
@@ -180,6 +192,134 @@ test("la foto sube a una ruta que arma el servidor, en la carpeta de esa observa
   assert.match(rutaDeLaFoto(102, 31, "../../etc/passwd", 1765900000000), /^obs-102\/solucion-1765900000000-x31-[\w.-]+$/);
   assert.equal(esFotoDeEsteAcceso(rutaDeLaFoto(102, 31, "ñandú á.heic", 1765900000000), ruiz, 102), true);
   assert.equal(rutaDeLaFoto(102, 31, "", 1765900000000), "obs-102/solucion-1765900000000-x31-foto.jpg");
+});
+
+test("un nombre con dos puntos seguidos («… p. m..png») también sube: la ruta que arma el servidor pasa su propia comprobación", () => {
+  const acceso = { id: 31, lead_id: 15 };
+  for (const nombre of ["Captura de pantalla 2026-12-16 a la(s) 1.43.22 p. m..png", "foto..jpg", "...oculta.jpeg", "a...b....heic"]) {
+    const ruta = rutaDeLaFoto(102, 31, nombre, 1797400000000);
+    assert.ok(!ruta.includes(".."), ruta);
+    assert.equal(esFotoDeEsteAcceso(ruta, acceso, 102), true, ruta);
+    assert.equal(porQueNoQuedaLaFoto({ ruta }), "", "y sigue siendo una foto por su nombre");
+  }
+  // Lo mismo en los documentos que sube un externo: «Plano rev..pdf» no se podía adjuntar.
+  const recibido = rutaDeRecibido(15, 31, "Plano rev..pdf", 1797400000000);
+  assert.equal(esRutaDeEsteAcceso(recibido, acceso), true, recibido);
+});
+
+test("lo que sube tiene tope: los permisos se cuentan, y al anotar la foto se mira lo que quedó de verdad", () => {
+  // Por día: 20 permisos por punto y 300 por enlace. Cada permiso deja subir un archivo, se anote después o no.
+  const dados = (n, punto) => Array.from({ length: n }, () => ({ observacion_id: punto }));
+  assert.equal(yaSubioMucho(dados(19, 102), 102), false);
+  assert.equal(yaSubioMucho(dados(20, 102), 102), true);
+  assert.equal(yaSubioMucho(dados(20, 104), 102), false, "los de otro punto no le cuentan a este");
+  assert.equal(yaSubioMucho([...dados(150, 104), ...dados(150, 107)], 102), true, "pero sí al enlace entero");
+  assert.equal(yaSubioMucho(null, 102), false);
+  // El pedido se anota y después se mira en qué lugar quedó: le toca a los primeros 20 del punto y a los primeros 300 del enlace.
+  const enOrden = (n, punto, desde = 1) => Array.from({ length: n }, (_, i) => ({ id: desde + i, observacion_id: punto }));
+  const veintitres = enOrden(23, 102);   // 18 de antes y 5 que llegaron a la vez
+  assert.deepEqual([19, 20, 21, 22, 23].map(id => leTocaElPermiso(veintitres, id, 102)), [true, true, false, false, false], "de cinco a la vez con 18 dados, salen dos");
+  assert.equal(leTocaElPermiso([...enOrden(299, 104), { id: 900, observacion_id: 102 }, { id: 901, observacion_id: 102 }], 900, 102), true, "el 300 del enlace");
+  assert.equal(leTocaElPermiso([...enOrden(299, 104), { id: 900, observacion_id: 102 }, { id: 901, observacion_id: 102 }], 901, 102), false, "el 301, no");
+  assert.equal(leTocaElPermiso(veintitres, 999, 102), false, "si su pedido no está entre los que se leyeron, no");
+  assert.equal(leTocaElPermiso(null, 1, 102), false);
+  assert.equal(leTocaElPermiso([{ observacion_id: 102 }], undefined, 102), false);
+  // Lo que dijo que iba a subir no alcanza: vale lo que guardó el depósito.
+  const ruta = "obs-102/solucion-1797400000000-x31-foto.jpg";
+  assert.equal(porQueNoQuedaLaFoto({ ruta, bytes: 3 * 1024 * 1024, tipo: "image/jpeg" }), "");
+  assert.match(porQueNoQuedaLaFoto({ ruta, bytes: 21 * 1024 * 1024, tipo: "image/jpeg" }), /pesa 21,0 MB y el tope es 20 MB/);
+  assert.match(porQueNoQuedaLaFoto({ ruta, bytes: 1000, tipo: "text/html" }), /Tiene que ser una foto/);
+  assert.match(porQueNoQuedaLaFoto({ ruta, bytes: 1000, tipo: "application/pdf" }), /Tiene que ser una foto/);
+  assert.match(porQueNoQuedaLaFoto({ ruta, bytes: 1000, tipo: "image/svg+xml" }), /Tiene que ser una foto/, "un SVG no es una foto, aunque se llame .jpg");
+  assert.equal(porQueNoQuedaLaFoto({ ruta, bytes: 1000, tipo: "IMAGE/JPEG; charset=binary" }), "");
+  assert.equal(porQueNoQuedaLaFoto({ ruta: ruta.replace(".jpg", ".heic"), bytes: 1000, tipo: "image/heic" }), "");
+  assert.equal(porQueNoQuedaLaFoto({ ruta: ruta.replace(".jpg", ".heic"), bytes: 1000, tipo: "application/octet-stream" }), "", "un HEIC que el teléfono mandó sin tipo pasa por su nombre");
+  assert.match(porQueNoQuedaLaFoto({ ruta: ruta.replace(".jpg", ".exe"), bytes: 1000, tipo: "image/jpeg" }), /Tiene que ser una foto/);
+  assert.equal(porQueNoQuedaLaFoto({ ruta }), "", "lo que el depósito no informa no se rechaza");
+
+  const servidor = sinComentarios(leer("../api/_entregaDelExterno.js"));
+  // El permiso: primero la cuenta (si no se puede contar, no se da), después se anota, y recién ahí se pide al depósito.
+  const cuenta = servidor.indexOf("entrega_subidas?acceso_id=eq.${Number(acceso.id)}&created_at=gte.${desde}");
+  const anota = servidor.indexOf('rest("entrega_subidas", { method: "POST"');
+  const permiso = servidor.indexOf("object/upload/sign/${DEPOSITO}/${porPartes(ruta)}");
+  assert.ok(cuenta > 0 && cuenta < anota && anota < permiso);
+  assert.match(servidor, /if \(!antes\.ok\) return noSePuede\(\);\s*if \(yaSubioMucho\(await antes\.json\(\)\.catch\(\(\) => \[\]\), punto\.id\)\) return sonMuchas\(\);/);
+  assert.match(servidor, /if \(mio\?\.id == null\) return noSePuede\(\);\s*const despues = await losDeHoy\(\);\s*if \(!despues\.ok\) return noSePuede\(\);\s*if \(!leTocaElPermiso\(await despues\.json\(\)\.catch\(\(\) => \[\]\), mio\.id, punto\.id\)\) return sonMuchas\(\);/);
+  assert.match(servidor, /const noSePuede = \(\) => res\.status\(503\)/);
+  assert.match(servidor, /const sonMuchas = \(\) => res\.status\(429\)/);
+  assert.ok(servidor.indexOf("leTocaElPermiso(await despues.json()") < servidor.indexOf("object/upload/sign/${DEPOSITO}/${porPartes(ruta)}"), "y recién si le toca se pide el permiso al depósito");
+  // Al anotarla: se mira lo que quedó, se vuelve a contar el tope de fotos, y lo que no va se saca del depósito.
+  assert.match(servidor, /const noQueda = porQueNoQuedaLaFoto\(\{ ruta, \.\.\.\(quedo \|\| \{\}\) \}\);\s*if \(noQueda\) \{ await sacarDelDeposito\(ruta\); return res\.status\(400\)/);
+  assert.match(servidor, /if \(yaTiene\.length >= FOTOS_POR_PUNTO\) \{ await sacarDelDeposito\(ruta\); return res\.status\(429\)/);
+  assert.ok(servidor.indexOf("const gemela = yaTiene.find(f => f.storage_path === ruta);") > 0 && servidor.indexOf("if (gemela) return res.status(200)") < servidor.indexOf("if (yaTiene.length >= FOTOS_POR_PUNTO) { await sacarDelDeposito(ruta)"), "una foto que ya quedó anotada no se saca");
+  // Y lo que puede pasar de 1.000 filas se pide por tandas: una foto recién subida no se pierde por el corte de la base.
+  assert.match(servidor, /porIds\(ids, lista => `observacion_fotos\?observacion_id=\$\{lista\}&select=id,observacion_id,momento,storage_path,created_at&order=id`\)/);
+  assert.match(servidor, /`\$\{ruta\}&limit=\$\{TANDA\}&offset=\$\{desde\}`/);
+
+  // La 518: la cuenta de los permisos. La escribe y la lee solo el servidor.
+  const sql = leer("../supabase/migrations/518_lo_que_sube_un_externo_a_la_lista_de_entrega.sql").replace(/--.*$/gm, "");
+  assert.match(sql, /create table if not exists public\.entrega_subidas/);
+  assert.match(sql, /organizacion_id bigint not null default public\.organizacion_actual\(\) references public\.organizaciones\(id\)/);
+  assert.match(sql, /acceso_id\s+bigint not null references public\.documento_accesos\(id\) on delete cascade/);
+  assert.match(sql, /alter table public\.entrega_subidas enable row level security/);
+  assert.match(sql, /revoke all on public\.entrega_subidas from public, anon, authenticated/);
+  assert.ok(!/create policy/.test(sql) && !/to (anon|authenticated)/.test(sql), "sin ninguna regla: ni el equipo ni nadie de afuera la lee");
+  assert.ok(!/alter table public\.(?!entrega_subidas)/.test(sql) && !/drop table|drop column/i.test(sql), "no toca nada de lo que ya existe");
+});
+
+test("si el equipo devuelve un punto, la foto de antes ya no alcanza: hace falta una nueva, y se le dice por qué", () => {
+  // Lo que anota FOREMAN al devolverlo es lo que busca el servidor: si un día cambia la frase, esta prueba avisa.
+  assert.ok(leer("../src/modules/observaciones/observaciones.js").includes("await anotar(obs.id, `" + SE_DEVOLVIO + "${motivo ? `: ${motivo}` : \".\"}`, quien);"));
+  const notas = [
+    { observacion_id: 102, texto: "Se revisó y no quedó bien: sigue rozando abajo", de_cliente: false, created_at: "2026-12-16T15:00:00+00:00" },
+    { observacion_id: 102, texto: "Se revisó y no quedó bien.", de_cliente: false, created_at: "2026-12-14T15:00:00+00:00" },
+    { observacion_id: 102, texto: "Lo marcó resuelto desde su enlace. Falta verificarlo.", de_cliente: false, created_at: "2026-12-16T18:00:00+00:00" },
+    { observacion_id: 107, texto: "Se revisó y no quedó bien: lo dice el cliente", de_cliente: true, created_at: "2026-12-16T15:00:00+00:00" },
+    { observacion_id: 104, texto: "Se revisó y no quedó bien.", de_cliente: false, created_at: "2026-12-15T10:00:00+00:00" },
+  ];
+  const devueltas = devolucionesDe(notas);
+  assert.deepEqual(devueltas[102], { el: "2026-12-16T15:00:00+00:00", motivo: "sigue rozando abajo" }, "vale la última devolución");
+  assert.deepEqual(devueltas[104], { el: "2026-12-15T10:00:00+00:00", motivo: "" });
+  assert.equal(devueltas[107], undefined, "lo que escribió el cliente no es una devolución del equipo");
+
+  const antes = { observacion_id: 102, momento: "solucion", created_at: "2026-12-15T20:00:00+00:00" };
+  const despues = { observacion_id: 102, momento: "solucion", created_at: "2026-12-16T15:00:01.5+00:00" };
+  assert.equal(tieneFotoQueSirve({ id: 102 }, [antes], null), true, "sin devolución, cualquier foto de cómo quedó sirve");
+  assert.equal(tieneFotoQueSirve({ id: 102 }, [antes], devueltas[102]), false, "la de antes ya la vieron");
+  assert.equal(tieneFotoQueSirve({ id: 102 }, [antes, despues], devueltas[102]), true);
+  assert.equal(tieneFotoQueSirve({ id: 102 }, [{ ...despues, momento: "problema" }], devueltas[102]), false);
+  assert.equal(tieneFotoQueSirve({ id: 102 }, [{ ...despues, observacion_id: 104 }], devueltas[102]), false);
+
+  // En su página: el punto dice que se lo devolvieron y pide la foto, aunque tenga una de antes.
+  const conFotoVieja = [...fotos, { id: 9, observacion_id: 102, momento: "solucion", storage_path: "obs-102/solucion-9-x31-a.jpg", created_at: "2026-12-15T20:00:00+00:00" }];
+  const ver = fotosDe => listasQueVe({ acceso: ruiz, recorridos, observaciones, fotos: fotosDe, responsables, firmadas: { ...firmadas, "obs-102/solucion-9-x31-a.jpg": "https://deposito.test/f9" }, devueltas, hoy: "2026-12-16" })[0];
+  const devuelto = ver(conFotoVieja).puntos.find(p => p.id === 102);
+  assert.deepEqual([devuelto.despues.length, devuelto.faltaLaFoto, devuelto.devuelto], [1, true, { el: "2026-12-16T15:00:00+00:00", motivo: "sigue rozando abajo" }]);
+  const conLaNueva = ver([...conFotoVieja, { id: 10, observacion_id: 102, momento: "solucion", storage_path: "obs-102/solucion-10-x31-b.jpg", created_at: "2026-12-16T19:00:00+00:00" }]).puntos.find(p => p.id === 102);
+  assert.equal(conLaNueva.faltaLaFoto, false);
+  // Solo mientras lo tiene que arreglar: el que ya volvió a marcar (104, resuelto) no lleva el cartel. Y nunca en el punto de otro.
+  assert.equal("devuelto" in ver(conFotoVieja).puntos.find(p => p.id === 104), false);
+  assert.equal("devuelto" in ver(conFotoVieja).puntos.find(p => p.id === 107), false);
+  assert.equal("devuelto" in laDeRuiz()[0].puntos.find(p => p.id === 102), false, "sin devolución, nada");
+
+  assert.equal(devueltoDice(devueltas[102]), "El equipo lo revisó el 16 dic y no quedó bien: «sigue rozando abajo»");
+  assert.equal(devueltoDice(devueltas[104]), "El equipo lo revisó el 15 dic y no quedó bien.");
+  assert.equal(devueltoDice(null), "");
+  assert.match(faltaLaFotoDice({ devuelto: devueltas[102], despues: [{ id: 9 }] }), /Subí una foto nueva de cómo quedó: la anterior ya la vio el equipo/);
+  assert.match(faltaLaFotoDice({ devuelto: devueltas[102], despues: [] }), /Subí primero la foto de cómo quedó/, "si nunca subió ninguna, no hay «anterior»");
+  assert.match(faltaLaFotoDice({}), /Subí primero la foto de cómo quedó/);
+  // De lo que se conversó se leen solo SUS puntos por arreglar; lo de los demás no se pide.
+  const servidor = sinComentarios(leer("../api/_entregaDelExterno.js"));
+  assert.match(servidor, /const porArreglar = observaciones\.filter\(o => puedeMarcar\(o\) && nombraA\(o\.responsable_externo, acceso\)\)\.map\(o => o\.id\);/);
+  assert.match(servidor, /porIds\(porArreglar, lista => `observacion_notas\?observacion_id=\$\{lista\}/);
+});
+
+test("un momento guardado en la base se dice con el día de Ecuador, no con el de Londres", () => {
+  assert.equal(diaDeUnMomento("2026-12-17T01:30:00+00:00"), "2026-12-16", "las 20:30 del 16");
+  assert.equal(diaDeUnMomento("2026-12-16T15:00:00Z"), "2026-12-16");
+  assert.equal(diaDeUnMomento("2026-12-16"), "2026-12-16", "una fecha sola queda como está");
+  assert.equal(diaDeUnMomento(""), "");
+  assert.equal(enQueQuedo({ mio: true, estado: "verificada", verificadaEl: "2026-12-17T01:30:00+00:00" }), "El equipo lo verificó el 16 dic: quedó bien.");
 });
 
 test("por ahí entra solo una foto, de hasta 20 MB", () => {
@@ -303,6 +443,22 @@ test("el servidor no le cree a la pantalla: de cada persona vuelve a contar sus 
   assert.ok(!/usuarios\?[^`]*select=\*/.test(aviso));
   // Queda la constancia, y en pruebas no sale nada ni se anota como mandado.
   assert.match(aviso, /\.\.\.cuentaDeLaLista\(observaciones, a\)/, "al externo, la cuenta de lo que le sale por su enlace");
+  // No alcanza con tener sesión: la manda quien tiene prendido el CDE (el Director, siempre), y el servidor lo vuelve a mirar.
+  assert.match(aviso, /if \(!\(await tieneElCde\(quien\)\)\) return res\.status\(403\)/);
+  assert.match(aviso, /if \(usuario\.rol === "owner"\) return true;/);
+  assert.match(aviso, /permisos_rol\?rol=eq\.\$\{encodeURIComponent\(usuario\.rol \|\| ""\)\}&permiso=eq\.cde\.ver&select=activo/);
+  assert.ok(aviso.indexOf("await tieneElCde(quien)") < aviso.indexOf("obra_recorridas?id=eq."), "antes de leer nada de la lista");
+  // Los correos salen de a uno y con una pausa (el servicio acepta dos por segundo); si igual choca, un reintento.
+  assert.match(aviso, /if \(salioAlguno\) await pausa\(PAUSA_MS\);/);
+  assert.match(aviso, /if \(r\?\.error && esTope\(r\.error\)\) \{ await pausa\(1500\); r = await enviar\(\); \}/);
+  // A la misma persona: ni dos veces seguidas, ni más de cinco en un día. Y si no llegó a salir, se dice.
+  assert.match(aviso, /return dice\(false, "Se le acaba de mandar\."\)/);
+  assert.match(aviso, /if \(yaSeLeMando\.length >= VECES_AL_DIA\) return dice\(false, `Hoy ya se le mandó \$\{VECES_AL_DIA\} veces\.`\)/);
+  assert.match(aviso, /if \(Date\.now\(\) - empezo > TIEMPO_MS\) return dice\(false, "No se llegó a mandar/);
+  // La llave va al correo solo si tiene forma de llave, y escrita para una dirección.
+  assert.match(aviso, /if \(!acceso\?\.token \|\| !esLlave\(acceso\.token\)\) return "No tiene enlace\."/);
+  assert.match(aviso, /enlace: `\$\{APP\}\/\?docs=\$\{encodeURIComponent\(a\.token\)\}`/);
+  assert.match(porQueNoSirveSuEnlace({ ...ruiz, token: 'aaaa"><script>' }, "2026-12-16"), /No tiene enlace/);
   assert.match(aviso, /responsable_externo,visible_cliente&order=id/);
   assert.match(aviso, /rest\("entrega_avisos", \{ method: "POST"/);
   assert.ok(aviso.indexOf("if (r?.vistaPrevia)") < aviso.indexOf('rest("entrega_avisos", { method: "POST"'), "lo que no salió no queda anotado como mandado");
@@ -328,7 +484,14 @@ test("el correo: al externo, de usted y con su enlace; al del equipo, con la pue
   assert.equal(adentro.asunto, "Casa Lasso · Lista de entrega: 1 punto a tu cargo");
   assert.match(adentro.cuerpo, /te manda la lista de entrega/);
   assert.ok(adentro.cuerpo.includes(">Resuelta: falta verificarla<"), "adentro, de «observaciones», como en la pantalla");
-  assert.match(adentro.cuerpo, /Tenés <strong>1 punto<\/strong> a tu cargo: ya están resueltos, falta que el equipo los verifique\./);
+  assert.match(adentro.cuerpo, /Tenés <strong>1 punto<\/strong> a tu cargo: ya está resuelto, falta que el equipo lo verifique\./);
+  // Cómo sigue la frase, según en qué están sus puntos: en singular y en plural, y sin decir «resueltos» de lo ya verificado.
+  const en = (...estados) => comoVanSusPuntos(estados.map(estado => ({ estado })));
+  assert.equal(en("abierta", "en_proceso", "resuelta"), "; por arreglar, <strong>2</strong>");
+  assert.equal(en("resuelta", "resuelta"), ": ya están resueltos, falta que el equipo los verifique");
+  assert.equal(en("verificada"), ": ya está verificado");
+  assert.equal(en("verificada", "verificada"), ": ya están todos verificados");
+  assert.equal(en("verificada", "resuelta", "verificada"), ": no queda ninguno por arreglar; falta que el equipo verifique <strong>1</strong>");
   assert.ok(adentro.cuerpo.includes('href="https://foreman.test"') && adentro.cuerpo.includes("Abrir FOREMAN"));
   assert.ok(!adentro.cuerpo.includes("docs="), "al del equipo no le va el enlace de nadie");
   assert.equal(fechaLarga("2026-12-14"), "14 de diciembre de 2026");
@@ -425,7 +588,8 @@ test("la página del externo carga la lista recién cuando tiene alguna, y el pa
 
 test("en la página del externo, el botón dice qué falta en vez de apagarse: primero la foto, después «Ya lo arreglé»", () => {
   const pagina = leer("../src/modules/observaciones/entrega/ListaDelExterno.jsx");
-  assert.match(pagina, /p\.faltaLaFoto \? avisar\(p, "Subí primero la foto de cómo quedó/);
+  assert.match(pagina, /p\.faltaLaFoto \? avisar\(p, faltaLaFotoDice\(p\)\)/);
+  assert.match(pagina, /\{p\.devuelto && \(\s*<div className="devuelto"/);
   // La foto se achica antes de salir y sube directo al depósito, con el permiso de un solo uso que da el servidor.
   assert.match(pagina, /const foto = await comprimirImagen\(archivo\);/);
   // Pase lo que pase al subir, los botones vuelven: la página no se queda trabada en el teléfono de nadie.
@@ -436,6 +600,9 @@ test("en la página del externo, el botón dice qué falta en vez de apagarse: p
   assert.ok(!/window\.(confirm|prompt|alert)/.test(pagina));
   const mandar = leer("../src/modules/observaciones/entrega/MandarALosResponsables.jsx");
   assert.ok(!/window\.(confirm|prompt|alert)/.test(mandar));
+  // A quien ya le salió no le queda la casilla puesta, haya quedado anotado o no; y se manda de a 20.
+  assert.match(mandar, /const salieron = Object\.keys\(porPersona\)\.filter\(k => porPersona\[k\]\.ok\);\s*setTildados\([^\n]*\n\s*setDestildados\(v => \{ const n = new Set\(v\); salieron\.forEach\(k => n\.add\(k\)\); return n; \}\);/);
+  assert.match(mandar, /for \(let i = 0; i < aMandar\.length; i \+= DE_A_CUANTOS\)/);
   // Si el navegador no deja copiar solo, el enlace queda a la vista para copiarlo a mano.
   assert.match(mandar, /catch \{[^}]*setALaVista\(f\.id\);/);
 });

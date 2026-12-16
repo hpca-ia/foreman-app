@@ -29,15 +29,31 @@
 // La llave ya la comprobó _externo.js (existe, no venció, no se desactivó).
 // La foto no pasa por acá —Vercel no deja recibir más de 4,5 MB—: sube directo
 // al depósito con un permiso de un solo uso para una ruta que eligió el servidor.
+//
+// LO QUE SE SUBE TIENE TOPE. Cada permiso deja subir un archivo, se anote
+// después o no: por eso los permisos se cuentan (migración 518) y no se dan sin
+// fin. Y al anotar la foto se mira lo que quedó de verdad en el depósito, no lo
+// que el pedido dijo que iba a subir: si no es una foto o pesa de más, se saca.
+//
+// SI EL EQUIPO DEVUELVE UN PUNTO («No quedó bien»), la foto de antes ya no
+// alcanza para volver a marcarlo: hace falta una nueva, y se le dice por qué
+// se lo devolvieron.
 
-import { rest, deposito, SUPABASE_URL } from "./_supabase.js";
+import { rest, deposito, SUPABASE_URL, llaveSecreta } from "./_supabase.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const DEPOSITO = "task-files";
 const MB = 1024 * 1024;
 const TOPE_DE_LA_FOTO_MB = 20;
 const FOTOS_POR_PUNTO = 10;
+// Cuántos permisos de subida se dan en un día, por punto y por enlace (migración 518).
+const PERMISOS_POR_PUNTO_AL_DIA = 20;
+const PERMISOS_POR_ENLACE_AL_DIA = 300;
+// PostgREST corta en 1.000 filas sin avisar: lo que puede pasar de ahí se pide por tandas.
+const TANDA = 1000;
 const ES_FOTO = /\.(jpe?g|png|webp|heic|heif)$/i;
+// El tipo con que el depósito guardó el archivo: los de esas mismas fotos, y ningún otro «image/» (un SVG es un dibujo que puede traer un programa adentro).
+const TIPO_DE_FOTO = /^image\/(jpe?g|pjpeg|png|webp|heic|heif)(-sequence)?$/;
 const LARGO_DE_LA_NOTA = 1000;
 
 /** El tipo de recorrido que es una lista de entrega (src/…/entrega/listaDeEntrega.js → ENTREGA). */
@@ -76,6 +92,37 @@ export const puedeSubirFoto = o => !!o && ["abierta", "en_proceso", "resuelta"].
 /** Lo marca resuelto una vez: después lo verifica —o lo devuelve— el equipo. */
 export const puedeMarcar = o => !!o && ["abierta", "en_proceso"].includes(o.estado);
 
+/**
+ * Con qué empieza lo que anota FOREMAN cuando el equipo devuelve un punto
+ * (src/modules/observaciones/observaciones.js → reabrir). Una prueba mira que
+ * sigan diciendo lo mismo.
+ */
+export const SE_DEVOLVIO = "Se revisó y no quedó bien";
+
+const milisegundos = t => { const n = Date.parse(t); return Number.isFinite(n) ? n : null; };
+
+/** La última vez que el equipo devolvió cada punto, de lo que se conversó: { [observacion_id]: { el, motivo } }. */
+export function devolucionesDe(notas = []) {
+  const salida = {};
+  for (const n of Array.isArray(notas) ? notas : []) {
+    const texto = String(n?.texto || "");
+    if (n?.de_cliente === true || !texto.startsWith(SE_DEVOLVIO)) continue;
+    const antes = salida[n.observacion_id];
+    if (antes && (milisegundos(antes.el) ?? 0) >= (milisegundos(n.created_at) ?? 0)) continue;
+    salida[n.observacion_id] = { el: n.created_at || null, motivo: texto.slice(SE_DEVOLVIO.length).replace(/^[\s:.]+/, "").trim() };
+  }
+  return salida;
+}
+
+/**
+ * ¿Tiene una foto de cómo quedó que sirva para marcarlo? Si el equipo se lo
+ * devolvió, tiene que ser de después: la de antes ya la vieron y no alcanzó.
+ */
+export function tieneFotoQueSirve(o, fotos = [], devuelto = null) {
+  const desde = milisegundos(devuelto?.el);
+  return fotos.some(f => f && String(f.observacion_id) === String(o.id) && f.momento === "solucion" && (desde == null || (milisegundos(f.created_at) ?? 0) > desde));
+}
+
 /** Quiénes arreglan un punto: los del equipo y, si hay, el contratista escrito a mano. Sin repetir. */
 function quienesLoArreglan(o, responsables = []) {
   const prolijo = t => String(t || "").replace(/\s+/g, " ").trim();
@@ -102,15 +149,18 @@ const ORDEN_DE_LO_SUYO = { abierta: 0, en_proceso: 0, resuelta: 1, verificada: 2
 
 /**
  * Lo que ve el externo de las listas de entrega, armado. Sin red: para probarlo.
- * Ni rutas de archivo, ni quién anotó qué, ni lo que es solo para adentro.
+ * Ni quién anotó qué, ni lo que es solo para adentro. De cada foto sale solo su
+ * enlace temporal (que, por cómo los arma el depósito, lleva adentro la carpeta
+ * y el nombre del archivo; no es una llave).
  *
  * @param recorridos     los del proyecto: [{ id, fecha, tipo, cerrada_at }]
  * @param observaciones  las de esos recorridos, TODAS (también las anuladas: llevan número)
- * @param fotos          [{ id, observacion_id, momento, storage_path }]
+ * @param fotos          [{ id, observacion_id, momento, storage_path, created_at }]
  * @param responsables   los del equipo: [{ observacion_id, nombre }]
  * @param firmadas       { [storage_path]: enlace temporal }
+ * @param devueltas      { [observacion_id]: { el, motivo } }: devolucionesDe(lo conversado en SUS puntos)
  */
-export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos = [], responsables = [], firmadas = {}, hoy = "" }) {
+export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos = [], responsables = [], firmadas = {}, devueltas = {}, hoy = "" }) {
   const fotosDe = (o, momento) => fotos.filter(f => f && String(f.observacion_id) === String(o.id) && f.momento === momento && firmadas[f.storage_path])
     .map(f => ({ id: f.id, url: firmadas[f.storage_path] }));
   return (Array.isArray(recorridos) ? recorridos : []).filter(r => r && r.tipo === ENTREGA).map(r => {
@@ -122,6 +172,8 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
     const punto = o => {
       const mio = esSuyo.has(o.id);
       const despues = fotosDe(o, "solucion");
+      // Solo mientras lo tiene que arreglar: si el equipo se lo devolvió, cuándo y por qué.
+      const devuelto = mio && puedeMarcar(o) ? devueltas[o.id] || null : null;
       return {
         id: o.id, numero: numeros[o.id], mio, titulo: o.titulo || "", detalle: o.detalle || "", ubicacion: o.ubicacion || "",
         estado: o.estado, urgente: o.prioridad === "urgente" && leFalta(o), limite: o.fecha_limite || null,
@@ -129,7 +181,8 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
         quienes: quienesLoArreglan(o, responsables), antes: fotosDe(o, "problema"), despues,
         // Lo que sigue, solo en lo suyo.
         ...(mio ? {
-          puedeSubir: puedeSubirFoto(o), puedeMarcar: puedeMarcar(o), faltaLaFoto: puedeMarcar(o) && !despues.length,
+          puedeSubir: puedeSubirFoto(o), puedeMarcar: puedeMarcar(o), faltaLaFoto: puedeMarcar(o) && !tieneFotoQueSirve(o, fotos, devuelto),
+          ...(devuelto ? { devuelto: { el: devuelto.el, motivo: devuelto.motivo } } : {}),
           resueltaEl: o.resuelta_at || null, resueltaPor: o.resuelta_nombre || "", verificadaEl: o.verificada_at || null,
           cliente: o.cliente_visto_at ? { conforme: !!o.cliente_conforme, nota: o.cliente_nota || "" } : null,
         } : {}),
@@ -152,7 +205,8 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
 
 /** Dónde sube un externo la foto de cómo quedó: en la carpeta de esa observación. La ruta la arma el servidor. */
 export function rutaDeLaFoto(observacionId, accesoId, nombre, ahora = Date.now()) {
-  const limpio = sinTildes(nombre).replace(/[^\w.-]/g, "_").replace(/^\.+/, "").slice(-60) || "foto.jpg";
+  // Dos puntos seguidos («Captura… p. m..png») no pasan después la comprobación de la ruta: se deja uno.
+  const limpio = sinTildes(nombre).replace(/[^\w.-]/g, "_").replace(/\.{2,}/g, ".").replace(/^\.+/, "").slice(-60) || "foto.jpg";
   return `obs-${Number(observacionId)}/solucion-${ahora}-x${Number(accesoId)}-${limpio}`;
 }
 
@@ -169,6 +223,42 @@ export function porQueNoEntraLaFoto({ nombre, tamano }) {
   return "";
 }
 
+/**
+ * Lo mismo, mirando lo que quedó de verdad en el depósito: lo que el pedido dijo
+ * que iba a subir no alcanza. `tipo` es el que guardó el depósito; un teléfono
+ * que no conoce el HEIC lo manda sin tipo, y por eso ese caso pasa por su nombre.
+ * Lo que el depósito no informa no se rechaza.
+ */
+export function porQueNoQuedaLaFoto({ ruta, bytes, tipo }) {
+  const noEsFoto = "Tiene que ser una foto (JPG, PNG, HEIC o WEBP).";
+  if (!ES_FOTO.test(String(ruta || ""))) return noEsFoto;
+  if (Number.isFinite(Number(bytes)) && Number(bytes) > TOPE_DE_LA_FOTO_MB * MB) return `La foto pesa ${(Number(bytes) / MB).toFixed(1).replace(".", ",")} MB y el tope es ${TOPE_DE_LA_FOTO_MB} MB.`;
+  const t = String(tipo || "").toLowerCase().split(";")[0].trim();
+  if (t && !TIPO_DE_FOTO.test(t) && !t.includes("octet-stream")) return noEsFoto;
+  return "";
+}
+
+/** ¿Ya se dieron los permisos de subida de hoy? `dados`: los de este enlace en las últimas 24 horas, [{ observacion_id }]. */
+export function yaSubioMucho(dados, observacionId) {
+  const filas = Array.isArray(dados) ? dados : [];
+  return filas.length >= PERMISOS_POR_ENLACE_AL_DIA || filas.filter(d => Number(d?.observacion_id) === Number(observacionId)).length >= PERMISOS_POR_PUNTO_AL_DIA;
+}
+
+/**
+ * ¿A este pedido le toca su permiso? Se anota primero y se mira después en qué
+ * lugar quedó entre los de hoy (`dados`, en el orden en que se anotaron): le
+ * toca a los primeros 300 del enlace y, de ese punto, a los primeros 20. Así,
+ * aunque lleguen muchos pedidos a la vez, no salen más permisos que el tope.
+ */
+export function leTocaElPermiso(dados, miId, observacionId) {
+  const filas = Array.isArray(dados) ? dados : [];
+  const esElMio = d => d?.id != null && String(d.id) === String(miId);
+  const enElEnlace = filas.findIndex(esElMio);
+  if (enElEnlace < 0 || enElEnlace >= PERMISOS_POR_ENLACE_AL_DIA) return false;
+  const enElPunto = filas.filter(d => Number(d?.observacion_id) === Number(observacionId)).findIndex(esElMio);
+  return enElPunto >= 0 && enElPunto < PERMISOS_POR_PUNTO_AL_DIA;
+}
+
 /** Cómo firma el externo lo que hace: su nombre y su empresa. */
 export const firmaDe = acceso => [acceso?.nombre, acceso?.empresa].map(t => String(t || "").trim()).filter(Boolean).join(" · ");
 
@@ -177,23 +267,65 @@ export const firmaDe = acceso => [acceso?.nombre, acceso?.empresa].map(t => Stri
 const enLista = ids => `in.(${ids.join(",")})`;
 const hoyEnEcuador = (ahora = new Date()) => new Date(ahora.getTime() - 5 * 3600 * 1000).toISOString().slice(0, 10);
 
+/** Todas las filas de una consulta, de a 1.000. La consulta tiene que venir ordenada por algo que no se repita. */
+async function todas(ruta) {
+  const filas = [];
+  for (let desde = 0; desde < 20 * TANDA; desde += TANDA) {
+    const tanda = await json(await rest(`${ruta}&limit=${TANDA}&offset=${desde}`));
+    filas.push(...tanda);
+    if (tanda.length < TANDA) break;
+  }
+  return filas;
+}
+
+/** Lo mismo cuando se pide por una lista de ids: una lista muy larga no entra en la dirección, así que va de a 150. */
+async function porIds(ids, armar) {
+  const filas = [];
+  for (let i = 0; i < ids.length; i += 150) filas.push(...await todas(armar(enLista(ids.slice(i, i + 150)))));
+  return filas;
+}
+
 /** Enlaces temporales a archivos del depósito: { [ruta]: enlace }. */
 async function firmar(rutas, segundos) {
   const limpias = [...new Set(rutas.filter(Boolean))];
-  if (!limpias.length) return {};
-  const r = await deposito(`object/sign/${DEPOSITO}`, { method: "POST", body: JSON.stringify({ expiresIn: segundos, paths: limpias }) });
-  const data = r.ok ? await r.json().catch(() => []) : [];
-  return Object.fromEntries((Array.isArray(data) ? data : []).filter(x => x?.signedURL).map(x => [x.path, `${SUPABASE_URL}/storage/v1${x.signedURL}`]));
+  const salida = {};
+  for (let i = 0; i < limpias.length; i += 200) {
+    const r = await deposito(`object/sign/${DEPOSITO}`, { method: "POST", body: JSON.stringify({ expiresIn: segundos, paths: limpias.slice(i, i + 200) }) });
+    const data = r.ok ? await r.json().catch(() => []) : [];
+    for (const x of Array.isArray(data) ? data : []) if (x?.signedURL) salida[x.path] = `${SUPABASE_URL}/storage/v1${x.signedURL}`;
+  }
+  return salida;
 }
+
+// Mirar y sacar un archivo del depósito sin que una falla de eso dispare un
+// aviso: es una comprobación de más, y si no se puede hacer no frena a nadie.
+const alDeposito = (ruta, op = {}) => {
+  const k = llaveSecreta();
+  return fetch(`${SUPABASE_URL}/storage/v1/${ruta}`, { ...op, headers: { apikey: k, ...(k.startsWith("eyJ") ? { Authorization: `Bearer ${k}` } : {}), "Content-Type": "application/json" } }).catch(() => null);
+};
+const porPartes = ruta => ruta.split("/").map(encodeURIComponent).join("/");
+
+/** Lo que el depósito guardó en esa ruta: { bytes, tipo }. Si no lo informa, null. */
+async function loQueQuedo(ruta) {
+  const corte = ruta.lastIndexOf("/");
+  const carpeta = ruta.slice(0, corte), nombre = ruta.slice(corte + 1);
+  const r = await alDeposito(`object/list/${DEPOSITO}`, { method: "POST", body: JSON.stringify({ prefix: carpeta, search: nombre, limit: 20, offset: 0, sortBy: { column: "name", order: "asc" } }) });
+  const filas = r?.ok ? await r.json().catch(() => null) : null;
+  const suya = (Array.isArray(filas) ? filas : []).find(o => o?.name === nombre && o.metadata);
+  return suya ? { bytes: Number(suya.metadata.size), tipo: String(suya.metadata.mimetype || "") } : null;
+}
+
+/** Saca del depósito algo que este enlace subió y que no va a quedar anotado. */
+const sacarDelDeposito = ruta => alDeposito(`object/${DEPOSITO}/${porPartes(ruta)}`, { method: "DELETE" });
 
 /** Las listas de entrega del proyecto de este enlace y sus observaciones. Si no figura en ninguna, nada. */
 async function cargar(acceso) {
   const vacio = { recorridos: [], observaciones: [] };
-  const recorridos = await json(await rest(`obra_recorridas?lead_id=eq.${acceso.lead_id}&tipo=eq.${ENTREGA}&select=id,fecha,tipo,cerrada_at&order=fecha.desc`));
+  const recorridos = await todas(`obra_recorridas?lead_id=eq.${acceso.lead_id}&tipo=eq.${ENTREGA}&select=id,fecha,tipo,cerrada_at&order=id`);
   if (!recorridos.length) return vacio;
-  const observaciones = await json(await rest(`obra_observaciones?lead_id=eq.${acceso.lead_id}&recorrida_id=${enLista(recorridos.map(r => r.id))}`
+  const observaciones = await porIds(recorridos.map(r => r.id), lista => `obra_observaciones?lead_id=eq.${acceso.lead_id}&recorrida_id=${lista}`
     + "&select=id,recorrida_id,titulo,detalle,ubicacion,estado,prioridad,fecha_limite,responsable_nombre,responsable_externo,visible_cliente,"
-    + "resuelta_at,resuelta_nombre,verificada_at,cliente_visto_at,cliente_conforme,cliente_nota&order=id"));
+    + "resuelta_at,resuelta_nombre,verificada_at,cliente_visto_at,cliente_conforme,cliente_nota&order=id");
   return observaciones.some(o => nombraA(o.responsable_externo, acceso)) ? { recorridos, observaciones } : vacio;
 }
 
@@ -201,15 +333,21 @@ async function cargar(acceso) {
 export async function entregasDelExterno(acceso, todo = null) {
   const { recorridos, observaciones } = todo || await cargar(acceso);
   if (!recorridos.length) return [];
-  // Las fotos y los responsables, solo de lo que le sale.
-  const ids = recorridos.flatMap(r => puntosQueSalen(acceso, observaciones.filter(o => String(o.recorrida_id) === String(r.id))).salen.map(o => o.id));
+  // Las fotos y los responsables, solo de lo que le sale: de las listas donde tiene algún punto.
+  const ids = recorridos.flatMap(r => {
+    const { suyos, salen } = puntosQueSalen(acceso, observaciones.filter(o => String(o.recorrida_id) === String(r.id)));
+    return suyos.some(o => o.estado !== "anulada") ? salen.map(o => o.id) : [];
+  });
   if (!ids.length) return [];
-  const [fotos, responsables] = await Promise.all([
-    json(await rest(`observacion_fotos?observacion_id=${enLista(ids)}&select=id,observacion_id,momento,storage_path&order=id`)),
-    json(await rest(`observacion_responsables?observacion_id=${enLista(ids)}&select=observacion_id,nombre`)),
+  // Y de lo que se conversó, solo lo de SUS puntos por arreglar: ahí está si el equipo se lo devolvió.
+  const porArreglar = observaciones.filter(o => puedeMarcar(o) && nombraA(o.responsable_externo, acceso)).map(o => o.id);
+  const [fotos, responsables, notas] = await Promise.all([
+    porIds(ids, lista => `observacion_fotos?observacion_id=${lista}&select=id,observacion_id,momento,storage_path,created_at&order=id`),
+    porIds(ids, lista => `observacion_responsables?observacion_id=${lista}&select=observacion_id,nombre&order=id`),
+    porIds(porArreglar, lista => `observacion_notas?observacion_id=${lista}&select=observacion_id,texto,de_cliente,created_at&order=id`),
   ]);
   const firmadas = await firmar(fotos.map(f => f.storage_path), 4 * 3600);
-  return listasQueVe({ acceso, recorridos, observaciones, fotos, responsables, firmadas, hoy: hoyEnEcuador() });
+  return listasQueVe({ acceso, recorridos, observaciones, fotos, responsables, firmadas, devueltas: devolucionesDe(notas), hoy: hoyEnEcuador() });
 }
 
 export default async function entregaDelExterno(req, res, acceso) {
@@ -233,8 +371,25 @@ export default async function entregaDelExterno(req, res, acceso) {
       if (noEntra) return res.status(400).json({ error: noEntra });
       const yaTiene = await json(await rest(`observacion_fotos?observacion_id=eq.${punto.id}&momento=eq.solucion&select=id`));
       if (yaTiene.length >= FOTOS_POR_PUNTO) return res.status(429).json({ error: `Ese punto ya tiene ${FOTOS_POR_PUNTO} fotos de cómo quedó.` });
+      // Los permisos se cuentan (migración 518): cada uno deja subir un archivo, se anote después o no.
+      // Si ya llegó al tope, no se anota nada más. Si no, el pedido se anota y se vuelve a mirar en qué
+      // lugar quedó: muchos pedidos a la vez no sacan más permisos que el tope. Sin la cuenta, no hay permiso.
+      const desde = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+      const losDeHoy = () => rest(`entrega_subidas?acceso_id=eq.${Number(acceso.id)}&created_at=gte.${desde}&select=id,observacion_id&order=id&limit=${TANDA}`);
+      const noSePuede = () => res.status(503).json({ error: "Todavía no se pueden subir fotos por acá. Avisale a quien te mandó el enlace." });
+      const sonMuchas = () => res.status(429).json({ error: "Hoy ya subiste muchas fotos por este enlace. Probá mañana, o avisale a quien te lo mandó." });
+      const antes = await losDeHoy();
+      if (!antes.ok) return noSePuede();
+      if (yaSubioMucho(await antes.json().catch(() => []), punto.id)) return sonMuchas();
       const ruta = rutaDeLaFoto(punto.id, acceso.id, nombre);
-      const r = await deposito(`object/upload/sign/${DEPOSITO}/${ruta.split("/").map(encodeURIComponent).join("/")}`, { method: "POST", body: "{}" });
+      const anotado = await rest("entrega_subidas", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ acceso_id: Number(acceso.id), observacion_id: punto.id, ruta }) });
+      const nuevas = anotado.ok ? await anotado.json().catch(() => null) : null;
+      const mio = Array.isArray(nuevas) ? nuevas[0] : null;
+      if (mio?.id == null) return noSePuede();
+      const despues = await losDeHoy();
+      if (!despues.ok) return noSePuede();
+      if (!leTocaElPermiso(await despues.json().catch(() => []), mio.id, punto.id)) return sonMuchas();
+      const r = await deposito(`object/upload/sign/${DEPOSITO}/${porPartes(ruta)}`, { method: "POST", body: "{}" });
       const permiso = r.ok ? await r.json().catch(() => null) : null;
       let token = "";
       try { token = new URL(permiso?.url || "", "https://x").searchParams.get("token") || ""; } catch { /* sin permiso */ }
@@ -247,20 +402,41 @@ export default async function entregaDelExterno(req, res, acceso) {
     if (!esFotoDeEsteAcceso(ruta, acceso, punto.id)) return res.status(400).json({ error: "Esa foto no es de este punto." });
     const firmada = Object.values(await firmar([ruta], 4 * 3600))[0];
     if (!firmada) return res.status(400).json({ error: "La foto no terminó de subir. Probá de nuevo." });
-    const [ya] = await json(await rest(`observacion_fotos?storage_path=eq.${encodeURIComponent(ruta)}&select=id`));
+    const anotadas = `observacion_fotos?storage_path=eq.${encodeURIComponent(ruta)}&select=id&order=id`;
+    const [ya] = await json(await rest(anotadas));
     if (ya) return res.status(200).json({ ok: true, foto: { id: ya.id, url: firmada } });   // se tocó dos veces
+    // Lo que dijo que iba a subir no alcanza: se mira lo que quedó de verdad. Lo que no va, se saca.
+    const quedo = await loQueQuedo(ruta);
+    const noQueda = porQueNoQuedaLaFoto({ ruta, ...(quedo || {}) });
+    if (noQueda) { await sacarDelDeposito(ruta); return res.status(400).json({ error: noQueda }); }
+    // El tope de fotos se vuelve a contar acá: entre el permiso y este aviso pudieron entrar otras.
+    const yaTiene = await json(await rest(`observacion_fotos?observacion_id=eq.${punto.id}&momento=eq.solucion&select=id,storage_path&order=id`));
+    // Si mientras tanto la anotó el mismo aviso, llegado dos veces a la vez, ya está: no se saca del depósito una foto anotada.
+    const gemela = yaTiene.find(f => f.storage_path === ruta);
+    if (gemela) return res.status(200).json({ ok: true, foto: { id: gemela.id, url: firmada } });
+    if (yaTiene.length >= FOTOS_POR_PUNTO) { await sacarDelDeposito(ruta); return res.status(429).json({ error: `Ese punto ya tiene ${FOTOS_POR_PUNTO} fotos de cómo quedó.` }); }
     const r = await rest("observacion_fotos", { method: "POST", headers: { Prefer: "return=representation" },
       body: JSON.stringify({ observacion_id: punto.id, momento: "solucion", storage_path: ruta, autor_id: null, autor_nombre: firma }) });
     if (!r.ok) return res.status(502).json({ error: "La foto subió, pero no se pudo anotar. Probá de nuevo." });
     const [fila] = await r.json().catch(() => [{}]);
-    return res.status(200).json({ ok: true, foto: { id: fila?.id, url: firmada } });
+    // Dos avisos a la vez de la misma foto no dejan dos renglones: queda el primero.
+    const repetidas = await json(await rest(anotadas));
+    if (repetidas.length > 1) await rest(`observacion_fotos?storage_path=eq.${encodeURIComponent(ruta)}&id=${enLista(repetidas.slice(1).map(f => Number(f.id)))}`, { method: "DELETE" });
+    return res.status(200).json({ ok: true, foto: { id: repetidas[0]?.id ?? fila?.id, url: firmada } });
   }
 
   if (que === "punto-resuelto") {
     if (!puedeMarcar(punto)) return res.status(409).json({ error: punto.estado === "resuelta" ? "Ese punto ya está marcado como resuelto: falta que el equipo lo verifique." : "Ese punto ya no se puede marcar." });
     // «Ya lo arreglé» sin foto es una promesa: con foto es un hecho que el equipo va a verificar.
-    const conFoto = await json(await rest(`observacion_fotos?observacion_id=eq.${punto.id}&momento=eq.solucion&select=id&limit=1`));
-    if (!conFoto.length) return res.status(400).json({ error: "Subí primero la foto de cómo quedó." });
+    // Y si el equipo se lo devolvió, la foto tiene que ser de después: la de antes ya la vieron.
+    const [fotos, notas] = await Promise.all([
+      json(await rest(`observacion_fotos?observacion_id=eq.${punto.id}&momento=eq.solucion&select=observacion_id,momento,created_at&order=id`)),
+      json(await rest(`observacion_notas?observacion_id=eq.${punto.id}&select=observacion_id,texto,de_cliente,created_at&order=id`)),
+    ]);
+    const devuelto = devolucionesDe(notas)[punto.id] || null;
+    if (!tieneFotoQueSirve(punto, fotos, devuelto)) {
+      return res.status(400).json({ error: devuelto ? "El equipo lo revisó y no quedó bien: subí una foto nueva de cómo quedó." : "Subí primero la foto de cómo quedó." });
+    }
     const nota = String(req.body?.nota || "").trim().slice(0, LARGO_DE_LA_NOTA) || null;
     const cuando = new Date().toISOString();
     // El filtro por estado va también en la base: si el equipo lo cambió mientras tanto, no se pisa.

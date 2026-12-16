@@ -19,7 +19,9 @@ export const config = { maxDuration: 60 };
 const HACE = { traer, externo, entrega };
 
 async function handler(req, res) {
-  const hace = HACE[String(req.query?.hace || "")];
+  // Solo lo que está en la lista: «constructor» o «__proto__» también son nombres de un objeto, y no son nada de esto.
+  const clave = String(req.query?.hace || "");
+  const hace = Object.prototype.hasOwnProperty.call(HACE, clave) ? HACE[clave] : null;
   if (!hace) return res.status(400).json({ error: "No sé hacer eso." });
   return hace(req, res);
 }
