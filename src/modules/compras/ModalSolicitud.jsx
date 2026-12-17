@@ -69,7 +69,8 @@ import RenglonesDeCotizacion from "./RenglonesDeCotizacion";
 import QueSeCompra from "./QueSeCompra";
 import { cuentaDeLoAprobado, faltaParaAprobar, notaDeLaAprobacion, fueraDeAntes, cotizacionEnJuego, montoAlAprobarEntera, loQueSeCompra, plata as plataDeRenglon } from "./porRenglones.js";
 import { renglonesDe, leerYGuardar, guardarDecisiones, borrarDecisiones, avisarAprobacionPorRenglones, SE_PUEDE_LEER,
-  guardarDestino, proponerRubros } from "./renglones";
+  guardarDestino, proponerRubros, archivoDe } from "./renglones";
+import { faltaParaElVisto } from "./faltaParaElVisto.js";
 
 const sinLaClave = (mapa, clave) => { const copia = { ...mapa }; delete copia[clave]; return copia; };
 // Lo que NOVA sabe leer sola: un PDF, una foto o un Excel. Otro archivo se sube igual y no se intenta leer.
@@ -1035,6 +1036,54 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     }
   }
 
+  /**
+   * «LEER DE NUEVO» LEE EL PAPEL ENTERO (Hernán, 17/12/2026: «volver a subir a
+   * que NOVA la lea de nuevo, o borrarla para subir de nuevo por cualquier
+   * error»). Antes volvía a leer solo los renglones: si al subirlo NOVA no
+   * había leído el proveedor o el monto, no había cómo pedírselo otra vez.
+   * Ahora lee las dos cosas, del archivo que ya está guardado. Lo que NOVA lee
+   * reemplaza a lo que había; lo que no alcanza a leer, queda como estaba.
+   */
+  const releyendo = useRef(new Set());
+  async function leerElPapel(a, { forzar = true } = {}) {
+    if (!a?.id || releyendo.current.has(a.id)) return;
+    releyendo.current.add(a.id);
+    setNoSeLeyo(m => sinLaClave(m, a.id));
+    setLeyendoRenglones(m => ({ ...m, [a.id]: "el proveedor y el monto" }));
+    try {
+      let archivo;
+      try { archivo = await archivoDe(a); } catch (ex) {
+        setNoSeLeyo(m => ({ ...m, [a.id]: ex?.message || "no se pudo abrir el archivo." }));
+        return;
+      }
+      const leido = await leerProforma(archivo).catch(() => ({ error: true }));
+      if (!leido.error) {
+        const canon = leido.proveedor ? await proveedorCanonico(leido).catch(() => ({})) : {};
+        const proveedor = canon.proveedor || leido.proveedor || a.proveedor;
+        const monto = Number(leido.monto) > 0 ? leido.monto : a.monto;
+        if (proveedor !== a.proveedor || monto !== a.monto) await actualizarAdjunto(a.id, { proveedor, monto });
+        if (leido.clave && !a.clave_acceso) await preguntarPorElPapel(a, leido).catch(() => null);
+      }
+      setLeyendoRenglones(m => sinLaClave(m, a.id));
+      // Los renglones, con el mismo archivo. Si la lectura de arriba no pudo,
+      // esta llena el monto y el proveedor con el pie y el membrete.
+      await leerRenglones(a, { archivo, forzar });
+    } finally {
+      releyendo.current.delete(a.id);
+      setLeyendoRenglones(m => sinLaClave(m, a.id));
+      await cargarPapeles();
+    }
+  }
+
+  /** Borrar el papel, para volver a subirlo. Se pregunta antes: el archivo se va. */
+  async function borrarElPapel(a) {
+    if (!window.confirm("¿Borrar este papel? Después lo podés volver a subir.")) return;
+    const err = await borrarAdjunto(a);
+    setAvisoPapel(err ? `No se pudo borrar: ${err}` : "");
+    await cargarPapeles();
+    await cargarRenglones();
+  }
+
   /** «Volver a preguntar», en la fila del papel: el SRI no contestó la primera vez. */
   async function volverAPreguntarAlSri(a) {
     await preguntarPorElPapel(a, { clave: a.clave_acceso, ruc: "" }, { marcar: !vaDirectoAlControl });
@@ -1361,6 +1410,16 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     setViva(s);
     const sinSubir = await subirLasQueEsperan(s);
     if (sinSubir) return { error: `${sinSubir} El pedido quedó guardado y todavía no se mandó.` };
+    // CON PAPEL, SIN MONTO NI PROVEEDOR, NO SALE (Hernán, 17/12/2026: «envío a
+    // aprobar y sale sin monto y sin información»). Se mira la base, no la
+    // pantalla: los papeles recién subidos todavía no están en la lista.
+    const falta = faltaParaElVisto(await adjuntosDe(s.id), s.monto_estimado);
+    if (falta) {
+      await cargarPapeles(s.id);
+      return { error: leyendoRef.current.size
+        ? "NOVA todavía está leyendo el papel. Esperá a que termine y volvé a mandarla: el pedido quedó guardado."
+        : `${falta} El pedido quedó guardado y todavía no se mandó.` };
+    }
     const sinTransferencia = await transferencia.guardar(s);
     if (sinTransferencia) return { error: `No se guardaron los datos de la transferencia: ${sinTransferencia} El pedido todavía no se mandó.` };
     return moverA(s, "pendiente_aprobacion", {
@@ -2076,6 +2135,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 </div>
               ) : (
                 <input defaultValue={a.monto ?? ""} type="number" step="0.01" placeholder="Monto"
+                  key={`monto-${a.id}-${a.monto ?? ""}`}
                   onBlur={async ev => { await actualizarAdjunto(a.id, { proveedor: a.proveedor, monto: ev.target.value }); cargarPapeles(); }}
                   style={{ ...mini, padding: "5px 7px", fontSize: 12 }} />
               )}
@@ -2103,6 +2163,21 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           {/* LO QUE DIJO EL SRI de este papel (Hernán, 15/12/2026). */}
           <LoQueDijoElSri respuesta={sriDelPapel(a)} preguntando={!!preguntandoSri[a.id]}
             onPreguntar={puedeSubirPapeles && editando && a.clave_acceso ? () => volverAPreguntarAlSri(a) : null} />
+          {/* LO QUE NOVA NO LEYÓ, dicho en la fila del papel (Hernán, 17/12/2026). */}
+          {puedeEditar && !loEscogido && !(a.id in leyendoRenglones) && (!String(a.proveedor || "").trim() || !(Number(a.monto) > 0)) && (
+            <div className="falta-del-papel" style={{ fontSize: 11, color: colors.warning, marginTop: 3, lineHeight: 1.4 }}>
+              {!String(a.proveedor || "").trim() && !(Number(a.monto) > 0) ? "Este papel no tiene proveedor ni monto"
+                : !(Number(a.monto) > 0) ? "Este papel no tiene monto" : "Este papel no dice de qué proveedor es"}
+              {": escribilo arriba"}{puedeLeerRenglones && a.storage_path ? " o pedile a NOVA que lo lea" : ""}.
+              {puedeLeerRenglones && a.storage_path && (
+                <button type="button" className="leer-el-papel" onClick={() => leerElPapel(a)}
+                  style={{ marginLeft: 6, background: "none", border: "none", padding: 0, color: colors.brand, fontSize: 11,
+                    fontWeight: 600, cursor: "pointer", fontFamily: colors.font }}>
+                  Leer de nuevo
+                </button>
+              )}
+            </div>
+          )}
           {/* El número de arriba es el de la orden; acá, cuánto era el papel entero. Cuáles renglones son, en «Qué se compra». */}
           {loEscogido && Number(a.monto) > 0 && (
             <div className="lo-escogido-de-la-cotizacion" style={{ fontSize: 11, color: colors.inkSoft, marginTop: 3, lineHeight: 1.4 }}>
@@ -2120,9 +2195,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           </button>
         )}
         {esMia && (
-          <button onClick={async () => { if (window.confirm("¿Quitar esta proforma?")) { await borrarAdjunto(a); await cargarPapeles(); await cargarRenglones(); } }}
-            style={{ background: "none", border: "none", color: colors.border, cursor: "pointer", display: "flex", padding: 0 }}>
-            <X size={13} />
+          <button type="button" className="borrar-papel" onClick={() => borrarElPapel(a)} title="Borrar este papel para subirlo de nuevo"
+            aria-label={`Borrar ${a.nombre || "el papel"}`}
+            style={{ ...botonDelPapel, padding: "0 10px", color: colors.danger }}>
+            <X size={12} /> Borrar
           </button>
         )}
       </div>
@@ -2131,7 +2207,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       {renglones.sinTabla === false && (
         <RenglonesDeCotizacion cotizacion={a} items={susRenglones} arriba={!!seCompra && Number(enJuego.id) === Number(a.id)}
           leyendo={a.id in leyendoRenglones ? leyendoRenglones[a.id] : null} error={noSeLeyo[a.id] || ""}
-          puedeLeer={puedeLeerRenglones} onLeer={forzar => leerRenglones(a, { forzar })}
+          puedeLeer={puedeLeerRenglones} onLeer={forzar => leerElPapel(a, { forzar })}
           marcando={seMarcaAca} fuera={seMarcaAca ? fuera : undefined} cuenta={seMarcaAca ? cuenta : null}
           onMarcar={marcarRenglon} onTodos={() => setMarcado({ firma: firmaDeLosRenglones, fuera: new Set() })}
           ocupado={ocupado}

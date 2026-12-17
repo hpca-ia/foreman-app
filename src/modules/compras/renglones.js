@@ -2,6 +2,8 @@ import { supabase } from "../../lib/supabase";
 import { renglonesParaGuardar, pieParaGuardar, tipoDelPapel } from "./porRenglones.js";
 import { columnasDelDestino, pedidoDePropuesta, propuestasDe, destinoDe, conservarDestinos } from "./destinoDelRenglon.js";
 import { LECTURA, textoDeNova } from "../../lib/modelos";
+import { montoDe } from "../lectura/aritmetica.js";
+import { proveedorCanonico } from "./leerProforma";
 
 // LOS RENGLONES DE CADA COTIZACIÓN, EN LA BASE (migración 208).
 //
@@ -150,10 +152,39 @@ export async function leerYGuardar(adjunto, { archivo = null, forzar = false, on
     const pie = pieParaGuardar(leida, new Date().toISOString());
     const { error: e3 } = await supabase.from("compras_adjuntos").update({ lectura: pie }).eq("id", adjunto.id);
     if (e3) return { error: falta(e3) ? SIN_208 : e3.message, sinTabla: falta(e3) };
-    return { ok: true, renglones: filas.length, pie };
+    // LO QUE LA LECTURA RÁPIDA NO LLENÓ, LO LLENA ESTA (Hernán, 17/12/2026:
+    // «Subo la factura. Ni la lee ni llena el valor. Envío a aprobar y sale
+    // sin monto»). Al subir el papel NOVA lo lee dos veces: rápido, el
+    // proveedor y el monto; aparte y más despacio, los renglones y el pie. Si
+    // la primera no contestaba, el papel quedaba sin monto aunque esta tuviera
+    // el total en la mano. Solo se llena lo vacío: lo escrito a mano no se toca.
+    const lleno = await llenarLoQueFalta(adjunto.id, pie, leida);
+    return { ok: true, renglones: filas.length, pie, ...lleno };
   } catch (ex) {
     return { error: ex?.message || "NOVA no pudo leer los renglones." };
   }
+}
+
+/**
+ * El monto y el proveedor del papel, si están vacíos, con lo que NOVA leyó al
+ * leer sus renglones: el total del pie y el nombre del membrete.
+ *
+ * @returns { lleno } con lo que se escribió, o {} si no hacía falta o no se pudo
+ */
+async function llenarLoQueFalta(id, pie, leida) {
+  const { data: papel } = await supabase.from("compras_adjuntos").select("monto,proveedor").eq("id", id).maybeSingle();
+  if (!papel) return {};
+  const campos = {};
+  const monto = montoDe(pie || {});
+  if (!(Number(papel.monto) > 0) && monto > 0) campos.monto = monto;
+  const nombre = String(leida?.proveedor || "").trim();
+  if (!String(papel.proveedor || "").trim() && nombre) {
+    const canon = await proveedorCanonico({ proveedor: nombre, ruc: String(leida?.ruc || "").trim() }).catch(() => ({}));
+    campos.proveedor = canon.proveedor || nombre;
+  }
+  if (!Object.keys(campos).length) return {};
+  const { error } = await supabase.from("compras_adjuntos").update(campos).eq("id", id);
+  return error ? {} : { lleno: campos };
 }
 
 /**

@@ -25,10 +25,17 @@ export async function leerProforma(archivo) {
   });
   const esPdf = archivo.type === "application/pdf";
 
+  // EL LUGAR PARA CONTESTAR (Hernán, 17/12/2026: «Subo la factura. Ni la lee
+  // ni llena el valor»). El modelo de LECTURA piensa antes de escribir, y lo
+  // que piensa cuenta dentro de `max_tokens`. Con 700, una factura —que trae
+  // los 49 dígitos de la autorización para copiar con cuidado— podía gastarse
+  // todo pensando y devolver la respuesta vacía: el papel quedaba sin
+  // proveedor y sin monto, y la orden salía a aprobar así. Ahora piensa poco
+  // (copiar es copiar) y le sobra lugar para escribir.
   const res = await fetch("/api/nova", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: LECTURA, max_tokens: 700,
+      model: LECTURA, max_tokens: 3000, output_config: { effort: "low" },
       system: `Eres NOVA. Lees proformas y cotizaciones de proveedores de construcción en Ecuador y devuelves SOLO JSON, sin markdown:
 {"proveedor":"","ruc":"","subtotal":null,"iva":null,"total":null,"validez":"","detalle":"","es_factura":false,"clave_acceso":""}
 "proveedor" es la razón social o el nombre comercial de QUIEN COTIZA, nunca el cliente.
@@ -54,10 +61,18 @@ un recibo o una nota de venta de papel no la tienen: ahí va "".`,
       }],
     }),
   });
-  const data = await res.json();
-  if (!res.ok || data.error) return { error: data.error?.message || "NOVA no pudo leerla." };
+  // Un corte del servidor no devuelve JSON: es una página de error.
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || data.error) {
+    return { error: data?.error?.message || (res.status === 504 ? "NOVA se demoró más de lo que espera el servidor." : "NOVA no pudo leerla.") };
+  }
+  // SIN UNA LETRA ESCRITA NO SE LEYÓ NADA. Antes se tomaba como «{}»: un papel
+  // leído sin proveedor ni monto, y nadie sabía que NOVA no había contestado.
+  if (!textoDeNova(data).trim()) {
+    return { error: data.stop_reason === "max_tokens" ? "NOVA se quedó sin lugar antes de escribir." : "NOVA no devolvió nada." };
+  }
   try {
-    const txt = (textoDeNova(data) || "{}").replace(/```json|```/g, "").trim();
+    const txt = textoDeNova(data).replace(/```json|```/g, "").trim();
     const p = JSON.parse(txt);
     return {
       proveedor: (p.proveedor || "").trim(),
