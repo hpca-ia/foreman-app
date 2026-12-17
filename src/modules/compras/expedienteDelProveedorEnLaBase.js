@@ -76,6 +76,30 @@ export async function archivoDelExpedienteDelProveedor(ordenId, { onProgreso } =
   return { archivo, doc: r.doc, nombre, titulo: `${r.e.titulo} — HCA Studio`, aviso: r.e.sinCotizacion || "" };
 }
 
+// Lo que dura el enlace que va por WhatsApp desde la computadora.
+export const DIAS_DEL_ENLACE = 30;
+
+/**
+ * EL ENLACE AL PDF, PARA WHATSAPP DESDE LA COMPUTADORA. La app de WhatsApp de
+ * la Mac no deja que una página le adjunte un archivo: recibe solo texto.
+ * Hernán eligió (17/12/2026) «mensaje con enlace al PDF» antes que bajarlo y
+ * arrastrarlo. El PDF ya armado se guarda en la carpeta de la orden, con el
+ * nombre de los que van por correo, y el enlace vence a los 30 días: quien
+ * lo tenga puede verlo hasta entonces. Se abre en el visor, no se baja.
+ *
+ * @param doc  el PDF que armó archivoDelExpedienteDelProveedor
+ * @returns { url, vence: Date } o { error }
+ */
+export async function enlaceDelExpediente(ordenId, doc, { dias = DIAS_DEL_ENLACE, ahora = Date.now() } = {}) {
+  const ruta = rutaDelExpediente(ordenId, ahora);
+  const deposito = supabase.storage.from("task-files");
+  const { error } = await deposito.upload(ruta, doc.output("blob"), { contentType: "application/pdf", upsert: false });
+  if (error) return { error: error.message || "no se pudo guardar el PDF" };
+  const { data, error: sinFirma } = await deposito.createSignedUrl(ruta, dias * 86400);
+  if (sinFirma || !data?.signedUrl) return { error: sinFirma?.message || "no se pudo armar el enlace" };
+  return { url: data.signedUrl, vence: new Date(ahora + dias * 86400000) };
+}
+
 /**
  * Dejarlo listo para el correo. Con un papel que no se pudo traer no se manda:
  * el proveedor recibiría una hoja que dice que falta.
