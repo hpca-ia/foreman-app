@@ -855,7 +855,7 @@ Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde n
 
 ## 20. Módulo 4: aprobación de materiales (diseño del 17/12/2026; espera el visto de Hernán)
 
-**Dónde está.** Es solo el diseño: no hay nada programado ni ninguna migración escrita. A Hernán se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo (A, B o C: abajo, en «Lo que tiene que decidir Hernán»). **No se programa antes de su respuesta.**
+**Dónde está.** Es solo el diseño: no hay nada programado ni ninguna migración escrita. A Hernán se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo (abajo, en «Lo que tiene que decidir Hernán»). Ese mismo día dio una definición que manda sobre el diseño: **la cantidad final de un material, la que se ejecuta, no es la del presupuesto, que es siempre referencial** (abajo, en «Dónde va»). **No se programa antes de su respuesta.**
 
 **Lo que dijo Hernán.** «siguiente tema de el prompt CDE?», el 17/12/2026, con el punch list recién publicado. El punto que sigue en su prompt: «4. Aprobación de materiales (submittals): ficha técnica o muestra ligada a un rubro, ciclo técnico (aprobado, con observaciones, rechazado, reenviar) y luego, si corresponde, la aprobación del cliente con el mecanismo actual». El encargo del 1/12 decía además quién revisa: «ciclo de revisión técnica (…) por diseñador o fiscalizador». El 15/12, cuando preguntó qué quedaba del prompt, se le dijo que este era el punto siguiente y que se empezaba por el diseño.
 
@@ -936,7 +936,17 @@ Solo en los materiales marcados «También lo aprueba el cliente», y recién de
 
 FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREMAN mide. Que los proponga la IA está en su prompt entre los pendientes («mediciones propuestas por IA»).
 
-**Cómo sería.** Desde un material, «Dónde va»: se elige un plano del proyecto —la revisión vigente— y se marcan sus zonas y sus paredes. Y al revés, cada plano muestra todos los materiales marcados en él, cada uno con su color, con una lista al costado que dice cuál es cada uno, en qué está su aprobación y la cantidad de sus rubros en el presupuesto, que es un dato que él cargó. La medida sobre el plano no se muestra hasta que exista la medición: FOREMAN no pone al lado de datos reales un número que nadie midió.
+**Su definición, al ver eso (17/12/2026):** «la del presupuesto no es siempre la final, esta es la final y que se ejecuta, el presupuesto siempre es referencial». Y enseguida: «pero la consulta es... sale del pdf... sale de revot o sale de in ingreso manual?? o las 3». Se le contestó **«las tres»**, y el cuarto dibujo se rehízo otra vez. «Esta» se leyó como la cantidad de la selección de materiales, la que acompaña a cada material sobre el plano: se le dijo así, y falta que lo confirme. **Esta definición manda sobre las dos tablas de arriba**, que quedan como se le contestó antes:
+
+- **Cada material tiene su cantidad final,** con su unidad: la que se ejecuta. La del presupuesto se muestra al lado, como **referencia**, con la diferencia. **Ninguna pisa a la otra:** FOREMAN no cambia el presupuesto por lo medido, ni la final por lo presupuestado.
+- **La final puede salir de tres partes, y cada material dice de cuál:**
+  - **Del plano:** se marca la zona o la pared sobre el PDF y FOREMAN hace la cuenta. La escala se le da una vez por hoja, señalando una medida conocida.
+  - **A mano:** la escribe quien ya la tiene medida. Queda quién la escribió y cuándo.
+  - **De Revit:** de las tablas del modelo. Es el módulo 6, sin hacer.
+- **Por eso la medición sobre el plano deja de esperar al módulo 5 y entra con «dónde va»:** la escala de la hoja, el área de una zona y el largo de una pared por su alto. Del módulo 5 quedarían los conteos, comparar cuando llega una revisión nueva del plano, y qué se hace con el presupuesto.
+- **Corrige lo que decía el prompt del módulo 5** («cada medición … alimenta el presupuesto de ADMIN»): con esta definición, lo medido no reemplaza al presupuesto; es la cantidad final, y el presupuesto queda de referencia. Cómo llega esa cantidad final a lo que se compra o se planilla es de ADMIN, y no está definido.
+
+**Cómo sería.** Desde un material, «Dónde va»: se elige un plano del proyecto —la revisión vigente— y se marcan sus zonas y sus paredes. Y al revés, cada plano muestra todos los materiales marcados en él, cada uno con su color, con una lista al costado que dice cuál es cada uno, en qué está su aprobación, su cantidad final con de dónde salió y, al lado, la del presupuesto. Un material sin cantidad final no muestra ninguna: FOREMAN no pone al lado de datos reales un número que nadie dio.
 
 ### Dónde se ve
 
@@ -950,10 +960,10 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 ### Por partes
 
 1. **La aprobación (el equipo).** Anotar y presentar un material, con sus rubros, sus archivos, sus fotos y su muestra; quién lo revisa y para cuándo; las cuatro respuestas, que da quien revisa o que alguien anota cuando llegaron por otro lado; presentar de nuevo; pedirle al cliente con el mecanismo de siempre y ver qué contestó; anular; la lista de cada proyecto y la entrada del menú con su número; la constancia y la lista en PDF; y el aviso por correo a quien revisa, si es del equipo y se lo tilda. Migración 519.
-2. **Dónde va, sobre el plano** (pedido del 17/12/2026, arriba). Las zonas y las paredes de cada material sobre un plano de Documentos; el plano con todos sus materiales y su lista, con la cantidad de sus rubros en el presupuesto; y el plano marcado, en PDF. Sin medir nada sobre el plano. Migración aparte.
+2. **Dónde va y cuánto, sobre el plano** (pedido y definición del 17/12/2026, arriba). La escala de cada hoja; las zonas y las paredes de cada material sobre un plano de Documentos; la cantidad final de cada material —medida en el plano o escrita a mano, con de dónde salió— y la del presupuesto al lado, como referencia; el plano con todos sus materiales y su lista; y el plano marcado, en PDF. Migración aparte. **Antes de programarla le toca su propio diseño y su visto:** cómo se da la escala, cómo se descuentan puertas y ventanas en una pared, y qué pasa con lo marcado cuando llega una revisión nueva del plano.
 3. **Los Externos.** El diseñador o el fiscalizador Externo ve «Te pidieron revisar» en su mismo enlace, abre la ficha y las fotos y contesta él con una de las cuatro respuestas. Se le avisa por correo o se le manda el enlace por WhatsApp; queda anotado cuándo lo abrió. Y que un contratista presente un material desde su enlace.
 
-**Los metrajes llegan con el módulo 5** (medición sobre PDF): con la escala de la hoja, cada zona da sus m² y cada pared su largo por su alto, y de ahí van al rubro. **Y con el módulo 6** (Revit), de las tablas del modelo.
+**La cantidad final desde Revit llega con el módulo 6.** Del módulo 5 quedan los conteos, comparar revisiones del plano y qué se hace con el presupuesto.
 
 ### Para después
 
@@ -972,7 +982,7 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 - `material_movimientos`: la historia.
 - Como en Consultas (516): todas con `organizacion_id`; **el equipo solo lee, y todo lo que se escribe pasa por funciones de la base**, que firman con la persona de la sesión; sin disparadores; ninguna regla para `anon` hasta la segunda entrega. No cambia ninguna tabla de ADMIN.
 - El código iría en `src/modules/materiales/`, cargado con `React.lazy`, más la entrada del menú (`Sidebar.jsx`, `App.jsx`) y `api/_aviso-material.js`.
-- **Para «dónde va» (la parte 2, en otra migración):** `material_zonas`, con el material, el documento y su revisión, la hoja, si es una zona o una pared, la forma —sus puntos, en medidas de la hoja y no de la pantalla, para que después se puedan medir— y, en una pared, el alto. Tabla propia: no entra en `observacion_marcas`, que es de las observaciones y de los cambios al plano y va por revisiones con fecha. El visor (`VisorDePlano.jsx`) tiene 1.293 renglones: las dos herramientas van en componentes nuevos, sobre lo que ya dibuja la hoja y atiende los dedos.
+- **Para «dónde va» (la parte 2, en otra migración):** `material_zonas`, con el material, el documento y su revisión, la hoja, si es una zona o una pared, la forma —sus puntos, en medidas de la hoja y no de la pantalla, para que después se puedan medir— y, en una pared, el alto. Tabla propia: no entra en `observacion_marcas`, que es de las observaciones y de los cambios al plano y va por revisiones con fecha. Además: la escala de cada hoja de cada revisión de un documento (cuánto mide en el papel una medida conocida), y en el material su cantidad final, con su unidad, de dónde salió —del plano, a mano o de Revit—, quién la dio y cuándo. La cantidad del presupuesto no se copia: se lee del rubro cada vez. El visor (`VisorDePlano.jsx`) tiene 1.293 renglones: las dos herramientas van en componentes nuevos, sobre lo que ya dibuja la hoja y atiende los dedos.
 
 ### Lo que tiene que decidir Hernán (sin contestar)
 
@@ -983,11 +993,12 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 3. **Quién da la respuesta:** quien revisa, si es del equipo; si la dio por WhatsApp o mirando la muestra en la obra, la anota cualquiera del proyecto, y queda dicho quién la dio y quién la anotó.
 4. **El cliente:** se marca en cada material si también lo aprueba, y se le pide recién después de la aprobación técnica, con el pedido de aprobación de siempre.
 
-**Y en qué orden se programa** (se le recomendó la A, una vez):
+**Y en qué orden se programa.** La primera vez se le dieron tres órdenes (A, por partes; B, todo junto; C, primero la medición) y no eligió: contestó con su definición de la cantidad final. Con ella se le volvió a preguntar, más corto (se le recomendó la A, una vez):
 
-- **A.** Por partes: primero la aprobación, con las cuatro propuestas; después «dónde va» sobre el plano, con la cantidad del presupuesto al lado; y la medición de FOREMAN sobre el PDF, con el módulo 5.
-- **B.** La aprobación y «dónde va» juntas, en una sola entrega.
-- **C.** Primero la medición sobre el plano (módulo 5), y Materiales después, ya con metrajes.
+- **A.** Primero la aprobación —las cuatro respuestas y el cliente—, con las cuatro propuestas; después «dónde va y cuánto» sobre el plano.
+- **B.** Primero «dónde va y cuánto» sobre el plano; después la aprobación.
+
+**Y que confirme la lectura de «esta»:** que la cantidad final es la de la selección de materiales, la de cada material sobre el plano.
 
 ### Decidido por Claude, sin confirmar
 
@@ -1004,3 +1015,5 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 - Las palabras de los estados, y que «Aprobado» en la lista quiera decir «con todas las aprobaciones que le tocan».
 - En «dónde va»: las dos herramientas y sus nombres, «Zona» y «Pared»; que la pared se marque con una línea y su alto escrito; que cada material tenga su color; que se marque sobre la revisión vigente del plano; y que la forma se guarde desde ahora para medirla después, sin mostrar ninguna medida del plano mientras no haya medición.
 - Que la cantidad del presupuesto se muestre rubro por rubro, con su unidad, y se sume solo cuando la unidad es la misma. Es la cantidad del rubro, no del material: si dos materiales comparten un rubro, los dos muestran la misma.
+- Que la cantidad final pueda salir de las tres partes: él lo preguntó («¿o las 3?») y se le contestó que sí; no lo confirmó. Una sola cantidad final por material, con una unidad. Si un material tiene zonas marcadas y además una cantidad escrita a mano, la persona elige cuál es la final y la otra queda a la vista.
+- Que la medición sobre el plano (escala, área y largo por alto) entre con «dónde va» y no espere al módulo 5: sale de su definición, pero el cambio de orden es una lectura de Claude.
