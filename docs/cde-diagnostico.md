@@ -959,7 +959,7 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 
 ### Por partes
 
-1. **La aprobación (el equipo).** Anotar y presentar un material, con sus rubros, sus archivos, sus fotos y su muestra; quién lo revisa y para cuándo; las cuatro respuestas, que da quien revisa o que alguien anota cuando llegaron por otro lado; presentar de nuevo; pedirle al cliente con el mecanismo de siempre y ver qué contestó; anular; la lista de cada proyecto y la entrada del menú con su número; la constancia y la lista en PDF; y el aviso por correo a quien revisa, si es del equipo y se lo tilda. Migración 519.
+1. **La aprobación (el equipo).** Anotar y presentar un material, con sus rubros, sus archivos, sus fotos y su muestra; quién lo revisa y para cuándo; las cuatro respuestas, que da quien revisa o que alguien anota cuando llegaron por otro lado; presentar de nuevo; pedirle al cliente con el mecanismo de siempre y ver qué contestó; anular; la lista de cada proyecto y la entrada del menú con su número; la constancia y la lista en PDF; y el aviso por correo a quien revisa, si es del equipo y se lo tilda. **Y la cantidad final de cada material, escrita a mano,** con su unidad y con la del presupuesto al lado como referencia: es la primera de las tres partes de donde puede salir, y no necesita el plano. Migración 519.
 2. **Dónde va y cuánto, sobre el plano** (pedido y definición del 17/12/2026, arriba). La escala de cada hoja; las zonas y las paredes de cada material sobre un plano de Documentos; la cantidad final de cada material —medida en el plano o escrita a mano, con de dónde salió— y la del presupuesto al lado, como referencia; el plano con todos sus materiales y su lista; y el plano marcado, en PDF. Migración aparte. **Antes de programarla le toca su propio diseño y su visto:** cómo se da la escala, cómo se descuentan puertas y ventanas en una pared, y qué pasa con lo marcado cuando llega una revisión nueva del plano.
 3. **Los Externos.** El diseñador o el fiscalizador Externo ve «Te pidieron revisar» en su mismo enlace, abre la ficha y las fotos y contesta él con una de las cuatro respuestas. Se le avisa por correo o se le manda el enlace por WhatsApp; queda anotado cuándo lo abrió. Y que un contratista presente un material desde su enlace.
 
@@ -995,7 +995,7 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 
 **Y en qué orden se programa.** La primera vez se le dieron tres órdenes (A, por partes; B, todo junto; C, primero la medición) y no eligió: contestó con su definición de la cantidad final. Con ella se le volvió a preguntar, más corto (se le recomendó la A, una vez):
 
-- **A.** Primero la aprobación —las cuatro respuestas y el cliente—, con las cuatro propuestas; después «dónde va y cuánto» sobre el plano.
+- **A.** Primero la aprobación —las cuatro respuestas y el cliente—, con las cuatro propuestas y con la cantidad final escrita a mano; después «dónde va y cuánto» sobre el plano, con la cantidad medida.
 - **B.** Primero «dónde va y cuánto» sobre el plano; después la aprobación.
 
 **Y que confirme la lectura de «esta»:** que la cantidad final es la de la selección de materiales, la de cada material sobre el plano.
