@@ -852,3 +852,116 @@ Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde n
 **Sin comprobar.** Nadie entró todavía a «Punch list» en el FOREMAN de verdad: Claude no entra con el PIN, y desde esta carpeta no se ve la base de producción (que las dos migraciones están corridas lo avisó el chat de ADMIN). Tampoco se vio salir un correo de verdad —en producción «Mandar a los responsables» sí manda—, ni una foto subida por un Externo al depósito de verdad, ni un teléfono o un iPad de verdad.
 
 **Qué no se publicó**, porque no está hecho: el resto de Externos (la entrega 2 del módulo 2), cerrar un recorrido interno o con el cliente, «Todo el proyecto» y la entrega 2 de Consultas.
+
+## 20. Módulo 4: aprobación de materiales (diseño del 17/12/2026; espera el visto de Hernán)
+
+**Dónde está.** Es solo el diseño: no hay nada programado ni ninguna migración escrita. A Hernán se le mandaron tres pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, y uno aprobado por la revisión técnica y por el cliente—, y cuatro propuestas, con la pregunta «¿Programo la primera entrega de Materiales con estas cuatro propuestas?». **No se programa antes de su sí.**
+
+**Lo que dijo Hernán.** «siguiente tema de el prompt CDE?», el 17/12/2026, con el punch list recién publicado. El punto que sigue en su prompt: «4. Aprobación de materiales (submittals): ficha técnica o muestra ligada a un rubro, ciclo técnico (aprobado, con observaciones, rechazado, reenviar) y luego, si corresponde, la aprobación del cliente con el mecanismo actual». El encargo del 1/12 decía además quién revisa: «ciclo de revisión técnica (…) por diseñador o fiscalizador». El 15/12, cuando preguntó qué quedaba del prompt, se le dijo que este era el punto siguiente y que se empezaba por el diseño.
+
+**Para qué sirve.** Que antes de comprar o instalar un material se sepa si está aprobado, por quién, cuándo y con qué observaciones; y que eso no quede en un chat. Cada material tiene su número, su rubro, lo que se presentó, lo que contestó quien lo revisa y, si corresponde, lo que contestó el cliente.
+
+### Qué ya existe y se reutiliza
+
+- **El pedido de aprobación al cliente** (`aprobaciones_cliente`, migraciones 187, 188 y 191; `agregarTarea`, `mostrarAlCliente`, `pedirAprobacion` y `enlaceDelClienteDe`, en `src/modules/leads/proyecto.js`): un punto del checklist del proyecto con sus archivos, su fecha límite, el aviso por correo o WhatsApp y el registro de lo que el cliente contestó. Es el mecanismo que nombra el prompt, y el que ya usa Documentos para una revisión (`pedirAprobacionDelCliente`, en `src/modules/documentos/datos.js`).
+- **«Para aprobar», en Observaciones** (`proyecto_entregas`, `PanelEntregas.jsx`): mandarle al cliente un plano, un cambio o un documento («una especificación, una muestra»). No tiene revisión técnica, rubro, número ni fecha límite. **Queda como está:** no se toca ni se usa para esto.
+- **El número corrido por proyecto**, dado por la base, como `RBG-ENV-001` (508) y `RBG-CON-001` (516).
+- **Los rubros de la obra** (`obra_rubros`, de ADMIN: se leen, no se tocan), elegidos al costado con el buscador del presupuesto, como en `ConsultaNueva.jsx` (regla del 12/12: nunca en una lista desplegable).
+- **Los proveedores** (`proveedores`, de ADMIN: se leen el nombre y el número).
+- **Los Externos y su enlace** (`documento_accesos`, `api/_externo.js`, `PortalExterno.jsx`), para la segunda entrega.
+- **El aviso por correo** (`api/aviso.js?de=…`): se le suma `material`, sin función nueva en `/api` (van 11 de 12). Desde PRUEBAS no sale.
+- **La constancia en PDF** (jsPDF, como `constanciaPdf.js` de Consultas) y la historia que no se corrige.
+- **Los archivos:** cada uno, una fila de `proyecto_archivos` (carpeta «Materiales»), igual que cada revisión de Documentos. Así el visor, el enlace del cliente y su aprobación sirven sin cambios.
+- **No hay nada parecido hecho:** ninguna tabla ni función lleva «material» en el nombre, y `MAT` no es la sigla de ninguna disciplina de fábrica.
+
+### Qué es un material para aprobar
+
+- **Qué es:** un nombre corto («Porcelanato 60×60 gris mate»). Con eso solo ya se puede anotar, y queda **«por presentar»**: sirve para armar al empezar la obra la lista de lo que habrá que aprobar. Se guarda solo, como una consulta: lo escrito a medias queda en el aparato.
+- **De qué rubro:** uno o varios rubros de la obra. Se puede guardar sin rubro —un proyecto sin presupuesto cargado no tiene de dónde elegir— y la lista lo dice.
+- **Lo que se presenta** (una presentación): la marca y el modelo, el proveedor (de la lista o escrito), la ficha técnica y otros archivos, fotos, si hay una muestra física y dónde verla, y una nota.
+- **Quién lo revisa:** una sola persona. Alguien del equipo, un Externo que ya tiene enlace en el proyecto, u otra persona por su nombre. El prompt dice «diseñador o fiscalizador»: en FOREMAN no hay un cargo con esos nombres, así que se elige a la persona.
+- **Para cuándo:** una fecha. Se propone a 5 días hábiles y se puede cambiar. Pasada sin respuesta, se ve en rojo.
+- **Si también lo aprueba el cliente:** sí o no, en cada material.
+
+### El ciclo técnico: cuatro respuestas
+
+| Respuesta | Qué quiere decir | Qué pasa después |
+|---|---|---|
+| **Aprobado** | Va tal como se presentó | Si también lo aprueba el cliente, falta pedírselo. Si no, queda aprobado |
+| **Aprobado con observaciones** | Va, respetando lo que se anote | Lo mismo que aprobado; la observación queda a la vista |
+| **Reenviar** | Falta algo, o hay que corregir | Vuelve a quien lo presentó: «para reenviar». Se presenta de nuevo con el mismo número (2ª presentación) |
+| **Rechazado** | Ese material no va | Queda rechazado. Si se propone otro, es una presentación nueva del mismo número |
+
+Toda respuesta lleva su texto —obligatorio salvo en «Aprobado»—, puede llevar archivos, y **no se corrige ni se borra**: si cambia algo, se presenta de nuevo y lo anterior queda a la vista, con su fecha y su firma.
+
+### Los estados
+
+Por presentar → En revisión → Aprobado, Aprobado con observaciones, Para reenviar o Rechazado. Si también lo aprueba el cliente, después de la aprobación técnica: Falta pedirle al cliente → Espera al cliente → Aprobado, o Lo observó el cliente (vuelve a «para reenviar», con lo que escribió). «Vencida» no es un estado: es una en revisión con la fecha pasada. **Anulado**, con motivo: nada se borra, y conserva su número.
+
+En la lista, «Aprobado» en verde quiere decir que tiene todas las aprobaciones que le tocan: la técnica y, si corresponde, la del cliente.
+
+### Quién hace qué
+
+| Qué | Quién |
+|---|---|
+| Anotar un material y presentarlo | Cualquiera que entra al proyecto y tiene el permiso del CDE |
+| Dar la respuesta | Quien lo revisa, si es del equipo. Si contestó por WhatsApp, por teléfono o mirando la muestra en la obra, cualquiera del proyecto anota su respuesta, y queda dicho quién la dio, por dónde y quién la anotó |
+| Presentar de nuevo, pedirle al cliente, cambiar la fecha, quién revisa o los rubros | Quien lo presentó, o quien edita el proyecto. Queda en la historia |
+| Anular | Quien lo presentó, o quien edita el proyecto, con motivo |
+
+### El cliente
+
+Solo en los materiales marcados «También lo aprueba el cliente», y recién después de la aprobación técnica: ahí aparece «Pedirle la aprobación al cliente». Hace lo mismo que Documentos con una revisión: entra un punto al checklist del proyecto con el número y el nombre del material, se le muestran los archivos de la presentación aprobada, y sale el pedido de siempre, con su fecha límite y su aviso. El cliente contesta en su enlace: «Lo apruebo» o con observaciones. La ficha del material lee esa respuesta del registro (`aprobaciones_cliente`): no se copia ni se agrega ningún disparador a esa tabla, que es de ADMIN.
+
+### Dónde se ve
+
+- **«Materiales», con su entrada en el menú:** en GESTIÓN TÉCNICA, debajo de «Punch list», detrás de `cde.ver`. En el cajón «Más» del teléfono va al lado de «Punch list», en la media fila que queda libre: el cajón sigue midiendo 544 y entra en el teléfono más chico (lo cuida `pruebas/cajonMasDelTelefono.test.mjs`).
+- **La primera pantalla:** los proyectos, cada uno con cuántos esperan revisión, cuántos hay que reenviar y cuántos esperan al cliente.
+- **Adentro de un proyecto:** la lista, con las cuentas arriba y las fichas Todos, En revisión (con cuántas vencidas), Para reenviar, Esperan al cliente, Aprobados y Por presentar; y «Solo los míos».
+- **El número del menú:** los que esperan algo de quien mira —los que le toca revisar y los que le devolvieron para reenviar—. Se pide solo para quien tiene `cde.ver`.
+- **En PDF:** la constancia de cada material, con todas sus presentaciones y respuestas, y **la lista entera del proyecto**, para la reunión de obra.
+- En las pantallas de ADMIN (el presupuesto, la orden de compra) no cambia nada.
+
+### En dos entregas
+
+1. **El equipo.** Anotar y presentar un material, con sus rubros, sus archivos, sus fotos y su muestra; quién lo revisa y para cuándo; las cuatro respuestas, que da quien revisa o que alguien anota cuando llegaron por otro lado; presentar de nuevo; pedirle al cliente con el mecanismo de siempre y ver qué contestó; anular; la lista de cada proyecto y la entrada del menú con su número; la constancia y la lista en PDF; y el aviso por correo a quien revisa, si es del equipo y se lo tilda. Migración 519.
+2. **Los Externos.** El diseñador o el fiscalizador Externo ve «Te pidieron revisar» en su mismo enlace, abre la ficha y las fotos y contesta él con una de las cuatro respuestas. Se le avisa por correo o se le manda el enlace por WhatsApp; queda anotado cuándo lo abrió. Y que un contratista presente un material desde su enlace.
+
+### Para después
+
+- Que en el presupuesto y en la orden de compra se vea si el material del rubro ya está aprobado, y que avise al comprar algo que no lo está. Son pantallas de ADMIN: se ve con ese chat.
+- Armar la lista de una vez desde el presupuesto: elegir varios rubros y que nazca un material «por presentar» por cada uno.
+- Decir en qué plano o especificación está pedido el material, y consultarle al diseñador desde un material.
+- Que la ficha aprobada quede también en Documentos.
+- Recordatorios al vencer, y los materiales en el resumen diario.
+
+### Las tablas (migración 519; todavía no está escrita)
+
+- `materiales`: el proyecto, el número y el código, el nombre, quién lo revisa (usuario, Externo con enlace o nombre), la fecha, si también lo aprueba el cliente y con qué punto del checklist se le pidió, el estado, la presentación en vigencia, quién lo anotó y, si se anuló, por qué.
+- `material_rubros`: los rubros de cada material, con el número y el nombre copiados, sin atarlos.
+- `material_presentaciones`: cada presentación, con su número de orden, la marca y el modelo, el proveedor, la muestra, la nota y quién la presentó; y su respuesta: cuál de las cuatro, el texto, quién la dio, por dónde y quién la anotó.
+- `material_archivos`: los archivos y las fotos de cada presentación y de cada respuesta, apuntando a `proyecto_archivos`.
+- `material_movimientos`: la historia.
+- Como en Consultas (516): todas con `organizacion_id`; **el equipo solo lee, y todo lo que se escribe pasa por funciones de la base**, que firman con la persona de la sesión; sin disparadores; ninguna regla para `anon` hasta la segunda entrega. No cambia ninguna tabla de ADMIN.
+- El código iría en `src/modules/materiales/`, cargado con `React.lazy`, más la entrada del menú (`Sidebar.jsx`, `App.jsx`) y `api/_aviso-material.js`.
+
+### Lo que tiene que decidir Hernán (las cuatro propuestas, sin contestar)
+
+1. **El nombre y el lugar:** «Materiales», con su entrada en el menú debajo de «Punch list», y el número `RBG-MAT-001`.
+2. **Las cuatro respuestas,** con esas palabras: Aprobado, Aprobado con observaciones, Reenviar y Rechazado.
+3. **Quién da la respuesta:** quien revisa, si es del equipo; si la dio por WhatsApp o mirando la muestra en la obra, la anota cualquiera del proyecto, y queda dicho quién la dio y quién la anotó.
+4. **El cliente:** se marca en cada material si también lo aprueba, y se le pide recién después de la aprobación técnica, con el pedido de aprobación de siempre.
+
+### Decidido por Claude, sin confirmar
+
+- Entrada propia en el menú y no una pestaña de Observaciones: una aprobación de material no sale de un recorrido ni se cierra con una foto. (Va en la propuesta 1: lo decide él.)
+- Que el cliente apruebe con el registro de aprobaciones (`aprobaciones_cliente`), que es lo que nombra el prompt, y no con «Para aprobar» de Observaciones.
+- El estado «por presentar», y que un material se pueda guardar solo con el nombre.
+- Varios rubros por material, y que se pueda guardar sin ninguno.
+- Una sola persona que revisa; la fecha propuesta, a 5 días hábiles (Consultas usa 3).
+- Que tanto «Reenviar» como «Rechazado» sigan en el mismo número, con una presentación nueva.
+- Que la marca, el modelo y el proveedor sean de cada presentación, no del material: así, si se rechaza una marca, la siguiente presentación propone otra y la historia dice cuál fue cada una.
+- Que la respuesta lleve texto obligatorio salvo en «Aprobado».
+- Que en la primera entrega un Externo elegido para revisar no conteste solo: alguien del equipo anota lo que dijo.
+- La lista en PDF, en la primera entrega (en Consultas quedó para la segunda).
+- Las palabras de los estados, y que «Aprobado» en la lista quiera decir «con todas las aprobaciones que le tocan».
