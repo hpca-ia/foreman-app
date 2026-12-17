@@ -1591,6 +1591,30 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     });
   });
 
+  // CORREGIR LA ORDEN YA APROBADA (Hernán, 17/12/2026: «así sea mi error se
+  // debe poder volver y editar o releer el documento… y poder mandar a
+  // aprobar otra vez»). Aprobada, el papel ya no se relee: sus renglones
+  // tienen una decisión escrita. Quien la pidió la trae de vuelta a sus
+  // manos, como una devuelta: ahí corrige, relee o borra el papel, sube otro,
+  // y «Reenviar» la manda otra vez al visto. Mientras no se haya pagado nada:
+  // con plata afuera, la corrección es otra (anticipos, orden de cambio).
+  const puedeCorregirla = editando && esMia && estado === "aprobada" && !viva?.pagado_at && !(Number(viva?.pagado_monto) > 0);
+  const corregirla = () => hacer(async () => {
+    const r = await moverA(viva, "requiere_info", {
+      quien: currentUser, comentario: comentario.trim() || "La vuelve a corregir quien la pidió.",
+      paraQuien: viva.solicitante_id,
+      titulo: tituloDelPaso("Corregir la orden", viva),
+      siguientes: { ok: personaDeCompras(), no: viva.solicitante_id },
+      sinCorreo: String(viva.solicitante_id) === String(currentUser?.id),
+    });
+    if (r?.error) return r;
+    // Se queda abierta, ya para corregir.
+    setViva(v => ({ ...v, ...(r?.campos || {}), estado: "requiere_info" }));
+    setComentario("");
+    recargarHistorial();
+    return { cerrar: false };
+  });
+
   /**
    * Compras devuelve el pedido, con la pregunta escrita.
    *
@@ -3440,6 +3464,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           <Button className="reactivar-anulada" variant="primary" onClick={reactivarAnulada} disabled={ocupado}
             title="Deja de estar anulada y vuelve a «Por aprobar»">
             <RotateCcw size={13} /> Reactivar: vuelve a esperar el visto
+          </Button>
+        )}
+
+        {/* CORREGIRLA: vuelve a manos de quien la pidió, como una devuelta. */}
+        {puedeCorregirla && (
+          <Button className="corregir-la-orden" variant="outline" onClick={corregirla} disabled={ocupado || subiendo}
+            title="Vuelve a tus manos como una devuelta: corregís, releés o borrás el papel, y «Reenviar» la manda otra vez al visto">
+            <RotateCcw size={13} /> Corregir la orden: vuelve a mí
           </Button>
         )}
 
