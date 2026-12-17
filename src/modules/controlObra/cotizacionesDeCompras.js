@@ -54,15 +54,25 @@ export async function cotizacionesDeCompras(obra) {
   const { data: pedidos, error } = await q;
   if (error) return { cotizaciones: [], error: error.message };
   if (!pedidos?.length) return { cotizaciones: [] };
-  const { data: adjuntos, error: e2 } = await supabase.from("compras_adjuntos").select("*")
-    .in("solicitud_id", pedidos.map(p => p.id)).eq("tipo", "cotizacion").order("created_at", { ascending: false });
+  // Y LA FACTURA, SI YA LLEGÓ (Hernán, 16/12/2026: «primero trae el documento
+  // equivocado, una cotización que la lee mal; debería traer la factura que ya
+  // está subida»). La factura es lo que costó de verdad: va primero y se dice.
+  const { data: todos, error: e2 } = await supabase.from("compras_adjuntos").select("*")
+    .in("solicitud_id", pedidos.map(p => p.id)).in("tipo", ["cotizacion", "respaldo"]).order("created_at", { ascending: false });
   if (e2) return { cotizaciones: [], error: e2.message };
+  const esFactura = a => a.es_factura === true;
+  const adjuntos = (todos || []).filter(a => a.tipo === "cotizacion" || esFactura(a))
+    .sort((a, b) => Number(esFactura(b)) - Number(esFactura(a)));
+  const conFactura = new Set(adjuntos.filter(esFactura).map(a => a.solicitud_id));
   const porId = new Map(pedidos.map(p => [p.id, p]));
   return {
-    cotizaciones: (adjuntos || []).map(a => {
+    cotizaciones: adjuntos.map(a => {
       const p = porId.get(a.solicitud_id) || {};
       return {
         id: a.id, storage_path: a.storage_path, nombre: nombreDelArchivo(a),
+        esFactura: esFactura(a), yaLlegoLaFactura: !esFactura(a) && conFactura.has(a.solicitud_id),
+        // El descuento del pie, que los renglones leídos no traen.
+        descuento: Number(a.lectura?.descuento) > 0 ? Number(a.lectura.descuento) : 0,
         pedido: p.descripcion || "", pedidoId: a.solicitud_id, estado: p.estado || "",
         proveedor: a.proveedor || p.proveedor || "", fecha: String(a.created_at || "").slice(0, 10),
         // La proforma con la que se compra, cuando la orden de compra tiene varias (059).
@@ -164,7 +174,23 @@ const GRUPOS = [
  */
 export function cotizacionesPorGrupo(cotizaciones = []) {
   const conocidos = new Set(GRUPOS.flatMap(([, , estados]) => estados));
-  const nuevaPrimero = (a, b) => String(b.fecha || "").localeCompare(String(a.fecha || ""));
+  // LOS PAPELES DE CADA ORDEN, JUNTOS Y CON LA FACTURA ARRIBA (Hernán,
+  // 16/12/2026: «trae la cotización, debería traer la factura, que es el
+  // último documento; ¿alguna manera de consultar cuál es el que debe
+  // traer?»). Las órdenes, de la del papel más nuevo a la más vieja; adentro
+  // de cada una, primero la factura y después sus cotizaciones.
+  const deLaOrden = c => String(c.pedidoId ?? `papel-${c.id}`);
+  const ultimo = new Map(), primero = new Map();
+  (cotizaciones || []).forEach((c, i) => {
+    const k = deLaOrden(c), f = String(c.fecha || "");
+    if (!(ultimo.get(k) >= f)) ultimo.set(k, f);
+    if (!primero.has(k)) primero.set(k, i);
+  });
+  const nuevaPrimero = (a, b) => {
+    const ka = deLaOrden(a), kb = deLaOrden(b);
+    return ultimo.get(kb).localeCompare(ultimo.get(ka)) || primero.get(ka) - primero.get(kb)
+      || Number(!!b.esFactura) - Number(!!a.esFactura) || String(b.fecha || "").localeCompare(String(a.fecha || ""));
+  };
   const grupos = GRUPOS.map(([clave, titulo, estados, palabras]) => ({
     clave, titulo, palabras, cotizaciones: (cotizaciones || []).filter(c => estados.includes(c.estado)).sort(nuevaPrimero),
   }));

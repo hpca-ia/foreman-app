@@ -174,6 +174,8 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       facturaId: f?.id ?? null, solicitudId: s?.id ?? null, gastoId: x?.id ?? null,
       // Qué es el papel de cada documento de la TR, si NOVA ya lo revisó.
       papeles: g.facturas.map(d => ({ facturaId: d.id, ...estadoDelPapel(d) })).filter(p => p.texto),
+      // Sus documentos, para decir cuál está en el SRI.
+      facturaIds: g.facturas.map(d => d.id),
       // La fecha dudosa de cada documento, con la que probablemente dice el papel.
       fechas: g.facturas.map(d => { const x = fechaDudosaDelDocumento(d); return x && { facturaId: d.id, ...x }; }).filter(Boolean),
     };

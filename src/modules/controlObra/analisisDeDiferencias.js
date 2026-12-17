@@ -39,6 +39,48 @@ export async function lineasDe(analisisId) {
 }
 
 /**
+ * Las filas de las diferencias, como se guardan. `papel` y `desde`, cuando se
+ * agrega otra cotización a un análisis que ya tiene renglones.
+ */
+function filasDeLineas(analisisId, lineas, quien, { papel = null, desde = 0 } = {}) {
+  // LO QUE SE ELIGIÓ AL MIRAR LOS EMPAREJAMIENTOS YA ES UNA DECISIÓN, con su
+  // nombre y su hora. Las columnas van en todas las filas: en un guardado de
+  // varias a la vez, la que falta en una entra vacía y no con su valor por defecto.
+  const ahora = new Date().toISOString();
+  const decidida = l => ({
+    decision: l.decision || "pendiente",
+    decidido_por: l.decision ? quien?.id ?? null : null,
+    decidido_nombre: l.decision ? quien?.name || null : null,
+    decidido_at: l.decision ? ahora : null,
+    revisado_at: l.decision ? ahora : null,
+    revisado_por: l.decision ? quien?.id ?? null : null,
+    revisado_nombre: l.decision ? quien?.name || null : null,
+  });
+  return (lineas || []).map((l, i) => ({
+    analisis_id: analisisId,
+    descripcion: String(l.descripcion || ""),
+    unidad: l.unidad || null,
+    cantidad: Number(l.cantidad) || 0,
+    monto: Number(l.monto) || 0,
+    obra_rubro_id: l.obra_rubro_id || null,
+    hallazgo: l.hallazgo || null,
+    // El renglón del papel, para poder ver la cotización contra el presupuesto
+    // sin abrir el PDF.
+    texto_papel: l.textoPapel || null,
+    unidad_papel: l.unidadPapel || null,
+    cantidad_papel: l.cantidadPapel ?? null,
+    monto_papel: l.montoPapel ?? null,
+    // Los rubros, cuando la diferencia salió de un renglón que va contra
+    // varios (migración 190). Con uno solo no viaja: manda `obra_rubro_id`.
+    ...(Array.isArray(l.rubros) && l.rubros.length > 1 ? { rubros: l.rubros } : {}),
+    ...((lineas || []).some(x => x.decision) ? decidida(l) : {}),
+    // De qué cotización salió, cuando el análisis tiene varias (234).
+    ...(papel ? { papel } : {}),
+    orden: desde + i,
+  }));
+}
+
+/**
  * Guardar una lectura nueva, con el papel y lo que NOVA leyó.
  *
  * El archivo se guarda tal como llegó: lo que se discute con el proveedor es su
@@ -86,39 +128,7 @@ export async function guardarAnalisis({ obraId, titulo, proveedor, archivo, item
     return { error: falta(error) ? SIN_145 : error.message };
   }
 
-  // LO QUE SE ELIGIÓ AL MIRAR LOS EMPAREJAMIENTOS YA ES UNA DECISIÓN, con su
-  // nombre y su hora. Las columnas van en todas las filas: en un guardado de
-  // varias a la vez, la que falta en una entra vacía y no con su valor por defecto.
-  const ahora = new Date().toISOString();
-  const decidida = l => ({
-    decision: l.decision || "pendiente",
-    decidido_por: l.decision ? quien?.id ?? null : null,
-    decidido_nombre: l.decision ? quien?.name || null : null,
-    decidido_at: l.decision ? ahora : null,
-    revisado_at: l.decision ? ahora : null,
-    revisado_por: l.decision ? quien?.id ?? null : null,
-    revisado_nombre: l.decision ? quien?.name || null : null,
-  });
-  const filas = (lineas || []).map((l, i) => ({
-    analisis_id: data.id,
-    descripcion: String(l.descripcion || ""),
-    unidad: l.unidad || null,
-    cantidad: Number(l.cantidad) || 0,
-    monto: Number(l.monto) || 0,
-    obra_rubro_id: l.obra_rubro_id || null,
-    hallazgo: l.hallazgo || null,
-    // El renglón del papel, para poder ver la cotización contra el presupuesto
-    // sin abrir el PDF.
-    texto_papel: l.textoPapel || null,
-    unidad_papel: l.unidadPapel || null,
-    cantidad_papel: l.cantidadPapel ?? null,
-    monto_papel: l.montoPapel ?? null,
-    // Los rubros, cuando la diferencia salió de un renglón que va contra
-    // varios (migración 190). Con uno solo no viaja: manda `obra_rubro_id`.
-    ...(Array.isArray(l.rubros) && l.rubros.length > 1 ? { rubros: l.rubros } : {}),
-    ...((lineas || []).some(x => x.decision) ? decidida(l) : {}),
-    orden: i,
-  }));
+  const filas = filasDeLineas(data.id, lineas, quien);
   if (filas.length) {
     let { error: e2 } = await supabase.from("obra_analisis_lineas").insert(filas);
     // Sin la 190 no hay dónde guardar los varios rubros de una diferencia, y
@@ -372,4 +382,67 @@ export async function enlacesDeAnalisis(lista = []) {
   const conPapel = lista.filter(a => a?.archivo_path).map(a => ({ id: a.id, storage_path: a.archivo_path }));
   if (!conPapel.length) return {};
   return enlacesFirmados(conPapel, BUCKET);
+}
+
+export const SIN_234 = "Falta la migración 234 en esta base para agregar otra cotización: avisale a Claude.";
+
+/**
+ * OTRA COTIZACIÓN EN LA MISMA COMPARACIÓN CONTRA EL CONTRATO (Hernán,
+ * 16/12/2026: «quiero poder subir más y que estén identificadas»).
+ *
+ * El papel queda en `papeles` con su número, y sus diferencias entran al mismo
+ * análisis marcadas con ese número. Si algo falla, no queda nada a medias: ni el
+ * papel anotado sin sus diferencias, ni el archivo suelto.
+ *
+ * @returns { analisis, cuantas } o { error }
+ */
+export async function agregarCotizacion({ analisis, n, archivo, proveedor, items, iva, descuento, fecha, totales, lineas, quien, desde = 0 }) {
+  if (!analisis?.id || !(n > 1)) return { error: "No se sabe a qué comparación se agrega." };
+  let ruta = null, nombre = null;
+  if (archivo) {
+    const limpio = String(archivo.name || "cotizacion").replace(/[^\w.-]+/g, "_").slice(-60);
+    ruta = `obra-${analisis.obra_id}/analisis/${Date.now()}-c${n}-${limpio}`;
+    const { error } = await supabase.storage.from(BUCKET).upload(ruta, archivo, { upsert: false });
+    if (error) return { error: `No se pudo subir el archivo: ${error.message}` };
+    nombre = archivo.name || limpio;
+  }
+  const quitarArchivo = async () => { if (ruta) await supabase.storage.from(BUCKET).remove([ruta]); };
+
+  // Primero las diferencias: si la base no tiene la 234, no se anota el papel.
+  const filas = filasDeLineas(analisis.id, lineas, quien, { papel: n, desde });
+  let puestas = [];
+  if (filas.length) {
+    const { data, error } = await supabase.from("obra_analisis_lineas").insert(filas).select("id");
+    if (error) {
+      await quitarArchivo();
+      return { error: /\bpapel\b/.test(error.message) && falta(error) ? SIN_234 : falta(error) ? SIN_145 : error.message };
+    }
+    puestas = (data || []).map(x => x.id);
+  }
+
+  const papel = {
+    n, proveedor: proveedor || "", archivo_path: ruta, archivo_nombre: nombre,
+    items: items || [], iva: Number(iva) || 0, descuento: Number(descuento) || 0,
+    fecha: fecha || null, totales: totales || null,
+    agregado_nombre: quien?.name || null, agregado_at: new Date().toISOString(),
+  };
+  const antes = Array.isArray(analisis.papeles) ? analisis.papeles : [];
+  const { data: a, error } = await supabase.from("obra_analisis")
+    .update({ papeles: [...antes.filter(p => Number(p?.n) !== n), papel] })
+    .eq("id", analisis.id).select().single();
+  if (error) {
+    if (puestas.length) await supabase.from("obra_analisis_lineas").delete().in("id", puestas);
+    await quitarArchivo();
+    return { error: falta(error) ? SIN_234 : error.message };
+  }
+  return { analisis: a, cuantas: filas.length };
+}
+
+/** Los enlaces a los papeles agregados de un análisis, firmados: { n: url }. */
+export async function enlacesDeCotizaciones(analisis) {
+  const otras = (Array.isArray(analisis?.papeles) ? analisis.papeles : [])
+    .filter(p => p?.archivo_path && Number(p.n) > 1)
+    .map(p => ({ id: Number(p.n), storage_path: p.archivo_path }));
+  if (!otras.length) return {};
+  return enlacesFirmados(otras, BUCKET);
 }

@@ -40,7 +40,7 @@ test("1 · LO QUE SIGUE: solo lo que mueve la orden; ni «Guardar», ni «Cerrar
 test("2 · GUARDAR Y CERRAR están en su renglón y en ningún otro lado del pie", () => {
   const renglon = entre(modal, GUARDAR, SACAR);
   assert.match(renglon, /\{puedeEditar && !modoVisto && \(\s+<Button className="guardar-la-orden" variant="outline" onClick=\{soloGuardar\}/);
-  assert.match(renglon, /<Button className="cerrar-la-orden" variant="outline" onClick=\{onCerrar\}>Cerrar<\/Button>/);
+  assert.match(renglon, /<Button className="cerrar-la-orden" variant="outline" onClick=\{cerrarGuardando\}>Cerrar<\/Button>/);
   assert.equal(modal.split("onClick={soloGuardar}").length - 1, 1);
   // «Cerrar» va a la derecha, siempre en el mismo lugar.
   assert.match(estilos, /\.pie-guardar-y-cerrar > \.cerrar-la-orden \{ margin-left: auto; \}/);
@@ -68,12 +68,12 @@ test("UN SOLO «COMENTAR» A LA VISTA: quien da el visto tiene «Solo comentar»
 
 test("LA SALIDA TAMBIÉN ARRIBA: una × en la cabecera, que no baja de renglón", () => {
   const cabecera = entre(modal, 'className="cabecera-de-la-orden"', "{editando && <LineaDePasos s={viva} />}");
-  assert.match(cabecera, /<button className="cerrar-arriba" onClick=\{onCerrar\} aria-label="Cerrar"/);
+  assert.match(cabecera, /<button className="cerrar-arriba" onClick=\{cerrarGuardando\} aria-label="Cerrar"/);
   assert.match(cabecera, /flexShrink: 0/);
 });
 
 test("EN EL TELÉFONO SE ABRE A PANTALLA COMPLETA: la ventana de la orden lo pide y las demás no cambian", () => {
-  assert.match(modal, /<Modal onClose=\{onCerrar\} maxWidth=\{alPresupuesto \? 920 : 560\} enteraEnTelefono>/);
+  assert.match(modal, /<Modal onClose=\{cerrarGuardando\} maxWidth=\{alPresupuesto \? 920 : 560\} enteraEnTelefono>/);
   const ventana = codigoDe("../src/components/ui/Modal.jsx");
   assert.match(ventana, /export default function Modal\(\{ maxWidth = 420, enteraEnTelefono = false, children \}\)/);
   assert.match(ventana, /className=\{enteraEnTelefono \? "modal-fondo modal-entera-en-telefono" : "modal-fondo"\}/);

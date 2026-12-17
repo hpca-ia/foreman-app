@@ -10,7 +10,7 @@
 // otra fila con los estados: el mismo pedido salía contado en tres lados y los
 // números no sumaban nada.
 //
-// Ahora cada pedido está en UNA de las cuatro primeras, y «Todas» es la suma:
+// Ahora cada pedido está en UNA de las primeras, y «Todas» es la suma:
 //
 //   Por aprobar · espera el visto
 //   Devueltas   · volvió a quien la pidió
@@ -18,8 +18,9 @@
 //   Aprobadas   · ya tiene el visto: esperando compra, comprada o recibida.
 //                 La fila dice en cuál de las tres va.
 //
-// Lo único que queda fuera de las cuatro es el borrador —todavía no se pidió
-// el visto—, que se ve en «Todas».
+//   Borradores  · todavía no se pidió el visto: la orden se está armando
+//                 (Hernán, 16/12/2026: «¿dónde están las órdenes que están en
+//                 construcción y aún no hay visto?»; antes solo en «Todas»).
 
 /** Los estados de un pedido que ya tiene el visto. */
 export const YA_APROBADAS = ["aprobada", "comprada", "recibida"];
@@ -34,6 +35,7 @@ const esperaOtroVisto = s => YA_APROBADAS.includes(s?.estado) && !!s?.espera_vis
 
 export const CATEGORIAS = [
   { id: "por_aprobar", label: "Por aprobar", filtra: s => s?.estado === "pendiente_aprobacion" || esperaOtroVisto(s) },
+  { id: "borradores",  label: "Borradores",  filtra: s => s?.estado === "borrador" },
   { id: "devueltas",   label: "Devueltas",   filtra: s => s?.estado === "requiere_info" },
   { id: "anuladas",    label: "Anuladas",    filtra: s => s?.estado === "anulada" },
   { id: "aprobadas",   label: "Aprobadas",   filtra: s => YA_APROBADAS.includes(s?.estado) && !esperaOtroVisto(s) },

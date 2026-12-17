@@ -5,6 +5,7 @@ import { LECTURA, textoDeNova } from "../../lib/modelos";
 import { montoDe } from "../lectura/aritmetica.js";
 import { datosDelDocumento, listaDeRubros, claveLeida } from "./datosDelDocumento.js";
 import { FECHA_DEL_PAPEL } from "../controlObra/fechaDudosa.js";
+import { papelLeido, esDeVenta } from "./quePapelEs.js";
 
 // NOVA lee la proforma que acaban de subir.
 //
@@ -25,19 +26,31 @@ export async function leerProforma(archivo) {
   });
   const esPdf = archivo.type === "application/pdf";
 
+  // EL LUGAR PARA CONTESTAR (Hernán, 17/12/2026: «Subo la factura. Ni la lee
+  // ni llena el valor»). El modelo de LECTURA piensa antes de escribir, y lo
+  // que piensa cuenta dentro de `max_tokens`. Con 700, una factura —que trae
+  // los 49 dígitos de la autorización para copiar con cuidado— podía gastarse
+  // todo pensando y devolver la respuesta vacía: el papel quedaba sin
+  // proveedor y sin monto, y la orden salía a aprobar así. Ahora piensa poco
+  // (copiar es copiar) y le sobra lugar para escribir.
   const res = await fetch("/api/nova", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: LECTURA, max_tokens: 700,
+      model: LECTURA, max_tokens: 3000, output_config: { effort: "low" },
       system: `Eres NOVA. Lees proformas y cotizaciones de proveedores de construcción en Ecuador y devuelves SOLO JSON, sin markdown:
-{"proveedor":"","ruc":"","subtotal":null,"iva":null,"total":null,"validez":"","detalle":"","es_factura":false,"clave_acceso":""}
+{"proveedor":"","ruc":"","subtotal":null,"iva":null,"total":null,"validez":"","detalle":"","papel":"cotizacion","clave_acceso":""}
 "proveedor" es la razón social o el nombre comercial de QUIEN COTIZA, nunca el cliente.
 Escríbelo tal como aparece en el membrete, completo, sin abreviar ni agregar nada.
 "subtotal", "iva" y "total" son los tres números del pie, COPIADOS TAL COMO ESTÁN IMPRESOS.
 No los calcules, no los completes y no los corrijas: el que no esté escrito va en null.
 "validez" es hasta cuándo vale el precio, en YYYY-MM-DD, o "" si no lo dice. ${FECHA_DEL_PAPEL}
 "detalle" es en una línea qué se está cotizando.
-"es_factura" es true solo si el papel NO es una cotización sino un documento ya emitido: dice FACTURA, NOTA DE VENTA o RECIBO y tiene su número de documento o su autorización del SRI. Una proforma, una cotización o un presupuesto es false. Si dudas, false.
+"papel" dice qué es el papel, con una de estas cuatro palabras:
+"cotizacion": una proforma, una cotización o un presupuesto, todavía sin vender;
+"factura": dice FACTURA y trae su número de documento (como 001-001-000012345) o su autorización del SRI;
+"nota_venta": dice NOTA DE VENTA y trae su número de documento;
+"recibo": dice RECIBO y trae su número.
+Un papel que dice PROFORMA o COTIZACIÓN es "cotizacion" aunque traiga un número. Si dudas, "cotizacion".
 "clave_acceso" son los 49 dígitos seguidos que aparecen como NÚMERO DE AUTORIZACIÓN o CLAVE
 DE ACCESO, normalmente debajo del código de barras. Cópialos tal cual, sin espacios ni
 guiones. Con eso se le pregunta al SRI qué es el papel, así que un dígito mal copiado hace
@@ -54,10 +67,18 @@ un recibo o una nota de venta de papel no la tienen: ahí va "".`,
       }],
     }),
   });
-  const data = await res.json();
-  if (!res.ok || data.error) return { error: data.error?.message || "NOVA no pudo leerla." };
+  // Un corte del servidor no devuelve JSON: es una página de error.
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data || data.error) {
+    return { error: data?.error?.message || (res.status === 504 ? "NOVA se demoró más de lo que espera el servidor." : "NOVA no pudo leerla.") };
+  }
+  // SIN UNA LETRA ESCRITA NO SE LEYÓ NADA. Antes se tomaba como «{}»: un papel
+  // leído sin proveedor ni monto, y nadie sabía que NOVA no había contestado.
+  if (!textoDeNova(data).trim()) {
+    return { error: data.stop_reason === "max_tokens" ? "NOVA se quedó sin lugar antes de escribir." : "NOVA no devolvió nada." };
+  }
   try {
-    const txt = (textoDeNova(data) || "{}").replace(/```json|```/g, "").trim();
+    const txt = textoDeNova(data).replace(/```json|```/g, "").trim();
     const p = JSON.parse(txt);
     return {
       proveedor: (p.proveedor || "").trim(),
@@ -75,9 +96,11 @@ un recibo o una nota de venta de papel no la tienen: ahí va "".`,
       monto: montoDe(p),
       validez: p.validez || null,
       detalle: (p.detalle || "").trim(),
-      // Lo que NOVA cree que es el papel. No decide nada: quien sube elige
-      // «cotización» o «factura», y esto solo sirve para avisarle.
-      esFactura: p.es_factura === true,
+      // QUÉ ES EL PAPEL (Hernán, 16/12/2026: «NOVA debe saber que es una
+      // cotización y que es una factura o nota de venta»). Queda dicho en su
+      // fila al subirlo, y quien lo ve lo cambia si NOVA se equivocó.
+      papel: papelLeido(p),
+      esFactura: esDeVenta(papelLeido(p)),
       // LOS 49 DÍGITOS DE LA AUTORIZACIÓN (Hernán, 15/12/2026: «si es factura
       // dice FACTURA y puedes revisar en el SRI qué es, ya que tiene un
       // número»). Con ellos se le pregunta al SRI: es él el que decide.

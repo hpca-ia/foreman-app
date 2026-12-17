@@ -37,7 +37,7 @@ export const FALTA_DE_LA_ORDEN = {
   sin_documento: "falta cargar su documento al control",
   anticipo: "tiene solo el anticipo: falta la factura",
   proforma: "tiene solo la proforma: falta la factura",
-  a_cuenta: "lo cargado es un pago a cuenta, sin número ni RUC: falta la factura",
+  a_cuenta: "lo cargado es un pago a cuenta, sin número de factura: falta la factura",
 };
 
 /**

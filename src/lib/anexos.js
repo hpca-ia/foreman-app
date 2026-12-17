@@ -98,10 +98,24 @@ export async function agregarAnexo({ gastoId = null, facturaId = null, solicitud
   return { anexo: data };
 }
 
-/** Quitar un anexo, con su archivo. */
+/**
+ * Quitar un anexo, con su archivo. Salvo que el archivo sea también de otro
+ * lado —la proforma que quedó como anexo cuando llegó la factura sigue siendo
+ * un papel de su orden de compra—: ahí se quita el anexo y el archivo queda.
+ */
 export async function quitarAnexo(a) {
   const { error } = await supabase.from("anexos_de_gasto").delete().eq("id", a.id);
   if (error) return { error: error.message };
-  if (a.storage_path) await supabase.storage.from("task-files").remove([a.storage_path]);
+  if (a.storage_path && !(await esDeOtroLado(a.storage_path))) await supabase.storage.from("task-files").remove([a.storage_path]);
   return {};
+}
+
+async function esDeOtroLado(ruta) {
+  const enUna = async (tabla, columna) => {
+    const { data, error } = await supabase.from(tabla).select("id").eq(columna, ruta).limit(1);
+    // Si no se puede mirar, se supone que sí: un archivo de más no le hace daño a nadie.
+    return error ? true : (data || []).length > 0;
+  };
+  return (await enUna("compras_adjuntos", "storage_path")) || (await enUna("obra_facturas", "archivo_url"))
+    || (await enUna("anexos_de_gasto", "storage_path"));
 }

@@ -1,7 +1,7 @@
 import { supabase } from "../../lib/supabase";
-import { nucleo } from "../../lib/proveedores";
+import { nucleo, esElMismo, listarProveedores } from "../../lib/proveedores";
 import { anotar } from "./compras";
-import { paraGuardar, sonIguales, delMismoProveedor, delMismoProyecto, dichoDelCambio } from "./transferencia.js";
+import { paraGuardar, sonIguales, delMismoProveedor, delMismoProyecto, dichoDelCambio, hayDatos, aQueFicha, deQueFicha, paraLaFicha } from "./transferencia.js";
 
 // Los datos para transferirle al proveedor, en la base (migración 220), y el
 // pedido al servidor de que le mande el comprobante. Las reglas, en
@@ -53,7 +53,53 @@ export async function guardarTransferencia(solicitud, datos, antes, quien, { con
   const { data, error } = await supabase.from("compras_transferencias").upsert(fila, { onConflict: "solicitud_id" }).select().single();
   if (error) return { error: falta(error) ? SIN_MIGRACION_220 : error.message };
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, dichoDelCambio(antes, datos));
+  await guardarEnSuFicha(solicitud, datos, quien);
   return { fila: data || fila };
+}
+
+/**
+ * Y en la ficha del proveedor (migración 232), para que su próxima orden los
+ * traiga sola. Es una ayuda: si no se puede, la orden ya quedó guardada.
+ */
+export async function guardarEnSuFicha(solicitud, datos, quien) {
+  try {
+    const nombre = String(solicitud?.proveedor || "").trim();
+    if (!nombre || !hayDatos(datos)) return;
+    // Sin la 232 no hay dónde: ni siquiera se crea el proveedor.
+    if ((await supabase.from("proveedores_cuentas").select("proveedor_id").limit(1)).error) return;
+    const cual = aQueFicha({ lista: await listarProveedores(), proveedor: nombre, nucleo, parecido: esElMismo });
+    if (!cual) return;
+    let id = cual.id;
+    if (cual.nuevo) {
+      const { data, error } = await supabase.from("proveedores").insert({ nombre }).select("id").single();
+      if (error || !data) return;
+      id = data.id;
+    }
+    const { data: ficha, error } = await supabase.from("proveedores_cuentas").select("*").eq("proveedor_id", id).maybeSingle();
+    if (error) return;
+    const nuevo = paraLaFicha(datos, ficha);
+    if (!nuevo) return;
+    await supabase.from("proveedores_cuentas").upsert({ proveedor_id: id, ...nuevo, desde_solicitud_id: solicitud.id ?? null,
+      actualizado_por: quien?.id ?? null, actualizado_nombre: quien?.name || null, updated_at: new Date().toISOString() }, { onConflict: "proveedor_id" });
+  } catch { /* la ficha es una ayuda */ }
+}
+
+/**
+ * LOS DATOS DE ESE PROVEEDOR, para ponerlos solos en la orden: los de su ficha
+ * o, si no tiene, los de su última orden.
+ * @returns { de: "ficha" | "orden", fila, solicitudId } | null
+ */
+export async function buscarSusDatos({ proveedor, ruc, excepto }) {
+  if (!String(proveedor || "").trim() && !String(ruc || "").trim()) return null;
+  try {
+    const id = deQueFicha({ lista: await listarProveedores(), proveedor, ruc, nucleo });
+    if (id != null) {
+      const { data, error } = await supabase.from("proveedores_cuentas").select("*").eq("proveedor_id", id).maybeSingle();
+      if (!error && data && hayDatos(data)) return { de: "ficha", fila: data, solicitudId: data.desde_solicitud_id ?? null };
+    }
+  } catch { /* sin la ficha, la última orden */ }
+  const r = await buscarLosDelProveedor({ proveedor, ruc, excepto });
+  return r ? { de: "orden", fila: r.fila, solicitudId: r.solicitudId } : null;
 }
 
 /** Los de la última orden de ese proveedor, para ofrecerlos. Si no se puede leer, nada. */

@@ -14,22 +14,25 @@ const codigoDe = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
 const de = id => CATEGORIAS.find(c => c.id === id);
 const ESTADOS = ["borrador", "pendiente_aprobacion", "requiere_info", "aprobada", "comprada", "recibida", "anulada"];
 
-test("son las cinco que pidió, en su orden, y se entra por lo que espera el visto", () => {
-  assert.deepEqual(CATEGORIAS.map(c => c.label), ["Por aprobar", "Devueltas", "Anuladas", "Aprobadas", "Todas"]);
+// Eran las cinco que pidió el 3/12; el 16/12 pidió dónde ver las que se están
+// armando: «Borradores», al lado de «Por aprobar».
+test("son las que pidió, en su orden, y se entra por lo que espera el visto", () => {
+  assert.deepEqual(CATEGORIAS.map(c => c.label), ["Por aprobar", "Borradores", "Devueltas", "Anuladas", "Aprobadas", "Todas"]);
   assert.equal(CATEGORIA_INICIAL, "por_aprobar");
 });
 
-test("cada pedido está en UNA de las cuatro primeras, y «Todas» es la suma; solo el borrador queda nada más que en «Todas»", () => {
-  const cuatro = CATEGORIAS.filter(c => c.id !== "todas");
+test("cada pedido está en UNA de las primeras, también el borrador, y «Todas» es la suma", () => {
+  const fichas = CATEGORIAS.filter(c => c.id !== "todas");
   for (const estado of ESTADOS) {
-    const donde = cuatro.filter(c => c.filtra({ estado })).map(c => c.id);
-    assert.equal(donde.length, estado === "borrador" ? 0 : 1, `${estado} → ${donde.join(", ") || "ninguna"}`);
+    const donde = fichas.filter(c => c.filtra({ estado })).map(c => c.id);
+    assert.equal(donde.length, 1, `${estado} → ${donde.join(", ") || "ninguna"}`);
     assert.equal(de("todas").filtra({ estado }), true);
   }
-  // Una lista cualquiera: las cuatro suman todas menos los borradores.
+  assert.deepEqual(ESTADOS.filter(estado => de("borradores").filtra({ estado })), ["borrador"]);
+  // Una lista cualquiera: las fichas suman todas.
   const pedidos = ["aprobada", "comprada", "recibida", "recibida", "requiere_info", "pendiente_aprobacion", "anulada", "borrador"].map((estado, id) => ({ id, estado }));
-  const suma = cuatro.reduce((t, c) => t + pedidos.filter(c.filtra).length, 0);
-  assert.equal(suma, pedidos.length - 1);
+  const suma = fichas.reduce((t, c) => t + pedidos.filter(c.filtra).length, 0);
+  assert.equal(suma, pedidos.length);
 });
 
 test("«Aprobadas» es todo lo que ya tiene el visto: esperando compra, comprada o recibida", () => {

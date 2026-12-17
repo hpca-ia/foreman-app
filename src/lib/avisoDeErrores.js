@@ -99,6 +99,8 @@ function mirarServidor(input, r) {
     if (!/^[A-Z_]{3,60}$/.test(corte)) return;
     const u = new URL(typeof input === "string" ? input : input?.url || String(input), estado.origen);
     if (u.origin !== estado.origen || !/^\/api\/[a-z-]{2,30}$/.test(u.pathname)) return;
+    // La revisión de los papeles junta lo que falla en su lista, sin correo.
+    if (u.searchParams.get("aviso") === "no") return;
     const de = u.searchParams.get("de") || "";
     mandar({
       tipo: "Servidor", titulo: `El servidor no terminó ${u.pathname}${/^[a-z]{2,20}$/.test(de) ? ` (${de})` : ""}: ${corte}`,

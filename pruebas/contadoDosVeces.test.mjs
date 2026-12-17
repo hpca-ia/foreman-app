@@ -218,9 +218,13 @@ test("todas juntas, y cuántas son: lo que dice la pestaña", () => {
 
 test("al guardar se revisa otra vez, en caja chica, en el control y en Compras", () => {
   const caja = leer(new URL("../src/modules/ModuloCajaChica.jsx", import.meta.url), "utf8");
-  const agregar = caja.slice(caja.indexOf("async function agregarGasto()"), caja.indexOf("const devuelve = gastoForm.tipo"));
+  const agregar = caja.slice(caja.indexOf("async function agregarGastoUnaVez()"), caja.indexOf("const devuelve = gastoForm.tipo"));
   assert.match(agregar, /dups = await buscarDuplicados\(/);
-  assert.ok(agregar.indexOf("dups = await buscarDuplicados(") < agregar.indexOf("if (dups.exactos.length && !dupJustificacion.trim())"));
+  // Repetida, no se guarda (Hernán, 16/12/2026: «debería dar un error»): sin «explicá por qué».
+  assert.ok(agregar.indexOf("dups = await buscarDuplicados(") < agregar.indexOf("if (dups.exactos.length) {"));
+  assert.doesNotMatch(agregar, /dupJustificacion\.trim\(\)\)/);
+  // Y un solo guardado a la vez: dos toques seguidos pasaban los dos la revisión.
+  assert.match(caja, /if \(guardandoGasto\.current\) return false;/);
   assert.match(caja, /duplicado_de:dups\.exactos\[0\]\?\.id/);
   const modal = leer(new URL("../src/modules/controlObra/ModalFactura.jsx", import.meta.url), "utf8");
   const guardar = modal.slice(modal.indexOf("async function guardar()"), modal.indexOf("setGuardando(true); setError(\"\");"));

@@ -161,6 +161,12 @@ async function handler(req, res) {
   // entra por esta puerta porque es parte de leer una factura —lo que la
   // pantalla llama "que NOVA la lea"— y porque una función más en /api cuesta
   // un despliegue entero del plan, que son doce.
+  // LA REVISIÓN DE LOS PAPELES NO MANDA CORREOS (Hernán, 16/12/2026: «no
+  // envíes este tipo de error al correo cuando se haga la revisión»): lo que
+  // falla queda en la lista de la revisión.
+  const sinAviso = req.query?.aviso === "no";
+  if (sinAviso) res.noAvisar = true;
+
   if (req.body?.sri) return await revisarEnSri(req, res);
 
   try {
@@ -171,7 +177,7 @@ async function handler(req, res) {
       const titulo = cuerpo?.porTiempo
         ? `NOVA no alcanzó a escribir nada en ${CORTE_MS / 1000} segundos`
         : `NOVA no respondió: Anthropic contestó ${estado}`;
-      avisarFalla({ tipo: "NOVA", titulo, donde: "/api/nova", datos: { estado, codigo: cuerpo?.error?.type } });
+      if (!sinAviso) avisarFalla({ tipo: "NOVA", titulo, donde: "/api/nova", datos: { estado, codigo: cuerpo?.error?.type } });
       res.noAvisar = true;   // ya está avisado
     }
     return res.status(estado).json(cuerpo);

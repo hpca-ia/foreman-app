@@ -14,8 +14,9 @@ import {
   enlacesDeAnalisis, decisionesPara, comoSeLlama, comoVa, anotar, reEmparejar,
   recalcularContra, ponerPrecio, marcarEnOrden,
   fueraDelEmparejamiento, sacarDelRubro, lineasDeVarios, decidirVarias, vaALaOrden,
-  agregarBaja, cambiarBaja, sacarBaja,
+  agregarBaja, cambiarBaja, sacarBaja, agregarCotizacion, enlacesDeCotizaciones,
 } from "./analisisDeDiferencias";
+import { cotizacionesDelAnalisis, papelDeLaLinea, laProxima, marcaDe, sumaDe, proveedoresDe, comoUnoSolo } from "./variasEnElContrato.js";
 // Lo del contrato que no se va a instalar, elegido acá mismo.
 import { esBaja, bajaDe } from "./bajasDelContrato.js";
 // Lo aprobado hoy de cada rubro, y las cuatro cosas que se pueden hacer con un renglón.
@@ -111,6 +112,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
   const [leyendo, setLeyendo] = useState("");
   // Las cotizaciones de los pedidos de compra de la obra, cuando se pide verlas.
   const [deCompras, setDeCompras] = useState(null);
+  // Los enlaces a las cotizaciones agregadas del análisis abierto: { n: url }.
+  const [enlacesC, setEnlacesC] = useState({});
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -195,6 +198,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     const r = await lineasDe(a.id);
     if (r.error) { setError(r.error); return; }
     setLineas(r.lineas);
+    setEnlacesC(await enlacesDeCotizaciones(a));
     // Cuántos de los que calzaron no tienen costo contra el cual juzgar su
     // precio: se vuelve a calcular contra los rubros de hoy, que pueden haber
     // cambiado desde que se leyó la propuesta.
@@ -228,16 +232,24 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     setDeCompras(r.cotizaciones);
   }
 
-  async function traerDeCompras(c) {
+  async function traerDeCompras(c, agregarA = null) {
     setLeyendo("trayendo el archivo del pedido"); setError(""); setAviso("");
     const r = await bajarCotizacion(c);
     if (r.error) { setLeyendo(""); setError(r.error); return; }
     setDeCompras(null);
     // Para comparar cotizaciones, de qué pedido vino: al mandar lo elegido, esa orden se usa.
-    await leerArchivo(r.file, modo, { adjunto_id: c.id, solicitud_id: c.pedidoId }, c.proveedor);
+    await leerArchivo(r.file, agregarA ? "contrato" : modo, { adjunto_id: c.id, solicitud_id: c.pedidoId }, c.proveedor, agregarA);
   }
 
-  async function leerArchivo(file, comoModo = modo, origen = {}, nombreDeCompras = "") {
+  /** Otra cotización para la comparación abierta: otros ítems del mismo capítulo. */
+  async function leerOtra(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !abierto) return;
+    await leerArchivo(file, "contrato", {}, "", abierto.id);
+  }
+
+  async function leerArchivo(file, comoModo = modo, origen = {}, nombreDeCompras = "", agregarA = null) {
     if (comoModo === "cotizaciones") { await empezarComparacion(file, origen, nombreDeCompras); return; }
     setLeyendo("leyendo"); setError(""); setAviso("");
     try {
@@ -264,7 +276,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // aceptan uno por uno. Es un minuto de trabajo contra una orden de
       // cambio mal cobrada.
       setLeyendo("");
-      setRevisando({ ...r, file, quienLeyo: quienLeyo(pedirPaso.estado) });
+      setRevisando({ ...r, file, quienLeyo: quienLeyo(pedirPaso.estado),
+        // Se agrega a la comparación abierta, como C2, C3…
+        ...(agregarA ? { agregarA, proveedor: r.proveedor || String(nombreDeCompras || "").trim() } : {}) });
       return;
     } catch (err) { setError(err.message); }
     setLeyendo("");
@@ -314,18 +328,20 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // Lo que se eligió en cada renglón va con su diferencia, ya decidido.
       const elegidos = r.items.map(segunLaOpcion);
       const h = loQueNoEstaPresupuestado(compararContraPresupuesto(elegidos, vivos));
-      const g = await guardarAnalisis({
-        obraId: obra.id, titulo: file.name, proveedor: r.proveedor || "",
-        archivo: r.archivo || file, items: elegidos.map(({ opcion, ...x }) => x), iva: r.iva, descuento: r.descuento, fecha: r.fecha,
-        totales: r.totales,
-        lineas: [...h.todo, ...h.menos].map(x => ({
-          descripcion: x.descripcion, unidad: x.unidad, cantidad: x.cantidad,
-          monto: x.costo, obra_rubro_id: x.rubro_id || null, rubros: x.rubros || null, hallazgo: x.hallazgo,
-          textoPapel: x.textoPapel, unidadPapel: x.unidadPapel, cantidadPapel: x.cantidadPapel,
-          montoPapel: x.montoPapel, decision: decisionDe(x.opcion, x.hallazgo),
-        })),
-        quien: currentUser,
-      });
+      const lineasNuevas = [...h.todo, ...h.menos].map(x => ({
+        descripcion: x.descripcion, unidad: x.unidad, cantidad: x.cantidad,
+        monto: x.costo, obra_rubro_id: x.rubro_id || null, rubros: x.rubros || null, hallazgo: x.hallazgo,
+        textoPapel: x.textoPapel, unidadPapel: x.unidadPapel, cantidadPapel: x.cantidadPapel,
+        montoPapel: x.montoPapel, decision: decisionDe(x.opcion, x.hallazgo),
+      }));
+      const leido = { archivo: r.archivo || file, items: elegidos.map(({ opcion, ...x }) => x), iva: r.iva, descuento: r.descuento,
+        fecha: r.fecha, totales: r.totales, lineas: lineasNuevas, quien: currentUser };
+      // OTRA COTIZACIÓN EN LA MISMA COMPARACIÓN: sus diferencias entran marcadas con su número.
+      const agregada = rev.agregarA && abierto?.id === rev.agregarA ? laProxima(abierto) : null;
+      const g = agregada
+        ? await agregarCotizacion({ ...leido, analisis: abierto, n: agregada, proveedor: r.proveedor || "",
+          desde: Math.max(-1, ...lineas.map(l => Number(l.orden) || 0)) + 1 })
+        : await guardarAnalisis({ ...leido, obraId: obra.id, titulo: file.name, proveedor: r.proveedor || "" });
       if (g.error) throw new Error(g.error);
       setRevisando(null);
       await cargar();
@@ -340,8 +356,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
       // precio no se le cobra: decir que no hay nada sería tapar justo las
       // eficiencias, que son las que nadie registra.
       const hayAlgo = h.cuantos || h.menos.length || h.bajaron?.length;
-      setAviso((hayAlgo ? "Quedó guardado: podés salir y volver."
-        : "Todo lo que trae está en el contrato, con las mismas cantidades y a los mismos precios.")
+      setAviso((agregada ? `Quedó agregada como ${marcaDe({ n: agregada, proveedor: r.proveedor, archivo_nombre: file.name })}. ` : "")
+        + (hayAlgo ? "Quedó guardado: podés salir y volver."
+          : "Todo lo que trae está en el contrato, con las mismas cantidades y a los mismos precios.")
         + (dto ? ` · La proforma ofrece $${fmt(dto)} de descuento especial: está anotado aparte, `
           + "para acordarse de pedirlo cuando llegue la factura." : "")
         + (r.porQueDudosos ? ` · ${r.porQueDudosos}` : ""));
@@ -762,7 +779,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     // esos hechos; si no está, se le dice y redacta de nuevo. Y si no
     // contesta, la orden sale igual con el borrador de siempre: redactar es
     // una ayuda, no una condición.
-    const insumos = insumosDeOrden({ analisis: abierto, lineas: van, rubros: todos, obra, pct: Number(pct) || 0 });
+    const insumos = insumosDeOrden({ analisis: comoUnoSolo(abierto), lineas: van, rubros: todos, obra, pct: Number(pct) || 0 });
     // También redacta Fable, con el mismo respaldo que la lectura.
     const pedirPaso = pedidorDeDiferencias();
     const { borrador, avisos: avisosDeNova } = await redactarOrden({
@@ -776,7 +793,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     });
 
     const r = await crearOrden(obra.id, {
-      titulo: `Diferencias contra el presupuesto${abierto.proveedor ? ` · ${abierto.proveedor}` : ""}`,
+      titulo: `Diferencias contra el presupuesto${proveedoresDe(abierto) ? ` · ${proveedoresDe(abierto)}` : ""}`,
       justificacion: borrador.justificacion,
       tipo: "Requerimiento cliente",
     }, currentUser);
@@ -812,6 +829,29 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     borderRadius: colors.radiusMd, padding: "11px 13px", marginBottom: 10 };
   const enlace = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11,
     color: colors.brand, textDecoration: "underline" };
+
+  /** Las cotizaciones de los pedidos de compra de la obra, para leer una (o agregarla al análisis abierto). */
+  const listaDeCompras = (agregarA = null) => (deCompras.length ? (
+      <div style={{ marginTop: 6, background: colors.surface, border: `1px solid ${colors.border}`,
+        borderRadius: colors.radiusMd, overflow: "hidden" }}>
+        {deCompras.map(c => (
+          <button key={c.id} onClick={() => traerDeCompras(c, agregarA)} disabled={!!leyendo}
+            style={{ display: "flex", gap: 10, alignItems: "baseline", width: "100%", textAlign: "left",
+              background: "none", border: "none", borderTop: `1px solid ${colors.neutralSoft}`, padding: "7px 12px",
+              cursor: leyendo ? "wait" : "pointer", fontFamily: colors.font, flexWrap: "wrap" }}>
+            <span style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: colors.ink }}>{c.pedido || "Pedido sin descripción"}</span>
+            <span style={{ fontSize: 10.5, color: colors.muted }}>
+              {c.fecha}{c.proveedor ? ` · ${c.proveedor}` : ""} · {c.nombre}
+            </span>
+            <span style={{ fontSize: 11, color: colors.brand, fontWeight: 700, whiteSpace: "nowrap" }}>leer esta →</span>
+          </button>
+        ))}
+      </div>
+    ) : (
+      <div style={{ marginTop: 6, fontSize: 11.5, color: colors.muted }}>
+        Ningún pedido de compra de esta obra tiene una cotización adjunta.
+      </div>
+    ));
 
   // ── LOS EMPAREJAMIENTOS, ANTES DE COMPARAR NADA ──────────────────────────
   //
@@ -849,6 +889,11 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
           <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>
             1 de 2 · Qué se hace con cada renglón{revisando.proveedor ? ` · ${revisando.proveedor}` : ""}
           </div>
+          {revisando.agregarA && abierto?.id === revisando.agregarA && (
+            <div className="se-agrega" style={{ fontSize: 11.5, color: colors.brand, marginBottom: 2 }}>
+              Se agrega a la comparación de {marcaDe(cotizacionesDelAnalisis(abierto)[0])} como C{laProxima(abierto)}.
+            </div>
+          )}
           {/* QUIÉN LEYÓ: Fable, o el de antes si Fable no pudo. Sin esto, que
               el modelo nuevo no esté trabajando no se notaría nunca. */}
           {revisando.quienLeyo && (
@@ -1293,8 +1338,17 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     );
     // Lo que ya está en esta orden no se elige de nuevo: se cambia en su renglón.
     const yaEnLaOrden = quitando ? Object.fromEntries(proxima.filas.filter(f => f.rubro).map(f => [f.rubro.id, { texto: "ya está en la orden", bloquea: true }])) : {};
+    // VARIAS COTIZACIONES: cada renglón dice de cuál salió.
+    const cotizaciones = cotizacionesDelAnalisis(abierto);
+    const varias = cotizaciones.length > 1;
     const tarjeta = l => l && (
-      <RenglonGuardado key={l.id} linea={l} lineas={lineas} rubros={todos} pct={pctN} ocupado={ocupado}
+      <Fragment key={l.id}>
+      {varias && (
+        <div className="marca-cotizacion" style={{ fontSize: 10.5, fontWeight: 700, color: colors.brand, margin: "6px 0 2px" }}>
+          {marcaDe(cotizaciones.find(c => c.n === papelDeLaLinea(l))) || `C${papelDeLaLinea(l)}`}
+        </div>
+      )}
+      <RenglonGuardado linea={l} lineas={lineas} rubros={todos} pct={pctN} ocupado={ocupado}
         buscando={eligiendo?.id !== l.id ? null : eligiendo.paraPrecio ? "precio" : eligiendo.opcion ? null : "otro"}
         acciones={{
           elegir: opcion => elegir(l, opcion), marcar: decision => marcar(l, decision),
@@ -1302,6 +1356,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
           precio: valor => fijarPrecio(l, valor, null), precioDeOtroRubro: () => senalarRubro(l, { paraPrecio: true }),
           nota: texto => guardarNota(l, texto),
         }} />
+      </Fragment>
     );
     // Lo que hay que mirar antes de mandarla, en el renglón de la tabla.
     const avisoDe = id => {
@@ -1314,7 +1369,9 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
     const bajarElPdf = async () => {
       setOcupado(true); setError("");
       try {
-        await pdfDiferencias({ analisis: abierto, lineas, rubros: todos, obra, proyecto: obra?.nombre }, "bajar");
+        await pdfDiferencias({ analisis: comoUnoSolo(abierto),
+          lineas: varias ? lineas.map(l => ({ ...l, descripcion: `[C${papelDeLaLinea(l)}] ${l.descripcion || ""}` })) : lineas,
+          rubros: todos, obra, proyecto: obra?.nombre }, "bajar");
       } catch (e) { setError("No se pudo armar el PDF: " + e.message); }
       setOcupado(false);
     };
@@ -1330,16 +1387,44 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
           ← Diferencias
         </button>
         <div style={{ fontSize: 13, fontWeight: 700, color: colors.ink }}>
-          2 de 2 · La orden de cambio{abierto.proveedor ? ` · ${abierto.proveedor}` : ""}
+          2 de 2 · La orden de cambio{proveedoresDe(abierto) ? ` · ${proveedoresDe(abierto)}` : ""}
         </div>
         <div className="como-va" style={{ fontSize: 11.5, color: colors.muted, marginBottom: 8, lineHeight: 1.6 }}>
           {abierto.titulo || "Propuesta"}
           {enlaces[abierto.id] && <> · <a href={enlaces[abierto.id]} target="_blank" rel="noreferrer" style={{ color: colors.brand }}>ver el papel</a></>}
           {" · "}<button onClick={bajarElPdf} disabled={ocupado || !lineas.length} style={enlace}>bajar en PDF</button>
           {!verPresupuesto && <>{" · "}<button onClick={() => setVerPresupuesto(true)} style={enlace}>ver el presupuesto al lado</button></>}
-          {Number(abierto.descuento) > 0 && (
+          {!varias && Number(abierto.descuento) > 0 && (
             <div style={{ color: colors.success }}>La cotización ofrece ${fmt(abierto.descuento)} de descuento: hay que pedirlo al facturar.</div>
           )}
+        </div>
+
+        {/* LAS COTIZACIONES DE ESTA COMPARACIÓN (Hernán, 16/12/2026: «varias
+            cotizaciones de distintos ítems y mismo capítulo»), y agregar otra. */}
+        <div className="cotizaciones-del-analisis" style={{ fontSize: 11.5, marginBottom: 10, lineHeight: 1.7 }}>
+          {varias && cotizaciones.map(c => {
+            const suyas = lineas.filter(l => papelDeLaLinea(l) === c.n).length;
+            const url = c.n === 1 ? enlaces[abierto.id] : enlacesC[c.n];
+            return (
+              <div key={c.n} className={`cotizacion-c${c.n}`} style={{ color: colors.inkSoft }}>
+                <strong style={{ color: colors.ink }}>{marcaDe(c)}</strong>
+                {` · ${c.items.length} ${c.items.length === 1 ? "renglón" : "renglones"} · $${fmt(sumaDe(c))}`}
+                {` · ${suyas} ${suyas === 1 ? "diferencia" : "diferencias"}`}
+                {url && <> · <a href={url} target="_blank" rel="noreferrer" style={{ color: colors.brand }}>ver el papel</a></>}
+                {c.descuento > 0 && <span style={{ color: colors.success }}> · ofrece ${fmt(c.descuento)} de descuento: pedirlo al facturar</span>}
+              </div>
+            );
+          })}
+          <label className="agregar-cotizacion" style={{ ...enlace, fontSize: 11.5, cursor: leyendo ? "wait" : "pointer" }}>
+            <input type="file" accept="image/*,.pdf,.xlsx,.xlsm,.xls,.csv" style={{ display: "none" }} disabled={!!leyendo} onChange={leerOtra} />
+            {leyendo ? `NOVA está leyendo… ${leyendo === "leyendo" ? "" : leyendo}`
+              : "+ Agregar otra cotización a esta comparación (otros ítems del mismo capítulo)"}
+          </label>
+          {!leyendo && <>{" · "}
+            <button className="agregar-de-compras" onClick={verLasDeCompras} style={{ ...enlace, fontSize: 11.5 }}>
+              {deCompras ? "ocultar las de Órdenes de compra" : "o traerla de Órdenes de compra"}
+            </button></>}
+          {deCompras && listaDeCompras(abierto.id)}
         </div>
 
         {error && <div style={{ fontSize: 12, color: colors.danger, marginBottom: 8 }}>{error}</div>}
@@ -1383,6 +1468,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
             ) : (
               <>
                 <AsiQuedaLaOrden orden={proxima} abierta={cambiando} onCambiar={setCambiando} detalle={id => tarjeta(porId(id))} avisoDe={avisoDe}
+                  marcaDe={varias ? id => { const l = porId(id); return l ? marcaDe(cotizaciones.find(c => c.n === papelDeLaLinea(l))) : null; } : null}
                   onQueda={cuantoQueda} onDejar={dejarEnElContrato} ocupado={ocupado} />
                 <div style={{ marginBottom: 12 }}>{bajarDelPresupuesto}</div>
                 {proxima.sinArmar.map(l => (esBaja(l) ? (
@@ -1430,6 +1516,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
                     <div style={{ flex: 1, minWidth: 220 }}>
                       <div style={{ fontSize: 11.5, color: colors.ink }}>{l.texto_papel || l.descripcion}</div>
                       <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>
+                        {varias && <span className="marca-cotizacion" style={{ color: colors.brand, fontWeight: 700 }}>
+                          {marcaDe(cotizaciones.find(c => c.n === papelDeLaLinea(l)))} · </span>}
                         <strong style={{ color: colors.inkSoft, fontWeight: 600 }}>{q.que}.</strong> {q.porque}
                         {String(l.nota || "").trim() && <> «{String(l.nota).trim()}»</>}
                         {q.falta && <strong style={{ color: colors.warning }}> {q.falta}</strong>}
@@ -1547,27 +1635,7 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
             fontSize: 11.5, color: colors.brand, textDecoration: "underline" }}>
           {deCompras ? "ocultar las cotizaciones de Órdenes de compra" : "o traer la cotización de un pedido de Órdenes de compra"}
         </button>
-        {deCompras && (deCompras.length ? (
-          <div style={{ marginTop: 6, background: colors.surface, border: `1px solid ${colors.border}`,
-            borderRadius: colors.radiusMd, overflow: "hidden" }}>
-            {deCompras.map(c => (
-              <button key={c.id} onClick={() => traerDeCompras(c)} disabled={!!leyendo}
-                style={{ display: "flex", gap: 10, alignItems: "baseline", width: "100%", textAlign: "left",
-                  background: "none", border: "none", borderTop: `1px solid ${colors.neutralSoft}`, padding: "7px 12px",
-                  cursor: leyendo ? "wait" : "pointer", fontFamily: colors.font, flexWrap: "wrap" }}>
-                <span style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: colors.ink }}>{c.pedido || "Pedido sin descripción"}</span>
-                <span style={{ fontSize: 10.5, color: colors.muted }}>
-                  {c.fecha}{c.proveedor ? ` · ${c.proveedor}` : ""} · {c.nombre}
-                </span>
-                <span style={{ fontSize: 11, color: colors.brand, fontWeight: 700, whiteSpace: "nowrap" }}>leer esta →</span>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div style={{ marginTop: 6, fontSize: 11.5, color: colors.muted }}>
-            Ningún pedido de compra de esta obra tiene una cotización adjunta.
-          </div>
-        ))}
+        {deCompras && listaDeCompras()}
       </div>
 
       {error && <div style={{ fontSize: 12, color: colors.danger, marginBottom: 10 }}>{error}</div>}
@@ -1589,7 +1657,8 @@ export default function PanelDiferencias({ obra, rubros = [], currentUser, onCam
             style={{ flex: 1, minWidth: 200, textAlign: "left", background: "none", border: "none", padding: 0,
               cursor: "pointer", fontFamily: colors.font }}>
             <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.brand }}>
-              {a.titulo || "Propuesta"}{a.proveedor && !cot ? ` · ${a.proveedor}` : ""}
+              {a.titulo || "Propuesta"}{a.proveedor && !cot ? ` · ${proveedoresDe(a)}` : ""}
+              {!cot && cotizacionesDelAnalisis(a).length > 1 ? ` · ${cotizacionesDelAnalisis(a).length} cotizaciones` : ""}
             </div>
             <div style={{ fontSize: 10.5, color: colors.muted }}>
               {String(a.created_at || "").slice(0, 10)} · {a.creado_nombre || ""}

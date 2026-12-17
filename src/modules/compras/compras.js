@@ -17,6 +17,7 @@ import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
 import { loQuePasoAOficina } from "../controlObra/pasoAOficina";
 import { faltaPagarAhora, tituloDelAvisoDePago, esElAvisoDePago, quienRecibe } from "./avisoDePago.js";
 import { anticipoDe } from "./anticipo.js";
+import { esDeVenta } from "./quePapelEs.js";
 import { quienMasTieneEseNombre } from "./proveedorDeLaOrden.js";
 import { loQueDicenSusRenglones } from "./repartoDeLaCompra.js";
 import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
@@ -24,7 +25,7 @@ import { anotarCambio } from "../../lib/cambiosDeTR";
 import { sriParaElPapel, sriParaElControl } from "./sriDelPapel.js";
 import { alOlvidarElPapel } from "../controlObra/papelDeLaTR.js";
 import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, anticiposDeLaOrden, nombreDe, paraElTitulo, notaAlPedir, notaAlResolver,
-  tareasCumplidas, esACuenta, asignacionesAlCambiarElTotal } from "./anticipos.js";
+  tareasCumplidas, esACuenta, facturaSinDatos, asignacionesAlCambiarElTotal } from "./anticipos.js";
 
 // El flujo de una compra, de punta a punta.
 //
@@ -497,9 +498,37 @@ export async function ponerProveedor(solicitud, nombre, quien, { papel = null } 
   return { proveedor, papel: tambien.papel, factura: tambien.factura };
 }
 
+/**
+ * El archivo que tenía el documento del control antes de la factura, como
+ * anexo suyo. Apunta al mismo archivo: no se sube otra vez. Sin la 201 (anexos)
+ * no hay dónde, y el papel sigue en la orden de compra.
+ */
+async function guardarElPapelDeAntes(doc, quien) {
+  const era = doc.clase === "anticipo" ? "El anticipo" : "La proforma";
+  const numero = String(doc.numero_factura || "").trim();
+  await supabase.from("anexos_de_gasto").insert({
+    obra_factura_id: doc.id, storage_path: doc.archivo_url, nombre: doc.archivo_nombre || "proforma",
+    nota: `${era}${numero ? ` ${numero}` : ""} de $${Number(doc.total || 0).toFixed(2)} que estaba antes de la factura.`,
+    subido_por: quien?.id ?? null, subido_por_nombre: quien?.name || null,
+  }).then(() => {}, () => {});
+}
+
 /** «Es la factura» / «es una cotización», en un papel que ya está subido. @returns null o el error */
 export async function marcarComoFactura(adjuntoId, si) {
-  const { error } = await supabase.from("compras_adjuntos").update({ es_factura: !!si }).eq("id", adjuntoId);
+  return marcarPapel(adjuntoId, si ? "factura" : "cotizacion");
+}
+
+/**
+ * QUÉ PAPEL ES: cotización, factura, nota de venta o recibo (migración 233).
+ * La marca de antes (`es_factura`) va con él: es la que mira todo lo demás.
+ * Sin la 233 queda solo esa marca. @returns null o el error
+ */
+export async function marcarPapel(adjuntoId, papel) {
+  const es_factura = esDeVenta(papel);
+  let { error } = await supabase.from("compras_adjuntos").update({ es_factura, papel_es: papel }).eq("id", adjuntoId);
+  if (error && /papel_es/i.test(error.message || "")) {
+    ({ error } = await supabase.from("compras_adjuntos").update({ es_factura }).eq("id", adjuntoId));
+  }
   return error ? (falta(error) ? SIN_212 : error.message) : null;
 }
 
@@ -636,6 +665,13 @@ export async function facturaAlControl(solicitud, datos, quien) {
   const sinDestino = !!c.sinDestino;
   // Lo que NOVA había dicho del papel de antes ya no vale: ahora es la factura (227).
   if (doc.papel_revisado_at || doc.sin_factura_at) await olvidarLaRevisionDelPapel(doc.id);
+  // EL PAPEL DE ANTES NO SE PIERDE (Hernán, 16/12/2026: «se debe guardar la
+  // información de la proforma, factura y comprobante de pago… todas
+  // visibles»). La factura pasa a ser el archivo del documento, y la proforma
+  // que se pagó queda como su anexo, con lo que era y por cuánto.
+  if (doc.archivo_url && datos.archivo_url && doc.archivo_url !== datos.archivo_url) {
+    await guardarElPapelDeAntes(doc, quien);
+  }
 
   const eraQue = doc.clase === "anticipo" ? "el anticipo" : doc.clase === "proforma" ? "la proforma" : "el documento";
   await anotarCambio({ tr: doc.tr ?? null, facturaId: doc.id, tabla: "obra_facturas", filaId: doc.id,
@@ -1108,7 +1144,7 @@ async function pedirElVistoPorCorreo(solicitud, tarea, siguientes) {
 // rompió, el plano, la especificación— y las PROFORMAS, que además traen de
 // quién son y cuánto cobran, porque son para comparar.
 
-export async function subirAdjunto(solicitud, archivo, { tipo = "respaldo", proveedor, monto, nota, quien, esFactura = false }) {
+export async function subirAdjunto(solicitud, archivo, { tipo = "respaldo", proveedor, monto, nota, quien, esFactura = false, papel = null }) {
   const limpio = archivo.name.replace(/[^\w.\-]/g, "_").slice(-60);
   const ruta = `compra-${solicitud.id}/${Date.now()}-${limpio}`;
   const { error } = await supabase.storage.from("task-files").upload(ruta, archivo, { upsert: false });
@@ -1127,8 +1163,15 @@ export async function subirAdjunto(solicitud, archivo, { tipo = "respaldo", prov
     // «Es la factura», dicho por quien la sube (migración 212). Solo viaja
     // cuando es que sí: sin la 212 una cotización se sube igual que siempre.
     ...(esFactura ? { es_factura: true } : {}),
+    // Qué papel es, con su nombre (233). Solo cuando se sabe.
+    ...(papel ? { papel_es: papel } : {}),
   };
   let { data, error: e2 } = await supabase.from("compras_adjuntos").insert(fila).select().single();
+  // Sin la 233 no está dónde decir qué papel es: se sube con su marca de antes.
+  if (e2 && fila.papel_es && /papel_es/i.test(e2.message)) {
+    delete fila.papel_es;
+    ({ data, error: e2 } = await supabase.from("compras_adjuntos").insert(fila).select().single());
+  }
   // Sin la 212 no está la marca: el papel se sube igual, con todo lo demás.
   if (e2 && esFactura && /es_factura/i.test(e2.message)) {
     delete fila.es_factura;
@@ -1512,8 +1555,12 @@ export async function facturarCompra(solicitud, datos, quien) {
     ...(solicitud.monto == null && fila.clase !== "anticipo" ? { monto: total } : {}),
   }).eq("id", solicitud.id);
 
+  // Sin número no es la factura: se dice que es la proforma y que la factura
+  // falta (Hernán, 16/12/2026). Cuenta como gasto igual, porque se pagó.
+  const queEs = fila.clase === "anticipo" ? "Anticipo" : fila.clase === "proforma" || facturaSinDatos(fila) ? "Proforma"
+    : fila.clase === "nota_venta" ? "Nota de venta" : fila.clase === "recibo" ? "Recibo" : "Factura";
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien,
-    `${(datos.clase || "factura") === "proforma" ? "Proforma" : "Factura"}${fila.numero_factura ? ` ${fila.numero_factura}` : ""} por $${total.toFixed(2)} cargada al control de obra${asignado ? "" : " — falta asignarle el rubro"}`);
+    `${queEs}${fila.numero_factura ? ` ${fila.numero_factura}` : ""} por $${total.toFixed(2)} cargad${queEs === "Anticipo" || queEs === "Recibo" ? "o" : "a"} al control de obra${facturaSinDatos(fila) ? ": falta la factura" : ""}${asignado ? "" : " — falta asignarle el rubro"}`);
 
   return { factura, sinDestino: !asignado, sinPlanilla: !abierta };
 }
