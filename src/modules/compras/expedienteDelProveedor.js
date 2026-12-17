@@ -12,6 +12,13 @@
 // a qué rubro va, el proyecto, lo que falta pagar ni nuestros códigos: el
 // nuestro (lib/armarExpediente.js) sí, y por eso son dos documentos.
 //
+// SU FACTURA, SI YA LA MANDÓ (Hernán, 17/12/2026: «la orden N° 92 tiene
+// factura y en el expediente para el proveedor no pone la factura… debería
+// subir el último documento válido, en orden de importancia: factura,
+// cotización»). Detrás va un solo papel suyo: la última factura (o nota de
+// venta, o recibo) que se subió a la orden y, si todavía no hay, su cotización.
+// Lo aprobado sigue saliendo de la cotización, que es donde se decidió.
+//
 // Y NUNCA LA COTIZACIÓN DE OTRO. Una orden guarda las de todos los que
 // cotizaron: si no se sabe cuál es la suya, no va ninguna y se dice.
 //
@@ -19,6 +26,7 @@
 
 import { compraDeLaOrden, cuadroDeLaCompra, dichoDeLoQueSeCompra, tituloDeLaCotizacion, plata } from "./porRenglones.js";
 import { montoDelVisto } from "./montoDelVisto.js";
+import { papelDe, esDeVenta, nombreDelPapel } from "./quePapelEs.js";
 
 const limpio = v => String(v ?? "").trim();
 const dia = v => {
@@ -48,7 +56,7 @@ const PORQUE = {
  * @returns { papel } o { porque }
  */
 export function suCotizacion(orden, adjuntos = [], nucleo = limpio) {
-  const todas = (adjuntos || []).filter(a => (a.tipo || "cotizacion") === "cotizacion" && !a.es_factura);
+  const todas = (adjuntos || []).filter(a => (a.tipo || "cotizacion") === "cotizacion" && !esDeVenta(papelDe(a)));
   if (orden?.proforma_id != null) {
     const elegida = todas.find(a => Number(a.id) === Number(orden.proforma_id));
     return elegida ? { papel: elegida } : { porque: PORQUE.ninguna() };
@@ -60,30 +68,54 @@ export function suCotizacion(orden, adjuntos = [], nucleo = limpio) {
   return { papel: todas[0] };
 }
 
+const subidaAntes = (a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")) || Number(a.id) - Number(b.id);
+
+/**
+ * SUS FACTURAS, de la primera a la última que se subió: los papeles ya
+ * emitidos (factura, nota de venta o recibo) que tienen archivo y no dicen
+ * el nombre de otro proveedor. La que va al expediente es la última.
+ */
+export function susFacturas(orden, adjuntos = [], nucleo = limpio) {
+  const suyo = limpio(orden?.proveedor);
+  return (adjuntos || [])
+    .filter(a => a.tipo !== "pago" && limpio(a.storage_path) && esDeVenta(papelDe(a)))
+    .filter(a => { const otro = limpio(a.proveedor); return !(suyo && otro && nucleo(suyo) !== nucleo(otro)); })
+    .sort(subidaAntes);
+}
+
+/** «Factura — PROVEEDOR — $2.500,00»: con su nombre de papel, por si es una nota de venta. */
+const tituloDeLaFactura = f => [nombreDelPapel(papelDe(f)), limpio(f.proveedor), Number(f.monto) > 0 ? plata(f.monto) : ""].filter(Boolean).join(" — ");
+
 /**
  * @param h  { orden, adjuntos, renglones, pagos, entrega }
  *   pagos: los del control con su comprobante, si se registraron allá
  * @returns { vacio, porque } si todavía no está aprobada, o
  *   { titulo, nombreArchivo, subtitulo, resumen, bloques, papeles, pie, sinCotizacion }
- *   papeles: [{ ruta, titulo, que: "cotizacion" | "comprobante" }]
+ *   papeles: [{ ruta, titulo, que: "factura" | "cotizacion" | "comprobante" }]
  */
 export function armarExpedienteDelProveedor({ orden, adjuntos = [], renglones = [], pagos = [], entrega = "" } = {}, { nucleo } = {}) {
   if (!orden?.id) return { vacio: true, porque: "No se encontró la orden." };
   if (!estaAutorizada(orden)) return { vacio: true, porque: "La orden todavía no está aprobada: no hay nada que mandarle al proveedor." };
 
   const { papel, porque } = suCotizacion(orden, adjuntos, nucleo);
+  const facturas = susFacturas(orden, adjuntos, nucleo);
+  const factura = facturas.at(-1) || null;
+  // De dónde sale lo aprobado: su cotización. Si la orden se armó con la
+  // factura (no hay cotización), de la última factura que tiene renglones.
+  const conRenglones = f => (renglones || []).some(r => Number(r.adjunto_id) === Number(f.id));
+  const base = papel || [...facturas].reverse().find(conRenglones) || factura;
   // El estimado de quien pidió es nuestro: no es un valor acordado con nadie.
-  const delVisto = montoDelVisto(orden, papel ? [papel] : []);
+  const delVisto = montoDelVisto(orden, base ? [{ ...base, tipo: "cotizacion" }] : []);
   const valor = delVisto && delVisto.de !== "estimado" ? delVisto.monto : null;
 
   // LO APROBADO, RENGLÓN POR RENGLÓN. Si la cotización no se eligió expresamente,
   // sus renglones valen solo cuando suman lo que dice la orden: si la orden es
   // por menos, se compra una parte y acá no se sabe cuál.
-  let compra = papel ? compraDeLaOrden({ ...orden, proforma_id: papel.id }, [papel], renglones) : null;
+  let compra = base ? compraDeLaOrden({ ...orden, proforma_id: base.id }, [base], renglones) : null;
   if (compra && orden.proforma_id == null && !(compra.cuenta.total != null && valor != null && Math.abs(compra.cuenta.total - valor) <= 0.02)) compra = null;
   if (compra && !compra.renglones.length) compra = null;
 
-  const proveedor = limpio(orden.proveedor) || limpio(papel?.proveedor);
+  const proveedor = limpio(orden.proveedor) || limpio(base?.proveedor);
   const corregido = !!compra && (compra.noVan.length > 0 || compra.renglones.some(r => r.delPapel));
   const bloque = compra ? {
     titulo: "Lo aprobado", ...cuadroDeLaCompra(compra),
@@ -94,12 +126,15 @@ export function armarExpedienteDelProveedor({ orden, adjuntos = [], renglones = 
     titulo: "Lo aprobado", columnas: ["Qué", "Valor aprobado"],
     filas: [[limpio(orden.descripcion) || "Orden de compra", valor != null ? plata(valor) : "—"]],
     anchos: { 1: { cellWidth: 110, halign: "right" } },
-    nota: papel ? "El detalle está en su cotización, que va detrás." : "",
+    nota: factura ? `El detalle está en su ${nombreDelPapel(papelDe(factura)).toLowerCase()}, que va detrás.`
+      : papel ? "El detalle está en su cotización, que va detrás." : "",
   };
 
   const papeles = [], vistos = new Set();
   const poner = (ruta, titulo, que) => { const r = limpio(ruta); if (!r || vistos.has(r)) return; vistos.add(r); papeles.push({ ruta: r, titulo, que }); };
-  if (papel) poner(papel.storage_path, tituloDeLaCotizacion(papel, compra), "cotizacion");
+  // Un solo papel suyo: la factura, y si no hay, la cotización.
+  if (factura) poner(factura.storage_path, tituloDeLaFactura(factura), "factura");
+  else if (papel) poner(papel.storage_path, tituloDeLaCotizacion(papel, compra), "cotizacion");
   (adjuntos || []).filter(a => a.tipo === "pago")
     .forEach(a => poner(a.storage_path, `Comprobante de pago${Number(a.monto) > 0 ? ` — ${plata(a.monto)}` : ""}`, "comprobante"));
   (pagos || []).filter(p => p.archivo_url && !p.nota_credito_id)
@@ -116,7 +151,7 @@ export function armarExpedienteDelProveedor({ orden, adjuntos = [], renglones = 
       ...(comprobantes ? [{ label: comprobantes === 1 ? "Comprobante de pago" : "Comprobantes de pago", valor: comprobantes === 1 ? "Va detrás" : `${comprobantes}, van detrás` }] : []),
     ],
     // A dónde va, antes que el listado: es lo primero que mira quien despacha.
-    bloques: [...(limpio(entrega) ? [{ titulo: "Lugar de entrega", columnas: ["Dónde y quién recibe"], filas: [[limpio(entrega)]] }] : []), bloque], papeles, sinCotizacion: porque || null,
+    bloques: [...(limpio(entrega) ? [{ titulo: "Lugar de entrega", columnas: ["Dónde y quién recibe"], filas: [[limpio(entrega)]] }] : []), bloque], papeles, sinCotizacion: factura ? null : porque || null,
     pie: { elemento: titulo, proyecto: "" },
   };
 }

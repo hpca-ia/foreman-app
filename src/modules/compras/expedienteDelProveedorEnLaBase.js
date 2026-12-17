@@ -48,7 +48,8 @@ async function construir(ordenId, onProgreso) {
   return { e, doc, faltan };
 }
 
-const queFalta = faltan => `No se pudo abrir ${faltan.some(p => p.que === "cotizacion") ? "la cotización original" : "el comprobante de pago"}`;
+const queFalta = faltan => `No se pudo abrir ${faltan.some(p => p.que === "factura") ? "su factura"
+  : faltan.some(p => p.que === "cotizacion") ? "la cotización original" : "el comprobante de pago"}`;
 
 /** Para mirarlo, o mandarlo por WhatsApp. @returns { error } o { ok, aviso } */
 export async function abrirExpedienteDelProveedor(ordenId, { onProgreso } = {}) {
@@ -56,6 +57,23 @@ export async function abrirExpedienteDelProveedor(ordenId, { onProgreso } = {}) 
   if (r.error) return r;
   mostrarPdf(r.doc, `${r.e.nombreArchivo}.pdf`);
   return { ok: true, aviso: r.faltan.length ? `${queFalta(r.faltan)}: el documento salió sin ese papel.` : r.e.sinCotizacion || "" };
+}
+
+/**
+ * PARA MANDARLO DESDE EL APARATO, por WhatsApp (Hernán, 17/12/2026: «un botón
+ * de enviar por WhatsApp que abre el WhatsApp y se escoge el chat… hasta
+ * configurar el API de WhatsApp»). Como para el correo: con un papel que no se
+ * pudo traer no se arma, porque el proveedor recibiría una hoja que dice que falta.
+ *
+ * @returns { archivo, doc, nombre, titulo, aviso } o { error }
+ */
+export async function archivoDelExpedienteDelProveedor(ordenId, { onProgreso } = {}) {
+  const r = await construir(ordenId, onProgreso);
+  if (r.error) return r;
+  if (r.faltan.length) return { error: `${queFalta(r.faltan)}: probá de nuevo en un rato` };
+  const nombre = `${r.e.nombreArchivo}.pdf`;
+  const archivo = new File([r.doc.output("blob")], nombre, { type: "application/pdf" });
+  return { archivo, doc: r.doc, nombre, titulo: `${r.e.titulo} — HCA Studio`, aviso: r.e.sinCotizacion || "" };
 }
 
 /**
