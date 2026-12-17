@@ -926,7 +926,17 @@ Solo en los materiales marcados «También lo aprueba el cliente», y recién de
 | ¿Con metrajes? | Todavía no. Para dar m², FOREMAN necesita la escala de cada hoja, y eso es el módulo 5 (medición sobre PDF), que no está hecho. Lo que se marque ahora sirve igual: se guarda la forma, y los m² salen de esas mismas zonas el día que la hoja tenga su escala |
 | ¿Y Revit? | Es el módulo 6. Si el proyecto tiene modelo, los metrajes por material pueden venir de sus tablas, sin dibujar nada. Sin modelo, queda el plano en PDF, que siempre hay |
 
-**Cómo sería.** Desde un material, «Dónde va»: se elige un plano del proyecto —la revisión vigente— y se marcan sus zonas y sus paredes. Y al revés, cada plano muestra todos los materiales marcados en él, cada uno con su color, con una lista al costado que dice cuál es cada uno y en qué está su aprobación. Los metrajes no se muestran hasta que exista la medición: FOREMAN no pone al lado de datos reales un número que nadie midió.
+**Y enseguida preguntó:** «el plano es un pdf mio.. la medicion es mia? o la sacamos de foreman». Se le contestó que el plano es su PDF, el que sube a Documentos, y que la cantidad puede salir de tres lados. El cuarto dibujo se rehízo para mostrar las dos primeras lado a lado:
+
+| De dónde sale la cantidad | Qué hace él | ¿Está hoy? |
+|---|---|---|
+| **La suya:** la que ya está cargada en el rubro del presupuesto (`obra_rubros.cantidad`, con su unidad) | Nada: FOREMAN la muestra al lado del material | El dato, sí. Mostrarlo va con «dónde va» |
+| **La que mide FOREMAN,** sobre su PDF | Le da la escala una vez por hoja, señalando una medida conocida, y marca cada zona. FOREMAN hace la cuenta y la compara con la del presupuesto antes de cambiar nada | No: es el módulo 5 |
+| **La de Revit,** de las tablas del modelo | Sube la tabla | No: es el módulo 6 |
+
+FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREMAN mide. Que los proponga la IA está en su prompt entre los pendientes («mediciones propuestas por IA»).
+
+**Cómo sería.** Desde un material, «Dónde va»: se elige un plano del proyecto —la revisión vigente— y se marcan sus zonas y sus paredes. Y al revés, cada plano muestra todos los materiales marcados en él, cada uno con su color, con una lista al costado que dice cuál es cada uno, en qué está su aprobación y la cantidad de sus rubros en el presupuesto, que es un dato que él cargó. La medida sobre el plano no se muestra hasta que exista la medición: FOREMAN no pone al lado de datos reales un número que nadie midió.
 
 ### Dónde se ve
 
@@ -940,7 +950,7 @@ Solo en los materiales marcados «También lo aprueba el cliente», y recién de
 ### Por partes
 
 1. **La aprobación (el equipo).** Anotar y presentar un material, con sus rubros, sus archivos, sus fotos y su muestra; quién lo revisa y para cuándo; las cuatro respuestas, que da quien revisa o que alguien anota cuando llegaron por otro lado; presentar de nuevo; pedirle al cliente con el mecanismo de siempre y ver qué contestó; anular; la lista de cada proyecto y la entrada del menú con su número; la constancia y la lista en PDF; y el aviso por correo a quien revisa, si es del equipo y se lo tilda. Migración 519.
-2. **Dónde va, sobre el plano** (pedido del 17/12/2026, arriba). Las zonas y las paredes de cada material sobre un plano de Documentos; el plano con todos sus materiales y su lista; y el plano marcado, en PDF. Sin metrajes. Migración aparte.
+2. **Dónde va, sobre el plano** (pedido del 17/12/2026, arriba). Las zonas y las paredes de cada material sobre un plano de Documentos; el plano con todos sus materiales y su lista, con la cantidad de sus rubros en el presupuesto; y el plano marcado, en PDF. Sin medir nada sobre el plano. Migración aparte.
 3. **Los Externos.** El diseñador o el fiscalizador Externo ve «Te pidieron revisar» en su mismo enlace, abre la ficha y las fotos y contesta él con una de las cuatro respuestas. Se le avisa por correo o se le manda el enlace por WhatsApp; queda anotado cuándo lo abrió. Y que un contratista presente un material desde su enlace.
 
 **Los metrajes llegan con el módulo 5** (medición sobre PDF): con la escala de la hoja, cada zona da sus m² y cada pared su largo por su alto, y de ahí van al rubro. **Y con el módulo 6** (Revit), de las tablas del modelo.
@@ -975,7 +985,7 @@ Solo en los materiales marcados «También lo aprueba el cliente», y recién de
 
 **Y en qué orden se programa** (se le recomendó la A, una vez):
 
-- **A.** Por partes: primero la aprobación, con las cuatro propuestas; después «dónde va» sobre el plano, sin metrajes; y los metrajes con la medición (módulo 5).
+- **A.** Por partes: primero la aprobación, con las cuatro propuestas; después «dónde va» sobre el plano, con la cantidad del presupuesto al lado; y la medición de FOREMAN sobre el PDF, con el módulo 5.
 - **B.** La aprobación y «dónde va» juntas, en una sola entrega.
 - **C.** Primero la medición sobre el plano (módulo 5), y Materiales después, ya con metrajes.
 
@@ -992,4 +1002,5 @@ Solo en los materiales marcados «También lo aprueba el cliente», y recién de
 - Que en la primera entrega un Externo elegido para revisar no conteste solo: alguien del equipo anota lo que dijo.
 - La lista en PDF, en la primera entrega (en Consultas quedó para la segunda).
 - Las palabras de los estados, y que «Aprobado» en la lista quiera decir «con todas las aprobaciones que le tocan».
-- En «dónde va»: las dos herramientas y sus nombres, «Zona» y «Pared»; que la pared se marque con una línea y su alto escrito; que cada material tenga su color; que se marque sobre la revisión vigente del plano; y que la forma se guarde desde ahora para medirla después, sin mostrar ningún metraje mientras no haya medición.
+- En «dónde va»: las dos herramientas y sus nombres, «Zona» y «Pared»; que la pared se marque con una línea y su alto escrito; que cada material tenga su color; que se marque sobre la revisión vigente del plano; y que la forma se guarde desde ahora para medirla después, sin mostrar ninguna medida del plano mientras no haya medición.
+- Que la cantidad del presupuesto se muestre rubro por rubro, con su unidad, y se sume solo cuando la unidad es la misma. Es la cantidad del rubro, no del material: si dos materiales comparten un rubro, los dos muestran la misma.
