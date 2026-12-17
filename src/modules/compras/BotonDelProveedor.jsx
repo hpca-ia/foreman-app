@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { FileText, Send, MessageCircle, Download, X } from "lucide-react";
 import Button from "../../components/ui/Button";
 import { colors } from "../../theme/colors";
@@ -13,10 +13,14 @@ import { loQuePaso } from "./transferencia.js";
 // el WhatsApp y se escoge el chat a quién enviar, hasta configurar el API de
 // WhatsApp, y que se envíe por correo también»). FOREMAN no lo manda por su
 // cuenta: arma el PDF y abre «Compartir» del aparato; ahí se toca WhatsApp y
-// se elige el chat. Son dos toques porque el iPad deja abrir «Compartir» solo
-// con un toque, y armar el PDF tarda más que eso. Donde no se puede compartir
-// un archivo (muchas computadoras), se baja el PDF y se abre WhatsApp para
-// adjuntarlo a mano.
+// se elige el chat. Apenas está armado se intenta abrir «Compartir»: donde el
+// aparato todavía lo deja, es un solo toque. El iPad lo deja abrir solo justo
+// después de un toque, y armar el PDF tarda más que eso: ahí el mismo botón
+// queda verde, «Listo: elegir el chat de WhatsApp» (Hernán, 17/12/2026: «pongo
+// enviar por WhatsApp y no abre el WhatsApp ni nada… arma el expediente y
+// hasta ahí queda»: el segundo toque estaba en un cuadro aparte, abajo).
+// Donde no se puede compartir un archivo (muchas computadoras), se baja el PDF
+// y se abre WhatsApp para adjuntarlo a mano.
 
 /** ¿Este aparato deja compartir un archivo con sus apps? El iPad y el teléfono, sí; muchas computadoras, no. */
 function dejaCompartir(archivo) {
@@ -41,6 +45,9 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
   const [dicho, setDicho] = useState(null);
   // El PDF armado para WhatsApp, esperando el segundo toque.
   const [listo, setListo] = useState(null);
+  const fila = useRef(null);
+  // Que el botón verde quede a la vista, en el iPad con la ventana larga.
+  useEffect(() => { if (listo) fila.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }); }, [listo]);
   const ultimo = avisos.filter(a => a.estado === "enviado" && esExpediente(a.papel))
     .sort((a, b) => String(b.enviado_at || "").localeCompare(String(a.enviado_at || "")))[0];
 
@@ -76,8 +83,15 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
     const { archivoDelExpedienteDelProveedor } = await import("./expedienteDelProveedorEnLaBase.js");
     const r = await archivoDelExpedienteDelProveedor(ordenId, { onProgreso: setEstado });
     if (r.error) return { tono: "mal", texto: `No se armó: ${r.error}.` };
-    setListo({ ...r, comparte: dejaCompartir(r.archivo) });
-    return r.aviso ? { tono: "ojo", texto: r.aviso } : null;
+    const aviso = r.aviso ? { tono: "ojo", texto: r.aviso } : null;
+    const preparado = { ...r, comparte: dejaCompartir(r.archivo) };
+    if (preparado.comparte) {
+      setEstado("Abriendo WhatsApp…");
+      try { await navigator.share({ files: [r.archivo], title: r.titulo }); return aviso; }
+      catch { /* el aparato pide un toque nuevo, o se cerró «Compartir»: queda el botón verde */ }
+    }
+    setListo(preparado);
+    return aviso;
   });
   const compartir = async () => {
     setDicho(null);
@@ -88,15 +102,20 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
 
   return (
     <div className="boton-del-proveedor" style={{ display: "grid", gap: 5 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+      <div ref={fila} style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <Button variant="outline" size="md" className="expediente-del-proveedor" onClick={abrir} disabled={!!estado}>
           <FileText size={13} /> {estado || "Expediente del proveedor"}
         </Button>
-        {!estado && (
+        {!estado && (listo?.comparte ? (
+          // EL SEGUNDO TOQUE, EN EL MISMO LUGAR: el PDF ya está armado.
+          <Button size="md" className="elegir-el-chat" onClick={compartir} style={{ background: colors.success, color: "#fff", border: "none" }}>
+            <MessageCircle size={13} /> Listo: elegir el chat de WhatsApp
+          </Button>
+        ) : (
           <Button variant="outline" size="md" className="por-whatsapp" onClick={armarParaWhatsapp} title="Arma el PDF y abre WhatsApp para elegir el chat">
             <MessageCircle size={13} /> Mandar por WhatsApp
           </Button>
-        )}
+        ))}
         {manda && !estado && (
           <Button size="md" className="mandar-para-despacho" onClick={mandar} title={correo ? `A ${correo}` : "Falta su correo"}>
             <Send size={13} /> {ultimo ? "Mandárselo de nuevo" : "Mandárselo por correo"}
@@ -108,15 +127,12 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
           <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
             <div style={{ flex: 1, fontSize: 11.5, lineHeight: 1.45, color: colors.inkSoft }}>
               {listo.comparte
-                ? "El PDF está listo. Tocá «Elegir el chat», después WhatsApp, y elegí el chat del proveedor."
+                ? "El PDF está armado. Tocá el botón verde, «Listo: elegir el chat de WhatsApp»: se abre «Compartir»; ahí tocá WhatsApp y elegí el chat del proveedor."
                 : "En este aparato no se puede adjuntar directo: descargá el PDF, abrí WhatsApp, elegí el chat y adjuntalo."}
             </div>
             <button type="button" aria-label="Cerrar" onClick={() => setListo(null)} style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, display: "flex", padding: 2 }}><X size={14} /></button>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {listo.comparte && (
-              <Button size="md" className="elegir-el-chat" onClick={compartir}><MessageCircle size={13} /> Elegir el chat</Button>
-            )}
             <Button variant={listo.comparte ? "outline" : "primary"} size="md" className="descargar-el-pdf" onClick={descargar}><Download size={13} /> Descargar el PDF</Button>
             {!listo.comparte && (
               <a className="abrir-whatsapp" href={`https://wa.me/?text=${encodeURIComponent(listo.titulo)}`} target="_blank" rel="noopener noreferrer" style={enlace}>
