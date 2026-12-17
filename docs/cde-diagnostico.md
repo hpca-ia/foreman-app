@@ -855,7 +855,7 @@ Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde n
 
 ## 20. Módulo 4: aprobación de materiales (diseño del 17/12/2026; espera el visto de Hernán)
 
-**Dónde está.** Es solo el diseño: no hay nada programado ni ninguna migración escrita. A Hernán se le mandaron tres pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, y uno aprobado por la revisión técnica y por el cliente—, y cuatro propuestas, con la pregunta «¿Programo la primera entrega de Materiales con estas cuatro propuestas?». **No se programa antes de su sí.**
+**Dónde está.** Es solo el diseño: no hay nada programado ni ninguna migración escrita. A Hernán se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo (A, B o C: abajo, en «Lo que tiene que decidir Hernán»). **No se programa antes de su respuesta.**
 
 **Lo que dijo Hernán.** «siguiente tema de el prompt CDE?», el 17/12/2026, con el punch list recién publicado. El punto que sigue en su prompt: «4. Aprobación de materiales (submittals): ficha técnica o muestra ligada a un rubro, ciclo técnico (aprobado, con observaciones, rechazado, reenviar) y luego, si corresponde, la aprobación del cliente con el mecanismo actual». El encargo del 1/12 decía además quién revisa: «ciclo de revisión técnica (…) por diseñador o fiscalizador». El 15/12, cuando preguntó qué quedaba del prompt, se le dijo que este era el punto siguiente y que se empezaba por el diseño.
 
@@ -913,6 +913,21 @@ En la lista, «Aprobado» en verde quiere decir que tiene todas las aprobaciones
 
 Solo en los materiales marcados «También lo aprueba el cliente», y recién después de la aprobación técnica: ahí aparece «Pedirle la aprobación al cliente». Hace lo mismo que Documentos con una revisión: entra un punto al checklist del proyecto con el número y el nombre del material, se le muestran los archivos de la presentación aprobada, y sale el pedido de siempre, con su fecha límite y su aviso. El cliente contesta en su enlace: «Lo apruebo» o con observaciones. La ficha del material lee esa respuesta del registro (`aprobaciones_cliente`): no se copia ni se agrega ningún disparador a esa tabla, que es de ADMIN.
 
+### Dónde va: el material sobre el plano (Hernán, 17/12/2026)
+
+**Lo que dijo,** mientras se armaba este diseño: «la aporbacion de materiales deberia tener un pdf plano dodne se pueda senalar en dodne va tal material? Bueno eso tb viene del REVIT...., en esta seleccion de materiales se puede ver en planta y paredes? con metrajes?».
+
+**Lo que se le contestó,** con un cuarto dibujo:
+
+| Lo que preguntó | La respuesta |
+|---|---|
+| ¿Un plano donde señalar dónde va cada material? | Sí. Se marca sobre el plano que ya está en Documentos, con el visor de planos de Observaciones, al que se le suman dos herramientas |
+| ¿En planta y en paredes? | Sí. Un piso o un cielo raso es una **zona**, con el color del material. Una **pared**, en una planta, es una línea: se marca la línea sobre la pared y se escribe el alto; o se marca como zona en una hoja de alzados o cortes |
+| ¿Con metrajes? | Todavía no. Para dar m², FOREMAN necesita la escala de cada hoja, y eso es el módulo 5 (medición sobre PDF), que no está hecho. Lo que se marque ahora sirve igual: se guarda la forma, y los m² salen de esas mismas zonas el día que la hoja tenga su escala |
+| ¿Y Revit? | Es el módulo 6. Si el proyecto tiene modelo, los metrajes por material pueden venir de sus tablas, sin dibujar nada. Sin modelo, queda el plano en PDF, que siempre hay |
+
+**Cómo sería.** Desde un material, «Dónde va»: se elige un plano del proyecto —la revisión vigente— y se marcan sus zonas y sus paredes. Y al revés, cada plano muestra todos los materiales marcados en él, cada uno con su color, con una lista al costado que dice cuál es cada uno y en qué está su aprobación. Los metrajes no se muestran hasta que exista la medición: FOREMAN no pone al lado de datos reales un número que nadie midió.
+
 ### Dónde se ve
 
 - **«Materiales», con su entrada en el menú:** en GESTIÓN TÉCNICA, debajo de «Punch list», detrás de `cde.ver`. En el cajón «Más» del teléfono va al lado de «Punch list», en la media fila que queda libre: el cajón sigue midiendo 544 y entra en el teléfono más chico (lo cuida `pruebas/cajonMasDelTelefono.test.mjs`).
@@ -922,16 +937,19 @@ Solo en los materiales marcados «También lo aprueba el cliente», y recién de
 - **En PDF:** la constancia de cada material, con todas sus presentaciones y respuestas, y **la lista entera del proyecto**, para la reunión de obra.
 - En las pantallas de ADMIN (el presupuesto, la orden de compra) no cambia nada.
 
-### En dos entregas
+### Por partes
 
-1. **El equipo.** Anotar y presentar un material, con sus rubros, sus archivos, sus fotos y su muestra; quién lo revisa y para cuándo; las cuatro respuestas, que da quien revisa o que alguien anota cuando llegaron por otro lado; presentar de nuevo; pedirle al cliente con el mecanismo de siempre y ver qué contestó; anular; la lista de cada proyecto y la entrada del menú con su número; la constancia y la lista en PDF; y el aviso por correo a quien revisa, si es del equipo y se lo tilda. Migración 519.
-2. **Los Externos.** El diseñador o el fiscalizador Externo ve «Te pidieron revisar» en su mismo enlace, abre la ficha y las fotos y contesta él con una de las cuatro respuestas. Se le avisa por correo o se le manda el enlace por WhatsApp; queda anotado cuándo lo abrió. Y que un contratista presente un material desde su enlace.
+1. **La aprobación (el equipo).** Anotar y presentar un material, con sus rubros, sus archivos, sus fotos y su muestra; quién lo revisa y para cuándo; las cuatro respuestas, que da quien revisa o que alguien anota cuando llegaron por otro lado; presentar de nuevo; pedirle al cliente con el mecanismo de siempre y ver qué contestó; anular; la lista de cada proyecto y la entrada del menú con su número; la constancia y la lista en PDF; y el aviso por correo a quien revisa, si es del equipo y se lo tilda. Migración 519.
+2. **Dónde va, sobre el plano** (pedido del 17/12/2026, arriba). Las zonas y las paredes de cada material sobre un plano de Documentos; el plano con todos sus materiales y su lista; y el plano marcado, en PDF. Sin metrajes. Migración aparte.
+3. **Los Externos.** El diseñador o el fiscalizador Externo ve «Te pidieron revisar» en su mismo enlace, abre la ficha y las fotos y contesta él con una de las cuatro respuestas. Se le avisa por correo o se le manda el enlace por WhatsApp; queda anotado cuándo lo abrió. Y que un contratista presente un material desde su enlace.
+
+**Los metrajes llegan con el módulo 5** (medición sobre PDF): con la escala de la hoja, cada zona da sus m² y cada pared su largo por su alto, y de ahí van al rubro. **Y con el módulo 6** (Revit), de las tablas del modelo.
 
 ### Para después
 
 - Que en el presupuesto y en la orden de compra se vea si el material del rubro ya está aprobado, y que avise al comprar algo que no lo está. Son pantallas de ADMIN: se ve con ese chat.
 - Armar la lista de una vez desde el presupuesto: elegir varios rubros y que nazca un material «por presentar» por cada uno.
-- Decir en qué plano o especificación está pedido el material, y consultarle al diseñador desde un material.
+- Consultarle al diseñador desde un material.
 - Que la ficha aprobada quede también en Documentos.
 - Recordatorios al vencer, y los materiales en el resumen diario.
 
@@ -944,13 +962,22 @@ Solo en los materiales marcados «También lo aprueba el cliente», y recién de
 - `material_movimientos`: la historia.
 - Como en Consultas (516): todas con `organizacion_id`; **el equipo solo lee, y todo lo que se escribe pasa por funciones de la base**, que firman con la persona de la sesión; sin disparadores; ninguna regla para `anon` hasta la segunda entrega. No cambia ninguna tabla de ADMIN.
 - El código iría en `src/modules/materiales/`, cargado con `React.lazy`, más la entrada del menú (`Sidebar.jsx`, `App.jsx`) y `api/_aviso-material.js`.
+- **Para «dónde va» (la parte 2, en otra migración):** `material_zonas`, con el material, el documento y su revisión, la hoja, si es una zona o una pared, la forma —sus puntos, en medidas de la hoja y no de la pantalla, para que después se puedan medir— y, en una pared, el alto. Tabla propia: no entra en `observacion_marcas`, que es de las observaciones y de los cambios al plano y va por revisiones con fecha. El visor (`VisorDePlano.jsx`) tiene 1.293 renglones: las dos herramientas van en componentes nuevos, sobre lo que ya dibuja la hoja y atiende los dedos.
 
-### Lo que tiene que decidir Hernán (las cuatro propuestas, sin contestar)
+### Lo que tiene que decidir Hernán (sin contestar)
+
+**Las cuatro propuestas:**
 
 1. **El nombre y el lugar:** «Materiales», con su entrada en el menú debajo de «Punch list», y el número `RBG-MAT-001`.
 2. **Las cuatro respuestas,** con esas palabras: Aprobado, Aprobado con observaciones, Reenviar y Rechazado.
 3. **Quién da la respuesta:** quien revisa, si es del equipo; si la dio por WhatsApp o mirando la muestra en la obra, la anota cualquiera del proyecto, y queda dicho quién la dio y quién la anotó.
 4. **El cliente:** se marca en cada material si también lo aprueba, y se le pide recién después de la aprobación técnica, con el pedido de aprobación de siempre.
+
+**Y en qué orden se programa** (se le recomendó la A, una vez):
+
+- **A.** Por partes: primero la aprobación, con las cuatro propuestas; después «dónde va» sobre el plano, sin metrajes; y los metrajes con la medición (módulo 5).
+- **B.** La aprobación y «dónde va» juntas, en una sola entrega.
+- **C.** Primero la medición sobre el plano (módulo 5), y Materiales después, ya con metrajes.
 
 ### Decidido por Claude, sin confirmar
 
@@ -965,3 +992,4 @@ Solo en los materiales marcados «También lo aprueba el cliente», y recién de
 - Que en la primera entrega un Externo elegido para revisar no conteste solo: alguien del equipo anota lo que dijo.
 - La lista en PDF, en la primera entrega (en Consultas quedó para la segunda).
 - Las palabras de los estados, y que «Aprobado» en la lista quiera decir «con todas las aprobaciones que le tocan».
+- En «dónde va»: las dos herramientas y sus nombres, «Zona» y «Pared»; que la pared se marque con una línea y su alto escrito; que cada material tenga su color; que se marque sobre la revisión vigente del plano; y que la forma se guarde desde ahora para medirla después, sin mostrar ningún metraje mientras no haya medición.
