@@ -19,14 +19,34 @@ import { loQuePaso } from "./transferencia.js";
 // queda verde, «Listo: elegir el chat de WhatsApp» (Hernán, 17/12/2026: «pongo
 // enviar por WhatsApp y no abre el WhatsApp ni nada… arma el expediente y
 // hasta ahí queda»: el segundo toque estaba en un cuadro aparte, abajo).
-// Donde no se puede compartir un archivo (muchas computadoras), se baja el PDF
-// y se abre WhatsApp para adjuntarlo a mano.
+//
+// EN LA COMPUTADORA, OTRO CAMINO (Hernán, 17/12/2026, en la Mac: «no
+// funciona»: se abría «Compartir» con AirDrop, Mail, Mensajes y Notas, sin
+// WhatsApp). La app de WhatsApp de la Mac no trae la extensión para aparecer
+// en «Compartir» (solo una para Siri y otra para los avisos), así que ahí no
+// se ofrece. El botón verde baja el PDF y abre la app de WhatsApp
+// (whatsapp://); se elige el chat y se arrastra el PDF. En un aparato que no
+// deja compartir archivos, lo mismo con wa.me.
 
 /** ¿Este aparato deja compartir un archivo con sus apps? El iPad y el teléfono, sí; muchas computadoras, no. */
 function dejaCompartir(archivo) {
   try { return typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [archivo] }); }
   catch { return false; }
 }
+
+/**
+ * ¿Es una computadora? Sin pantalla táctil y sin nombre de teléfono. El iPad
+ * se presenta como Mac, pero tiene pantalla táctil.
+ */
+function enComputadora() {
+  if (typeof navigator === "undefined") return false;
+  return !(Number(navigator.maxTouchPoints) > 0) && !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+}
+
+/** Abre WhatsApp con el título escrito: la app de la computadora, o wa.me en un teléfono. */
+const enlaceDeWhatsapp = (texto, computadora) => `${computadora ? "whatsapp://send?text=" : "https://wa.me/?text="}${encodeURIComponent(texto)}`;
+
+const verde = { background: colors.success, color: "#fff", border: "none" };
 
 const enlace = { display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 11px", borderRadius: 8, border: `1px solid ${colors.border}`, background: "#fff",
   color: colors.inkSoft, fontSize: 12, fontWeight: 600, textDecoration: "none", fontFamily: colors.font };
@@ -84,7 +104,8 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
     const r = await archivoDelExpedienteDelProveedor(ordenId, { onProgreso: setEstado });
     if (r.error) return { tono: "mal", texto: `No se armó: ${r.error}.` };
     const aviso = r.aviso ? { tono: "ojo", texto: r.aviso } : null;
-    const preparado = { ...r, comparte: dejaCompartir(r.archivo) };
+    const computadora = enComputadora();
+    const preparado = { ...r, computadora, comparte: !computadora && dejaCompartir(r.archivo) };
     if (preparado.comparte) {
       setEstado("Abriendo WhatsApp…");
       try { await navigator.share({ files: [r.archivo], title: r.titulo }); return aviso; }
@@ -106,11 +127,18 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
         <Button variant="outline" size="md" className="expediente-del-proveedor" onClick={abrir} disabled={!!estado}>
           <FileText size={13} /> {estado || "Expediente del proveedor"}
         </Button>
+        {/* EL SEGUNDO TOQUE, EN EL MISMO LUGAR: el PDF ya está armado. */}
         {!estado && (listo?.comparte ? (
-          // EL SEGUNDO TOQUE, EN EL MISMO LUGAR: el PDF ya está armado.
-          <Button size="md" className="elegir-el-chat" onClick={compartir} style={{ background: colors.success, color: "#fff", border: "none" }}>
+          <Button size="md" className="elegir-el-chat" onClick={compartir} style={verde}>
             <MessageCircle size={13} /> Listo: elegir el chat de WhatsApp
           </Button>
+        ) : listo ? (
+          // Un enlace de verdad: abrir otra app sale del toque, sin que el navegador lo frene.
+          <a className="elegir-el-chat abrir-whatsapp" href={enlaceDeWhatsapp(listo.titulo, listo.computadora)} onClick={() => { descargar(); setListo(l => (l ? { ...l, abierto: true } : l)); }}
+            {...(listo.computadora ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+            style={{ ...enlace, ...verde, padding: "7px 14px", borderRadius: colors.radiusMd }}>
+            <MessageCircle size={13} /> Listo: bajar el PDF y abrir WhatsApp
+          </a>
         ) : (
           <Button variant="outline" size="md" className="por-whatsapp" onClick={armarParaWhatsapp} title="Arma el PDF y abre WhatsApp para elegir el chat">
             <MessageCircle size={13} /> Mandar por WhatsApp
@@ -128,15 +156,17 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
             <div style={{ flex: 1, fontSize: 11.5, lineHeight: 1.45, color: colors.inkSoft }}>
               {listo.comparte
                 ? "El PDF está armado. Tocá el botón verde, «Listo: elegir el chat de WhatsApp»: se abre «Compartir»; ahí tocá WhatsApp y elegí el chat del proveedor."
-                : "En este aparato no se puede adjuntar directo: descargá el PDF, abrí WhatsApp, elegí el chat y adjuntalo."}
+                : listo.abierto
+                  ? `Se bajó «${listo.nombre}» a Descargas. En WhatsApp elegí el chat del proveedor y arrastrá ahí el PDF (o tocá el clip → Documento y elegilo).`
+                  : "El PDF está armado. El botón verde lo baja y abre WhatsApp: ahí elegís el chat y le adjuntás el PDF."}
             </div>
             <button type="button" aria-label="Cerrar" onClick={() => setListo(null)} style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, display: "flex", padding: 2 }}><X size={14} /></button>
           </div>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <Button variant={listo.comparte ? "outline" : "primary"} size="md" className="descargar-el-pdf" onClick={descargar}><Download size={13} /> Descargar el PDF</Button>
-            {!listo.comparte && (
-              <a className="abrir-whatsapp" href={`https://wa.me/?text=${encodeURIComponent(listo.titulo)}`} target="_blank" rel="noopener noreferrer" style={enlace}>
-                <MessageCircle size={13} /> Abrir WhatsApp
+            <Button variant="outline" size="md" className="descargar-el-pdf" onClick={descargar}><Download size={13} /> {listo.abierto ? "Bajarlo de nuevo" : "Solo bajar el PDF"}</Button>
+            {listo.computadora && (
+              <a className="whatsapp-web" href="https://web.whatsapp.com/" target="_blank" rel="noopener noreferrer" style={enlace}>
+                <MessageCircle size={13} /> Sin la app: WhatsApp Web
               </a>
             )}
           </div>
