@@ -6,7 +6,7 @@
 // Nombres y montos inventados.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { armarExpedienteDelProveedor, suCotizacion, esExpediente, rutaDelExpediente, estaAutorizada } from "../src/modules/compras/expedienteDelProveedor.js";
+import { armarExpedienteDelProveedor, suCotizacion, susFacturas, esExpediente, rutaDelExpediente, estaAutorizada } from "../src/modules/compras/expedienteDelProveedor.js";
 
 const ITEMS = [
   { id: 11, adjunto_id: 7, orden: 1, descripcion: "Puerta de ingreso de prueba", cantidad: 1, unidad: "u", unitario: 800, monto: 800, aprobado: false },
@@ -103,4 +103,55 @@ test("a dónde se despacha va primero, antes que el listado; sin lugar puesto, n
   assert.deepEqual(e.bloques.map(b => b.titulo), ["Lugar de entrega", "Lo aprobado"]);
   assert.deepEqual(e.bloques[0].filas, [["Calle de Prueba 123. Recibe RESIDENTE DE PRUEBA"]]);
   for (const entrega of ["", "  ", null, undefined]) assert.deepEqual(armar({ entrega }).bloques.map(b => b.titulo), ["Lo aprobado"]);
+});
+
+// SU FACTURA, SI YA LA MANDÓ (Hernán, 17/12/2026: «debería subir el último
+// documento válido, en orden de importancia: factura, cotización»).
+
+test("con su factura subida, detrás va la factura y no la cotización; lo aprobado sigue saliendo de la cotización", () => {
+  const FACTURA = { id: 30, tipo: "respaldo", es_factura: true, proveedor: "PUERTAS ALFA", monto: 1265, storage_path: "compra-60/factura.pdf", created_at: "2026-12-16T10:00:00Z" };
+  const e = armar({ adjuntos: [SUYA, DE_OTRO, PAGO, RESPALDO, FACTURA] });
+  const suyos = e.papeles.filter(p => p.que !== "comprobante");
+  assert.deepEqual(suyos.map(p => [p.ruta, p.que]), [["compra-60/factura.pdf", "factura"]]);
+  assert.match(suyos[0].titulo, /^Factura — PUERTAS ALFA — /);
+  assert.equal(e.sinCotizacion, null);
+  const lista = e.bloques.at(-1);
+  assert.ok(lista.filas.some(f => /Puertas interiores de prueba/.test(f[1])), "lo aprobado, renglón por renglón");
+  assert.ok(!e.papeles.some(p => p.ruta === "compra-60/alfa.pdf"));
+});
+
+test("como la orden 92: sin cotización y la factura subida dos veces → va la última, y lo aprobado sale de la que tiene renglones", () => {
+  const PRIMERA = { id: 41, tipo: "cotizacion", es_factura: true, proveedor: "INSTALACIONES DE PRUEBA", monto: 2500, storage_path: "compra-92/factura-1.pdf",
+    created_at: "2026-12-17T14:45:00Z", lectura: { subtotal: 2173.91, iva: 326.09, total: 2500 } };
+  const ULTIMA = { id: 45, tipo: "respaldo", es_factura: true, proveedor: "INSTALACIONES DE PRUEBA", monto: 2500, storage_path: "compra-92/factura-2.pdf", created_at: "2026-12-17T20:31:00Z" };
+  const orden = { id: 92, estado: "comprada", aprobado_at: "2026-12-17T15:00:00Z", proveedor: "INSTALACIONES DE PRUEBA", proforma_id: null, monto: 2500, descripcion: "Instalación de prueba" };
+  const renglones = [{ id: 1, adjunto_id: 41, orden: 1, descripcion: "Instalación eléctrica de prueba", cantidad: 1, unidad: "glb", unitario: 2173.91, monto: 2173.91, aprobado: true }];
+  const e = armarExpedienteDelProveedor({ orden, adjuntos: [ULTIMA, PRIMERA], renglones });
+  assert.deepEqual(e.papeles.map(p => [p.ruta, p.que]), [["compra-92/factura-2.pdf", "factura"]]);
+  assert.equal(e.sinCotizacion, null);
+  assert.ok(e.bloques.at(-1).filas.some(f => /Instalación eléctrica de prueba/.test(f[1])));
+  assert.match(e.resumen.find(r => r.label === "Valor aprobado").valor, /2\.?500/);
+});
+
+test("una factura con el nombre de otro proveedor no va: va su cotización", () => {
+  const AJENA = { id: 31, tipo: "respaldo", es_factura: true, proveedor: "PUERTAS BETA", monto: 805, storage_path: "compra-60/factura-beta.pdf", created_at: "2026-12-16T10:00:00Z" };
+  const e = armar({ adjuntos: [SUYA, DE_OTRO, PAGO, AJENA] });
+  assert.deepEqual(e.papeles.filter(p => p.que !== "comprobante").map(p => p.ruta), ["compra-60/alfa.pdf"]);
+  assert.deepEqual(susFacturas(ORDEN, [AJENA]), []);
+});
+
+test("una nota de venta cuenta como su factura, y se nombra como lo que es", () => {
+  const NOTA = { id: 32, tipo: "cotizacion", es_factura: true, papel_es: "nota_venta", proveedor: "PUERTAS ALFA", monto: 1265, storage_path: "compra-60/nota-de-venta.pdf" };
+  const e = armar({ adjuntos: [SUYA, DE_OTRO, PAGO, NOTA] });
+  const suyo = e.papeles.find(p => p.que === "factura");
+  assert.equal(suyo.ruta, "compra-60/nota-de-venta.pdf");
+  assert.match(suyo.titulo, /^Nota de venta — /);
+  // Y una nota de venta subida como cotización no se toma por cotización.
+  assert.deepEqual(suCotizacion({ proveedor: "PUERTAS ALFA" }, [NOTA]), { porque: "La orden no tiene una cotización cargada: este documento sale sin ella." });
+});
+
+test("sin archivo no hay factura que mandar: va la cotización", () => {
+  const SIN_ARCHIVO = { id: 33, tipo: "respaldo", es_factura: true, proveedor: "PUERTAS ALFA", monto: 1265, storage_path: "" };
+  const e = armar({ adjuntos: [SUYA, PAGO, SIN_ARCHIVO] });
+  assert.deepEqual(e.papeles.filter(p => p.que !== "comprobante").map(p => p.que), ["cotizacion"]);
 });

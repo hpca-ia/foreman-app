@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FileText, Send } from "lucide-react";
+import { FileText, Send, MessageCircle, Download, X } from "lucide-react";
 import Button from "../../components/ui/Button";
 import { colors } from "../../theme/colors";
 import { esExpediente } from "./expedienteDelProveedor.js";
@@ -8,6 +8,24 @@ import { loQuePaso } from "./transferencia.js";
 // EL EXPEDIENTE PARA EL PROVEEDOR, en la orden (Hernán, 14/12/2026): abrirlo
 // para mandarlo por WhatsApp, o que FOREMAN se lo mande por correo para que
 // despache. Con cada pago le llega solo, con su comprobante.
+//
+// POR WHATSAPP (Hernán, 17/12/2026: «un botón de enviar por WhatsApp que abre
+// el WhatsApp y se escoge el chat a quién enviar, hasta configurar el API de
+// WhatsApp, y que se envíe por correo también»). FOREMAN no lo manda por su
+// cuenta: arma el PDF y abre «Compartir» del aparato; ahí se toca WhatsApp y
+// se elige el chat. Son dos toques porque el iPad deja abrir «Compartir» solo
+// con un toque, y armar el PDF tarda más que eso. Donde no se puede compartir
+// un archivo (muchas computadoras), se baja el PDF y se abre WhatsApp para
+// adjuntarlo a mano.
+
+/** ¿Este aparato deja compartir un archivo con sus apps? El iPad y el teléfono, sí; muchas computadoras, no. */
+function dejaCompartir(archivo) {
+  try { return typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof navigator.canShare === "function" && navigator.canShare({ files: [archivo] }); }
+  catch { return false; }
+}
+
+const enlace = { display: "inline-flex", alignItems: "center", gap: 6, padding: "6px 11px", borderRadius: 8, border: `1px solid ${colors.border}`, background: "#fff",
+  color: colors.inkSoft, fontSize: 12, fontWeight: 600, textDecoration: "none", fontFamily: colors.font };
 
 /**
  * @param ordenId  la orden, ya aprobada
@@ -21,6 +39,8 @@ import { loQuePaso } from "./transferencia.js";
 export default function BotonDelProveedor({ ordenId, correo = "", manda = false, avisos = [], lleva = null, antes = null, despues = null }) {
   const [estado, setEstado] = useState("");
   const [dicho, setDicho] = useState(null);
+  // El PDF armado para WhatsApp, esperando el segundo toque.
+  const [listo, setListo] = useState(null);
   const ultimo = avisos.filter(a => a.estado === "enviado" && esExpediente(a.papel))
     .sort((a, b) => String(b.enviado_at || "").localeCompare(String(a.enviado_at || "")))[0];
 
@@ -38,7 +58,10 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
     return r.error ? { tono: "mal", texto: r.error } : r.aviso ? { tono: "ojo", texto: r.aviso } : null;
   });
   const mandar = () => hacer("Mandando…", async () => {
+    setListo(null);
     const noGuardo = await antes?.();
+    // El botón está siempre: sin el correo, dice qué falta.
+    if (!correo) return { tono: "ojo", texto: "Falta su correo: escribilo arriba, en «CORREO», y volvé a tocar «Mandárselo por correo»." };
     if (noGuardo) return { tono: "mal", texto: `No se guardaron los datos del proveedor: ${noGuardo}` };
     const { mandarParaDespacho } = await import("./transferenciaEnLaBase.js");
     const r = loQuePaso(await mandarParaDespacho(ordenId));
@@ -46,18 +69,63 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
     return r;
   });
 
+  const armarParaWhatsapp = () => hacer("Armando el PDF…", async () => {
+    setListo(null);
+    const noGuardo = await antes?.();
+    if (noGuardo) return { tono: "mal", texto: `No se guardaron los datos del proveedor: ${noGuardo}` };
+    const { archivoDelExpedienteDelProveedor } = await import("./expedienteDelProveedorEnLaBase.js");
+    const r = await archivoDelExpedienteDelProveedor(ordenId, { onProgreso: setEstado });
+    if (r.error) return { tono: "mal", texto: `No se armó: ${r.error}.` };
+    setListo({ ...r, comparte: dejaCompartir(r.archivo) });
+    return r.aviso ? { tono: "ojo", texto: r.aviso } : null;
+  });
+  const compartir = async () => {
+    setDicho(null);
+    try { await navigator.share({ files: [listo.archivo], title: listo.titulo }); setListo(null); }
+    catch (e) { if (e?.name !== "AbortError") setDicho({ tono: "mal", texto: "No se pudo abrir «Compartir». Descargá el PDF y adjuntalo en WhatsApp." }); }
+  };
+  const descargar = () => { try { listo.doc.save(listo.nombre); } catch { setDicho({ tono: "mal", texto: "No se pudo descargar el PDF." }); } };
+
   return (
     <div className="boton-del-proveedor" style={{ display: "grid", gap: 5 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
         <Button variant="outline" size="md" className="expediente-del-proveedor" onClick={abrir} disabled={!!estado}>
           <FileText size={13} /> {estado || "Expediente del proveedor"}
         </Button>
-        {manda && correo && !estado && (
-          <Button size="md" className="mandar-para-despacho" onClick={mandar} title={`A ${correo}`}>
+        {!estado && (
+          <Button variant="outline" size="md" className="por-whatsapp" onClick={armarParaWhatsapp} title="Arma el PDF y abre WhatsApp para elegir el chat">
+            <MessageCircle size={13} /> Mandar por WhatsApp
+          </Button>
+        )}
+        {manda && !estado && (
+          <Button size="md" className="mandar-para-despacho" onClick={mandar} title={correo ? `A ${correo}` : "Falta su correo"}>
             <Send size={13} /> {ultimo ? "Mandárselo de nuevo" : "Mandárselo por correo"}
           </Button>
         )}
       </div>
+      {listo && (
+        <div className="listo-para-whatsapp" style={{ display: "grid", gap: 6, padding: "8px 10px", borderRadius: 8, border: `1px solid ${colors.border}`, background: colors.surface }}>
+          <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
+            <div style={{ flex: 1, fontSize: 11.5, lineHeight: 1.45, color: colors.inkSoft }}>
+              {listo.comparte
+                ? "El PDF está listo. Tocá «Elegir el chat», después WhatsApp, y elegí el chat del proveedor."
+                : "En este aparato no se puede adjuntar directo: descargá el PDF, abrí WhatsApp, elegí el chat y adjuntalo."}
+            </div>
+            <button type="button" aria-label="Cerrar" onClick={() => setListo(null)} style={{ background: "none", border: "none", cursor: "pointer", color: colors.muted, display: "flex", padding: 2 }}><X size={14} /></button>
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {listo.comparte && (
+              <Button size="md" className="elegir-el-chat" onClick={compartir}><MessageCircle size={13} /> Elegir el chat</Button>
+            )}
+            <Button variant={listo.comparte ? "outline" : "primary"} size="md" className="descargar-el-pdf" onClick={descargar}><Download size={13} /> Descargar el PDF</Button>
+            {!listo.comparte && (
+              <a className="abrir-whatsapp" href={`https://wa.me/?text=${encodeURIComponent(listo.titulo)}`} target="_blank" rel="noopener noreferrer" style={enlace}>
+                <MessageCircle size={13} /> Abrir WhatsApp
+              </a>
+            )}
+          </div>
+        </div>
+      )}
       {dicho ? (
         <div className="dicho-del-proveedor" style={{ fontSize: 11.5, lineHeight: 1.45, color: { bien: colors.success, mal: colors.danger, ojo: colors.warning }[dicho.tono] }}>{dicho.texto}</div>
       ) : ultimo ? (
@@ -65,7 +133,7 @@ export default function BotonDelProveedor({ ordenId, correo = "", manda = false,
           Se le mandó el {new Date(ultimo.enviado_at).toLocaleDateString("es-EC", { day: "numeric", month: "short", timeZone: "America/Guayaquil" })} a {ultimo.correo}.
         </div>
       ) : (
-        <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>Lo aprobado, a dónde se entrega, su cotización original y los comprobantes de pago. Nada más.</div>
+        <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>Lo aprobado, a dónde se entrega, su factura (o su cotización, si todavía no la mandó) y los comprobantes de pago. Nada más.</div>
       )}
       {/* SI LLEVA EL COMPROBANTE, ANTES DE ABRIRLO O MANDARLO. */}
       {lleva && <div className="lleva-el-comprobante" style={{ fontSize: 11.5, lineHeight: 1.45, color: { bien: colors.success, ojo: colors.warning }[lleva.tono] || colors.inkSoft }}>{lleva.texto}</div>}
