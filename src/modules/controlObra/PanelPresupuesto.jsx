@@ -41,12 +41,21 @@ import { precioFirmado } from "./rubrosVigentes.js";
  *                           «act:7»): se pinta
  * @param sinPrecios         sin cantidad × unitario ni costo, para quien no ve
  *                           el presupuesto: igual elige contra qué va
+ *
+ * LAS ÓRDENES DE CAMBIO QUE TODAVÍA NO SE APROBARON, en ámbar (Hernán,
+ * 17/12/2026: «quiero poder asignar gastos a órdenes de cambio no aprobadas…
+ * las puedes marcar de otro color»):
+ * @param porAprobar          [{ id, codigo, titulo, estado, adiciones: [{ id, texto, monto }], valor }]
+ *                            (gastosPorAprobar.js → ordenesParaGastar)
+ * @param onElegirPorAprobar  ("orden" | "linea", id) => void: la orden entera
+ *                            a prorrata, o una de sus adiciones
+ * @param marcasPorAprobar    { [lineaId]: { texto } }
  */
 const unitario = r => (r._contrato ? precioFirmado(r) || 0 : Number(r.cantidad) ? baseSinIva(r) / Number(r.cantidad) : 0);
 
 export default function Presupuesto({ rubros, busca, onBusca, eligiendo, onElegir, onCerrar, marcas = {}, debajo = {},
   onElegirCapitulo = null, agrupaciones = [], onElegirAgrupacion = null, debajoDeAgrupacion = {}, elegido = null, sinPrecios = false,
-  textoDelCapitulo = "todo el capítulo, a prorrata" }) {
+  textoDelCapitulo = "todo el capítulo, a prorrata", porAprobar = [], onElegirPorAprobar = null, marcasPorAprobar = {} }) {
   const texto = busca.trim().toLowerCase();
   const filtrados = texto
     ? rubros.filter(r => `${r.numero ?? ""} ${r.descripcion || ""} ${r.capitulo || ""}`.toLowerCase().includes(texto))
@@ -54,6 +63,15 @@ export default function Presupuesto({ rubros, busca, onBusca, eligiendo, onElegi
   const agrupacionesQueDicen = (agrupaciones || []).filter(a => !texto
     || `${a.codigo ?? ""} ${a.nombre || ""} ${a.grupo || ""}`.toLowerCase().includes(texto));
   const pintado = { background: colors.brandSoft, boxShadow: `inset 3px 0 0 ${colors.brand}` };
+  // Las órdenes por aprobar que dicen lo buscado: por su código, su título o alguna de sus adiciones.
+  const ordenesQueDicen = (onElegirPorAprobar ? porAprobar || [] : [])
+    .map(o => {
+      if (!texto || `${o.codigo} ${o.titulo || ""}`.toLowerCase().includes(texto)) return o;
+      const adiciones = o.adiciones.filter(a => String(a.texto || "").toLowerCase().includes(texto));
+      return adiciones.length ? { ...o, adiciones } : null;
+    })
+    .filter(Boolean);
+  const ambar = { background: colors.warningSoft, boxShadow: `inset 3px 0 0 ${colors.warning}` };
   const porCapitulo = [];
   for (const r of filtrados) {
     const cap = r.capitulo || "SIN CAPÍTULO";
@@ -104,7 +122,7 @@ export default function Presupuesto({ rubros, busca, onBusca, eligiendo, onElegi
             border: `1px solid ${colors.border}`, borderRadius: colors.radiusSm, outline: "none" }} />
       </div>
       <div style={{ overflowY: "auto", padding: "4px 0" }}>
-        {!filtrados.length && !agrupacionesQueDicen.length && (
+        {!filtrados.length && !agrupacionesQueDicen.length && !ordenesQueDicen.length && (
           <div style={{ padding: "10px 11px", fontSize: 11, color: colors.muted }}>
             Ningún rubro del contrato dice eso.
           </div>
@@ -181,6 +199,64 @@ export default function Presupuesto({ rubros, busca, onBusca, eligiendo, onElegi
             })}
           </div>
         ))}
+        {/* LAS ÓRDENES DE CAMBIO POR APROBAR, EN ÁMBAR. Sus rubros recién
+            existen cuando se aprueban; hasta entonces el gasto va a la
+            partida, y ese día pasa solo al rubro que sale de ella. Solo las
+            adiciones: una reducción es trabajo que no se hace. */}
+        {ordenesQueDicen.length > 0 && (
+          <div className="ordenes-por-aprobar-del-panel">
+            <div style={{ padding: "6px 11px 3px", fontSize: 9.5, fontWeight: 700, color: colors.warning,
+              letterSpacing: 0.3, background: colors.warningSoft, borderTop: `1px solid ${colors.warningBorder}` }}>
+              ÓRDENES DE CAMBIO POR APROBAR
+              <div style={{ fontWeight: 400, letterSpacing: 0, fontSize: 10, lineHeight: 1.4, marginTop: 1 }}>
+                El gasto queda en la orden y no suma al control hasta que se apruebe.
+              </div>
+            </div>
+            {ordenesQueDicen.map(o => (
+              <div key={o.id} className="orden-por-aprobar-del-panel" data-orden={o.id}>
+                <div style={{ padding: "5px 11px 2px", fontSize: 9.5, fontWeight: 700, color: colors.warning,
+                  letterSpacing: 0.3, background: colors.warningSoft, display: "flex", alignItems: "center", gap: 6,
+                  ...(elegido === `oc:${o.id}` ? ambar : {}) }}>
+                  <span style={{ flex: 1 }}>
+                    {o.codigo}{o.titulo ? ` · ${o.titulo}` : ""}
+                    <span style={{ fontWeight: 400 }}> · {o.estado === "borrador" ? "en borrador" : "enviada"}</span>
+                  </span>
+                  {eligiendo && o.adiciones.length > 1 && (
+                    <button className="elegir-orden-entera" onClick={() => onElegirPorAprobar("orden", o.id)}
+                      style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
+                        fontSize: 10, fontWeight: 600, color: colors.warning, letterSpacing: 0 }}>
+                      toda la orden, a prorrata
+                    </button>
+                  )}
+                </div>
+                {o.adiciones.map(a => {
+                  const m = marcasPorAprobar[a.id] || marcasPorAprobar[String(a.id)];
+                  return (
+                    <div key={a.id} className="partida-por-aprobar-del-panel" data-linea={a.id}
+                      onClick={eligiendo ? () => onElegirPorAprobar("linea", a.id) : undefined}
+                      style={{ padding: "4px 11px", fontSize: 11, lineHeight: 1.45, color: colors.inkSoft,
+                        cursor: eligiendo ? "pointer" : "default", borderBottom: `1px solid ${colors.warningBorder}`,
+                        boxShadow: `inset 3px 0 0 ${colors.warningBorder}`,
+                        ...(elegido === `ocl:${a.id}` ? ambar : {}) }}>
+                      <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+                        <span style={{ flex: 1 }}>{a.texto}</span>
+                        {m && (
+                          <span style={{ fontSize: 9.5, fontWeight: 700, whiteSpace: "nowrap", borderRadius: 9, padding: "1px 6px",
+                            color: colors.warning, background: colors.warningSoft }}>{m.texto}</span>
+                        )}
+                      </div>
+                      {!sinPrecios && (
+                        <div style={{ fontSize: 10, color: colors.muted, fontVariantNumeric: "tabular-nums", textAlign: "right" }}>
+                          vale ${fmt(a.monto)} con IVA, si se aprueba
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        )}
         {/* LAS AGRUPACIONES ENTERAS: lo que no es un rubro del contrato
             —vivienda, logística, lo de una orden de cambio— o toda una
             agrupación cuando no se sabe el rubro. */}

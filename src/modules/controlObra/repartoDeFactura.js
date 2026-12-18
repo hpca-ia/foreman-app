@@ -86,7 +86,8 @@ export function destinosPorFactura(asignaciones = [], rubros = [], actividades =
         : "una agrupación que ya no está");
       return;
     }
-    if (a.capitulo) poner(enteros, a.factura_id, `capítulo ${a.capitulo}`);
+    if (a.capitulo) { poner(enteros, a.factura_id, `capítulo ${a.capitulo}`); return; }
+    if (a.orden_cambio_linea_id != null) poner(enteros, a.factura_id, "una orden de cambio por aprobar");
   });
   const todos = {};
   new Set([...Object.keys(enteros), ...Object.keys(porRubro)]).forEach(id => {
@@ -274,7 +275,9 @@ export function repartoDeRenglones(items = [], total) {
     const corte = clave.indexOf(":");
     const tipo = clave.slice(0, corte), id = clave.slice(corte + 1);
     return {
-      tipo: tipo === "cap" ? "capitulo" : tipo === "act" ? "actividad" : "rubro",
+      // «ocl:» es una partida de una orden de cambio por aprobar, y «oc:» la
+      // orden entera (gastosPorAprobar.js, migración 236).
+      tipo: tipo === "cap" ? "capitulo" : tipo === "act" ? "actividad" : tipo === "ocl" ? "linea" : tipo === "oc" ? "orden" : "rubro",
       id: tipo === "cap" ? id : Number(id),
       monto: montos[i],
     };

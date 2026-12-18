@@ -553,10 +553,17 @@ async function siFirmaronTodos(ordenId) {
   // presupuesto. La oficina nunca aprueba así. Queda enviada, con todas sus
   // firmas a la vista, y se aprueba desde adentro.
   if (filas.length) {
-    const r = await rest("obra_rubros", {
+    let r = await rest("obra_rubros", {
       method: "POST", headers: { Prefer: "return=minimal" },
       body: JSON.stringify(filas),
     });
+    // Sin la migración 236 entra igual, sin la partida de cada rubro.
+    if (!r.ok) {
+      r = await rest("obra_rubros", {
+        method: "POST", headers: { Prefer: "return=minimal" },
+        body: JSON.stringify(filas.map(({ orden_cambio_linea_id, ...resto }) => resto)),
+      });
+    }
     if (!r.ok) return null;
   }
 

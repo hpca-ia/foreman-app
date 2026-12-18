@@ -48,6 +48,7 @@ import { ordenesPorRenglones } from "../compras/repartoDeLaCompra";
 import { rubrosParaGastar } from "./presupuestoParaGastar.js";
 import { quitasDeLaObra } from "./quitasDeOrdenes.js";
 import { beneficiosSobreLoQueQueda } from "./beneficiosConOrdenes.js";
+import { bloqueDeOrdenesPorAprobar, ivaDelControl } from "./gastosPorAprobar.js";
 import ModalFactura from "./ModalFactura";
 import { abrirArchivo } from "../../lib/archivos";
 
@@ -242,11 +243,11 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
     // cantidad que SIGUE aprobada, y para eso hay que saber cuánto le sacó
     // cada orden aprobada a cada rubro.
     const { data: ocs } = await supabase.from("ordenes_cambio")
-      .select("id,codigo,numero,estado,anulada,reemplazada_at").eq("obra_id", obra.id);
+      .select("id,codigo,numero,titulo,estado,anulada,reemplazada_at,revision_de").eq("obra_id", obra.id);
     const quitan = {}, mueven = {};
     if ((ocs || []).length) {
       const { data: ls } = await supabase.from("orden_cambio_lineas")
-        .select("orden_id,tipo,clase,rubro_codigo,obra_rubro_id,cantidad,descripcion").in("orden_id", ocs.map(o => o.id));
+        .select("id,orden_id,tipo,clase,item,rubro_codigo,obra_rubro_id,unidad,cantidad,precio_unitario,descripcion,orden").in("orden_id", ocs.map(o => o.id));
       (ls || []).forEach(l => {
         (mueven[l.orden_id] = mueven[l.orden_id] || []).push(l);
         if (l.tipo === "quita") (quitan[l.orden_id] = quitan[l.orden_id] || []).push(l);
@@ -310,6 +311,12 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
     rubros, ordenes: ordenesDeCambio.ordenes, lineasDeOrdenes: ordenesDeCambio.lineas,
   }), [beneficios, rubros, ordenesDeCambio]);
   const porRubro = calcularControl({ rubros: rubrosControl, facturas, asignaciones, pagos, planillaNumero: planillaActual?.numero ?? null });
+  // LAS ÓRDENES DE CAMBIO QUE ESPERAN SU APROBACIÓN y lo gastado en ellas: van
+  // debajo del total, en ámbar, y no suman (gastosPorAprobar.js, migración 236).
+  const porAprobar = bloqueDeOrdenesPorAprobar({
+    ordenes: ordenesDeCambio.todas?.ordenes || [], lineas: ordenesDeCambio.todas?.lineas || {},
+    iva: ivaDelControl(rubros), porLinea: porRubro._porLineaDeOrden, asignaciones, facturas,
+  });
   // El comprometido PRIMERO: los grupos lo necesitan para poder dibujar el
   // bloque de gasto fuera del presupuesto cuando lo único que hay ahí todavía
   // es una compra aprobada sin factura.
@@ -585,7 +592,8 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
                 onAbrirFactura={!puede || puede("facturas.registrar")
                   ? f => setFacturaAbierta(f)
                   : f => (f.archivo_url ? abrirArchivo(f.archivo_url) : null)}
-                onAvance={puede && !puede("facturas.registrar") ? null : guardarAvance} />
+                onAvance={puede && !puede("facturas.registrar") ? null : guardarAvance}
+                porAprobar={porAprobar} />
 
               {/* Acomodar el control: sacar el ruido en $0 y armar capítulos.
                   Debajo de la tabla porque es mantenimiento, no lectura: uno

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { Upload, Trash2, Plus, Sparkles, Banknote, PanelRight } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { subirArchivo, enlaceArchivo, abrirArchivo, tipoDelPapel } from "../../lib/archivos";
@@ -39,6 +39,7 @@ import { comoQuedo, DICHO } from "../lectura/aritmetica.js";
 import { totalesDeLectura, renglonesDeLectura, revisionDeFactura, cuadraConIva } from "./cuadrarFactura.js";
 // Lo repartido no puede sumar más que la factura: la regla vive ahí.
 import { sobraDelReparto, avisoDeSobra, quedaParaLosRubros, prorratearEntreRubros, repartoDeRenglones, sinTitulos } from "./repartoDeFactura.js";
+import { ordenesParaGastar, ivaDelControl, sinOrdenesEnteras, opcionesPorAprobar, laPartida } from "./gastosPorAprobar.js";
 import FechaEnLetras from "../../components/FechaEnLetras";
 import { diaDeEcuador, FECHA_DEL_PAPEL } from "./fechaDudosa.js";
 
@@ -118,7 +119,9 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       ? { tipo: "actividad", id: a.obra_actividad_id, monto: a.monto }
       : a.obra_rubro_id == null && a.capitulo
         ? { tipo: "capitulo", id: a.capitulo, monto: a.monto }
-        : { tipo: "rubro", id: a.obra_rubro_id, monto: a.monto }),
+        : a.obra_rubro_id == null && a.orden_cambio_linea_id != null
+          ? { tipo: "linea", id: Number(a.orden_cambio_linea_id), monto: a.monto }
+          : { tipo: "rubro", id: a.obra_rubro_id, monto: a.monto }),
     rubros));
   const [nuevaActividad, setNuevaActividad] = useState("");
   const [archivo, setArchivo] = useState(null);
@@ -527,11 +530,31 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
     return () => { vivo = false; };
   }, [editando, obra?.id, rucProveedor, nombreProveedor]);
 
+  // LAS ÓRDENES DE CAMBIO DE LA OBRA (Hernán, 17/12/2026): a las que todavía
+  // no se aprobaron también se les puede asignar el gasto, a una de sus
+  // adiciones o a la orden entera. Todas, para poder decir también por qué
+  // una partida ya no espera nada.
+  const [ocs, setOcs] = useState({ ordenes: [], lineas: [] });
+  useEffect(() => {
+    let vivo = true;
+    (async () => {
+      const { data: os } = await supabase.from("ordenes_cambio")
+        .select("id,codigo,numero,titulo,estado,anulada,reemplazada_at,revision_de").eq("obra_id", obra.id);
+      if (!vivo || !os?.length) return;
+      const { data: ls } = await supabase.from("orden_cambio_lineas")
+        .select("id,orden_id,tipo,item,descripcion,unidad,cantidad,precio_unitario,orden").in("orden_id", os.map(o => o.id));
+      if (vivo) setOcs({ ordenes: os, lineas: ls || [] });
+    })();
+    return () => { vivo = false; };
+  }, [obra?.id]);
+  const porAprobar = useMemo(() => ordenesParaGastar(ocs.ordenes, ocs.lineas, ivaDelControl(rubros)), [ocs, rubros]);
+
   function agregar(tipo, id) {
     if (id == null || repartos.some(r => r.tipo === tipo && r.id === id)) return;
     const restante = Math.max(n(form.total) - repartos.reduce((s, r) => s + n(r.monto), 0), 0);
-    // Una agrupación o un capítulo con rubros entra ya repartido entre ellos.
-    setRepartos(sinTitulos([...repartos, { tipo, id, monto: restante }], rubros));
+    // Una agrupación o un capítulo con rubros entra ya repartido entre ellos, y
+    // una orden por aprobar, entre sus adiciones.
+    setRepartos(sinOrdenesEnteras(sinTitulos([...repartos, { tipo, id, monto: restante }], rubros), porAprobar));
   }
 
   // Crear la actividad sin salir de la factura: si el gasto no encaja en
@@ -595,7 +618,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
     // control cuenta el doble. Se frena acá, antes de escribir nada.
     // Y NINGÚN TÍTULO SE GUARDA CON PLATA si tiene rubros: va a ellos. La
     // pantalla ya los muestra repartidos; esto es la última palabra.
-    const finales = sinTitulos(repartos, rubros);
+    const finales = sinOrdenesEnteras(sinTitulos(repartos, rubros), porAprobar);
     const pasado = avisoDeSobra(finales, form.total);
     if (pasado) { setError(pasado); return; }
     setGuardando(true); setError("");
@@ -704,6 +727,9 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
     }
 
     // Con una orden con pago a cuenta, sus rubros ya se pusieron al convertirlo.
+    // La columna de la partida (236) va solo si hay una: todas las filas de un
+    // lote llevan las mismas columnas, y así lo demás se guarda igual que antes.
+    const conPartida = finales.some(r => r.tipo === "linea");
     const filas = (aCuentaElegido ? [] : finales).filter(r => n(r.monto) !== 0).map(r => ({
       factura_id: facturaId,
       // Una agrupación solo llega acá si no tiene rubros: Oficina, Vivienda.
@@ -711,6 +737,8 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       obra_rubro_id: r.tipo === "rubro" ? r.id : null,
       // Y un capítulo, solo si no tiene rubros que reciban gasto.
       capitulo: r.tipo === "capitulo" ? r.id : null,
+      // Una partida de una orden por aprobar: sin rubro hasta que se apruebe.
+      ...(conPartida ? { orden_cambio_linea_id: r.tipo === "linea" ? r.id : null } : {}),
       monto: n(r.monto),
     }));
     if (filas.length) {
@@ -737,7 +765,8 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
     if (editando) {
       const aQue = f_ => (f_.obra_rubro_id ? (() => { const r = rubros.find(x => Number(x.id) === Number(f_.obra_rubro_id)); return r ? `${r.numero || ""} ${r.descripcion || ""}`.trim() : "un rubro"; })()
         : f_.obra_actividad_id ? `agrupación ${actividades.find(x => Number(x.id) === Number(f_.obra_actividad_id))?.nombre || ""}`.trim()
-          : f_.capitulo ? `capítulo ${f_.capitulo}` : "");
+          : f_.capitulo ? `capítulo ${f_.capitulo}`
+            : f_.orden_cambio_linea_id != null ? (() => { const x = laPartida(f_.orden_cambio_linea_id, ocs.ordenes, ocs.lineas); return `${x.codigo} por aprobar · ${x.texto}`; })() : "");
       const antesA = asignacionEnTexto(asignacionesFactura, aQue), despuesA = asignacionEnTexto(filas, aQue);
       if (cambios.length) {
         await anotarCambio({ tr: factura.tr, facturaId, tabla: "obra_facturas", filaId: facturaId, que: "Se corrigió el documento", nota: enUnaLinea(cambios),
@@ -895,6 +924,14 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   };
   // El capítulo entero: lo que falta, repartido entre sus rubros por lo que presupuesta cada uno.
   const alTocarCapitulo = c => (eligiendoEn?.tipo === "renglon" ? elegirParaElRenglon(`cap:${c}`) : agregar("capitulo", c));
+  // Una orden por aprobar: una de sus adiciones, o la orden entera a prorrata.
+  const alTocarPorAprobar = (tipo, id) => {
+    if (eligiendoEn?.tipo === "renglon") { elegirParaElRenglon(`${tipo === "orden" ? "oc" : "ocl"}:${id}`); return; }
+    if (tipo === "linea" && repartos.some(x => x.tipo === "linea" && x.id === id)) sacarDelReparto("linea", id);
+    else agregar(tipo, id);
+  };
+  const marcasPorAprobar = {};
+  if (eligiendoEn?.tipo === "reparto") repartos.forEach(r => { if (r.tipo === "linea") marcasPorAprobar[r.id] = { texto: "en la factura" }; });
   const alTocarAgrupacion = a => {
     if (eligiendoEn?.tipo === "renglon") { elegirParaElRenglon(`act:${a.id}`); return; }
     if (repartos.some(x => x.tipo === "actividad" && x.id === a.id)) sacarDelReparto("actividad", a.id);
@@ -905,10 +942,10 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   const mini = { ...inputStyle, padding: "7px 9px", fontSize: 12 };
   // Los destinos de cada renglón, para el buscador: los mismos que tenía la
   // lista —rubros con lo que les queda, capítulos enteros, agrupaciones—.
-  const opcionesDeRubros = opcionesDeDestino({
+  const opcionesDeRubros = [...opcionesDeDestino({
     rubros: rubros.filter(r => r.capitulo && !r.oculto && recibeGasto(r)), actividades, conAgrupaciones: true,
     detalleDe: r => { const acc = control[r.id]; return `queda $${fmt(acc ? acc.saldo : n(r.total_base))}`; },
-  });
+  }), ...opcionesPorAprobar(porAprobar)];
 
   return (
     <Modal onClose={onCerrar} maxWidth={alPresupuesto ? 1000 : 640}>
@@ -1408,7 +1445,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
                 // tres destinos podían sumar un centavo más que la factura.
                 // Un renglón a un capítulo o a una agrupación entera va a sus
                 // rubros, repartido por lo que presupuesta cada uno.
-                setRepartos(sinTitulos(repartoDeRenglones(items, form.total), rubros));
+                setRepartos(sinOrdenesEnteras(sinTitulos(repartoDeRenglones(items, form.total), rubros), porAprobar));
               }}>
               Asignar {items.filter(x => x.destino).length} de {items.length}
             </Button>
@@ -1457,10 +1494,18 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
         {repartos.map((r, i) => {
           const act = r.tipo === "actividad" ? actividades.find(a => a.id === r.id) : null;
           const rubro = r.tipo === "rubro" ? rubros.find(x => x.id === r.id) : null;
+          const partida = r.tipo === "linea" ? laPartida(r.id, ocs.ordenes, ocs.lineas) : null;
           return (
             <div key={`${r.tipo}-${r.id}`} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-              <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {act ? (
+              <div className={partida ? "partida-por-aprobar" : undefined}
+                title={partida ? (partida.espera ? "La orden todavía no se aprobó: el gasto queda en ella y entra al control cuando se apruebe" : partida.porque) : undefined}
+                style={{ flex: 1, minWidth: 0, fontSize: 12, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                  ...(partida ? { background: partida.espera ? colors.warningSoft : colors.dangerSoft, borderRadius: 6, padding: "3px 7px",
+                    boxShadow: `inset 3px 0 0 ${partida.espera ? colors.warning : colors.danger}` } : {}) }}>
+                {partida ? (
+                  <><span style={{ color: partida.espera ? colors.warning : colors.danger, fontWeight: 700, marginRight: 5 }}>
+                    {partida.codigo} {partida.espera ? "por aprobar" : "· reasignar"}</span>{partida.texto}</>
+                ) : act ? (
                   <><span style={{ color: colors.muted, marginRight: 5 }}>{act.codigo}</span>{act.nombre}</>
                 ) : r.tipo === "capitulo" ? (
                   <><span style={{ color: colors.muted, marginRight: 5 }}>capítulo</span>{r.id}
@@ -1624,7 +1669,8 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
             elegido={itemEligiendo ? itemEligiendo.destino || null : null}
             onCerrar={() => setEligiendoEn(null)}
             onElegir={alTocarRubro} onElegirCapitulo={alTocarCapitulo}
-            agrupaciones={agrupacionesDelPanel} onElegirAgrupacion={alTocarAgrupacion} />
+            agrupaciones={agrupacionesDelPanel} onElegirAgrupacion={alTocarAgrupacion}
+            porAprobar={porAprobar} onElegirPorAprobar={alTocarPorAprobar} marcasPorAprobar={marcasPorAprobar} />
         </div>
       )}
       </div>

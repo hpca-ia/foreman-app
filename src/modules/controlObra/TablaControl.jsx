@@ -8,6 +8,7 @@ import { notaDeLaOrden } from "./presupuestoParaGastar.js";
 import { netoPorRubro } from "./cuentaBeneficios.js";
 import { esDeCajaChica, cajaChicaPorRubro, cajaChicaPorCapitulo } from "./origenGasto";
 import MarcaCaja from "./MarcaCaja";
+import { gastosDeLaPartida } from "./gastosPorAprobar.js";
 
 // Una columna más que antes: el avance de OBRA al lado del económico. Son dos
 // preguntas distintas —cuánta obra hay hecha y cuánta plata se consumió— y la
@@ -248,9 +249,132 @@ function Gastos({ gastos, sangria, pagadoDe = {}, onAbrir = null }) {
   );
 }
 
+/**
+ * LAS ÓRDENES DE CAMBIO QUE TODAVÍA NO SE APROBARON, debajo del total y en
+ * ámbar (Hernán, 17/12/2026): «con un subtotal distinto de órdenes de cambio no
+ * aprobadas». Cada orden con sus partidas —las adiciones suman, las
+ * reducciones restan— y lo gastado en ellas. No suman al total de la obra ni a
+ * la utilidad. Y en rojo, los gastos que quedaron en una orden que ya no se va
+ * a aprobar: esos hay que reasignarlos.
+ *
+ * @param bloque  el de gastosPorAprobar.js → bloqueDeOrdenesPorAprobar
+ */
+function OrdenesPorAprobar({ bloque, facturas = [], asignaciones = [], pagadoDe = {}, onAbrirFactura = null }) {
+  const [abiertas, setAbiertas] = useState(() => new Set());
+  const [verGastos, setVerGastos] = useState(null);
+  const alternar = id => setAbiertas(s => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
+  const fila = { display: "grid", gridTemplateColumns: COLS, gap: 8, alignItems: "center" };
+  const der = { textAlign: "right" };
+  const plata = v => (v < 0 ? `−$${fmt(-v)}` : `$${fmt(v)}`);
+  const reasignar = bloque.paraReasignar || [];
+  return (
+    <div className="ordenes-por-aprobar-en-el-control">
+      {bloque.ordenes.length > 0 && (
+        <>
+          <div style={{ ...fila, padding: "10px 14px", background: colors.warningSoft, borderTop: `2px solid ${colors.warning}`,
+            borderBottom: `1px solid ${colors.warningBorder}`, fontSize: 11, fontWeight: 700, color: colors.warning }}>
+            <span>ÓRDENES DE CAMBIO POR APROBAR · NO SUMAN AL TOTAL</span>
+            <span /><span />
+            <span style={der} title="Lo que valen si se aprueban: las adiciones menos las reducciones, con IVA">{plata(bloque.subtotal)}</span>
+            <span style={der}>${fmt(bloque.anterior)}</span>
+            <span style={der}>${fmt(bloque.periodo)}</span>
+            <span style={der}>${fmt(bloque.gastado)}</span>
+            <span style={der}>—</span>
+            <span style={{ ...der, color: bloque.saldo < 0 ? colors.danger : colors.warning }}
+              title="Lo que valen las adiciones menos lo que ya se gastó en ellas">{plata(bloque.saldo)}</span>
+            <span /><span />
+          </div>
+          <div style={{ padding: "6px 14px 8px", background: colors.warningSoft, borderBottom: `1px solid ${colors.warningBorder}`,
+            fontSize: 11, color: colors.warning, lineHeight: 1.5 }}>
+            Lo que valen si se aprueban —las adiciones suman, las reducciones restan— y lo que ya se gastó en ellas.
+            No entra al total de la obra ni a la utilidad. El día que se aprueba una, sus gastos pasan solos a sus
+            rubros, arriba, y la orden queda en verde.
+          </div>
+          {bloque.ordenes.map(o => {
+            const abierta = abiertas.has(o.id);
+            return (
+              <div key={o.id}>
+                <div className="orden-por-aprobar" onClick={() => alternar(o.id)}
+                  style={{ ...fila, padding: "8px 14px", background: colors.warningSoft, borderBottom: `1px solid ${colors.warningBorder}`,
+                    cursor: "pointer", fontSize: 11, fontWeight: 700, color: colors.warning }}>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
+                    {abierta ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    <span style={{ flexShrink: 0 }}>{o.codigo}</span>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{o.titulo}</span>
+                    <span style={{ fontWeight: 400, flexShrink: 0 }}>· {o.estado === "borrador" ? "en borrador" : "enviada"}</span>
+                  </span>
+                  <span /><span />
+                  <span style={der} title={`Adiciones ${plata(o.adiciones)} · reducciones ${plata(o.reducciones)}`}>{plata(o.subtotal)}</span>
+                  <span style={der}>${fmt(o.anterior)}</span>
+                  <span style={der}>${fmt(o.periodo)}</span>
+                  <span style={der}>${fmt(o.gastado)}</span>
+                  <span style={der}>—</span>
+                  <span style={{ ...der, color: o.saldo < 0 ? colors.danger : colors.warning }}>{plata(o.saldo)}</span>
+                  <span /><span />
+                </div>
+                {abierta && o.partidas.map(pt => (
+                  <div key={pt.id}>
+                    <div className="partida-por-aprobar" onClick={pt.reduce ? undefined : () => setVerGastos(v => (v === pt.id ? null : pt.id))}
+                      title={pt.reduce ? "Reducción: resta lo suyo y no recibe gastos" : "Ver de qué gastos está hecho este número"}
+                      style={{ ...fila, padding: "7px 14px 7px 28px", borderBottom: `1px solid ${colors.neutralSoft}`, fontSize: 12,
+                        background: colors.surface, boxShadow: `inset 3px 0 0 ${colors.warningBorder}`, cursor: pt.reduce ? "default" : "pointer" }}>
+                      <span style={{ color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {pt.reduce && <span style={{ color: colors.danger, marginRight: 4 }}>(–)</span>}
+                        {pt.item && <span style={{ color: colors.muted, marginRight: 6 }}>{pt.item}</span>}{pt.descripcion}
+                      </span>
+                      <span style={{ ...der, color: colors.muted }}>{pt.unidad}</span>
+                      <span style={{ ...der, color: colors.muted }}>{fmt(pt.cantidad)}</span>
+                      <span style={{ ...der, color: pt.reduce ? colors.danger : colors.ink }}>{plata(pt.monto)}</span>
+                      <span style={der}>{pt.reduce ? "—" : `$${fmt(pt.anterior)}`}</span>
+                      <span style={der}>{pt.reduce ? "—" : `$${fmt(pt.periodo)}`}</span>
+                      <span style={der}>{pt.reduce ? "—" : `$${fmt(pt.gastado)}`}</span>
+                      <span style={der}>—</span>
+                      <span style={{ ...der, color: pt.saldo < 0 ? colors.danger : colors.inkSoft }}>{pt.reduce ? "—" : plata(pt.saldo)}</span>
+                      <span /><span />
+                    </div>
+                    {verGastos === pt.id && (
+                      <Gastos sangria={28} pagadoDe={pagadoDe} onAbrir={onAbrirFactura}
+                        gastos={gastosDeLaPartida(pt.id, { facturas, asignaciones })} />
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </>
+      )}
+      {reasignar.length > 0 && (
+        <div className="gastos-para-reasignar" style={{ padding: "9px 14px", background: colors.dangerSoft,
+          borderTop: `2px solid ${colors.danger}`, fontSize: 11.5, color: colors.danger, lineHeight: 1.6 }}>
+          <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6, marginBottom: 3 }}>
+            <AlertTriangle size={12} />
+            {reasignar.length === 1 ? "Un gasto quedó en una orden de cambio que ya no se va a aprobar"
+              : `${reasignar.length} gastos quedaron en órdenes de cambio que ya no se van a aprobar`}: hay que reasignar{reasignar.length === 1 ? "lo" : "los"}
+          </div>
+          {reasignar.map((g, i) => (
+            <div key={`${g.factura.id}-${i}`} className="gasto-para-reasignar"
+              onClick={onAbrirFactura ? () => onAbrirFactura(g.factura) : undefined}
+              style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap", cursor: onAbrirFactura ? "pointer" : undefined }}>
+              <span style={{ color: colors.muted, minWidth: 64 }}>{String(g.factura.fecha || "").slice(0, 10)}</span>
+              <span style={{ color: colors.ink, fontWeight: 500 }}>{g.factura.razon_social || "—"}</span>
+              {g.factura.numero_factura && <span style={{ color: colors.muted }}>{g.factura.numero_factura}</span>}
+              <span>{g.porque}{g.partida ? ` (${g.partida})` : ""}</span>
+              <span style={{ marginLeft: "auto", fontWeight: 700 }}>${fmt(g.monto)}</span>
+              {onAbrirFactura && <span style={{ fontSize: 10.5, color: colors.brand, fontWeight: 600 }}>Abrir ›</span>}
+            </div>
+          ))}
+          <div style={{ color: colors.muted, marginTop: 3 }}>
+            No suman en ningún lado hasta que se reasignen: abrí la factura y elegí a dónde va.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function TablaControl({ grupos, porRubro, totales, modo = "capitulo", comprometido = null,
   fuera = [], obra = null, facturas = [], asignaciones = [], rubros = [], actividades = [], pagos = [],
-  onAvance = null, beneficios = [], onAbrirFactura = null }) {
+  onAvance = null, beneficios = [], onAbrirFactura = null, porAprobar = null }) {
   // EL BENEFICIO, PEGADO AL RUBRO.
   //
   // Vive en su propia pestaña porque ahí se carga, pero la pregunta "¿este
@@ -363,7 +487,8 @@ export default function TablaControl({ grupos, porRubro, totales, modo = "capitu
                   <span style={{ display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }}>
                     {abierto ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                     {g.codigo && <span style={{ opacity: 0.6 }}>{g.codigo}</span>}
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.capitulo}</span>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
+                      ...(g.rubros.length > 0 && g.rubros.every(r => r.orden_cambio_id) ? { color: colors.success } : {}) }}>{g.capitulo}</span>
                     <span style={{ fontWeight: 400, opacity: 0.7 }}>({g.rubros.length})</span>
                     {/* CUÁNTO DE ESTE CAPÍTULO SE PAGÓ DE CAJA CHICA.
                         Mirar el control y ver dónde se acumula la caja chica
@@ -385,6 +510,16 @@ export default function TablaControl({ grupos, porRubro, totales, modo = "capitu
                         style={{ background: colors.neutralSoft || "#F3F4F6", color: colors.muted, borderRadius: 10,
                           padding: "1px 7px", fontSize: 9, fontWeight: 600, flexShrink: 0 }}>
                         con IVA · el papel va sin IVA
+                      </span>
+                    )}
+                    {/* APROBADA, EN VERDE (Hernán, 17/12/2026: «el rato que se
+                        aprueben ya se hacen en verde»). Lo de una orden que
+                        todavía no se aprobó va abajo del total, en ámbar. */}
+                    {g.rubros.length > 0 && g.rubros.every(r => r.orden_cambio_id) && (
+                      <span className="orden-aprobada" title="Orden de cambio aprobada: suma al control y a la utilidad"
+                        style={{ background: colors.successSoft, color: colors.success, borderRadius: 10,
+                          padding: "1px 7px", fontSize: 9, fontWeight: 700, flexShrink: 0 }}>
+                        aprobada
                       </span>
                     )}
                     {g.sinPresupuesto && (
@@ -657,6 +792,11 @@ export default function TablaControl({ grupos, porRubro, totales, modo = "capitu
             <span />
             <span style={{ textAlign: "right" }}>{(totales.pct * 100).toFixed(1)}%</span>
           </div>
+
+          {porAprobar && (porAprobar.ordenes?.length > 0 || porAprobar.paraReasignar?.length > 0) && (
+            <OrdenesPorAprobar bloque={porAprobar} facturas={facturas} asignaciones={asignaciones}
+              pagadoDe={pagadoDe} onAbrirFactura={onAbrirFactura} />
+          )}
 
         </div>
       </div>

@@ -125,6 +125,8 @@ export function rubrosDeLaOrden({ orden, lineas = [], iva = 0, obra = null, capH
       iva_pct: iva,
       origen: "orden_cambio",
       orden_cambio_id: orden.id,
+      // De qué partida salió (236): los gastos que esperaban en ella pasan a este rubro.
+      orden_cambio_linea_id: l.id ?? null,
     };
   });
 

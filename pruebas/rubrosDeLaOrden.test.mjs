@@ -27,7 +27,7 @@ const lineas = [
 
 test("la orden deja una fila por partida en su capítulo, con IVA adentro, y el honorario aparte", () => {
   // Neto 1.600 + 400 − 200 = 1.800; el 10% son 180; todo entra con el 15%.
-  const comun = { obra_id: 13, capitulo_orden: 9003, iva_pct: 15, origen: "orden_cambio", orden_cambio_id: 7 };
+  const comun = { obra_id: 13, capitulo_orden: 9003, iva_pct: 15, origen: "orden_cambio", orden_cambio_id: 7, orden_cambio_linea_id: null };
   assert.deepEqual(rubrosDeLaOrden({ orden, lineas, iva: 15, obra, capHon }), [
     { ...comun, numero: 9300, orden: 9003000, capitulo: "ADICIONALES · OC-03",
       descripcion: "Vinil en rollo  ·  OC-03", unidad: "m2", cantidad: 8, precio_unitario: 230, total_base: 1840 },
