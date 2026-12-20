@@ -853,9 +853,14 @@ Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde n
 
 **Qué no se publicó**, porque no está hecho: el resto de Externos (la entrega 2 del módulo 2), cerrar un recorrido interno o con el cliente, «Todo el proyecto» y la entrega 2 de Consultas.
 
-## 20. Módulo 4: aprobación de materiales (diseño del 17/12/2026; espera el visto de Hernán)
+## 20. Módulo 4: aprobación de materiales (la parte 1, programada el 20/12/2026 y todavía sin mandar a PRUEBAS CDE; la parte 2, en diseño)
 
-**Dónde está.** Es solo el diseño: no hay nada programado ni ninguna migración escrita. A Hernán se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo (abajo, en «Lo que tiene que decidir Hernán»). Ese mismo día dio una definición que manda sobre el diseño: **la cantidad final de un material, la que se ejecuta, no es la del presupuesto, que es siempre referencial** (abajo, en «Dónde va»). **No se programa antes de su respuesta.**
+**Dónde está.**
+
+- **La parte 1 —la aprobación, con la cantidad final escrita a mano— está programada (20/12/2026) y guardada en la rama `cde`, pero todavía NO está en PRUEBAS CDE:** falta terminar la revisión aparte, la revisión completa (`npm run revisar`), correr la 519 en foreman-cde y subirla. La 519 no está corrida en ninguna base. **No está publicada.** Para publicarla, antes hay que correr la 519 en producción, desde ADMIN y con su sí.
+- **La parte 2 —«dónde va y cuánto», sobre el plano— está en diseño.** El 20/12 se le mandaron tres dibujos más (abajo, en «La parte 2, dibujada»). **No se programa antes de su visto.**
+
+**Cómo se llegó.** El 17/12 se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo. Ese mismo día dio una definición que manda sobre el diseño: **la cantidad final de un material, la que se ejecuta, no es la del presupuesto, que es siempre referencial** (abajo, en «Dónde va»). A la pregunta del orden (A, primero la aprobación; B, primero el plano) contestó el 20/12: **«Las d»**, cortado. Se leyó **«las dos»** —las dos partes—, se le dijo así, y se empezó por la aprobación, que no depende del plano. **Falta que confirme esa lectura y la de «esta»** (abajo). Sobre las cuatro propuestas no dijo nada: la parte 1 se programó con ellas, y están en «Decidido por Claude, sin confirmar».
 
 **Lo que dijo Hernán.** «siguiente tema de el prompt CDE?», el 17/12/2026, con el punch list recién publicado. El punto que sigue en su prompt: «4. Aprobación de materiales (submittals): ficha técnica o muestra ligada a un rubro, ciclo técnico (aprobado, con observaciones, rechazado, reenviar) y luego, si corresponde, la aprobación del cliente con el mecanismo actual». El encargo del 1/12 decía además quién revisa: «ciclo de revisión técnica (…) por diseñador o fiscalizador». El 15/12, cuando preguntó qué quedaba del prompt, se le dijo que este era el punto siguiente y que se empezaba por el diseño.
 
@@ -973,7 +978,17 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 - Que la ficha aprobada quede también en Documentos.
 - Recordatorios al vencer, y los materiales en el resumen diario.
 
-### Las tablas (migración 519; todavía no está escrita)
+### La parte 2, dibujada (20/12/2026; espera su visto)
+
+Tres dibujos, con datos de ejemplo:
+
+- **La escala de la hoja,** una vez por hoja: se tocan dos puntos de una medida conocida —una cota, un vano de puerta— y se escribe cuánto mide. Desde ahí FOREMAN sabe cuánto es cada cosa en esa hoja.
+- **Cuatro herramientas** para marcar un material: **Zona** (un piso o un cielo raso: da m²), **Pared** (una línea sobre la pared y el alto escrito: da m²), **Línea** (una barredera o una cornisa: da m) y **Punto** (una grifería o una luminaria: da unidades).
+- **La cuenta:** la cantidad final del material es la suma de lo marcado para él en todas las hojas, y dice de dónde salió. La del presupuesto queda al lado, como referencia.
+
+Lo que se propuso con ellos, y que también espera su visto: que **las puertas y ventanas de una pared no se descuenten solas** —se marca lo que lleva el material, o se descuenta a mano—; que si un material ya tenía una cantidad escrita a mano, **la persona elija cuál es la final**; que al llegar **una revisión nueva del plano nada cambie solo** —lo marcado queda en la revisión donde se marcó y se avisa que hay una nueva—; y que **el presupuesto no se toque**.
+
+### Las tablas (migración 519; escrita, sin correr en ninguna base)
 
 - `materiales`: el proyecto, el número y el código, el nombre, quién lo revisa (usuario, Externo con enlace o nombre), la fecha, si también lo aprueba el cliente y con qué punto del checklist se le pidió, el estado, la presentación en vigencia, quién lo anotó y, si se anuló, por qué.
 - `material_rubros`: los rubros de cada material, con el número y el nombre copiados, sin atarlos.
@@ -981,19 +996,23 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 - `material_archivos`: los archivos y las fotos de cada presentación y de cada respuesta, apuntando a `proyecto_archivos`.
 - `material_movimientos`: la historia.
 - Como en Consultas (516): todas con `organizacion_id`; **el equipo solo lee, y todo lo que se escribe pasa por funciones de la base**, que firman con la persona de la sesión; sin disparadores; ninguna regla para `anon` hasta la segunda entrega. No cambia ninguna tabla de ADMIN.
-- El código iría en `src/modules/materiales/`, cargado con `React.lazy`, más la entrada del menú (`Sidebar.jsx`, `App.jsx`) y `api/_aviso-material.js`.
+- **Y en `materiales`, la cantidad final:** el número (hasta cuatro decimales), su unidad, de dónde salió (`mano`, y para después `plano` y `revit`), la nota, quién la escribió y cuándo. La del presupuesto no se copia: se lee del rubro cada vez.
+- Las pantallas llaman a doce funciones: `material_nuevo`, `_renombrar`, `_poner_rubros`, `_con_cliente`, `_presentar`, `_responder`, `_cambiar_revisor`, `_cambiar_fecha`, `_pedido_al_cliente`, `_cantidad`, `_adjuntar` y `_anular`. No hay ninguna que borre un material, una presentación ni un archivo.
+- El código está en `src/modules/materiales/`, cargado con `React.lazy`, más la entrada del menú (`Sidebar.jsx`, `App.jsx`) y `api/_aviso-material.js`. Sus reglas las cuida `pruebas/materiales.test.mjs`.
 - **Para «dónde va» (la parte 2, en otra migración):** `material_zonas`, con el material, el documento y su revisión, la hoja, si es una zona o una pared, la forma —sus puntos, en medidas de la hoja y no de la pantalla, para que después se puedan medir— y, en una pared, el alto. Tabla propia: no entra en `observacion_marcas`, que es de las observaciones y de los cambios al plano y va por revisiones con fecha. Además: la escala de cada hoja de cada revisión de un documento (cuánto mide en el papel una medida conocida), y en el material su cantidad final, con su unidad, de dónde salió —del plano, a mano o de Revit—, quién la dio y cuándo. La cantidad del presupuesto no se copia: se lee del rubro cada vez. El visor (`VisorDePlano.jsx`) tiene 1.293 renglones: las dos herramientas van en componentes nuevos, sobre lo que ya dibuja la hoja y atiende los dedos.
 
-### Lo que tiene que decidir Hernán (sin contestar)
+### Lo que tiene que decidir Hernán
 
-**Las cuatro propuestas:**
+**Lo que espera hoy:** su visto a la parte 2, dibujada; que diga si «Las d» era «las dos» y si «esta» era la cantidad de cada material; y, cuando la pruebe, su «publicá» de la parte 1.
+
+**Las cuatro propuestas** (no las contestó; la parte 1 se programó así):
 
 1. **El nombre y el lugar:** «Materiales», con su entrada en el menú debajo de «Punch list», y el número `RBG-MAT-001`.
 2. **Las cuatro respuestas,** con esas palabras: Aprobado, Aprobado con observaciones, Reenviar y Rechazado.
 3. **Quién da la respuesta:** quien revisa, si es del equipo; si la dio por WhatsApp o mirando la muestra en la obra, la anota cualquiera del proyecto, y queda dicho quién la dio y quién la anotó.
 4. **El cliente:** se marca en cada material si también lo aprueba, y se le pide recién después de la aprobación técnica, con el pedido de aprobación de siempre.
 
-**Y en qué orden se programa.** La primera vez se le dieron tres órdenes (A, por partes; B, todo junto; C, primero la medición) y no eligió: contestó con su definición de la cantidad final. Con ella se le volvió a preguntar, más corto (se le recomendó la A, una vez):
+**Y en qué orden se programa** (contestó «Las d» el 20/12: se leyó «las dos», y se empezó por la aprobación). La primera vez se le dieron tres órdenes (A, por partes; B, todo junto; C, primero la medición) y no eligió: contestó con su definición de la cantidad final. Con ella se le volvió a preguntar, más corto (se le recomendó la A, una vez):
 
 - **A.** Primero la aprobación —las cuatro respuestas y el cliente—, con las cuatro propuestas y con la cantidad final escrita a mano; después «dónde va y cuánto» sobre el plano, con la cantidad medida.
 - **B.** Primero «dónde va y cuánto» sobre el plano; después la aprobación.
@@ -1017,3 +1036,23 @@ FOREMAN no reconoce solo los ambientes de un PDF: alguien marca la zona, y FOREM
 - Que la cantidad del presupuesto se muestre rubro por rubro, con su unidad, y se sume solo cuando la unidad es la misma. Es la cantidad del rubro, no del material: si dos materiales comparten un rubro, los dos muestran la misma.
 - Que la cantidad final pueda salir de las tres partes: él lo preguntó («¿o las 3?») y se le contestó que sí; no lo confirmó. Una sola cantidad final por material, con una unidad. Si un material tiene zonas marcadas y además una cantidad escrita a mano, la persona elige cuál es la final y la otra queda a la vista.
 - Que la medición sobre el plano (escala, área y largo por alto) entre con «dónde va» y no espere al módulo 5: sale de su definición, pero el cambio de orden es una lectura de Claude.
+
+**Al programar la parte 1 (20/12/2026):**
+
+- **Lo del cliente no se guarda en el material: se lee cada vez del registro** (`aprobaciones_cliente`). Lo que el cliente contestó queda con la presentación por la que se le pidió, y **nunca se le cuenta a una presentación nueva**: a cuál le toca un pedido se decide con la hora de la base, no con la del aparato de quien pidió. Si el registro no se puede leer, la pantalla lo dice en vez de mostrar «todavía no contestó» como si lo supiera.
+- Un punto del checklist por material: el mismo sirve para las presentaciones que siguen, salvo que ya se haya dado por hecho. Al cliente van solo los archivos de la presentación aprobada, no los de la respuesta de quien revisa. Un material sin archivos se le puede pedir igual.
+- Antes de presentar de nuevo o de anular, el pedido que el cliente tenía abierto se retira: era por lo de antes. Lo que ya contestó no se toca.
+- «Presentar de nuevo» se puede desde cualquier estado con respuesta —también desde aprobado y desde rechazado—, y mientras está en revisión.
+- En FOREMAN la respuesta la escribe quien lo revisa; cualquier otro del proyecto anota la que llegó por otro lado y dice por dónde. La base no deja que otro escriba «acá» por quien lo revisa.
+- El nombre se corrige solo mientras está «por presentar». Los rubros se cambian siempre, salvo anulado. «También lo aprueba el cliente» no se cambia una vez que se le pidió.
+- Quien solo ve el proyecto puede anotar una respuesta que llegó por otro lado y la cantidad final; no puede presentar de nuevo, cambiar la fecha ni anular. Quien lo revisa entra a su material aunque no entre al proyecto.
+- Los archivos se suman a la presentación mientras nadie respondió; a la respuesta, solo quien la anotó. No hay cómo quitar un archivo.
+- **La cantidad final:** se guarda sola, sin botón; lleva unidad (sin unidad no se guarda) y una nota que no es obligatoria; hasta cuatro decimales; la escribe cualquiera que entra al proyecto. **Un solo punto o una sola coma es el decimal** («1.250» es 1,25: mil doscientos cincuenta se escribe «1250»), como en la calculadora y en los casilleros del presupuesto. En el casillero va solo el número. **Un error de tipeo no borra la que estaba:** se quita solo dejando el casillero vacío. Lo que la misma persona cambia de seguido, en diez minutos, es una sola línea de la historia.
+- La diferencia con el presupuesto se dice solo si el presupuesto suma una sola unidad y es la misma de la final. Si no, no se dice nada.
+- El número del menú: los que están en revisión y reviso yo, más los que me devolvieron para reenviar. Se pide solo para quien tiene `cde.ver`.
+- La lista va primero con lo que espera algo: en revisión (lo que vence antes, arriba), para reenviar, falta pedirle o espera al cliente, aprobados, rechazados, por presentar y, al final, anulados.
+- El correo de aviso: una sola vez por presentación, solo a quien revisa si es del equipo y no es uno mismo, y lo manda quien presentó. Desde PRUEBAS no sale, y la pantalla lo dice.
+- Quién puede revisar: el equipo con el permiso del CDE —también uno mismo—, los Externos con un enlace que sirva en ese proyecto, u otra persona por su nombre. El proveedor se escribe, y propone los de la lista.
+- «Materiales» en el menú con el nombre corto «Material.» y el ícono de la caja con el visto.
+
+**En los dibujos de la parte 2 (20/12/2026):** las cuatro herramientas y sus nombres (Zona, Pared, Línea y Punto); la escala por dos puntos y una medida conocida, una vez por hoja; que los vanos no se descuenten solos; que la final sea la suma de lo marcado en todas las hojas; que con una cantidad a mano ya escrita elija la persona; y que con una revisión nueva del plano nada cambie solo.

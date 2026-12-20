@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ListTodo, Wallet, HardHat, PiggyBank, Target, ShoppingCart, BookOpen, ClipboardList,
-  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2, MessageCircleQuestion, ListChecks } from "lucide-react";
+  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2, MessageCircleQuestion, ListChecks, PackageCheck } from "lucide-react";
 import { rolInfo } from "../lib/roles";
 import { colors } from "../theme/colors";
 import Avatar from "./ui/Avatar";
@@ -145,6 +145,11 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
       // no se lo encontraba. Es del CDE: va detrás de su permiso. Quien tiene algún punto a su cargo lo ve
       // contado acá, no en Observaciones.
       puede("cde.ver") && item("punchList", "Punch list", ListChecks, "Punch"),
+      // LA APROBACIÓN DE MATERIALES (Hernán, 17/12/2026: «siguiente tema de el prompt CDE?»; es su módulo 4).
+      // Va debajo de «Punch list» y detrás del permiso del CDE. El número: los que esperan algo de quien
+      // mira —los que le toca revisar y los que le devolvieron para reenviar—. En el cajón del teléfono
+      // queda al lado de «Punch list», en la media fila que sobraba: el cajón no crece.
+      puede("cde.ver") && item("materiales", "Materiales", PackageCheck, "Material."),
       // Las consultas al diseñador (Hernán, 12/12/2026) van adentro de Observaciones, como una pestaña
       // más de cada proyecto (14/12/2026: de tres maneras dibujadas, «La A»): las que esperan algo de
       // quien mira se suman al número de Observaciones. Esta entrada queda solo para quien tiene el

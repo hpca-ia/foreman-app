@@ -60,6 +60,7 @@ const ModuloOficina = lazy(() => import("./modules/oficina/ModuloOficina"));
 // El CDE: la gestión técnica de la obra. Va detrás de su permiso (`cde.ver`).
 const ModuloDocumentos = lazy(() => import("./modules/documentos/ModuloDocumentos"));
 const ModuloConsultas = lazy(() => import("./modules/consultas/ModuloConsultas"));
+const ModuloMateriales = lazy(() => import("./modules/materiales/ModuloMateriales"));
 const PanelAjustes = lazy(() => import("./components/PanelAjustes"));
 
 // Mientras llega el módulo: un renglón discreto, no una pantalla en blanco.
@@ -153,6 +154,9 @@ export default function App() {
   // Las consultas al diseñador que esperan algo de esta persona: las que tiene
   // que responder, y las que preguntó y ya le respondieron (CDE, módulo 3).
   const [misCons, setMisCons] = useState([]);
+  // Los materiales que esperan algo de esta persona: los que le toca revisar y
+  // los que presentó y le devolvieron para reenviar (CDE, módulo 4).
+  const [misMats, setMisMats] = useState(0);
   // Lo que un módulo del CDE le pide al otro: desde un documento, preguntar
   // sobre él o abrir una de sus consultas; desde una consulta, ver su documento.
   const [consultaPedida, setConsultaPedida] = useState(null);
@@ -205,6 +209,13 @@ export default function App() {
     else setMisCons(antes => (antes.length ? [] : antes));
   }, [miId, conElCde]);
   useEffect(() => { refrescarConsultas(); }, [refrescarConsultas]);
+  // El número de «Materiales», igual: SOLO para quien tiene el CDE. Y lo del módulo se trae recién ahí:
+  // a quien no tiene el CDE no se le carga nada de Materiales, ni se le pregunta nada a la base.
+  const refrescarMateriales = useCallback(() => {
+    if (miId && conElCde) import("./modules/materiales/datos").then(m => m.misMateriales(miId)).then(lista => setMisMats(lista.length)).catch(() => {});
+    else setMisMats(0);
+  }, [miId, conElCde]);
+  useEffect(() => { refrescarMateriales(); }, [refrescarMateriales]);
   // LOS PUNTOS DE UN PUNCH LIST SE CUENTAN EN SU ENTRADA DEL MENÚ, no en Observaciones (16/12/2026): un
   // pendiente contado donde no se lo encuentra no lo resuelve nadie. Para repartirlos hay que saber cuáles
   // de sus recorridos son un punch list. Se pregunta SOLO para quien tiene el CDE y tiene algo a su cargo
@@ -734,7 +745,7 @@ export default function App() {
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
           pendientes={{ observaciones: mias.observaciones.length + (consultasEnObservaciones ? misCons.length : 0), punchList: mias.puntos.length,
-            compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length }} />
+            compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length, materiales: misMats }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
           {puede("tareas.ver") && vista === "tareas" && (
@@ -832,6 +843,11 @@ export default function App() {
             {puede("cde.ver") && vista === "punchList" && (
               <ModuloObservaciones key="punchList" punchList currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra}
                 abrir={punchListPedido} onAbierto={() => setPunchListPedido(null)} />
+            )}
+            {/* LA APROBACIÓN DE MATERIALES (CDE, módulo 4): detrás de `cde.ver`. Quien revisa se elige entre
+                los del equipo que tienen el CDE: a otro no le aparecería el material para responderlo. */}
+            {puede("cde.ver") && vista === "materiales" && (
+              <ModuloMateriales currentUser={usuario} users={conCde} nivelProyecto={nivelProyecto} onCambio={refrescarMateriales} />
             )}
             {puede("actas.ver") && vista === "actas" && (
               <ModuloActas currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra} />
