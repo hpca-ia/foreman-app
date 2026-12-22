@@ -1,6 +1,7 @@
 // LO QUE UN PUNTO DEL PUNCH LIST TIENE ADEMÁS DE LA OBSERVACIÓN: el acuerdo con
-// el cliente y de qué documento y página salió (migración 520). Acá solo se
-// lee; lo que se escribe está en datosDeDocumentos.js.
+// el cliente, de qué documento y página salió (migración 520) y la hora de
+// ingreso y de salida de quien va a hacer el trabajo (521). Acá solo se lee;
+// lo que se escribe está en datosDeDocumentos.js.
 //
 // Está aparte porque esto se pide al abrir una lista, y lo otro —subir
 // documentos y leerlos con NOVA— se trae recién cuando alguien lo usa.
@@ -13,14 +14,15 @@ const enTandas = (lista, n) => Array.from({ length: Math.ceil(lista.length / n) 
 export const DOCUMENTO_CON_SU_ARCHIVO = "*, archivo:proyecto_archivos!entrega_documentos_archivo_id_fkey(id,nombre,storage_path,tipo,tamano)";
 
 /**
- * El acuerdo y la procedencia de cada punto, por id de observación.
- * @returns { puntos: { [observacion_id]: { acuerdo, acuerdo_nombre, acuerdo_at, fuentes } }, sinTablas }
+ * El acuerdo, el horario y la procedencia de cada punto, por id de observación.
+ * Se piden todas las columnas: así anda igual con la 521 corrida o sin ella.
+ * @returns { puntos: { [observacion_id]: { acuerdo, acuerdo_nombre, acuerdo_at, fuentes, hora_ingreso, hora_salida } }, sinTablas }
  */
 export async function cargarPuntos(observacionIds = []) {
   const ids = [...new Set(observacionIds.filter(x => x != null).map(Number))];
   const puntos = {};
   for (const tanda of enTandas(ids, 150)) {
-    const { data, error } = await supabase.from("entrega_puntos").select("observacion_id,acuerdo,acuerdo_nombre,acuerdo_at,fuentes").in("observacion_id", tanda);
+    const { data, error } = await supabase.from("entrega_puntos").select("*").in("observacion_id", tanda);
     if (error) return { puntos: {}, sinTablas: falta(error) };
     (data || []).forEach(p => { puntos[p.observacion_id] = p; });
   }

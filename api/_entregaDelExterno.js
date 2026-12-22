@@ -40,7 +40,7 @@
 // se lo devolvieron.
 
 import { rest, deposito, SUPABASE_URL, llaveSecreta } from "./_supabase.js";
-import { acuerdosDe } from "./_acuerdosDeEntrega.js";
+import { acuerdosDe, horariosDe } from "./_acuerdosDeEntrega.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const DEPOSITO = "task-files";
@@ -161,8 +161,9 @@ const ORDEN_DE_LO_SUYO = { abierta: 0, en_proceso: 0, resuelta: 1, verificada: 2
  * @param firmadas       { [storage_path]: enlace temporal }
  * @param devueltas      { [observacion_id]: { el, motivo } }: devolucionesDe(lo conversado en SUS puntos)
  * @param acuerdos       { [observacion_id]: texto }: lo que se quedó con el cliente sobre cada punto (migración 520)
+ * @param horarios       { [observacion_id]: { hora_ingreso, hora_salida } }: a qué hora ingresa y sale quien hace el trabajo (521)
  */
-export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos = [], responsables = [], firmadas = {}, devueltas = {}, acuerdos = {}, hoy = "" }) {
+export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos = [], responsables = [], firmadas = {}, devueltas = {}, acuerdos = {}, horarios = {}, hoy = "" }) {
   const fotosDe = (o, momento) => fotos.filter(f => f && String(f.observacion_id) === String(o.id) && f.momento === momento && firmadas[f.storage_path])
     .map(f => ({ id: f.id, url: firmadas[f.storage_path] }));
   return (Array.isArray(recorridos) ? recorridos : []).filter(r => r && r.tipo === ENTREGA).map(r => {
@@ -179,6 +180,7 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
       return {
         id: o.id, numero: numeros[o.id], mio, titulo: o.titulo || "", detalle: o.detalle || "", ubicacion: o.ubicacion || "",
         acuerdo: acuerdos[o.id] || "",
+        hora_ingreso: horarios[o.id]?.hora_ingreso || "", hora_salida: horarios[o.id]?.hora_salida || "",
         estado: o.estado, urgente: o.prioridad === "urgente" && leFalta(o), limite: o.fecha_limite || null,
         vencido: !!o.fecha_limite && !!hoy && String(o.fecha_limite).slice(0, 10) < hoy && ["abierta", "en_proceso"].includes(o.estado),
         quienes: quienesLoArreglan(o, responsables), antes: fotosDe(o, "problema"), despues,
@@ -344,15 +346,17 @@ export async function entregasDelExterno(acceso, todo = null) {
   if (!ids.length) return [];
   // Y de lo que se conversó, solo lo de SUS puntos por arreglar: ahí está si el equipo se lo devolvió.
   const porArreglar = observaciones.filter(o => puedeMarcar(o) && nombraA(o.responsable_externo, acceso)).map(o => o.id);
-  const [fotos, responsables, notas, acuerdos] = await Promise.all([
+  const [fotos, responsables, notas, acuerdos, horarios] = await Promise.all([
     porIds(ids, lista => `observacion_fotos?observacion_id=${lista}&select=id,observacion_id,momento,storage_path,created_at&order=id`),
     porIds(ids, lista => `observacion_responsables?observacion_id=${lista}&select=observacion_id,nombre&order=id`),
     porIds(porArreglar, lista => `observacion_notas?observacion_id=${lista}&select=observacion_id,texto,de_cliente,created_at&order=id`),
     // Lo que se quedó con el cliente sobre cada punto: quien lo arregla tiene que saberlo.
     acuerdosDe(ids),
+    // Y a qué hora tiene que ingresar y salir.
+    horariosDe(ids),
   ]);
   const firmadas = await firmar(fotos.map(f => f.storage_path), 4 * 3600);
-  return listasQueVe({ acceso, recorridos, observaciones, fotos, responsables, firmadas, devueltas: devolucionesDe(notas), acuerdos, hoy: hoyEnEcuador() });
+  return listasQueVe({ acceso, recorridos, observaciones, fotos, responsables, firmadas, devueltas: devolucionesDe(notas), acuerdos, horarios, hoy: hoyEnEcuador() });
 }
 
 export default async function entregaDelExterno(req, res, acceso) {

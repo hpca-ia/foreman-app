@@ -24,16 +24,20 @@ import {
   SIN_520, CARPETA, porQueNoEntra, porQueNoSeLee, rutaDelDocumento, entraEnLaTanda, PEDIDO_DE_LECTURA, contenidoDeLaTanda,
   interpretarLectura, ultimoLugar, hayQueComparar, PEDIDO_DE_COMPARACION, renglonesParaComparar, interpretarComparacion,
 } from "./reglasDeDocumentos.js";
+import { SIN_521 } from "./reglasDeFotos.js";
 
 const BUCKET = "task-files";
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
 const dice = e => (falta(e) ? SIN_520 : e?.message || "No se pudo guardar. Probá de nuevo.");
-const firma = quien => ({ p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null });
+export const firma = quien => ({ p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null });
 // La API de NOVA contesta 529 («Overloaded») cuando tiene demasiados pedidos a la vez: no es una falla de FOREMAN ni del documento.
 const conMuchaDemanda = (estado, dentro) => estado === 529 || /overloaded/i.test(dentro || "");
 const MUCHA_DEMANDA = "NOVA tiene mucha demanda en este momento. Probá de nuevo en un minuto";
 
-async function llamar(funcion, datos) {
+/** Lo mismo, para lo que llegó con la migración 521: si falta, se dice cuál. */
+const con521 = r => (r.error === SIN_520 ? { error: SIN_521 } : r);
+
+export async function llamar(funcion, datos) {
   const { data, error } = await supabase.rpc(funcion, datos);
   return error ? { error: dice(error) } : { dato: data };
 }
@@ -115,7 +119,7 @@ export async function quitarDocumento(documento, quien = null) {
  * Un pedido de lectura, clasificado: contestó (y si se cortó), no entró o no
  * llegó a tiempo —se prueba con menos páginas—, o hay que parar y decirlo.
  */
-async function pedirTanda(cuerpo, pedir) {
+export async function pedirTanda(cuerpo, pedir) {
   let res, data, modelo;
   try { ({ res, data, modelo } = await pedir(cuerpo)); }
   catch (e) {
@@ -293,16 +297,43 @@ export async function pasarALaLista(recorridaId, quien = null) {
   return r.error ? r : { pasados: r.dato };
 }
 
-/** Descarta lo que quedó en el borrador sin pasar. @returns { descartados } o { error } */
-export async function descartarBorrador(recorridaId, quien = null) {
+/**
+ * Descarta lo que quedó en el borrador sin pasar, y borra los archivos de sus fotos.
+ * @param filas  las del borrador, para saber qué fotos se van con ellas
+ * @returns { descartados } o { error }
+ */
+export async function descartarBorrador(recorridaId, quien = null, filas = []) {
+  const rutas = filas.filter(f => !f.pasado_at).flatMap(f => (Array.isArray(f.fotos) ? f.fotos : []).map(x => x?.ruta).filter(Boolean));
   const r = await llamar("entrega_leidos_descartar", { p_recorrida: recorridaId, ...firma(quien) });
-  return r.error ? r : { descartados: r.dato };
+  if (r.error) return r;
+  if (rutas.length) await supabase.storage.from(BUCKET).remove(rutas).catch(() => {});
+  return { descartados: r.dato };
 }
 
-// ── El acuerdo ──
+/** Saca una foto de un punto del borrador —no era de ese punto— y borra su archivo. @returns { leido } o { error } */
+export async function quitarFotoDelBorrador(leidoId, ruta, quien = null) {
+  const r = con521(await llamar("entrega_leido_foto_quitar", { p_leido: leidoId, p_ruta: ruta, ...firma(quien) }));
+  if (r.error) return r;
+  await supabase.storage.from(BUCKET).remove([ruta]).catch(() => {});
+  return { leido: r.dato };
+}
+
+// ── El acuerdo y el horario ──
 
 /** Lo que se quedó con el cliente sobre un punto. Vacío lo borra. @returns { punto } o { error } */
 export async function acordar(observacionId, texto, quien = null) {
   const r = await llamar("entrega_acordar", { p_observacion: observacionId, p_acuerdo: texto ?? "", ...firma(quien) });
+  return r.error ? r : { punto: r.dato };
+}
+
+/**
+ * La hora de ingreso y la de salida de quien va a hacer el trabajo de un punto
+ * (migración 521). Cada una por separado: la que no viene queda como estaba, y
+ * vacía se borra. @returns { punto } o { error }
+ */
+export async function ponerHorario(observacionId, { ingreso, salida } = {}, quien = null) {
+  const r = con521(await llamar("entrega_horario", {
+    p_observacion: observacionId, p_ingreso: ingreso === undefined ? null : String(ingreso ?? ""), p_salida: salida === undefined ? null : String(salida ?? ""), ...firma(quien),
+  }));
   return r.error ? r : { punto: r.dato };
 }

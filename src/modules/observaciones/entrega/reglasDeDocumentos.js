@@ -384,16 +384,21 @@ export function documentoDice(documento, filas = []) {
 const tieneAcuerdo = (o, puntos) => !!limpio(puntos?.[o.id]?.acuerdo);
 const tieneQuien = (o, responsables) => quienesLaArreglan(o, responsables).length > 0;
 
+// «Sin comentario» es lo que antes se llamaba «Sin acuerdo»: el comentario de la matriz es el acuerdo con el cliente.
 export const FALTAS = [
   { id: "todos", dice: "Todos" },
-  { id: "sinAcuerdo", dice: "Sin acuerdo" },
   { id: "sinFecha", dice: "Sin fecha" },
+  { id: "sinHorario", dice: "Sin horario" },
   { id: "sinResponsable", dice: "Sin responsable" },
+  { id: "sinAcuerdo", dice: "Sin comentario" },
 ];
+
+const tieneHorario = (o, puntos) => !!(limpio(puntos?.[o.id]?.hora_ingreso) || limpio(puntos?.[o.id]?.hora_salida));
 
 export function leFaltaCompletar(observacion, falta = "todos", { puntos = {}, responsables = {} } = {}) {
   if (falta === "sinAcuerdo") return !tieneAcuerdo(observacion, puntos);
   if (falta === "sinFecha") return !observacion?.fecha_limite;
+  if (falta === "sinHorario") return !tieneHorario(observacion, puntos);
   if (falta === "sinResponsable") return !tieneQuien(observacion, responsables);
   return true;
 }

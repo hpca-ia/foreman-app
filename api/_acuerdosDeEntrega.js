@@ -11,6 +11,11 @@
 //   · el ACUERDO, que es lo que se quedó con él;
 //   · PARA CUÁNDO (`fecha_limite`): en las observaciones de una visita esa
 //     fecha es interna y no sale;
+//   · el HORARIO: a qué hora ingresa y a qué hora sale quien va a hacer el
+//     trabajo (Hernán, 22/12/2026: «cada actividad debe tener hora de ingreso
+//     y de salida»). Vive en `entrega_puntos` desde la migración 521; se pide
+//     aparte del acuerdo, así que si la 521 no está, la página sale igual, con
+//     sus acuerdos y sin horarios;
 //   · el NÚMERO del punto, el mismo de la pantalla y del PDF —se cuenta sobre
 //     la lista entera, también lo que él no ve—, para que «el 7» sea el mismo
 //     punto para todos.
@@ -34,6 +39,27 @@ export async function acuerdosDe(ids = [], leer = rest) {
       const filas = await filasDe(await leer(`entrega_puntos?observacion_id=in.(${todos.slice(i, i + 150).join(",")})&acuerdo=not.is.null&select=observacion_id,acuerdo`));
       for (const f of Array.isArray(filas) ? filas : []) if (f && limpio(f.acuerdo)) salida[f.observacion_id] = limpio(f.acuerdo);
     } catch { /* sin acuerdos: la página sale igual */ }
+  }
+  return salida;
+}
+
+const hora = h => { const m = /^(\d{1,2}):(\d{2})/.exec(limpio(h)); return m ? `${m[1].padStart(2, "0")}:${m[2]}` : ""; };
+
+/**
+ * La hora de ingreso y la de salida de esos puntos, como «08:30».
+ * @returns { [observacion_id]: { hora_ingreso, hora_salida } }; lo que no tiene horario no figura
+ */
+export async function horariosDe(ids = [], leer = rest) {
+  const todos = numeros(ids);
+  const salida = {};
+  for (let i = 0; i < todos.length; i += 150) {
+    try {
+      const filas = await filasDe(await leer(`entrega_puntos?observacion_id=in.(${todos.slice(i, i + 150).join(",")})&select=observacion_id,hora_ingreso,hora_salida`));
+      for (const f of Array.isArray(filas) ? filas : []) {
+        const suyo = f ? { hora_ingreso: hora(f.hora_ingreso), hora_salida: hora(f.hora_salida) } : null;
+        if (suyo && (suyo.hora_ingreso || suyo.hora_salida)) salida[f.observacion_id] = suyo;
+      }
+    } catch { /* sin horarios: la página sale igual */ }
   }
   return salida;
 }
@@ -63,13 +89,17 @@ export function numerosPorLista(puntos = []) {
  * @param recorridas     [{ id, tipo }]
  * @param acuerdos       { [observacion_id]: texto }
  * @param numerosDeCada  { [observacion_id]: número }
+ * @param horarios       { [observacion_id]: { hora_ingreso, hora_salida } }
  */
-export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}) {
+export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}, horarios = {}) {
   const deEntrega = new Set((Array.isArray(recorridas) ? recorridas : []).filter(r => r && r.tipo === ENTREGA).map(r => String(r.id)));
   return (Array.isArray(observaciones) ? observaciones : []).map(o => {
     const { fecha_limite: limite, ...resto } = o || {};
     if (!deEntrega.has(String(resto.recorrida_id))) return resto;
-    return { ...resto, fecha_limite: limite || null, acuerdo: acuerdos[resto.id] || "", numero: numerosDeCada[resto.id] ?? null };
+    return {
+      ...resto, fecha_limite: limite || null, acuerdo: acuerdos[resto.id] || "", numero: numerosDeCada[resto.id] ?? null,
+      hora_ingreso: horarios[resto.id]?.hora_ingreso || "", hora_salida: horarios[resto.id]?.hora_salida || "",
+    };
   });
 }
 
@@ -86,6 +116,6 @@ export async function conSusAcuerdos(observaciones = [], recorridas = [], leer =
       if (tanda.length < TANDA) break;
     }
   } catch { puntos = []; }
-  const acuerdos = await acuerdosDe(suyas.map(o => o.id), leer);
-  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos));
+  const [acuerdos, horarios] = await Promise.all([acuerdosDe(suyas.map(o => o.id), leer), horariosDe(suyas.map(o => o.id), leer)]);
+  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos), horarios);
 }

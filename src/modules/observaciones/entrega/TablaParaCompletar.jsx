@@ -1,130 +1,57 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Camera } from "lucide-react";
 import { colors } from "../../../theme/colors";
-import { guardarObservacion, asignarResponsables } from "../observaciones";
-import { acordar } from "./datosDeDocumentos";
-import { FALTAS, leFaltaCompletar, loQueFaltaCompletar, arreglanDe, deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
+import { FALTAS, leFaltaCompletar, loQueFaltaCompletar, deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
+import { fotosDice } from "./reglasDeFotos";
+import { horaCorta } from "./horario";
 import { quienesLaArreglan } from "./listaDeEntrega";
 import { fechaCorta } from "../planos/marcas";
+import { Casillero, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, pastilla, sello } from "./Casilleros";
 
-// LA TABLA PARA COMPLETAR (Hernán, 22/12/2026: «que NOVA los organice y de ahí
-// fechas y acuerdos las organizo manualmente»).
+// LA MATRIZ DEL PUNCH LIST (Hernán, 22/12/2026: «cada actividad debe tener
+// hora de ingreso y de salida… Debe ser una matriz»; antes, el mismo día: «que
+// NOVA los organice y de ahí fechas y acuerdos las organizo manualmente»).
 //
-// Los puntos de la lista, uno por renglón, con los tres casilleros que se
-// llenan a mano: el ACUERDO —lo que se quedó con el cliente sobre ese punto—,
-// PARA CUÁNDO y QUIÉN LO ARREGLA. «Para cuándo» y «quién lo arregla» son los
-// que la observación ya tenía; el acuerdo es nuevo (migración 520), y lo ve el
-// cliente en su enlace.
+// Una fila por actividad y una columna por cada cosa, con sus palabras:
 //
-// SE GUARDA SOLO: al salir de cada casillero, al dejar de escribir un momento
-// y, si se cierra con algo a medio escribir, también. Si no se pudo guardar,
-// lo escrito queda en el casillero, marcado, y se dice.
+//   LO SOLICITADO · FECHA · INGRESO · SALIDA · ASIGNACIÓN · COMENTARIO · CÓMO QUEDÓ
 //
-// Los filtros —«Sin acuerdo», «Sin fecha», «Sin responsable»— muestran lo que
-// faltaba AL ELEGIRLOS: un renglón no se va de la vista mientras se lo está
-// completando.
+// Lo que se llena a mano se llena acá mismo: la fecha, la hora de ingreso y la
+// de salida de quien va a hacer el trabajo, quién lo arregla y el comentario
+// —lo que se quedó con el cliente sobre ese punto; es el «acuerdo» de la
+// migración 520, y el cliente lo ve en su enlace—. Tocar «lo solicitado» abre
+// la FICHA de ese punto, con sus fotos y todo lo demás.
+//
+// ES UNA MATRIZ EN CUALQUIER PANTALLA: en una angosta se corre de costado, y la
+// primera columna —qué punto es— queda quieta.
+//
+// SE GUARDA SOLO (Casilleros.jsx). Los filtros —«Sin fecha», «Sin horario»…—
+// muestran lo que faltaba AL ELEGIRLOS: una fila no se va de la vista mientras
+// se la está completando.
 //
 // La completa quien edita el proyecto; los demás la ven.
 
-const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 };
-const enlace = { background: "none", border: "none", padding: 0, color: colors.brand, fontWeight: 600, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font };
-const casillero = { border: `1px solid ${colors.border}`, borderRadius: 8, padding: "6px 8px", fontSize: 12.5, fontFamily: colors.font, color: colors.ink, width: "100%", boxSizing: "border-box", background: "#fff" };
-const ficha = puesta => ({
-  border: `1px solid ${puesta ? colors.brand : colors.border}`, background: puesta ? colors.brand : "#fff", color: puesta ? "#fff" : colors.inkSoft,
-  borderRadius: 20, padding: "4px 11px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap",
-});
-const sello = { display: "inline-block", fontSize: 10, fontWeight: 700, color: colors.brand, background: colors.brandSoft, border: "none", borderRadius: 5, padding: "1px 6px", fontFamily: colors.font, whiteSpace: "nowrap", cursor: "pointer" };
-
-/** Cuánto se espera sin escribir para guardar, sin haber salido del casillero. */
-const PAUSA_MS = 1500;
-
-/**
- * Un casillero que se guarda solo: al salir, y al dejar de escribir un
- * momento. `onGuardar(valor)` devuelve si se pudo: si no, lo escrito queda,
- * marcado en rojo, y se vuelve a intentar al salir de nuevo.
- */
-function Casillero({ valor = "", onGuardar, fecha = false, placeholder = "", dice = "" }) {
-  const [texto, setTexto] = useState(valor || "");
-  const [fallo, setFallo] = useState(false);
-  const estado = useRef({ guardado: valor || "", enfocado: false });
-  estado.current.actual = texto;
-  estado.current.onGuardar = onGuardar;
-  // Si cambió afuera y acá no hay nada a medio escribir, se muestra lo nuevo.
-  useEffect(() => {
-    const e = estado.current;
-    if (e.enfocado || String(e.actual).trim() !== String(e.guardado).trim()) return;
-    e.guardado = valor || "";
-    setTexto(valor || "");
-  }, [valor]);
-  const guardar = useCallback(async () => {
-    const e = estado.current;
-    const antes = e.guardado, ahora = e.actual;
-    if (String(ahora).trim() === String(antes).trim()) return;
-    e.guardado = ahora;
-    const pudo = await e.onGuardar(ahora);
-    if (pudo === false) { if (e.guardado === ahora) e.guardado = antes; setFallo(true); } else setFallo(false);
-  }, []);
-  // Al dejar de escribir un momento se guarda, sin esperar a salir: en un iPad se puede cambiar de aplicación con el casillero abierto.
-  const pausa = useRef(null);
-  useEffect(() => {
-    if (String(texto).trim() === String(estado.current.guardado).trim()) return undefined;
-    pausa.current = setTimeout(guardar, PAUSA_MS);
-    return () => clearTimeout(pausa.current);
-  }, [texto, guardar]);
-  // Cerrar guarda.
-  useEffect(() => () => { guardar(); }, [guardar]);
-  const comun = {
-    value: texto, "aria-label": dice, onChange: ev => setTexto(ev.target.value),
-    onFocus: () => { estado.current.enfocado = true; },
-    onBlur: () => { estado.current.enfocado = false; guardar(); },
-    style: { ...casillero, ...(fallo ? { borderColor: colors.danger, background: colors.dangerSoft } : {}) },
-    title: fallo ? "No se pudo guardar: salí del casillero otra vez para probar de nuevo" : undefined,
-  };
-  return fecha
-    ? <input type="date" {...comun} />
-    : <textarea rows={2} maxLength={2000} placeholder={placeholder} {...comun} style={{ ...comun.style, resize: "vertical", minHeight: 38 }} />;
-}
-
-/** Quién lo arregla: los del equipo, de a un toque, y un contratista por su nombre. */
-function EligiendoQuien({ observacion, responsables, users, onGente, onExterno, onListo }) {
-  const { delEquipo, externo } = arreglanDe(observacion, responsables);
-  return (
-    <div className="eligiendo-quien" style={{ gridColumn: "1 / -1", background: colors.bg, borderRadius: 8, padding: "8px 10px", display: "grid", gap: 6 }}>
-      <div style={rotulo}>¿QUIÉN LO ARREGLA?</div>
-      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-        {users.map(u => {
-          const puesto = delEquipo.some(r => String(r.id) === String(u.id));
-          return (
-            <button key={u.id} aria-pressed={puesto} style={ficha(puesto)}
-              onClick={() => onGente(puesto ? delEquipo.filter(r => String(r.id) !== String(u.id)) : [...delEquipo, { id: u.id, name: u.name }])}>
-              {u.name}
-            </button>
-          );
-        })}
-      </div>
-      <div style={{ maxWidth: 340 }}>
-        <Casillero valor={externo} onGuardar={onExterno} placeholder="O un contratista, por su nombre" dice="Contratista" />
-      </div>
-      <div><button onClick={onListo} style={enlace}>Listo</button></div>
-    </div>
-  );
-}
+const celdaQuieta = { fontSize: 12.5, paddingTop: 5, overflowWrap: "anywhere" };
 
 /**
  * @param observaciones  los puntos de la lista que se están viendo
  * @param numeros        { [id]: número en la lista }
- * @param puntos         { [observacion_id]: { acuerdo, fuentes } } (datosDePuntos)
+ * @param puntos         { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, fuentes } } (datosDePuntos)
  * @param responsables   { [observacion_id]: [{ usuario_id, nombre }] }
  * @param documentos     los de la lista, para decir de dónde salió cada punto
- * @param editable       edita el proyecto: completa la tabla
+ * @param fotos          { [observacion_id]: [{ id, momento }] }
+ * @param enlaces        { [foto_id]: dirección }
+ * @param editable       edita el proyecto: completa la matriz
  * @param onCambio       cambió una observación (la fecha, quién la arregla): hay que volver a cargarlas
- * @param onPunto        (punto) el acuerdo que se acaba de guardar
+ * @param onPunto        (punto) lo del punto que se acaba de guardar
  * @param onVer          (documentoId, pagina) abrir la página de donde salió
+ * @param onAbrir        (observacionId) abrir la ficha de ese punto
  */
-export default function TablaParaCompletar({ observaciones = [], numeros = {}, puntos = {}, responsables = {}, documentos = [], users = [], editable = false, quien = null, onCambio, onPunto, onVer }) {
+export default function TablaParaCompletar({ observaciones = [], numeros = {}, puntos = {}, responsables = {}, documentos = [], fotos = {}, enlaces = {}, users = [], editable = false, quien = null, onCambio, onPunto, onVer, onAbrir }) {
   const [falta, setFalta] = useState("todos");
   const [fijos, setFijos] = useState(null);     // los que faltaban al elegir el filtro
   const [eligiendo, setEligiendo] = useState(null);
-  const [aviso, setAviso] = useState("");
+  const guardar = useGuardarDelPunto({ quien, numeros, puntos, onCambio, onPunto });
   const datos = { puntos, responsables };
   const cuentas = loQueFaltaCompletar(observaciones, datos);
   const etiquetas = etiquetasDe(documentos);
@@ -135,86 +62,106 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
   };
   const filas = observaciones.filter(o => !fijos || fijos.has(String(o.id))).sort((a, b) => (numeros[a.id] ?? 1e9) - (numeros[b.id] ?? 1e9));
 
-  const guardarAcuerdo = async (o, texto) => {
-    const r = await acordar(o.id, texto, quien);
-    if (r.error) { setAviso(`No se pudo guardar el acuerdo del punto ${numeros[o.id] ?? ""}: ${r.error}`); return false; }
-    setAviso("");
-    onPunto?.(r.punto || { ...(puntos[o.id] || { fuentes: [] }), observacion_id: o.id, acuerdo: null });
-    return true;
-  };
-  const guardarEnLaObservacion = async (o, campos, que) => {
-    const error = await guardarObservacion(o.id, campos);
-    if (error) { setAviso(`No se pudo guardar ${que} del punto ${numeros[o.id] ?? ""}: ${error}`); return false; }
-    setAviso("");
-    await onCambio?.();
-    return true;
-  };
-  const guardarGente = async (o, gente) => {
-    const error = await asignarResponsables(o.id, gente);
-    if (error) setAviso(`No se pudo guardar quién arregla el punto ${numeros[o.id] ?? ""}: ${error}`); else setAviso("");
-    await onCambio?.();
-  };
-
   return (
     <div className="tabla-para-completar" style={{ fontFamily: colors.font }}>
       <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
         {FALTAS.map(f => (
-          <button key={f.id} onClick={() => elegir(f.id)} aria-pressed={falta === f.id} style={ficha(falta === f.id)}>
+          <button key={f.id} onClick={() => elegir(f.id)} aria-pressed={falta === f.id} style={pastilla(falta === f.id)}>
             {f.dice} <span style={{ opacity: 0.75, fontWeight: 400 }}>{cuentas[f.id]}</span>
           </button>
         ))}
       </div>
-      {aviso && <div role="alert" style={{ fontSize: 11.5, color: colors.danger, marginBottom: 8, lineHeight: 1.5 }}>{aviso}</div>}
+      {guardar.aviso && <div role="alert" style={{ fontSize: 11.5, color: colors.danger, marginBottom: 8, lineHeight: 1.5 }}>{guardar.aviso}</div>}
 
-      <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "4px 10px" }}>
+      <div className="matriz" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
         <div className="fila encabezado" style={rotulo}>
-          <div>N°</div><div>PUNTO</div><div>ACUERDO</div><div>PARA CUÁNDO</div><div>QUIÉN LO ARREGLA</div>
+          <div className="fija">LO SOLICITADO</div><div>FECHA</div><div>INGRESO</div><div>SALIDA</div><div>ASIGNACIÓN</div><div>COMENTARIO</div><div>CÓMO QUEDÓ</div>
         </div>
         {filas.map(o => {
+          const n = numeros[o.id] ?? "";
           const quienes = quienesLaArreglan(o, responsables);
           const fuentes = deDondeSalio(puntos[o.id]?.fuentes, etiquetas);
-          const acuerdo = puntos[o.id]?.acuerdo || "";
+          const comentario = puntos[o.id]?.acuerdo || "";
+          const entra = horaCorta(puntos[o.id]?.hora_ingreso), sale = horaCorta(puntos[o.id]?.hora_salida);
+          const suyas = fotos[o.id] || [];
+          const antes = suyas.filter(f => f.momento === "problema"), despues = suyas.filter(f => f.momento === "solucion");
+          const miniatura = (f, alt) => (f && enlaces[f.id]
+            ? <img src={enlaces[f.id]} alt="" title={alt} style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 6, flexShrink: 0, background: "var(--neutral-soft)", overflow: "hidden" }} />
+            : null);
           return (
             <div key={o.id} className="fila" data-punto={o.id}>
-              <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.muted, paddingTop: 6 }}>{numeros[o.id] ?? "–"}</div>
-              <div className="celda" style={{ minWidth: 0, paddingTop: 5 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 600, color: colors.ink, overflowWrap: "anywhere", lineHeight: 1.4 }}>{o.titulo}</div>
-                {o.ubicacion && <div style={{ fontSize: 11, color: colors.muted }}>{o.ubicacion}</div>}
+              <div className="fija celda" style={{ minWidth: 0 }}>
+                <button className="abrir-la-ficha" onClick={() => onAbrir?.(o.id)} title="Abrir la ficha de este punto"
+                  style={{ display: "flex", gap: 8, alignItems: "flex-start", width: "100%", background: "none", border: "none", padding: "4px 0 0", cursor: "pointer", fontFamily: colors.font, textAlign: "left" }}>
+                  {miniatura(antes[0], "Cómo estaba")}
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: "block", fontSize: 12.5, fontWeight: 600, color: colors.ink, overflowWrap: "anywhere", lineHeight: 1.4 }}>
+                      <span style={{ color: colors.muted, fontWeight: 700 }}>{n !== "" ? `${n}. ` : ""}</span>{o.titulo}
+                    </span>
+                    <span style={{ display: "block", fontSize: 11, color: colors.muted }}>
+                      {[o.ubicacion, antes.length ? fotosDice(antes.length) : "sin foto"].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                </button>
                 {fuentes.length > 0 && (
                   <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginTop: 3 }}>
                     {fuentes.map((x, i) => <button key={i} onClick={() => onVer?.(x.documentoId, x.pagina)} title="Abrir esa página del documento" style={sello}>{x.dice}</button>)}
                   </div>
                 )}
               </div>
-              <div className="celda" data-rotulo="ACUERDO" style={{ minWidth: 0 }}>
+              <div className="celda">
                 {editable
-                  ? <Casillero valor={acuerdo} onGuardar={t => guardarAcuerdo(o, t)} placeholder="Lo que se quedó con el cliente" dice={`Acuerdo del punto ${numeros[o.id] ?? ""}`} />
-                  : <div style={{ fontSize: 12.5, color: acuerdo ? colors.ink : colors.muted, whiteSpace: "pre-wrap", overflowWrap: "anywhere", paddingTop: 5 }}>{acuerdo || "—"}</div>}
+                  ? <Casillero tipo="fecha" valor={o.fecha_limite || ""} onGuardar={v => guardar.enLaObservacion(o, { fecha_limite: v || null }, "la fecha")} dice={`Fecha del punto ${n}`} />
+                  : <div style={{ ...celdaQuieta, color: o.fecha_limite ? colors.ink : colors.muted }}>{o.fecha_limite ? fechaCorta(o.fecha_limite) : "—"}</div>}
               </div>
-              <div className="celda" data-rotulo="PARA CUÁNDO">
+              <div className="celda">
                 {editable
-                  ? <Casillero fecha valor={o.fecha_limite || ""} onGuardar={v => guardarEnLaObservacion(o, { fecha_limite: v || null }, "la fecha")} dice={`Para cuándo, punto ${numeros[o.id] ?? ""}`} />
-                  : <div style={{ fontSize: 12.5, color: o.fecha_limite ? colors.ink : colors.muted, paddingTop: 5 }}>{o.fecha_limite ? fechaCorta(o.fecha_limite) : "—"}</div>}
+                  ? <Casillero tipo="hora" valor={entra} onGuardar={v => guardar.horario(o, "ingreso", v)} dice={`Hora de ingreso del punto ${n}`} />
+                  : <div style={{ ...celdaQuieta, color: entra ? colors.ink : colors.muted }}>{entra || "—"}</div>}
               </div>
-              <div className="celda" data-rotulo="QUIÉN LO ARREGLA" style={{ minWidth: 0, paddingTop: 5 }}>
+              <div className="celda">
+                {editable
+                  ? <Casillero tipo="hora" valor={sale} onGuardar={v => guardar.horario(o, "salida", v)} dice={`Hora de salida del punto ${n}`} />
+                  : <div style={{ ...celdaQuieta, color: sale ? colors.ink : colors.muted }}>{sale || "—"}</div>}
+              </div>
+              <div className="celda" style={{ minWidth: 0, paddingTop: 5 }}>
                 <span style={{ fontSize: 12.5, color: quienes.length ? colors.ink : colors.muted, overflowWrap: "anywhere" }}>{quienes.join(", ") || "—"}</span>
                 {editable && eligiendo !== o.id && <> <button onClick={() => setEligiendo(o.id)} style={{ ...enlace, fontWeight: 500 }}>{quienes.length ? "cambiar" : "elegir"}</button></>}
               </div>
+              <div className="celda" style={{ minWidth: 0 }}>
+                {editable
+                  ? <Casillero valor={comentario} onGuardar={t => guardar.comentario(o, t)} placeholder="Lo que se quedó con el cliente" dice={`Comentario del punto ${n}`} />
+                  : <div style={{ ...celdaQuieta, color: comentario ? colors.ink : colors.muted, whiteSpace: "pre-wrap" }}>{comentario || "—"}</div>}
+              </div>
+              <div className="celda" style={{ minWidth: 0 }}>
+                <button onClick={() => onAbrir?.(o.id)} title="Abrir la ficha: ahí van las fotos de cómo quedó"
+                  style={{ display: "flex", gap: 6, alignItems: "center", background: "none", border: "none", padding: "4px 0 0", cursor: "pointer", fontFamily: colors.font, textAlign: "left" }}>
+                  {miniatura(despues[0], "Cómo quedó")}
+                  <span style={{ display: "grid", gap: 3, justifyItems: "start" }}>
+                    <Estado estado={o.estado} />
+                    <span style={{ fontSize: 11, color: colors.muted, display: "inline-flex", alignItems: "center", gap: 3 }}>
+                      {despues.length ? fotosDice(despues.length) : <><Camera size={10} /> sin foto</>}
+                    </span>
+                  </span>
+                </button>
+              </div>
               {editable && eligiendo === o.id && (
-                <EligiendoQuien observacion={o} responsables={responsables} users={users}
-                  onGente={gente => guardarGente(o, gente)}
-                  onExterno={t => guardarEnLaObservacion(o, { responsable_externo: String(t).trim() || null }, "el contratista")}
-                  onListo={() => setEligiendo(null)} />
+                <div className="a-lo-ancho">
+                  <EligiendoQuien observacion={o} responsables={responsables} users={users}
+                    onGente={gente => guardar.gente(o, gente)}
+                    onExterno={t => guardar.enLaObservacion(o, { responsable_externo: String(t).trim() || null }, "el contratista")}
+                    onListo={() => setEligiendo(null)} />
+                </div>
               )}
             </div>
           );
         })}
-        {!filas.length && <div style={{ fontSize: 12, color: colors.muted, padding: "14px 4px", textAlign: "center" }}>{falta === "todos" ? "No hay puntos para completar." : "A ninguno le falta eso."}</div>}
+        {!filas.length && <div style={{ fontSize: 12, color: colors.muted, padding: "14px 10px", textAlign: "center" }}>{falta === "todos" ? "No hay puntos para completar." : "A ninguno le falta eso."}</div>}
       </div>
       <div style={{ fontSize: 11, color: colors.muted, marginTop: 6, lineHeight: 1.5 }}>
         {editable
-          ? "Se guarda solo al salir de cada casillero. El acuerdo y la fecha los ve el cliente en su enlace."
-          : "La completa quien edita el proyecto. El acuerdo y la fecha los ve el cliente en su enlace."}
+          ? "Se guarda solo al salir de cada casillero. Tocá lo solicitado para abrir la ficha del punto, con sus fotos. La fecha, el horario y el comentario los ve el cliente en su enlace."
+          : "La completa quien edita el proyecto. Tocá lo solicitado para abrir la ficha del punto. La fecha, el horario y el comentario los ve el cliente en su enlace."}
       </div>
     </div>
   );

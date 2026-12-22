@@ -318,17 +318,18 @@ test("El botón de pasar dice cuántos pasan, y cada documento dice cómo va", (
 
 // ── La tabla para completar ──
 
-test("En la tabla se ve qué le falta a cada punto: el acuerdo, la fecha o quién lo arregla", () => {
+test("En la matriz se ve qué le falta a cada punto: la fecha, el horario, quién lo arregla o el comentario", () => {
   const observaciones = [
     { id: 1, fecha_limite: "2027-01-15", responsable_externo: "Pinturas del Valle" },
     { id: 2, fecha_limite: null },
     { id: 3, fecha_limite: null, responsable_id: 5, responsable_nombre: "Luis Andrade" },
     { id: 4, fecha_limite: "2027-01-20" },
   ];
-  const datos = { puntos: { 1: { acuerdo: "Se pinta la pared entera" }, 2: { acuerdo: "   " }, 3: { acuerdo: null } }, responsables: { 4: [{ usuario_id: 6, nombre: "Ana Paredes" }] } };
-  assert.deepEqual(FALTAS.map(f => f.id), ["todos", "sinAcuerdo", "sinFecha", "sinResponsable"]);
-  // Un acuerdo de puros espacios no es un acuerdo.
-  assert.deepEqual(loQueFaltaCompletar(observaciones, datos), { todos: 4, sinAcuerdo: 3, sinFecha: 2, sinResponsable: 1 });
+  const datos = { puntos: { 1: { acuerdo: "Se pinta la pared entera", hora_ingreso: "22:00:00" }, 2: { acuerdo: "   ", hora_salida: "17:00:00" }, 3: { acuerdo: null } }, responsables: { 4: [{ usuario_id: 6, nombre: "Ana Paredes" }] } };
+  // En el orden de las columnas. «Sin comentario» es el «Sin acuerdo» de antes: el comentario de la matriz es el acuerdo con el cliente.
+  assert.deepEqual(FALTAS.map(f => [f.id, f.dice]), [["todos", "Todos"], ["sinFecha", "Sin fecha"], ["sinHorario", "Sin horario"], ["sinResponsable", "Sin responsable"], ["sinAcuerdo", "Sin comentario"]]);
+  // Un acuerdo de puros espacios no es un acuerdo. Con una sola de las dos horas, el punto ya tiene horario.
+  assert.deepEqual(loQueFaltaCompletar(observaciones, datos), { todos: 4, sinAcuerdo: 3, sinFecha: 2, sinHorario: 2, sinResponsable: 1 });
   assert.equal(leFaltaCompletar(observaciones[1], "sinResponsable", datos), true);
   assert.equal(leFaltaCompletar(observaciones[3], "sinResponsable", datos), false);
   assert.equal(leFaltaCompletar(observaciones[0], "todos", datos), true);
@@ -365,10 +366,10 @@ const VISIBLES = [
   { id: 10, recorrida_id: 2, titulo: "Fisura en la losa", fecha_limite: "2027-02-01" },
 ];
 
-test("El cliente ve el acuerdo, la fecha y el número solo en los puntos del punch list", () => {
-  const [a, b, visita] = conLoDelPunchList(VISIBLES, RECORRIDAS, { 104: "Se sella y se prueba con manguera" }, { 104: 4, 106: 6 });
-  assert.deepEqual(a, { id: 104, recorrida_id: 3, titulo: "Sello de la ventana", fecha_limite: "2027-01-15", acuerdo: "Se sella y se prueba con manguera", numero: 4 });
-  assert.deepEqual(b, { id: 106, recorrida_id: 3, titulo: "Pintura manchada", fecha_limite: null, acuerdo: "", numero: 6 });
+test("El cliente ve el acuerdo, la fecha, el horario y el número solo en los puntos del punch list", () => {
+  const [a, b, visita] = conLoDelPunchList(VISIBLES, RECORRIDAS, { 104: "Se sella y se prueba con manguera" }, { 104: 4, 106: 6 }, { 104: { hora_ingreso: "22:00", hora_salida: "05:30" }, 10: { hora_ingreso: "08:00" } });
+  assert.deepEqual(a, { id: 104, recorrida_id: 3, titulo: "Sello de la ventana", fecha_limite: "2027-01-15", acuerdo: "Se sella y se prueba con manguera", numero: 4, hora_ingreso: "22:00", hora_salida: "05:30" });
+  assert.deepEqual(b, { id: 106, recorrida_id: 3, titulo: "Pintura manchada", fecha_limite: null, acuerdo: "", numero: 6, hora_ingreso: "", hora_salida: "" });
   // En la observación de una visita, la fecha es interna: no sale.
   assert.deepEqual(visita, { id: 10, recorrida_id: 2, titulo: "Fisura en la losa" });
 });
@@ -393,10 +394,14 @@ test("El enlace del cliente pide los acuerdos solo si hay puntos de un punch lis
   const leerDeLaBase = async ruta => {
     pedidos.push(ruta);
     if (ruta.startsWith("obra_observaciones")) return respuesta([{ id: 101, recorrida_id: 3 }, { id: 104, recorrida_id: 3 }, { id: 106, recorrida_id: 3 }]);
+    if (ruta.includes("hora_ingreso")) return respuesta([{ observacion_id: 104, hora_ingreso: "22:00:00", hora_salida: null }]);
     return respuesta([{ observacion_id: 104, acuerdo: " Se sella " }, { observacion_id: 106, acuerdo: "  " }]);
   };
   const r = await conSusAcuerdos(VISIBLES, RECORRIDAS, leerDeLaBase);
-  assert.equal(pedidos.length, 2);
+  // Tres pedidos: los puntos de la lista (para el número), los acuerdos y, aparte, los horarios (migración 521).
+  assert.equal(pedidos.length, 3);
+  assert.match(pedidos[2], /^entrega_puntos\?observacion_id=in\.\(104,106\)&select=observacion_id,hora_ingreso,hora_salida$/);
+  assert.deepEqual(r.map(o => [o.id, o.hora_ingreso ?? null, o.hora_salida ?? null]), [[104, "22:00", ""], [106, "", ""], [10, null, null]]);
   assert.match(pedidos[0], /^obra_observaciones\?recorrida_id=in\.\(3\)&select=id,recorrida_id&order=id/);
   assert.match(pedidos[1], /^entrega_puntos\?observacion_id=in\.\(104,106\)&acuerdo=not\.is\.null&select=observacion_id,acuerdo$/);
   assert.deepEqual(r.map(o => [o.id, o.numero ?? null, o.acuerdo ?? null]), [[104, 2, "Se sella"], [106, 3, ""], [10, null, null]]);
@@ -446,11 +451,11 @@ const deLosPuntos = leer(`${CARPETA_DE_ENTREGA}datosDePuntos.js`);
 const sql = leer("../supabase/migrations/520_punch_list_desde_un_documento.sql");
 
 test("Lo de los documentos se trae recién cuando se usa: la pantalla de Observaciones no lo carga de entrada", () => {
-  for (const pieza of ["DesdeUnDocumento", "TablaParaCompletar", "LoDelPunto", "PaginaDelDocumento"]) {
+  for (const pieza of ["DesdeUnDocumento", "TablaParaCompletar", "FichaDelPunto", "PaginaDelDocumento"]) {
     assert.match(modulo, new RegExp(`const ${pieza} = lazy\\(\\(\\) => import\\("\\./entrega/${pieza}"\\)\\)`), pieza);
   }
   // Ni NOVA, ni subir archivos, ni las reglas de lectura entran con la pantalla.
-  assert.doesNotMatch(modulo, /^import [^;]*(datosDeDocumentos|reglasDeDocumentos|paginasDelDocumento)/m);
+  assert.doesNotMatch(modulo, /^import [^;]*(datosDeDocumentos|reglasDeDocumentos|paginasDelDocumento|datosDeFotos|reglasDeFotos|Casilleros)/m);
   // Lo único que entra de entrada es lo que lee el acuerdo y la procedencia, y eso solo habla con la base.
   assert.match(modulo, /import \{ usePuntosDeLaLista \} from "\.\/entrega\/datosDePuntos"/);
   assert.deepEqual([...deLosPuntos.matchAll(/^import [^;]* from "([^"]+)"/gm)].map(m => m[1]), ["react", "../../../lib/supabase"]);
@@ -473,19 +478,23 @@ test("En una base sin la migración 520, la pantalla del punch list sigue como e
   assert.match(deLosPuntos, /relation\|does not exist\|schema cache\|Could not find/);
 });
 
-test("La app nunca escribe a mano en las tablas nuevas: todo pasa por las funciones de la 520, y todas existen", () => {
-  for (const fuente of [datos, deLosPuntos]) {
+test("La app nunca escribe a mano en las tablas nuevas: todo pasa por las funciones de la 520 y la 521, y todas existen", () => {
+  const deLasFotos = leer(`${CARPETA_DE_ENTREGA}datosDeFotos.js`);
+  // Cada función, como quedó en la última migración que la define.
+  const sql521 = leer("../supabase/migrations/521_punch_list_fotos_y_horario.sql");
+  const ultima = funcion => (sql521.includes(`create or replace function public.${funcion}(`) ? sql521 : sql);
+  for (const fuente of [datos, deLosPuntos, deLasFotos]) {
     for (const [, tabla, resto] of fuente.matchAll(/\.from\("(entrega_[a-z_]+)"\)([^;]*)/g)) {
       assert.doesNotMatch(resto, /\.(insert|update|upsert|delete)\(/, `${tabla} se escribe a mano`);
     }
   }
-  const llamadas = [...new Set([...datos.matchAll(/llamar\("(entrega_[a-z_]+)"/g)].map(m => m[1]))].sort();
-  assert.deepEqual(llamadas, ["entrega_acordar", "entrega_documento_quitar", "entrega_documento_sumar", "entrega_leido_cambiar", "entrega_leido_guardar", "entrega_leido_juntar",
-    "entrega_leido_separar", "entrega_leidos_comparados", "entrega_leidos_descartar", "entrega_leidos_pasar"]);
+  const llamadas = [...new Set([...`${datos}\n${deLasFotos}`.matchAll(/llamar\("(entrega_[a-z_]+)"/g)].map(m => m[1]))].sort();
+  assert.deepEqual(llamadas, ["entrega_acordar", "entrega_documento_quitar", "entrega_documento_sumar", "entrega_fotos_guardar", "entrega_horario", "entrega_leido_cambiar",
+    "entrega_leido_foto_quitar", "entrega_leido_guardar", "entrega_leido_juntar", "entrega_leido_separar", "entrega_leidos_comparados", "entrega_leidos_descartar", "entrega_leidos_pasar"]);
   for (const funcion of llamadas) {
-    assert.match(sql, new RegExp(`create or replace function public\\.${funcion}\\(`), funcion);
+    assert.match(ultima(funcion), new RegExp(`create or replace function public\\.${funcion}\\(`), funcion);
     // Y cada una firma con quien entró: la pantalla le pasa quién es, y la base decide.
-    assert.match(sql, new RegExp(`create or replace function public\\.${funcion}\\([^)]*p_autor_id\\s+bigint\\s+default null,\\s+p_autor_nombre\\s+text\\s+default null\\s*\\)`), funcion);
+    assert.match(ultima(funcion), new RegExp(`create or replace function public\\.${funcion}\\([^)]*p_autor_id\\s+bigint\\s+default null,\\s+p_autor_nombre\\s+text\\s+default null\\s*\\)`), funcion);
   }
 });
 
@@ -512,30 +521,37 @@ test("En /api no hay una función de más: Vercel deja doce", () => {
   assert.doesNotMatch(portal, /entrega_puntos/);
 });
 
-test("En el enlace del cliente, cada punto del punch list lleva su número, su acuerdo y su fecha, en el orden de la lista", () => {
+test("En el enlace del cliente, cada punto del punch list lleva su número, su acuerdo, su fecha y su horario, en el orden de la lista", () => {
   const portal = leer("../src/portal/PortalCliente.jsx");
   assert.match(portal, /if \(esEntrega\(rec\)\) suyas\.sort\(\(a, b\) => \(a\.numero \?\? 1e9\) - \(b\.numero \?\? 1e9\)\);/);
   assert.match(portal, /\{o\.numero != null && <span className="numero-del-punto"/);
   assert.match(portal, /\{o\.acuerdo && \(\s*<div className="acuerdo-del-punto"/);
-  assert.match(portal, /\{o\.fecha_limite && <div className="para-cuando"[^>]*>Para el \{dia\(o\.fecha_limite\)\}<\/div>\}/);
-  assert.match(leer(`${CARPETA_DE_ENTREGA}ListaDelExterno.jsx`), /\{p\.acuerdo && <div className="acuerdo-del-punto"/);
+  // La fecha y el horario van juntos: «Para el 27 dic · 22:00 a 05:30». Sin fecha, el horario sale igual.
+  assert.match(portal, /\{paraCuandoDice\(o\.fecha_limite \? dia\(o\.fecha_limite\) : "", o\) && \(\s*<div className="para-cuando"/);
+  const externo = leer(`${CARPETA_DE_ENTREGA}ListaDelExterno.jsx`);
+  assert.match(externo, /\{p\.acuerdo && <div className="acuerdo-del-punto"/);
+  // Quien lo arregla ve a qué hora ingresa y sale, en lo suyo y en lo de los demás.
+  assert.equal(externo.split('paraCuandoDice(p.limite ? diaCorto(p.limite) : "", p)').length, 3);
 });
 
-test("La tabla se guarda sola: al salir del casillero, al dejar de escribir y al cerrarla", () => {
+test("La matriz y la ficha se guardan solas: al salir del casillero, al dejar de escribir y al cerrarlas", () => {
   const tabla = leer(`${CARPETA_DE_ENTREGA}TablaParaCompletar.jsx`);
-  assert.match(tabla, /onBlur: \(\) => \{ estado\.current\.enfocado = false; guardar\(\); \}/);
-  assert.match(tabla, /pausa\.current = setTimeout\(guardar, PAUSA_MS\)/);
-  assert.match(tabla, /useEffect\(\(\) => \(\) => \{ guardar\(\); \}, \[guardar\]\)/);
+  // Los casilleros son los mismos en las dos (Casilleros.jsx): lo que se completa en una se completa igual en la otra.
+  const casilleros = leer(`${CARPETA_DE_ENTREGA}Casilleros.jsx`);
+  for (const pantalla of [tabla, leer(`${CARPETA_DE_ENTREGA}FichaDelPunto.jsx`)]) {
+    assert.match(pantalla, /import \{ Casillero, EligiendoQuien, Estado, useGuardarDelPunto,[^}]*\} from "\.\/Casilleros";/);
+    assert.match(pantalla, /const guardar = useGuardarDelPunto\(\{ quien, numeros, puntos, onCambio, onPunto \}\);/);
+  }
+  assert.match(casilleros, /onBlur: \(\) => \{ estado\.current\.enfocado = false; guardar\(\); \}/);
+  assert.match(casilleros, /pausa\.current = setTimeout\(guardar, PAUSA_MS\)/);
+  assert.match(casilleros, /useEffect\(\(\) => \(\) => \{ guardar\(\); \}, \[guardar\]\)/);
   // Lo que no se pudo guardar no se borra del casillero.
-  assert.match(tabla, /if \(pudo === false\) \{ if \(e\.guardado === ahora\) e\.guardado = antes; setFallo\(true\); \}/);
-  // El acuerdo va por su función; la fecha y quién lo arregla son los de la observación, los de siempre.
-  assert.match(tabla, /await acordar\(o\.id, texto, quien\)/);
-  assert.match(tabla, /guardarEnLaObservacion\(o, \{ fecha_limite: v \|\| null \}, "la fecha"\)/);
-  assert.match(tabla, /await asignarResponsables\(o\.id, gente\)/);
-  // Y en el teléfono cada casillero va debajo del punto, con su nombre.
-  const estilos = leer("../src/theme/tokens.css");
-  assert.match(estilos, /\.tabla-para-completar \.fila \{\s*display: grid; grid-template-columns: 30px/);
-  assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 24px minmax\(0, 1fr\); \}/);
+  assert.match(casilleros, /if \(pudo === false\) \{ if \(e\.guardado === ahora\) e\.guardado = antes; setFallo\(true\); \}/);
+  // El comentario (el acuerdo) y el horario van por sus funciones; la fecha y quién lo arregla son los de la observación, los de siempre.
+  assert.match(casilleros, /await acordar\(o\.id, texto, quien\)/);
+  assert.match(casilleros, /await ponerHorario\(o\.id, \{ \[cual\]: valor \}, quien\)/);
+  assert.match(casilleros, /await asignarResponsables\(o\.id, quienes\)/);
+  assert.match(tabla, /guardar\.enLaObservacion\(o, \{ fecha_limite: v \|\| null \}, "la fecha"\)/);
 });
 
 test("En esa carpeta no hay dos archivos que se distingan solo por las mayúsculas: en una Mac serían el mismo", () => {

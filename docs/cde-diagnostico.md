@@ -1090,6 +1090,8 @@ Una leyó la migración y la otra las pantallas. Todo esto quedó corregido ante
 
 **Publicado el 22/12/2026**, junto con la parte 1 del §20 y el §22 (cómo se publicó está al final del §22). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «falta producción», así estaba al escribirlo.
 
+**Lo que cambia el §23** (pedido por Hernán el mismo 22/12, al probarlo; en PRUEBAS CDE, sin publicar): la «Tabla para completar» pasa a ser **la matriz**, con hora de ingreso y de salida; lo que acá se llama «acuerdo», adentro de FOREMAN se llama **«comentario»**; cada punto tiene **su ficha**, y `LoDelPunto.jsx` ya no existe; y **las fotos del documento sí se traen** a cada punto. Lo que sigue describe lo publicado el 22/12.
+
 **Dónde está.** Programado y en PRUEBAS CDE, con la migración 520 corrida **solo en foreman-cde**. **Sin publicar: falta que lo pruebe y su «publicá»**, y antes la 520 en producción, desde ADMIN, con su sí.
 
 **Lo que dijo Hernán (22/12/2026).** «me envió un cliente unas observaciones del proyecto en un PDF, yo tengo otro con las mías. ¿Dónde crees que las debemos gestionar, en punch list o en observaciones? Sugiere; en ambos casos me gustaría subir documentos, que NOVA los organice y de ahí fechas y acuerdos las organizo manualmente… es para no ingresar todo de manera manual». Y después, por partes: «los dos listados son para cerrar la obra, uno del cliente y otro interno… pienso que sería mejor punch list»; «las dos debe ver el cliente»; «los dos listados se pueden unir, no es necesario que los dividas, igual son pedidos del cliente»; «No todas las observaciones del punch tienen foto… pero sí tal vez cierre con foto»; «¿se puede comentar en cada punto del punch list?». A la pregunta «¿Con cuál sigo: programo el interruptor del punch list para el residente, programo lo de los PDF con NOVA, o los dos?» contestó **«Las dos»**.
@@ -1147,7 +1149,7 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 - `entrega_leidos`: el borrador. Cada renglón con su texto, su lugar, de qué documentos y páginas salió, si está marcado para pasar, si NOVA dudó y, cuando pasó, a qué punto.
 - `entrega_puntos`: lo nuevo de cada punto de la lista: el **acuerdo** (con quién lo escribió y cuándo) y de qué documentos salió. No se le agregó ninguna columna a `obra_observaciones`, que es de ADMIN.
 - Las tres nacen con su organización, con sus reglas de lectura y **sin escritura directa:** se escribe solo por funciones que firman con la persona que entró. Probada en seco antes de correrla: 75 comprobaciones, todo deshecho al final.
-- **Desde el 22/12/2026 la 520 ya está corrida en foreman-cde: no se cambia más.** Una corrección va en una migración nueva. La próxima libre del CDE es la **521**.
+- **Desde el 22/12/2026 la 520 ya está corrida en foreman-cde: no se cambia más.** Una corrección va en una migración nueva. La próxima libre del CDE era la 521: la usó el §23.
 
 ### Decidido por Claude, sin confirmar
 
@@ -1169,7 +1171,7 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 
 ### Lo que NO hace
 
-- No recorta las fotos que haya adentro del PDF ni las pone en el punto.
+- No recorta las fotos que haya adentro del PDF ni las pone en el punto. (Eso lo hace el §23.)
 - No lee Word ni Excel.
 - No propone fechas, responsables ni acuerdos.
 - No compara contra lo que ya está en la lista.
@@ -1247,3 +1249,106 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 **PRUEBAS ADMIN volvió a quedar igual a `main`,** como en cada publicación: lo de Liquidaciones que estaba ahí (45b5c92) salió. No se perdió, está en su rama; volver a mandarlo es de ADMIN, y se le avisó.
 
 **Qué no se publicó**, porque no está hecho: la parte 2 de Materiales («dónde va y cuánto», sobre el plano, que espera su visto), el resto de Externos, cerrar un recorrido interno o con el cliente, «Todo el proyecto» y la entrega 2 de Consultas.
+
+---
+
+## 23. El punch list como matriz, la ficha de cada pendiente y las fotos del documento (en PRUEBAS CDE desde el 22/12/2026; sin publicar)
+
+**Dónde está.** Programado y en PRUEBAS CDE, con la migración 521 corrida **solo en foreman-cde**. **Sin publicar: falta que lo pruebe y su «publicá»**, y antes la 521 en producción, desde ADMIN, con su pedido allá.
+
+**Lo que dijo Hernán (22/12/2026),** al probar lo del §21, recién publicado: «no se importaron las fotografías...»; «tampoco veo dónde subir fotos de cada actividad pendiente, etc»; «sí... traé las fotos. Lo que creo que se debe hacer es que está el listado, abrís el listado y se abre una ficha de cada pendiente, en donde está lo solicitado, fecha, asignación, comentario y cómo quedó...»; «y mejorar bajo tu criterio»; «se debe poder poner más de una foto por cada observación»; «cada actividad debe tener hora de ingreso y de salida... Debe ser una matriz».
+
+**Lo decidido por él:**
+
+- **Las fotos del documento se traen** a cada punto.
+- **El punch list es una matriz.**
+- **Cada actividad tiene hora de ingreso y hora de salida.**
+- **Cada pendiente tiene su ficha,** con lo solicitado, la fecha, la asignación, el comentario y cómo quedó.
+- **Más de una foto por observación.**
+- Lo demás, «bajo tu criterio»: está más abajo, en «Decidido por Claude, sin confirmar».
+
+**Cómo se le dijo que se entendió la matriz** (no lo corrigió; tampoco lo confirmó): «el punch list se ve como una matriz (una fila por actividad, con sus columnas: lo solicitado, fecha, hora de ingreso, hora de salida, asignación, comentario y cómo quedó), y al tocar una fila se abre su ficha. La hora de ingreso y la de salida son las de quien va a hacer el trabajo en el sitio.»
+
+### Qué hace
+
+1. **La matriz.** El punch list se abre como una matriz: una fila por punto y siete columnas —lo solicitado, fecha, ingreso, salida, asignación, comentario y cómo quedó—. Cada casillero se guarda solo. Arriba están los filtros «Todos», «Sin fecha», «Sin horario», «Sin responsable» y «Sin comentario», cada uno con su cuenta, y «Ver también lo ya verificado». Al lado sigue «Tarjetas», la vista de siempre. Reemplaza a la «Tabla para completar» del §21. En una pantalla angosta no se apila: se corre de costado y la primera columna queda quieta.
+2. **La ficha de cada pendiente.** Tocar un punto, en la matriz o en las tarjetas, abre su ficha a pantalla completa, con cinco bloques en el orden en que él los dijo: **lo solicitado** (qué falta, dónde, de qué documento y página salió, y las fotos de cómo estaba), **fecha y horario**, **asignación**, **comentario** (y las notas de lo que se conversó) y **cómo quedó** (las fotos del después y los pasos para cerrarlo). Abajo siguen el plano, las consultas, «La ve el cliente» y «Borrar el punto». Con las flechas se pasa al punto anterior o al siguiente sin volver a la lista. No tiene botón de guardar ni nada obligatorio: cada casillero se guarda al salir de él, al dejar de escribir, y al cerrar la ficha o cambiar de punto.
+3. **Varias fotos por punto.** En la ficha, «Sacar una foto» y «Elegir fotos» están a la vista, en «cómo estaba» y en «cómo quedó». Con «Elegir fotos» entran varias de una vez («Subiendo la foto 2 de 5…»); si alguna no sube, se dice cuántas, y las demás quedan.
+4. **Las fotos del documento.** Después de leer un documento, NOVA busca sus fotos y pone cada una en la observación que tiene al lado. Quedan en el borrador, debajo de cada renglón; al pasar los puntos a la lista van con ellos, como fotos de «cómo estaba», con su pie: «Del documento «…», pág. 3». Una observación puede tener varias. La que no era de ese punto se saca con la ✕. **A un documento leído antes —también los que ya están en el FOREMAN de verdad, con sus puntos pasados a la lista— se le traen con «Traer las fotos»,** en el renglón del documento: van directo a cada punto.
+5. **El horario lo ven el cliente y el responsable Externo,** junto con la fecha: «Para el 25 de diciembre de 2026 · 22:00 a 05:30»; si el punto no tiene fecha, «Horario: ingreso 08:00». También sale en el PDF de la lista.
+
+### Cómo se traen las fotos
+
+- **Dónde está cada foto lo dice el PDF, no NOVA.** El lector de PDF da la caja exacta de cada imagen de la página. Las tiras en que algunos programas parten una misma imagen, una debajo de la otra, se juntan. Lo muy chico (un ícono, un logo), lo que ocupa casi toda la hoja (un fondo) y lo repetido no cuentan; hasta 12 por página, y si hay más quedan las más grandes.
+- **De qué observación es cada foto lo dice NOVA.** Se le manda la página con un recuadro rojo y un número sobre cada imagen, y la lista de las observaciones leídas de esas páginas —con el texto tal como salió de ese documento—, cada una con su clave. Por cada número contesta la clave de su observación, o nada si es un logo, una firma, un sello o no se puede saber. Van de a 3 páginas por pedido, con el modelo de lectura.
+- **Lee NOVA, juzga el código.** Un número que no se le mandó, una clave que no existe y una foto contestada dos veces se descartan. Una foto solo va a un punto que salió de ese documento, y de esa página, la anterior o la siguiente. El recorte se saca de la página, con más definición y sin el recuadro. La base vuelve a comprobarlo: no guarda una foto de otra lista, de otra página ni de un punto que no salió de ese documento.
+- **Una página escaneada, o la foto de una hoja, no tiene imágenes sueltas.** Ahí la caja la marca NOVA, y la foto queda señalada **«recorte aproximado»**, en el borrador y en su pie, para mirarla.
+- **Todo o nada por pedido.** Si un recorte no sube o la base no lo acepta, de esas páginas no queda ninguna foto, y lo que se había subido se borra. El documento recuerda en qué páginas ya se buscó: «Traer las fotos» sigue desde ahí y no trae ninguna dos veces.
+- **Si NOVA falla, no contesta o contesta cualquier cosa, lo leído no se pierde:** los puntos quedan en el borrador y el aviso dice en qué páginas no se pudieron buscar las fotos.
+- **Tope:** 30 fotos del documento por renglón del borrador.
+
+### Quién hace qué
+
+| | Quién |
+|---|---|
+| Traer las fotos de un documento, y sacar del borrador la que no es | quien puede anotar puntos en ese proyecto |
+| Completar la matriz y la ficha (fecha, horario, asignación, comentario, el texto) | quien edita el proyecto; los demás las ven sin poder escribir |
+| Subir fotos a un punto y anotar | quien entra al proyecto, y a quien le toca arreglarlo |
+| Quitar una foto, verificar, borrar el punto | quien edita el proyecto |
+| Ver la fecha, el horario y el comentario de cada punto | el cliente, por su enlace, y el responsable Externo, en su página (ahí se llama «Acuerdo») |
+
+Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «…o solo el punch list»).
+
+### Dónde está
+
+- **La pantalla:** `src/modules/observaciones/ModuloObservaciones.jsx` (la matriz en lugar de las tarjetas, abrir la ficha, elegir varias fotos), y en `src/modules/observaciones/entrega/`: `TablaParaCompletar.jsx` (la matriz), `FichaDelPunto.jsx`, `Casilleros.jsx` (los casilleros que se guardan solos, compartidos por las dos) y `DesdeUnDocumento.jsx` (las fotos en el borrador y «Traer las fotos»). `LoDelPunto.jsx` se sacó: lo reemplaza la ficha.
+- **Las reglas, sin pantalla ni base:** `reglasDeFotos.js` (qué cuenta como foto, cómo se arma el pedido, qué se acepta de lo que contesta NOVA) y `horario.js` (cómo se dice el horario).
+- **La base:** `datosDeFotos.js` y `datosDePuntos.js`, por funciones de la 521. `paginasDelDocumento.js` dibuja la página, con y sin recuadros, y saca los recortes.
+- **NOVA entra por la puerta de siempre** (`pedirANova` → `api/nova.js`). No hay ninguna función nueva en `/api`, y `api/nova.js` y `api/portal.js` no se tocaron.
+- **El horario para afuera:** `api/_acuerdosDeEntrega.js` (el enlace del cliente) y `api/_entregaDelExterno.js`; `src/portal/PortalCliente.jsx`, `ListaDelExterno.jsx` y `filasDeEntrega.js` (el PDF). El servidor lee el horario en un pedido aparte: si la base todavía no tiene la 521, el enlace del cliente sigue andando, sin horario.
+- **Los estilos de la matriz:** al final de `src/theme/tokens.css`.
+
+### Las tablas (migración 521; corrida solo en foreman-cde el 22/12/2026)
+
+- **No crea ninguna tabla: agrega columnas a las tres de la 520.** A `entrega_documentos`, en qué páginas ya se buscaron las fotos, cuándo se terminó y con qué modelo. A `entrega_leidos`, las fotos de cada renglón del borrador. A `entrega_puntos`, la hora de ingreso y la de salida, con quién las puso y cuándo.
+- **Funciones nuevas:** guardar las fotos de unas páginas (`entrega_fotos_guardar`), sacar una foto del borrador (`entrega_leido_foto_quitar`) y poner el horario (`entrega_horario`).
+- **Cuatro funciones de la 520 se vuelven a definir, con la misma firma,** para que las fotos acompañen al renglón: juntar, separar, pasar a la lista y descartar. Como la 521 corre en producción antes de que se publique la pantalla nueva, la pantalla publicada el 22/12 sigue andando con ella.
+- **Las fotos de un punto no son una tabla nueva:** van a `observacion_fotos`, la de siempre, como «cómo estaba».
+- Sigue sin escritura directa: todo pasa por funciones que firman con la persona que entró. Probada en seco antes de correrla, dos veces seguidas en una transacción: 44 comprobaciones, todo deshecho al final.
+- **Desde el 22/12/2026 la 521 está corrida en foreman-cde.** La próxima libre del CDE es la **522**.
+
+### Decidido por Claude, sin confirmar
+
+- **Adentro de FOREMAN el campo se llama «comentario»,** como lo dijo él. Es el mismo dato que el «acuerdo» del §21: no hay dos campos. **Afuera —el enlace del cliente, la página del Externo y el PDF— sigue diciendo «Acuerdo».**
+- **El cliente y el responsable Externo ven el horario,** junto con la fecha.
+- **Un solo horario por punto:** una hora de ingreso y una de salida. Si el trabajo lleva varios días o varias visitas, no hay dónde anotarlo.
+- **La hora de ingreso y la de salida son las de quien va a hacer el trabajo.** No son un registro de cuándo entró y salió de verdad: no hay un «marcar ingreso».
+- **La salida puede ser más temprano que el ingreso:** un trabajo de noche, de 22:00 a 05:30.
+- **La matriz es la vista con la que abre el punch list;** «Tarjetas» queda al lado.
+- **Las fotos del documento van a «cómo estaba»,** nunca a «cómo quedó».
+- **En una página escaneada se le cree a NOVA dónde está la foto,** y se señala «recorte aproximado».
+- **Ante la duda, la foto no se pone:** el pedido le dice a NOVA que es mejor dejar una foto sin poner que ponerla en la observación equivocada.
+- **«Traer las fotos» no borra ni cambia las fotos que el punto ya tenía.**
+- **En el teléfono, la matriz no muestra la foto chica de cada fila:** la primera columna queda quieta y es angosta. Las fotos están en la ficha.
+- **Con una foto, una página o el plano abiertos encima de la ficha, el teclado es de eso:** Escape cierra primero lo de arriba.
+- **En una lista cerrada, los puntos se siguen completando** (como ya pasaba con las tarjetas): lo único que no se puede es borrar un punto ni sumarle documentos.
+
+### Lo que NO hace
+
+- **No se vio todavía con la NOVA de verdad** qué tan bien acierta de qué observación es cada foto. El código frena lo imposible; una foto puesta en la observación de al lado no la puede detectar: se saca a mano.
+- No trae fotos de un Word ni de un Excel: no entran (como en el §21).
+- No arma una foto que el PDF trae partida en mosaico, con pedazos uno al lado del otro: solo junta las tiras, una debajo de la otra.
+- Una imagen que ocupa casi toda la hoja no se trae como foto: si es la única de la página, la página se toma por escaneada (y la caja la marca NOVA); si hay otras, se toma por el fondo.
+- No guarda más de un horario por punto, ni un historial del horario.
+- No avisa a nadie del horario: ni correo ni WhatsApp. Se ve en el enlace del cliente, en la página del Externo y en el PDF.
+- No ordena ni filtra la matriz por hora.
+- No compara las fotos entre sí: si dos documentos traen la misma foto del mismo punto, queda dos veces.
+
+### Probado antes de mandarlo (22/12/2026)
+
+- **32 pruebas nuevas** (`pruebas/punchListFotosYHorario.test.mjs`), una de ellas con un PDF de verdad armado ahí mismo y leído con el lector de verdad: dónde está cada imagen, qué cuenta como foto, el pedido a NOVA, qué se acepta de lo que contesta, las páginas escaneadas, dónde se guarda cada recorte, el horario, la matriz, la ficha, las varias fotos y la migración. Y se pusieron al día las del §21 (`punchListDesdeUnDocumento.test.mjs`, `listaDeEntrega.test.mjs`).
+- **La 521, en seco, sobre foreman-cde:** corrida dos veces seguidas adentro de una transacción, 44 comprobaciones, y todo deshecho. Después se corrió de verdad, solo en esa base, y se miró, solo leyendo, que estén las columnas y las funciones con sus permisos.
+- **En un navegador, con los módulos de verdad sobre una base inventada y una NOVA inventada** (el lector de PDF sí es el de verdad): leer un PDF con fotos y ver cada una en su observación, dos en la misma, el sello y el logo afuera; pasar los puntos y verlas en la matriz y en la ficha; «Traer las fotos» a un documento ya leído y con los puntos ya pasados; una hoja escaneada; completar la matriz y la ficha; elegir tres fotos de una vez; el horario en el enlace del cliente; alguien que solo mira; el ancho de un teléfono; el teclado con una foto abierta encima. Y los casos malos: NOVA saturada, NOVA que contesta cualquier cosa (un número que no existe, una clave que no existe, la misma foto dos veces), NOVA que no contesta nada que se entienda, un recorte que no sube, y la base sin la 521.
+- **No se pudo probar desde acá:** la NOVA de verdad con un documento de verdad —cuánto tarda y cuánto acierta—, PRUEBAS CDE con una sesión de verdad, un teléfono ni un iPad de verdad, y la página del Externo en un navegador (tiene sus pruebas).
+
+**Para probarlo en PRUEBAS CDE** (mirado el 22/12, solo leyendo): el único punch list es el de «Diners Aereo GYE», lista del 16/12, **sin puntos y sin documentos**. Para ver algo hay que subir ahí un PDF con fotos, con «Desde un documento», o anotar puntos a mano.

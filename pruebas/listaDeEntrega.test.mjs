@@ -180,8 +180,9 @@ test("las filas del PDF van en el orden de su número, cada una con su primera f
   assert.deepEqual(filas[0], {
     id: 10, numero: "1", falta: true, anulada: false, que: "Fisura en la losa", detalle: "Sobre el eje 3", donde: "En el plano P2DC-ARQ-101 rev B · hoja 2", quien: "Albañil Ruiz",
     limite: "20/12/2026", estado: "Abierta", color: "#C0392B", cliente: "", notaDelCliente: "", antes: { id: 1, momento: "problema" }, despues: null,
-    // El acuerdo con el cliente (migración 520): vacío mientras nadie lo escriba. Sus reglas están en punchListDesdeUnDocumento.test.mjs.
-    acuerdo: "",
+    // El acuerdo con el cliente (migración 520) y el horario (521): vacíos mientras nadie los escriba. Sus reglas están en
+    // punchListDesdeUnDocumento.test.mjs y en punchListFotosYHorario.test.mjs.
+    acuerdo: "", horario: "",
   });
   assert.deepEqual([filas[2].antes.id, filas[2].despues.id, filas[2].cliente, filas[2].quien, filas[2].color], [4, 5, "Conforme", "Johanna", "#15803D"]);
   assert.deepEqual([filas[1].color, filas[1].anulada, filas[1].falta], ["#6B7280", true, false], "la anulada, en gris");

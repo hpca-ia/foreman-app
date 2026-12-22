@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
+import { colors } from "../../../theme/colors";
+import { guardarObservacion, asignarResponsables, ESTADOS_OBS } from "../observaciones";
+import { acordar, ponerHorario } from "./datosDeDocumentos";
+import { arreglanDe } from "./reglasDeDocumentos";
+
+// LOS CASILLEROS DEL PUNCH LIST, y cómo se guarda lo que se escribe en ellos.
+//
+// Los usan la MATRIZ (TablaParaCompletar.jsx) y la FICHA de cada punto
+// (FichaDelPunto.jsx): lo que se completa en una es lo mismo que se completa en
+// la otra, y se guarda igual.
+//
+// SE GUARDA SOLO: al salir de cada casillero, al dejar de escribir un momento
+// y, si se cierra con algo a medio escribir, también. Si no se pudo guardar,
+// lo escrito queda en el casillero, marcado, y se dice.
+
+export const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 };
+export const enlace = { background: "none", border: "none", padding: 0, color: colors.brand, fontWeight: 600, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font };
+export const casillero = { border: `1px solid ${colors.border}`, borderRadius: 8, padding: "6px 8px", fontSize: 12.5, fontFamily: colors.font, color: colors.ink, width: "100%", boxSizing: "border-box", background: "#fff" };
+export const pastilla = puesta => ({
+  border: `1px solid ${puesta ? colors.brand : colors.border}`, background: puesta ? colors.brand : "#fff", color: puesta ? "#fff" : colors.inkSoft,
+  borderRadius: 20, padding: "4px 11px", fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap",
+});
+export const sello = { display: "inline-block", fontSize: 10, fontWeight: 700, color: colors.brand, background: colors.brandSoft, border: "none", borderRadius: 5, padding: "1px 6px", fontFamily: colors.font, whiteSpace: "nowrap", cursor: "pointer" };
+
+const COLOR = { danger: colors.danger, warning: colors.warning, brand: colors.brand, success: colors.success, muted: colors.muted };
+
+/** Cómo va un punto: abierta, en proceso, resuelta, verificada. */
+export function Estado({ estado }) {
+  const e = ESTADOS_OBS[estado] || ESTADOS_OBS.abierta;
+  return (
+    <span title={e.pista} style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: COLOR[e.color] || colors.muted, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>
+      {e.label.toUpperCase()}
+    </span>
+  );
+}
+
+/** Cuánto se espera sin escribir para guardar, sin haber salido del casillero. */
+const PAUSA_MS = 1500;
+/** Hasta dónde crece solo un casillero de varios renglones; pasado eso, se corre adentro. */
+const ALTO_TOPE = 220;
+
+/**
+ * Un casillero que se guarda solo: al salir, y al dejar de escribir un
+ * momento. `onGuardar(valor)` devuelve si se pudo: si no, lo escrito queda,
+ * marcado en rojo, y se vuelve a intentar al salir de nuevo.
+ *
+ * @param tipo  "texto" (varios renglones), "renglon", "fecha" u "hora"
+ */
+export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder = "", dice = "", largo = 2000, estilo = null }) {
+  const [texto, setTexto] = useState(valor || "");
+  const [fallo, setFallo] = useState(false);
+  const estado = useRef({ guardado: valor || "", enfocado: false });
+  estado.current.actual = texto;
+  estado.current.onGuardar = onGuardar;
+  // Si cambió afuera y acá no hay nada a medio escribir, se muestra lo nuevo.
+  useEffect(() => {
+    const e = estado.current;
+    if (e.enfocado || String(e.actual).trim() !== String(e.guardado).trim()) return;
+    e.guardado = valor || "";
+    setTexto(valor || "");
+  }, [valor]);
+  const guardar = useCallback(async () => {
+    const e = estado.current;
+    const antes = e.guardado, ahora = e.actual;
+    if (String(ahora).trim() === String(antes).trim()) return;
+    e.guardado = ahora;
+    const pudo = await e.onGuardar(ahora);
+    if (pudo === false) { if (e.guardado === ahora) e.guardado = antes; setFallo(true); } else setFallo(false);
+  }, []);
+  // Al dejar de escribir un momento se guarda, sin esperar a salir: en un iPad se puede cambiar de aplicación con el casillero abierto.
+  const pausa = useRef(null);
+  useEffect(() => {
+    if (String(texto).trim() === String(estado.current.guardado).trim()) return undefined;
+    pausa.current = setTimeout(guardar, PAUSA_MS);
+    return () => clearTimeout(pausa.current);
+  }, [texto, guardar]);
+  // Cerrar guarda.
+  useEffect(() => () => { guardar(); }, [guardar]);
+  // El de varios renglones crece con lo escrito, hasta un tope: en la matriz el comentario se lee entero, sin abrirlo.
+  const caja = useRef(null);
+  useLayoutEffect(() => {
+    const t = caja.current;
+    if (!t) return;
+    t.style.height = "auto";
+    t.style.height = `${Math.min(t.scrollHeight + 2, ALTO_TOPE)}px`;
+  }, [texto]);
+  const comun = {
+    value: texto, "aria-label": dice, onChange: ev => setTexto(ev.target.value),
+    onFocus: () => { estado.current.enfocado = true; },
+    onBlur: () => { estado.current.enfocado = false; guardar(); },
+    style: { ...casillero, ...(estilo || {}), ...(fallo ? { borderColor: colors.danger, background: colors.dangerSoft } : {}) },
+    title: fallo ? "No se pudo guardar: salí del casillero otra vez para probar de nuevo" : undefined,
+  };
+  if (tipo === "fecha") return <input type="date" {...comun} />;
+  if (tipo === "hora") return <input type="time" {...comun} />;
+  if (tipo === "renglon") return <input type="text" maxLength={largo} placeholder={placeholder} {...comun} />;
+  return <textarea ref={caja} rows={2} maxLength={largo} placeholder={placeholder} {...comun} style={{ ...comun.style, resize: "vertical", minHeight: 38 }} />;
+}
+
+/** Quién lo arregla: los del equipo, de a un toque, y un contratista por su nombre. */
+export function EligiendoQuien({ observacion, responsables, users, onGente, onExterno, onListo, titulo = "¿QUIÉN LO ARREGLA?" }) {
+  const { delEquipo, externo } = arreglanDe(observacion, responsables);
+  return (
+    <div className="eligiendo-quien" style={{ background: colors.bg, borderRadius: 8, padding: "8px 10px", display: "grid", gap: 6 }}>
+      {titulo && <div style={rotulo}>{titulo}</div>}
+      <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+        {users.map(u => {
+          const puesto = delEquipo.some(r => String(r.id) === String(u.id));
+          return (
+            <button key={u.id} aria-pressed={puesto} style={pastilla(puesto)}
+              onClick={() => onGente(puesto ? delEquipo.filter(r => String(r.id) !== String(u.id)) : [...delEquipo, { id: u.id, name: u.name }])}>
+              {u.name}
+            </button>
+          );
+        })}
+      </div>
+      <div style={{ maxWidth: 340 }}>
+        <Casillero valor={externo} onGuardar={onExterno} placeholder="O un contratista, por su nombre" dice="Contratista" />
+      </div>
+      {onListo && <div><button onClick={onListo} style={enlace}>Listo</button></div>}
+    </div>
+  );
+}
+
+/**
+ * Cómo se guarda cada cosa de un punto, igual en la matriz y en la ficha. Cada
+ * función devuelve si se pudo; si no, `aviso` dice qué pasó.
+ *
+ * El comentario —lo que se quedó con el cliente sobre ese punto— y el horario
+ * van por sus funciones de la base (migraciones 520 y 521). La fecha y quién
+ * lo arregla son los de la observación, los de siempre.
+ *
+ * @param numeros   { [id]: número en la lista }, para decir de qué punto es lo que no se guardó
+ * @param puntos    { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, fuentes } }
+ * @param onCambio  cambió una observación: hay que volver a cargarlas
+ * @param onPunto   (punto) lo del punto que se acaba de guardar
+ */
+export function useGuardarDelPunto({ quien = null, numeros = {}, puntos = {}, onCambio, onPunto } = {}) {
+  const [aviso, setAviso] = useState("");
+  const de = o => `del punto ${numeros[o.id] ?? ""}`.trim();
+  const comentario = async (o, texto) => {
+    const r = await acordar(o.id, texto, quien);
+    if (r.error) { setAviso(`No se pudo guardar el comentario ${de(o)}: ${r.error}`); return false; }
+    setAviso("");
+    onPunto?.(r.punto?.observacion_id != null ? r.punto : { ...(puntos[o.id] || { fuentes: [] }), observacion_id: o.id, acuerdo: null });
+    return true;
+  };
+  /** @param cual  "ingreso" o "salida" */
+  const horario = async (o, cual, valor) => {
+    const r = await ponerHorario(o.id, { [cual]: valor }, quien);
+    if (r.error) { setAviso(`No se pudo guardar la hora de ${cual} ${de(o)}: ${r.error}`); return false; }
+    setAviso("");
+    if (r.punto?.observacion_id != null) onPunto?.(r.punto);
+    return true;
+  };
+  const enLaObservacion = async (o, campos, que) => {
+    const error = await guardarObservacion(o.id, campos);
+    if (error) { setAviso(`No se pudo guardar ${que} ${de(o)}: ${error}`); return false; }
+    setAviso("");
+    await onCambio?.();
+    return true;
+  };
+  const gente = async (o, quienes) => {
+    const error = await asignarResponsables(o.id, quienes);
+    if (error) setAviso(`No se pudo guardar quién arregla el punto ${numeros[o.id] ?? ""}: ${error}`); else setAviso("");
+    await onCambio?.();
+  };
+  return { aviso, setAviso, comentario, horario, enLaObservacion, gente };
+}

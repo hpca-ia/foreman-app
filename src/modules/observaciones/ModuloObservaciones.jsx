@@ -52,7 +52,7 @@ const PanelDeEntrega = lazy(() => import("./entrega/PanelDeEntrega"));
 // El punch list desde un documento, con NOVA, y lo que se completa a mano después (22/12/2026, migración 520).
 const DesdeUnDocumento = lazy(() => import("./entrega/DesdeUnDocumento"));
 const TablaParaCompletar = lazy(() => import("./entrega/TablaParaCompletar"));
-const LoDelPunto = lazy(() => import("./entrega/LoDelPunto"));
+const FichaDelPunto = lazy(() => import("./entrega/FichaDelPunto"));
 const PaginaDelDocumento = lazy(() => import("./entrega/PaginaDelDocumento"));
 
 // Observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
@@ -143,10 +143,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const [consultasDe, setConsultasDe] = useState({});
   // La observación a la que se llega desde su consulta («Ver la observación»).
   const [buscada, setBuscada] = useState(null);
-  // En «Punch list»: el bloque «Desde un documento», cómo se ve la lista (tarjetas o la tabla para completar) y la
-  // página de un documento abierta.
+  // En «Punch list»: el bloque «Desde un documento», cómo se ve la lista —la matriz, que es como se entra
+  // (Hernán, 22/12/2026: «Debe ser una matriz»), o las tarjetas— y la página de un documento abierta.
   const [desdeDocumento, setDesdeDocumento] = useState(false);
-  const [enTabla, setEnTabla] = useState(false);
+  const [enTabla, setEnTabla] = useState(true);
+  // Mientras suben las fotos elegidas de la galería: «Subiendo 2 de 5…».
+  const [subiendo, setSubiendo] = useState("");
   const [paginaVista, setPaginaVista] = useState(null);
   const camRef = useRef(null);
   // Sin `capture`: la galería o Archivos del teléfono, para la foto que ya se
@@ -534,6 +536,16 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const deLaEntrega = entregaSel ? observaciones.filter(o => o.recorrida_id === entregaSel.id) : [];
   const numeroEnLaLista = entregaSel ? numerosDeLaLista(deLaEntrega) : {};
   const enListaCerrada = o => estaCerrada(recorridas.find(x => x.id === o.recorrida_id));
+  // LA FICHA: en «Punch list», el punto abierto se ve en su ficha y no en la tarjeta. Sin las tablas del punch
+  // list (una base sin la 520) queda la tarjeta de siempre.
+  const conFicha = enPunchList && !deLosPuntos.sinTablas;
+  const fichaDe = conFicha && abierta != null ? observaciones.find(x => x.id === abierta) || null : null;
+  // El anterior y el siguiente, entre los que se están viendo y en el orden de sus números.
+  const enOrdenDeNumero = fichaDe ? [...lista].sort((a, b) => (numeroEnLaLista[a.id] ?? 1e9) - (numeroEnLaLista[b.id] ?? 1e9)) : [];
+  const dondeEsta = fichaDe ? enOrdenDeNumero.findIndex(x => x.id === fichaDe.id) : -1;
+  const anteriorDeLaFicha = dondeEsta > 0 ? enOrdenDeNumero[dondeEsta - 1] : null;
+  const siguienteDeLaFicha = dondeEsta >= 0 && dondeEsta < enOrdenDeNumero.length - 1 ? enOrdenDeNumero[dondeEsta + 1] : null;
+  const lugarDeLaFicha = dondeEsta >= 0 ? { i: dondeEsta + 1, total: enOrdenDeNumero.length } : null;
   // Las cuentas de arriba. En «Punch list» son las de la lista que se mira: las de otra lista del mismo
   // proyecto no tienen por qué avisar acá.
   const r = resumenObservaciones(enPunchList ? deLaEntrega : observaciones);
@@ -846,7 +858,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         <Suspense fallback={null}>
           <DesdeUnDocumento key={entregaSel.id} recorrido={entregaSel} quien={currentUser} abierto={desdeDocumento} puedeAnotar={puedeAnotar} cerrada={cerradoSel}
             onAbrir={() => setDesdeDocumento(true)} onCerrar={() => setDesdeDocumento(false)} onPasaron={cargar} onDocumentos={deLosPuntos.recargar}
-            onCompletar={() => { setDesdeDocumento(false); setEnTabla(true); }} />
+            onCompletar={() => { setDesdeDocumento(false); setEnTabla(true); }} onFotos={cargar} />
         </Suspense>
       )}
 
@@ -870,12 +882,13 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         );
       })()}
 
-      {/* TARJETAS, O LA TABLA PARA COMPLETAR: los mismos puntos, con los casilleros del acuerdo, para cuándo y quién
-          lo arregla (Hernán, 22/12/2026: «fechas y acuerdos las organizo manualmente»). */}
+      {/* LA MATRIZ, O LAS TARJETAS: los mismos puntos. En la matriz, una fila por actividad con su fecha, su hora de
+          ingreso y de salida, quién lo arregla y el comentario (Hernán, 22/12/2026: «Debe ser una matriz»). En las
+          dos, tocar un punto abre su ficha. */}
       {enPunchList && deLaEntrega.length > 0 && !deLosPuntos.sinTablas && (
         <div className="como-se-ve" role="group" aria-label="Cómo se ve la lista" style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
+          <button onClick={() => setEnTabla(true)} aria-pressed={enTabla} style={fichaRec(enTabla, colors.ink)}>Matriz</button>
           <button onClick={() => setEnTabla(false)} aria-pressed={!enTabla} style={fichaRec(!enTabla, colors.ink)}>Tarjetas</button>
-          <button onClick={() => setEnTabla(true)} aria-pressed={enTabla} style={fichaRec(enTabla, colors.ink)}>Tabla para completar</button>
         </div>
       )}
 
@@ -938,12 +951,14 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {enPunchList && enTabla && entregaSel && lista.length > 0 && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
           <TablaParaCompletar observaciones={lista} numeros={numeroEnLaLista} puntos={deLosPuntos.puntos} responsables={responsables} documentos={deLosPuntos.documentos}
-            users={users} editable={editable} quien={currentUser} onCambio={cargar} onPunto={deLosPuntos.ponerPunto} onVer={verPagina} />
+            fotos={fotos} enlaces={enlaces} users={users} editable={editable} quien={currentUser} onCambio={cargar} onPunto={deLosPuntos.ponerPunto} onVer={verPagina}
+            onAbrir={setAbierta} />
         </Suspense>
       )}
 
       {!(enPunchList && enTabla) && lista.map(o => {
-        const esta = abierta === o.id;
+        // En «Punch list» el punto no se abre acá: se abre su ficha (más abajo).
+        const esta = abierta === o.id && !conFicha;
         const e = ESTADOS_OBS[o.estado] || ESTADOS_OBS.abierta;
         const vencida = o.fecha_limite && o.fecha_limite < hoyISO && ABIERTAS_OBS.includes(o.estado);
         const suyas = fotos[o.id] || [];
@@ -969,7 +984,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                   {o.ubicacion ? `${o.ubicacion} · ` : ""}vista el {dia(o.fecha_visto)}
                   {ABIERTAS_OBS.includes(o.estado) && dias > 0 && ` · ${dias} ${dias === 1 ? "día" : "días"}`}
                   {o.responsable_nombre || o.responsable_externo ? ` · ${o.responsable_nombre || o.responsable_externo}` : ""}
-                  {/* En el punch list la fecha se pone en la tabla para completar: acá se ve. Si ya pasó, lo dice la etiqueta. */}
+                  {/* En el punch list la fecha se pone en la matriz o en la ficha: acá se ve. Si ya pasó, lo dice la etiqueta. */}
                   {enPunchList && o.fecha_limite && !vencida && ABIERTAS_OBS.includes(o.estado) ? ` · para el ${dia(o.fecha_limite)}` : ""}
                 </div>
               </div>
@@ -984,13 +999,6 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             {esta && (
               <div style={{ marginTop: 10, paddingTop: 9, borderTop: `1px solid ${colors.neutralSoft}` }}>
                 {o.detalle && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginBottom: 8, lineHeight: 1.5 }}>{o.detalle}</div>}
-
-                {/* El acuerdo con el cliente y de qué documento y página salió el punto. */}
-                {enPunchList && deLosPuntos.puntos[o.id] && (
-                  <Suspense fallback={null}>
-                    <LoDelPunto punto={deLosPuntos.puntos[o.id]} documentos={deLosPuntos.documentos} onVer={verPagina} />
-                  </Suspense>
-                )}
 
                 {/* El antes y el después, uno al lado del otro: es lo que
                     convierte "ya lo arreglé" en un hecho. */}
@@ -1156,20 +1164,66 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           if (res.error) { setAviso(res.error); return; }
           await cargar();
         }} />
-      {/* El mismo destino, elegido de la galería o de Archivos en vez de la cámara. */}
-      <input ref={galRef} type="file" accept="image/*" style={{ display: "none" }}
+      {/* El mismo destino, elegido de la galería o de Archivos en vez de la cámara. Entran varias de una vez
+          (Hernán, 22/12/2026: «se debe poder poner más de una foto por cada observación»). */}
+      <input ref={galRef} type="file" accept="image/*" multiple style={{ display: "none" }}
         onChange={async ev => {
-          const archivo = ev.target.files?.[0]; ev.target.value = "";
+          const elegidas = [...(ev.target.files || [])]; ev.target.value = "";
           const o = observaciones.find(x => x.id === abierta);
-          if (!archivo || !o) return;
+          if (!elegidas.length || !o) return;
           setOcupado(true);
-          const res = await subirFotoObs(o, archivo, { momento: momentoRef.current, quien: currentUser });
-          setOcupado(false);
-          if (res.error) { setAviso(res.error); return; }
+          const fallas = [];
+          let n = 0;
+          for (const archivo of elegidas) {
+            n += 1;
+            if (elegidas.length > 1) setSubiendo(`Subiendo la foto ${n} de ${elegidas.length}…`);
+            const res = await subirFotoObs(o, archivo, { momento: momentoRef.current, quien: currentUser });
+            if (res.error) fallas.push(res.error);
+          }
+          setSubiendo(""); setOcupado(false);
+          if (fallas.length) setAviso(fallas.length === elegidas.length ? fallas[0] : `${fallas.length} de las ${elegidas.length} fotos no se pudieron subir: ${fallas[0]}`);
           await cargar();
         }} />
 
       </>)}
+
+      {/* LA FICHA DE CADA PENDIENTE del punch list: todo lo del punto en un solo lugar. Las fotos, las notas y los
+          pasos son los de la tarjeta de siempre; acá solo se le pasan. */}
+      {fichaDe && (
+        <Suspense fallback={null}>
+          <FichaDelPunto observacion={fichaDe} numero={numeroEnLaLista[fichaDe.id] ?? null} lugar={lugarDeLaFicha}
+            punto={deLosPuntos.puntos[fichaDe.id]} puntos={deLosPuntos.puntos} numeros={numeroEnLaLista} documentos={deLosPuntos.documentos}
+            responsables={responsables} users={users} fotos={fotos[fichaDe.id] || []} enlaces={enlaces} notas={notas} quien={currentUser}
+            puedeAnotar={puedeAnotar} editable={editable} esMia={esMiObservacion(fichaDe)} cerrada={enListaCerrada(fichaDe)} ocupado={ocupado} subiendo={subiendo}
+            onCerrar={() => setAbierta(null)}
+            onAnterior={anteriorDeLaFicha ? () => setAbierta(anteriorDeLaFicha.id) : undefined}
+            onSiguiente={siguienteDeLaFicha ? () => setAbierta(siguienteDeLaFicha.id) : undefined}
+            onCambio={cargar} onPunto={deLosPuntos.ponerPunto} onVer={verPagina}
+            onMirar={(tira, i) => setMirando({ fotos: tira, i })}
+            onFoto={(momento, de) => { momentoRef.current = momento; (de === "camara" ? camRef : galRef).current?.click(); }}
+            onQuitarFoto={f => hacer(() => borrarFotoObs(f))}
+            onAnotar={async texto => { await anotar(fichaDe.id, texto, currentUser); setNotas(await notasDe(fichaDe.id)); }}
+            onEnProceso={() => hacer(() => guardarObservacion(fichaDe.id, { estado: "en_proceso" }))}
+            onResuelta={() => hacer(() => marcarResuelta(fichaDe, currentUser))}
+            onVerificar={() => hacer(() => verificar(fichaDe, currentUser))}
+            onReabrir={motivo => hacer(() => reabrir(fichaDe, currentUser, motivo))}
+            onVisible={ve => hacer(() => guardarObservacion(fichaDe.id, { visible_cliente: ve }))}
+            onBorrar={async () => { if (await hacer(() => borrarObservacion(fichaDe.id))) setAbierta(null); }}>
+            <Suspense fallback={null}>
+              <EnElPlano observacion={fichaDe} fotos={fotos[fichaDe.id] || []} enlaces={enlaces} lead={lead} users={users} quien={currentUser}
+                entra={entra} editable={editable} verAnteriores={verAnteriores} onCambio={cargar} />
+            </Suspense>
+            {conConsultas && (
+              <Suspense fallback={null}>
+                {/* Una consulta se abre en su solapa: la ficha se cierra para que se vea. */}
+                <ConsultasDeLaObservacion consultas={consultasDe[fichaDe.id] || []} ocupado={ocupado}
+                  onAbrir={id => { setAbierta(null); abrirConsulta(id); }}
+                  onConsultar={puedeAnotar ? () => { const o = fichaDe; setAbierta(null); consultarAlDisenador(o); } : undefined} />
+              </Suspense>
+            )}
+          </FichaDelPunto>
+        </Suspense>
+      )}
 
       {/* La página del documento de donde salió un punto. */}
       {paginaVista && (

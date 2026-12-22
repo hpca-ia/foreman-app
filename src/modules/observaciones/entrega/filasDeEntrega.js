@@ -7,6 +7,7 @@
 // cliente. Este se trae recién con el panel de la lista.
 import { COLOR_DEL_ESTADO, fechaCorta, hoyLocal } from "../planos/marcas.js";
 import { ESTADO_DE_LA_OBSERVACION, numerosDeLaLista, quienesLaArreglan, loQueDijoElCliente, leFalta, fraseDelAvance } from "./listaDeEntrega.js";
+import { horarioDice } from "./horario.js";
 
 const GRIS = "#6B7280";
 const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
@@ -16,8 +17,8 @@ const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]
  * en el orden de su número. Con `soloLoQueFalta`, sin las verificadas ni las
  * anuladas; cada una conserva su número.
  * @param fotos   { [observacion_id]: [{ id, momento }] }: de cada una, la primera de cómo estaba y la primera de cómo quedó
- * @param puntos  { [observacion_id]: { acuerdo } }: lo que se quedó con el cliente sobre cada punto (migración 520)
- * @returns [{ id, numero, falta, anulada, que, detalle, donde, acuerdo, quien, limite, estado, color, cliente, notaDelCliente, antes, despues }]
+ * @param puntos  { [observacion_id]: { acuerdo, hora_ingreso, hora_salida } }: lo que se quedó con el cliente sobre cada punto (migración 520) y su horario (521)
+ * @returns [{ id, numero, falta, anulada, que, detalle, donde, acuerdo, quien, limite, horario, estado, color, cliente, notaDelCliente, antes, despues }]
  */
 export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = {}, puntos = {}, numeros = null, soloLoQueFalta = false } = {}) {
   const todas = (Array.isArray(observaciones) ? observaciones : []).filter(Boolean);
@@ -28,7 +29,7 @@ export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = 
       id: o.id, numero: n[o.id] != null ? String(n[o.id]) : "-", falta: leFalta(o), anulada: o.estado === "anulada",
       que: o.titulo || "-", detalle: o.detalle || "", donde: o.ubicacion || "",
       acuerdo: String((puntos || {})[o.id]?.acuerdo || "").trim(),
-      quien: quienesLaArreglan(o, responsables).join(", "), limite: fechaCorta(o.fecha_limite),
+      quien: quienesLaArreglan(o, responsables).join(", "), limite: fechaCorta(o.fecha_limite), horario: horarioDice((puntos || {})[o.id]),
       estado: ESTADO_DE_LA_OBSERVACION[o.estado] || o.estado || "", color: COLOR_DEL_ESTADO[o.estado] || GRIS,
       cliente: loQueDijoElCliente(o), notaDelCliente: String(o.cliente_nota || "").trim(),
       antes: suyas.find(f => f && f.momento !== "solucion") || null,
@@ -69,6 +70,7 @@ export const textoDeLaFila = f => [
   f.acuerdo ? `Acuerdo: ${f.acuerdo}` : "",
   f.quien ? `La arregla: ${f.quien}` : f.falta ? "Sin responsable" : "",
   f.limite ? `Para el ${f.limite}` : "",
+  f.horario ? `Horario: ${f.horario}` : "",
 ].filter(Boolean).join("\n");
 
 /** Su estado y, si el cliente contestó, qué dijo. */

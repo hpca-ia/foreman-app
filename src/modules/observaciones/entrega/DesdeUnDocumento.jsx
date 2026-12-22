@@ -3,14 +3,16 @@ import { ChevronDown, ChevronRight, FileText, Plus, X } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import NovaMark from "../../../components/NovaMark";
-import { abrirArchivo } from "../../../lib/archivos";
+import { abrirArchivo, enlacesArchivos } from "../../../lib/archivos";
 import {
   SIN_520, etiquetasDe, documentoDice, paginasDicen, hayQueComparar, resumenDelBorrador, fraseDelBorrador, fraseDeRepetidos, FILTROS, pasaElFiltro,
   porLugar, deDondeSalio, estabaRepetido, pasarDice,
 } from "./reglasDeDocumentos";
+import { faltanSusFotos, fraseDeLasFotos, fotosDice } from "./reglasDeFotos";
 import {
-  cargarDeLaLista, subirDocumento, quitarDocumento, leerDocumento, compararLoLeido, cambiarLeido, separarLeido, pasarALaLista, descartarBorrador,
+  cargarDeLaLista, subirDocumento, quitarDocumento, leerDocumento, compararLoLeido, cambiarLeido, separarLeido, pasarALaLista, descartarBorrador, quitarFotoDelBorrador,
 } from "./datosDeDocumentos";
+import { traerFotosDelDocumento } from "./datosDeFotos";
 
 const PaginaDelDocumento = lazy(() => import("./PaginaDelDocumento"));
 
@@ -24,7 +26,10 @@ const PaginaDelDocumento = lazy(() => import("./PaginaDelDocumento"));
 //      Quedan en los archivos del proyecto.
 //   2. LEER CON NOVA: separa cada observación, le pone el lugar que diga el
 //      documento y anota de qué página salió. Si una está en los dos
-//      documentos, queda una sola vez, y se avisa.
+//      documentos, queda una sola vez, y se avisa. Después trae LAS FOTOS del
+//      documento a cada punto —todas las que tenga— («no se importaron las
+//      fotografías…», 22/12/2026): se ven en el borrador y se puede sacar la
+//      que no sea. A un documento leído antes, «Traer las fotos».
 //   3. REVISAR el borrador y PASARLO a la lista. Hasta ahí no hay ningún
 //      punto nuevo y el cliente no ve nada.
 //
@@ -35,8 +40,8 @@ const PaginaDelDocumento = lazy(() => import("./PaginaDelDocumento"));
 // casillero, y «Seguir después» no pierde nada. Mientras esté cerrado, una
 // línea avisa que hay un borrador sin pasar.
 //
-// NOVA no pone fechas, responsables ni acuerdos: eso se completa a mano, en la
-// «Tabla para completar».
+// NOVA no pone fechas, horarios, responsables ni comentarios: eso se completa
+// a mano, en la matriz o en la ficha de cada punto.
 
 const chico = { fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 };
 const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 };
@@ -92,20 +97,23 @@ function Corrigiendo({ fila, onGuardar, onListo }) {
  * @param puedeAnotar  anota puntos en este proyecto: sube documentos, los lee y los pasa a la lista
  * @param onPasaron    los puntos ya están en la lista: hay que volver a cargarla
  * @param onDocumentos cambió la lista de documentos
- * @param onCompletar  ir a la tabla donde se completan el acuerdo, la fecha y quién lo arregla
+ * @param onCompletar  ir a la matriz, donde se completan la fecha, el horario, quién lo arregla y el comentario
+ * @param onFotos      llegaron fotos a puntos que ya están en la lista: hay que volver a cargarla
  */
-export default function DesdeUnDocumento({ recorrido, quien = null, abierto = false, puedeAnotar = false, cerrada = false, onAbrir, onCerrar, onPasaron, onDocumentos, onCompletar }) {
+export default function DesdeUnDocumento({ recorrido, quien = null, abierto = false, puedeAnotar = false, cerrada = false, onAbrir, onCerrar, onPasaron, onDocumentos, onCompletar, onFotos }) {
   const [datos, setDatos] = useState(null);          // { documentos, leidos }, o null mientras carga
   const [sinTablas, setSinTablas] = useState(false);
   const [aviso, setAviso] = useState("");
   const [haciendo, setHaciendo] = useState("");      // lo que se está haciendo: subiendo, leyendo, comparando
   const [paso, setPaso] = useState([]);              // lo que pasó en la última vuelta
   const [pasaron, setPasaron] = useState(0);         // cuántos puntos se acaban de pasar a la lista
+  const [conFotos, setConFotos] = useState(false);   // …y si alguno llevaba una foto del documento
   const [filtro, setFiltro] = useState("todos");
   const [plegados, setPlegados] = useState({});
   const [corrigiendo, setCorrigiendo] = useState(null);
   const [descartando, setDescartando] = useState(false);
   const [viendo, setViendo] = useState(null);
+  const [enlaces, setEnlaces] = useState({});        // { [ruta]: dirección } de las fotos del borrador
   const archivosRef = useRef(null);
   const enMano = useRef({});                         // los archivos recién subidos: se leen sin volver a bajarlos
   const vivo = useRef(true);
@@ -130,6 +138,19 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
 
   const documentos = datos?.documentos || [];
   const leidos = datos?.leidos || [];
+  // Las fotos del borrador se muestran por un enlace que dura un rato: se piden solo las que faltan.
+  const rutas = leidos.flatMap(f => (Array.isArray(f.fotos) ? f.fotos : []).map(x => x?.ruta).filter(Boolean)).join("|");
+  useEffect(() => {
+    const faltan = rutas ? rutas.split("|").filter(r => !enlaces[r]) : [];
+    if (!faltan.length) return undefined;
+    let sigo = true;
+    enlacesArchivos(faltan).then(dir => {
+      if (sigo) setEnlaces(e => ({ ...e, ...Object.fromEntries(faltan.map((r, i) => [r, dir[i]]).filter(x => x[1])) }));
+    }, () => {});
+    return () => { sigo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rutas]);
+  const sinFotos = documentos.filter(faltanSusFotos);
   const etiquetas = etiquetasDe(documentos);
   const sinLeer = documentos.filter(d => !d.leido_at);
   const resumen = resumenDelBorrador(leidos, documentos);
@@ -191,14 +212,51 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
       if (r.parado) { dichos.push(`Se paró la lectura de ${como}: de ese documento no se guardó nada.`); break; }
       if (r.error) { setAviso(r.error); break; }
       const noLeidas = r.sinLeer?.length ? ` No se pudo leer ${paginasDicen(r.sinLeer)}: hay que mirarla a mano.` : "";
-      if (r.vacio) dichos.push(`NOVA no encontró observaciones en ${como} («${documento.nombre}»). Quedó sin leer: se puede quitar, o probar de nuevo.${noLeidas}`);
-      else dichos.push(`${como}: ${r.guardados === 1 ? "1 observación" : `${r.guardados} observaciones`}.${noLeidas}`);
+      if (r.vacio) { dichos.push(`NOVA no encontró observaciones en ${como} («${documento.nombre}»). Quedó sin leer: se puede quitar, o probar de nuevo.${noLeidas}`); continue; }
+      dichos.push(`${como}: ${r.guardados === 1 ? "1 observación" : `${r.guardados} observaciones`}.${noLeidas}`);
+      // Y sus fotos. Si esto falla, lo leído queda: las fotos se traen después, con «Traer las fotos».
+      const f = await fotosDe(documento, como);
+      if (!vivo.current) return;
+      if (f.corta) { dichos.push(f.dice); break; }
+      dichos.push(f.dice);
     }
     await comparar(dichos);
     if (!vivo.current) return;
     setHaciendo(""); setPaso(dichos);
     await recargar();
     onDocumentos?.();
+  }
+
+  // Las fotos de UN documento, a cada punto. Devuelve qué decir, y si hay que cortar ahí.
+  async function fotosDe(documento, como) {
+    setHaciendo(`NOVA está buscando las fotos de ${como}…`);
+    const r = await traerFotosDelDocumento(documento, {
+      archivo: enMano.current[documento.id] || null, quien, seguir: () => vivo.current && sigue.current,
+      onPaso: t => { if (vivo.current) setHaciendo(`NOVA está buscando las fotos de ${como}: ${t}…`); },
+    });
+    if (r.parado) return { corta: true, dice: `Se paró la búsqueda de fotos de ${como}${r.fotos ? `: ya quedaron ${fotosDice(r.fotos)}` : ""}. Para seguir, tocá «Traer las fotos».` };
+    if (r.error) return { corta: /sesión venció/i.test(r.error), dice: `Las fotos de ${como} no se trajeron: ${r.error} Se traen con «Traer las fotos», en el renglón del documento.` };
+    return { dice: `${como}: ${fraseDeLasFotos(r)}`, fotos: r.fotos };
+  }
+
+  // «Traer las fotos» de un documento ya leído: también a los puntos que ya están en la lista.
+  async function traerFotos(documento) {
+    if (ocupado) return;
+    sigue.current = true;
+    setAviso(""); setPaso([]); setPasaron(0);
+    const f = await fotosDe(documento, etiquetas[documento.id] || "el documento");
+    if (!vivo.current) return;
+    setHaciendo(""); setPaso([f.dice]);
+    await recargar();
+    onDocumentos?.();
+    if (f.fotos) await onFotos?.();
+  }
+
+  async function quitarFoto(fila, ruta) {
+    setDatos(d => (d ? { ...d, leidos: d.leidos.map(x => (x.id === fila.id ? { ...x, fotos: (x.fotos || []).filter(y => y.ruta !== ruta) } : x)) } : d));
+    const r = await quitarFotoDelBorrador(fila.id, ruta, quien);
+    if (!vivo.current) return;
+    if (r.error) { setAviso(r.error); await recargar(); }
   }
 
   async function compararAhora() {
@@ -240,16 +298,18 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
   // CERRADO: si quedó algo sin pasar, se avisa, con cómo seguir.
   if (!abierto) {
     // Lo que se quitó a mano sigue en el borrador, pero no insiste: se avisa solo por lo que falta hacer.
-    if (!datos || (!resumen.marcados && !sinLeer.length && !haciendo)) return null;
+    const faltanFotos = puedeAnotar && !cerrada ? sinFotos.length : 0;
+    if (!datos || (!resumen.marcados && !sinLeer.length && !haciendo && !faltanFotos)) return null;
     return (
       <div className="borrador-de-nova" style={{ display: "flex", alignItems: "center", gap: "4px 8px", flexWrap: "wrap", ...chico, background: colors.brandSoft, borderRadius: colors.radiusMd, padding: "7px 10px", marginBottom: 10 }}>
         <NovaMark size={15} />
         <span>
           {haciendo || (resumen.marcados
             ? `NOVA leyó ${resumen.marcados === 1 ? "1 punto" : `${resumen.marcados} puntos`} de ${resumen.documentos === 1 ? "un documento" : `${resumen.documentos} documentos`} que todavía ${resumen.marcados === 1 ? "no pasó" : "no pasaron"} a la lista.`
-            : `Hay ${sinLeer.length === 1 ? "un documento subido" : `${sinLeer.length} documentos subidos`} sin leer.`)}
+            : sinLeer.length ? `Hay ${sinLeer.length === 1 ? "un documento subido" : `${sinLeer.length} documentos subidos`} sin leer.`
+              : `${sinFotos.length === 1 ? "Hay un documento leído" : `Hay ${sinFotos.length} documentos leídos`} del que todavía no se trajeron las fotos.`)}
         </span>
-        <button onClick={onAbrir} style={enlace}>{resumen.marcados ? "Revisarlos" : "Seguir"}</button>
+        <button onClick={onAbrir} style={enlace}>{resumen.marcados ? "Revisarlos" : sinLeer.length ? "Seguir" : "Traer las fotos"}</button>
       </div>
     );
   }
@@ -277,6 +337,7 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
               </button>
               <span style={{ fontSize: 11, color: d.leido_at ? colors.muted : colors.warning }}>{documentoDice(d, leidos)}</span>
               {!d.leido_at && puedeAnotar && !ocupado && <button onClick={() => quitar(d)} style={{ ...enlace, color: colors.danger, fontWeight: 500 }}>quitar</button>}
+              {faltanSusFotos(d) && puedeAnotar && !cerrada && !ocupado && <button className="traer-las-fotos" onClick={() => traerFotos(d)} title="Trae a cada punto las fotos que este documento tiene al lado de su observación" style={enlace}>Traer las fotos</button>}
             </div>
           ))}
 
@@ -299,7 +360,7 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
           {haciendo && (
             <div className="nova-leyendo" role="status" style={{ ...chico, color: colors.brand, background: colors.brandSoft, borderRadius: 8, padding: "7px 10px", marginBottom: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ flex: 1, minWidth: 160 }}>{haciendo}</span>
-              {/^NOVA está leyendo/.test(haciendo) && <button onClick={() => { sigue.current = false; }} style={enlace}>Parar</button>}
+              {/^NOVA está (leyendo|buscando)/.test(haciendo) && <button onClick={() => { sigue.current = false; }} style={enlace}>Parar</button>}
             </div>
           )}
           {aviso && <div role="alert" style={{ ...chico, color: colors.danger, marginBottom: 8 }}>{aviso}</div>}
@@ -308,26 +369,26 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
               {paso.map((t, i) => <div key={i}>{t}</div>)}
             </div>
           )}
-          {/* Recién pasados: lo que sigue es completar a mano el acuerdo, la fecha y quién lo arregla. */}
+          {/* Recién pasados: lo que sigue es completar a mano la fecha, el horario, quién lo arregla y el comentario. */}
           {pasaron > 0 && (
             <div className="ya-pasaron" style={{ ...chico, color: colors.success, background: colors.successSoft, borderRadius: 8, padding: "8px 10px", marginBottom: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ flex: 1, minWidth: 180 }}>
-                {pasaron === 1 ? "Pasó 1 punto" : `Pasaron ${pasaron} puntos`} al punch list. Falta completar a mano el acuerdo, la fecha y quién lo arregla.
+                {pasaron === 1 ? "Pasó 1 punto" : `Pasaron ${pasaron} puntos`} al punch list{conFotos ? ", con sus fotos" : ""}. Falta completar a mano la fecha, el horario, quién lo arregla y el comentario.
               </span>
-              {onCompletar && <Button variant="primary" size="sm" onClick={onCompletar}>Ir a la tabla para completar</Button>}
+              {onCompletar && <Button variant="primary" size="sm" onClick={onCompletar}>Ir a la matriz</Button>}
             </div>
           )}
 
           {!documentos.length && (
             <div style={{ ...chico, marginBottom: 4 }}>
               Subí el documento con las observaciones —el del cliente, el tuyo, o los dos—: <strong>PDF o fotos</strong>. NOVA separa cada
-              observación, le pone el lugar que diga el documento y anota de qué página salió.
+              observación, le pone el lugar que diga el documento, anota de qué página salió y trae sus fotos.
             </div>
           )}
           {documentos.length > 0 && !leidos.length && (
             <div style={{ ...chico, color: colors.muted }}>
               Todos entran a una sola lista, sin separar de quién es cada punto. Si una observación está en más de un documento, queda una sola vez, y se avisa.
-              NOVA no inventa fechas, responsables ni acuerdos. Los documentos quedan en los archivos del proyecto.
+              NOVA no inventa fechas, horarios, responsables ni comentarios. Los documentos quedan en los archivos del proyecto.
             </div>
           )}
 
@@ -377,6 +438,28 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ fontSize: 13, color: va ? colors.ink : colors.muted, textDecoration: va ? "none" : "line-through", overflowWrap: "anywhere", lineHeight: 1.4 }}>{f.titulo}</div>
                               {f.detalle && <div style={{ fontSize: 11.5, color: colors.inkSoft, whiteSpace: "pre-wrap", overflowWrap: "anywhere", marginTop: 1 }}>{f.detalle}</div>}
+                              {(f.fotos || []).length > 0 && (
+                                <div className="fotos-del-borrador" style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 5 }}>
+                                  {f.fotos.map(x => (
+                                    <div key={x.ruta} style={{ position: "relative" }} title={x.aproximada ? "Salió de una página escaneada: el recorte es aproximado" : `De la página ${x.pagina}`}>
+                                      {enlaces[x.ruta]
+                                        ? <img src={enlaces[x.ruta]} alt={`Foto de la página ${x.pagina}`} onClick={() => abrirArchivo(x.ruta, { nombre: `Foto de la página ${x.pagina}.jpg` })}
+                                            style={{ width: 74, height: 58, objectFit: "cover", borderRadius: 6, border: `1px solid ${x.aproximada ? colors.warning : colors.border}`, display: "block", cursor: "zoom-in" }} />
+                                        : <div style={{ width: 74, height: 58, borderRadius: 6, background: colors.neutralSoft }} />}
+                                      {puedeAnotar && (
+                                        <button onClick={() => quitarFoto(f, x.ruta)} aria-label="Sacar esta foto del punto" title="No es de este punto: sacarla"
+                                          style={{ position: "absolute", top: 2, right: 2, background: "rgba(17,24,39,0.7)", border: "none", borderRadius: 5, color: "#fff", cursor: "pointer", display: "flex", padding: 2 }}>
+                                          <X size={10} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              {/* En un iPad no hay cartelito al pasar el dedo: se dice. */}
+                              {(f.fotos || []).some(x => x.aproximada) && (
+                                <div className="recorte-aproximado" style={{ fontSize: 11, color: colors.warning, marginTop: 3 }}>El recorte es aproximado: salió de una página escaneada. Tocá la foto para mirarla.</div>
+                              )}
                               <div style={{ display: "flex", gap: "3px 6px", flexWrap: "wrap", alignItems: "center", marginTop: 4 }}>
                                 {fuentes.map((x, i) => (
                                   <button key={i} onClick={() => ver(x.documentoId, x.pagina)} title="Abrir esa página del documento" style={{ ...sello, cursor: "pointer" }}>{x.dice}</button>
@@ -415,14 +498,14 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
                 <div style={{ marginTop: 10 }}>
                   {descartando ? (
                     <div className="descartar-el-borrador" style={{ ...chico, background: colors.dangerSoft, borderRadius: 8, padding: "8px 10px", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                      <span style={{ flex: 1, minWidth: 180 }}>¿Descartar {leidos.length === 1 ? "el punto" : `los ${leidos.length} puntos`} del borrador? No se recuperan: habría que leer los documentos de nuevo. Lo que ya está en la lista no se toca.</span>
-                      <Button variant="danger" size="sm" disabled={ocupado} onClick={() => hacer("Descartando…", () => descartarBorrador(lista, quien), async () => { setDescartando(false); await recargar(); onDocumentos?.(); })}>Sí, descartar</Button>
+                      <span style={{ flex: 1, minWidth: 180 }}>¿Descartar {leidos.length === 1 ? "el punto" : `los ${leidos.length} puntos`} del borrador? No se recuperan, ni sus fotos: habría que leer los documentos de nuevo. Lo que ya está en la lista no se toca.</span>
+                      <Button variant="danger" size="sm" disabled={ocupado} onClick={() => hacer("Descartando…", () => descartarBorrador(lista, quien, leidos), async () => { setDescartando(false); await recargar(); onDocumentos?.(); })}>Sí, descartar</Button>
                       <Button variant="secondary" size="sm" onClick={() => setDescartando(false)}>No</Button>
                     </div>
                   ) : (
                     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                       <Button variant="primary" size="sm" disabled={ocupado || cerrada || !resumen.marcados}
-                        onClick={() => hacer("Pasando los puntos a la lista…", () => pasarALaLista(lista, quien), async r => {
+                        onClick={() => hacer("Pasando los puntos a la lista…", () => { setConFotos(leidos.some(l => l.incluido && (l.fotos || []).length > 0)); return pasarALaLista(lista, quien); }, async r => {
                           setPaso([]); setPasaron(r.pasados);
                           setFiltro("todos");
                           await recargar();
