@@ -18,7 +18,7 @@ import PanelAvance from "./PanelAvance";
 import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
 import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
-import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto } from "./entrega/listaDeEntrega";
+import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
 // Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
@@ -44,7 +44,9 @@ const ConsultasDeLaObservacion = lazy(() => import("../consultas/ConsultasDeLaOb
 // de obra —su foto de cómo estaba y de cómo quedó, quién lo arregla, su estado—, y escribirla dos veces
 // sería tener dos lugares donde arreglar lo mismo. Con `punchList` se ven solo las listas de entrega y sus
 // puntos, sin pestañas; sin él, quien tiene esa entrada ve solo los recorridos internos y con el cliente.
-// Qué va en cada lado lo dice entrega/listaDeEntrega.js → loQueVaEnCadaPantalla. Es del CDE: `cde.ver`.
+// Qué va en cada lado lo dice entrega/listaDeEntrega.js → loQueVaEnCadaPantalla. Es del CDE: lo abre `cde.ver`
+// o su interruptor propio, `cde.punchList` (22/12/2026: «el punch list lo debe ver el residente como opción en
+// ajustes»). Quién tiene la entrada lo dice tieneElPunchList.
 const PanelDeEntrega = lazy(() => import("./entrega/PanelDeEntrega"));
 
 // Observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
@@ -159,8 +161,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const puedeAnotar = entra;
   // El CDE: la pestaña «Planos» y, en cada observación, dónde está en el plano.
   const conPlanos = !!puede?.("cde.ver");
-  // La entrada «Punch list» del menú: esta pantalla, con solo las listas de entrega.
-  const enPunchList = !!punchList && conPlanos;
+  // «Punch list», la entrada del menú: la tiene quien tiene el CDE o el interruptor del punch list solo
+  // (22/12/2026). Son dos preguntas distintas: a quien tiene solo el punch list no se le abren la pestaña
+  // «Planos» ni las consultas.
+  const conPunchList = tieneElPunchList(puede);
+  // Esta pantalla, abierta desde esa entrada: solo las listas de entrega.
+  const enPunchList = !!punchList && conPunchList;
   // Y las consultas al diseñador: su pestaña y, en cada observación, las suyas.
   const conConsultas = conPlanos && !!consultas;
   const verAnteriores = currentUser?.role === "owner" || !!puede?.("cde.anteriores");
@@ -211,7 +217,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     // QUÉ VA ACÁ Y QUÉ EN LA OTRA ENTRADA DEL MENÚ. El punch list tiene la suya: ahí van las listas de
     // entrega con sus puntos —todos, también los anotados en un plano sin pin—, y acá el resto. Quien no
     // tiene esa entrada lo sigue viendo todo acá.
-    const va = loQueVaEnCadaPantalla(r.observaciones, rec.recorridas, { punchList: enPunchList, conPunchList: conPlanos, sinPin });
+    const va = loQueVaEnCadaPantalla(r.observaciones, rec.recorridas, { punchList: enPunchList, conPunchList, sinPin });
     const deAca = va.observaciones;
     // Las fotos, solo las de lo que se ve acá: pedir el enlace de las de toda la obra para mostrar una lista es esperar de más.
     const susFotos = Object.fromEntries(deAca.filter(o => r.fotos[o.id]?.length).map(o => [o.id, r.fotos[o.id]]));
@@ -231,7 +237,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     const susResponsables = await responsablesDe(deAca.map(o => o.id));
     if (!sigue()) return;
     setResponsables(susResponsables);
-  }, [lead?.id, conPlanos, enPunchList]);
+  }, [lead?.id, conPlanos, conPunchList, enPunchList]);
   useEffect(() => { cargar(); }, [cargar]);
   const cargado = cargadoDe != null && cargadoDe === lead?.id;
 
@@ -502,7 +508,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // está cerrado, ya no recibe observaciones: las que tiene se siguen resolviendo y verificando.
   const recorridoSel = recorridas.find(x => x.id === recorridaSel) || null;
   const cerradoSel = estaCerrada(recorridoSel);
-  const entregaSel = conPlanos && esEntrega(recorridoSel) ? recorridoSel : null;
+  const entregaSel = conPunchList && esEntrega(recorridoSel) ? recorridoSel : null;
   const deLaEntrega = entregaSel ? observaciones.filter(o => o.recorrida_id === entregaSel.id) : [];
   const numeroEnLaLista = entregaSel ? numerosDeLaLista(deLaEntrega) : {};
   const enListaCerrada = o => estaCerrada(recorridas.find(x => x.id === o.recorrida_id));
@@ -742,7 +748,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
 
       {/* EL PUNCH LIST DE ESTE PROYECTO NO SE VE ACÁ: tiene su entrada en el menú. Se dice, con cuánto le
           falta y cómo ir, para que nadie lo busque entre los recorridos. */}
-      {!enPunchList && conPlanos && aparte.listas.length > 0 && (
+      {!enPunchList && conPunchList && aparte.listas.length > 0 && (
         <div className="el-punch-list-esta-aparte" style={{ display: "flex", alignItems: "center", gap: "4px 8px", flexWrap: "wrap", fontSize: 11.5, color: colors.inkSoft,
           background: colors.bg, borderRadius: colors.radiusMd, padding: "7px 10px", marginBottom: 10, lineHeight: 1.5 }}>
           <ListChecks size={13} color={colors.brand} style={{ flexShrink: 0 }} />
@@ -810,7 +816,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {entregaSel && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
           <PanelDeEntrega key={entregaSel.id} lead={lead} recorrido={entregaSel} observaciones={deLaEntrega} fotos={fotos} responsables={responsables}
-            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} onCambio={cargar} />
+            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} onCambio={cargar} />
         </Suspense>
       )}
       {recorridaSel && !entregaSel && (() => {
@@ -975,7 +981,9 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                   </div>
                 ))}
 
-                {conPlanos && (
+                {/* Dónde está en el plano. En «Punch list» lo ve también quien tiene solo el punch list: el punto
+                    sin su lugar no le sirve a quien lo tiene que arreglar (22/12/2026). */}
+                {(conPlanos || enPunchList) && (
                   <Suspense fallback={null}>
                     <EnElPlano observacion={o} fotos={suyas} enlaces={enlaces} lead={lead} users={users} quien={currentUser}
                       entra={entra} editable={editable} verAnteriores={verAnteriores} onCambio={cargar} />

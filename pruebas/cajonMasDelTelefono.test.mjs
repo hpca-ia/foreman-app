@@ -87,7 +87,7 @@ test("los grupos, los nombres y el orden son los de siempre: lo dibuja la misma 
   assert.match(menu, /puede\("cde\.ver"\) && !puede\("observaciones\.ver"\) && item\("consultas", "Consultas"/);
   assert.deepEqual(seVenALaVez(menu), [2, 3, 7, 4]);
   // «Punch list» tiene su entrada (16/12/2026: «quería decir que lo pongas en el menú principal»), al lado de Observaciones.
-  assert.match(menu, /puede\("cde\.ver"\) && item\("punchList", "Punch list", ListChecks, "Punch"\),/);
+  assert.match(menu, /tieneElPunchList\(puede\) && item\("punchList", "Punch list", ListChecks, "Punch"\),/);
   // «Materiales» (20/12/2026, el módulo 4 del CDE) va debajo de «Punch list», detrás del mismo permiso.
   assert.match(menu, /item\("punchList", "Punch list", ListChecks, "Punch"\),\s*(?:\/\/[^\n]*\n\s*)*puede\("cde\.ver"\) && item\("materiales", "Materiales", PackageCheck, "Material\."\),/);
 });

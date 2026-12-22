@@ -42,8 +42,10 @@ const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpac
  * @param fotos          { [observacion_id]: [foto] } y `responsables`, { [observacion_id]: [{ nombre }] }: los de la pantalla de Observaciones
  * @param editable       edita el proyecto: puede cerrarla, volver a abrirla y mandársela a los responsables
  * @param users          los del equipo, como los tiene la app: [{ id, name, email }]
+ * @param conPlanos      esta persona tiene la pestaña «Planos» de Observaciones («Gestión técnica (CDE)»): a quien tiene
+ *                       solo el punch list no se le nombra un lugar al que no entra
  */
-export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, users = [], editable = false, quien = null, verAnteriores = true, onCambio }) {
+export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, users = [], editable = false, quien = null, verAnteriores = true, conPlanos = true, onCambio }) {
   const [soloLoQueFalta, setSoloLoQueFalta] = useState(false);
   const [mandando, setMandando] = useState(null);
   const [aLosResponsables, setALosResponsables] = useState(false);
@@ -168,7 +170,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
       <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 9, lineHeight: 1.5 }}>
         {cerrada
           ? "Está cerrada: ya no recibe observaciones. Las que tiene se siguen resolviendo y verificando."
-          : "Cada cosa que se anote acá es un punto de la lista. También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»."}
+          : `Cada cosa que se anote acá es un punto de la lista.${conPlanos ? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»." : ""}`}
         {" "}Falta lo que todavía no está verificado. El cliente la ve por su enlace y da por bueno cada punto ya arreglado.
         {" "}Cada responsable la ve entera: el equipo, en FOREMAN; un externo, por su enlace.
       </div>

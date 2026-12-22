@@ -15,7 +15,8 @@
 //    se siguen resolviendo y verificando— y queda como la lista de ese día.
 //
 // No hay tablas nuevas: el tipo va en `obra_recorridas.tipo` y el cierre en
-// `cerrada_at`, que están desde la migración 072. Va detrás de `cde.ver`.
+// `cerrada_at`, que están desde la migración 072. Va detrás de `cde.ver` o de su
+// interruptor propio, `cde.punchList` (ver, más abajo, «Quién lo ve»).
 //
 // TIENE SU ENTRADA EN EL MENÚ, «Punch list» (Hernán, 16/12/2026: «quería decir
 // que lo pongas en el menú principal… Digamos que las observaciones son
@@ -219,23 +220,49 @@ export function hojasDeLaLista(pines = [], documentos = [], { verAnteriores = tr
     || Number(a.documento.id) - Number(b.documento.id) || Number(a.revision.id) - Number(b.revision.id) || a.hoja - b.hoja);
 }
 
+// ── Quién lo ve ─────────────────────────────────────────────────────────
+//
+// Hernán, 22/12/2026: «el punch list lo debe ver el residente como opción en
+// ajustes… ¿crees que deba ver todo el CDE?». Se le recomendó que no, y eligió
+// programarlo. Hasta ese día lo abría un solo interruptor, «Gestión técnica
+// (CDE)», que abre todo junto: los documentos, las consultas, los materiales y
+// los planos. Ahora el punch list tiene además EL SUYO, apagado para todos los
+// cargos de fábrica: se le prende a quien cierra la obra sin abrirle lo demás.
+//
+// «Gestión técnica (CDE)» lo sigue abriendo, como siempre: alcanza con
+// cualquiera de los dos. Y el «No» puesto a una persona en uno no le saca lo
+// que le da el otro.
+
+/** El interruptor que abre todo el CDE, y el que abre solo el punch list (src/lib/permisos.js). */
+export const PERMISO_DEL_CDE = "cde.ver";
+export const PERMISO_DEL_PUNCH_LIST = "cde.punchList";
+
+/**
+ * ¿Esta persona tiene la entrada «Punch list»?
+ * @param puede  permiso => si lo tiene (src/lib/permisos.js → crearPuede)
+ */
+export function tieneElPunchList(puede) {
+  if (typeof puede !== "function") return false;
+  return !!puede(PERMISO_DEL_CDE) || !!puede(PERMISO_DEL_PUNCH_LIST);
+}
+
 // ── Dónde se ve: su entrada en el menú ──────────────────────────────────
 //
 // El punch list no es un tipo más de recorrido de Observaciones: tiene su
-// entrada en el menú, detrás de `cde.ver`.
+// entrada en el menú, para quien lo ve (arriba, «Quién lo ve»).
 //  · En «Punch list» van solo las listas de entrega y sus puntos, y ahí se
 //    empieza una.
 //  · En «Observaciones», quien tiene esa entrada ve solo los recorridos
 //    internos y con el cliente; de los puntos del punch list se le dice dónde
 //    están. Al empezar un recorrido ya no se ofrece «Entrega», a nadie.
 //  · Quien NO tiene esa entrada sigue viendo la lista en «Observaciones», como
-//    un recorrido más: si no, el responsable de un punto que no tiene el
-//    permiso del CDE no tendría dónde subir su foto ni marcarlo resuelto.
+//    un recorrido más: si no, el responsable de un punto que no tiene ninguno
+//    de los dos permisos no tendría dónde subir su foto ni marcarlo resuelto.
 
 /**
  * Qué observaciones y qué recorridos van en la pantalla que se está mirando.
  * @param punchList     se está mirando «Punch list»
- * @param conPunchList  esta persona tiene esa entrada en el menú (`cde.ver`)
+ * @param conPunchList  esta persona tiene esa entrada en el menú (tieneElPunchList)
  * @param sinPin        Set con los ids de las observaciones anotadas en un plano sin pin: esas se ven solo en la
  *                      lista de su plano (Hernán, 10/12/2026), salvo los puntos de un punch list, que no pierde renglones
  * @returns { observaciones, recorridos, enSuPlano, listasAparte, puntosAparte }

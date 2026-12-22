@@ -17,8 +17,10 @@
 // El correo sale al que está guardado —en su ficha del equipo o en su enlace—,
 // nunca a uno que venga en el pedido.
 //
-// La manda quien tiene prendido «Gestión técnica (CDE)», que es donde está el
-// panel: el servidor lo vuelve a mirar. A la misma persona no se le manda dos
+// La manda quien tiene el punch list, que es donde está el panel: con «Gestión
+// técnica (CDE)» o con el interruptor del punch list solo (22/12/2026). El
+// servidor lo vuelve a mirar, igual que la pantalla: primero lo que se le puso a
+// esa persona y, si no se le puso nada, su cargo. A la misma persona no se le manda dos
 // veces seguidas ni más de cinco veces en un día. Y salen de a uno y con una
 // pausa: el servicio de correo acepta dos por segundo (ver _aviso-acta.js).
 //
@@ -108,12 +110,38 @@ export function comoVanSusPuntos(puntos = []) {
   return `: no queda ninguno por arreglar; falta que el equipo verifique <strong>${resueltos}</strong>`;
 }
 
-/** ¿Tiene prendido «Gestión técnica (CDE)»? El Director, siempre; los demás, si su cargo lo tiene (de fábrica, apagado: src/lib/permisos.js). */
-async function tieneElCde(usuario) {
+// Los dos interruptores que abren el punch list: el del CDE entero y el suyo (src/lib/permisos.js;
+// la misma regla que en la pantalla, src/modules/observaciones/entrega/listaDeEntrega.js → tieneElPunchList).
+export const PERMISOS_DEL_PUNCH_LIST = ["cde.ver", "cde.punchList"];
+
+/**
+ * ¿Esta persona tiene el punch list? Sin red: para poder probarlo.
+ * El Director, siempre. Los demás, si tienen prendido alguno de los dos interruptores; y de cada uno manda
+ * lo que se le puso a esa persona —«Sí» o «No»— sobre lo de su cargo, igual que en la pantalla (crearPuede).
+ * De fábrica están los dos apagados para todos los cargos.
+ * @param delCargo      filas de permisos_rol de SU cargo: [{ permiso, activo }]
+ * @param deLaPersona   filas de usuario_permisos SUYAS: [{ permiso, activo }]
+ */
+export function tieneElPunchList(usuario, delCargo = [], deLaPersona = []) {
   if (!usuario || usuario.activo === false) return false;
   if (usuario.rol === "owner") return true;
-  const [permiso] = await json(await rest(`permisos_rol?rol=eq.${encodeURIComponent(usuario.rol || "")}&permiso=eq.cde.ver&select=activo`));
-  return permiso?.activo === true;
+  const fila = (filas, permiso) => (Array.isArray(filas) ? filas : []).find(f => f && f.permiso === permiso);
+  return PERMISOS_DEL_PUNCH_LIST.some(permiso => {
+    const suyo = fila(deLaPersona, permiso);
+    return suyo ? suyo.activo === true : fila(delCargo, permiso)?.activo === true;
+  });
+}
+
+/** Lo mismo, leyendo de la base lo de su cargo y lo que se le puso a esa persona. */
+async function tieneElPunchListEnLaBase(usuario) {
+  if (!usuario || usuario.activo === false) return false;
+  if (usuario.rol === "owner") return true;
+  const cuales = `in.(${PERMISOS_DEL_PUNCH_LIST.join(",")})`;
+  const [delCargo, deLaPersona] = await Promise.all([
+    json(await rest(`permisos_rol?rol=eq.${encodeURIComponent(usuario.rol || "")}&permiso=${cuales}&select=permiso,activo`)),
+    json(await rest(`usuario_permisos?usuario_id=eq.${Number(usuario.id) || 0}&permiso=${cuales}&select=permiso,activo`)),
+  ]);
+  return tieneElPunchList(usuario, delCargo, deLaPersona);
 }
 
 /**
@@ -161,10 +189,10 @@ export default async function handler(req, res) {
   const cuenta = await usuarioDeToken(req);
   if (!cuenta) return res.status(401).json({ error: "Tu sesión venció. Volvé a entrar a FOREMAN." });
 
-  // Mandarla es del panel de la lista, que está detrás de «Gestión técnica (CDE)»: no alcanza con tener sesión.
+  // Mandarla es del panel de la lista, que está detrás del permiso del punch list: no alcanza con tener sesión.
   const yo = Number(cuenta.app_metadata?.usuario_id) || 0;
   const [quien] = yo ? await json(await rest(`usuarios?id=eq.${yo}&select=id,nombre,rol,activo`)) : [];
-  if (!(await tieneElCde(quien))) return res.status(403).json({ error: "No tenés permiso para mandar esta lista." });
+  if (!(await tieneElPunchListEnLaBase(quien))) return res.status(403).json({ error: "No tenés permiso para mandar esta lista." });
 
   const recorridaId = Number(req.body?.recorridaId);
   if (!Number.isSafeInteger(recorridaId) || recorridaId <= 0) return res.status(400).json({ error: "Falta la lista." });

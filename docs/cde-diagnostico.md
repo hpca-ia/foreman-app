@@ -1111,12 +1111,44 @@ Una leyó la migración y la otra las pantallas. Todo esto quedó corregido ante
 
 **Cómo se haría (sin aprobar):** tablas nuevas del CDE (migración 520 en adelante), sin columnas nuevas en `obra_observaciones`, que es de ADMIN; detrás del permiso del CDE; un componente nuevo cargado con `React.lazy`; y NOVA por la puerta de siempre (`pedirANova` → `api/nova.js`), sin función nueva en `/api`.
 
-## 22. El punch list para el residente, como opción en Ajustes (pedido del 22/12/2026; espera su respuesta)
+## 22. El punch list para el residente, como opción en Ajustes (programado; en PRUEBAS CDE desde el 22/12/2026)
 
-**Lo que dijo Hernán.** «el punch list lo debe ver el residente como opción en ajustes… ¿crees que deba ver todo el CDE?»
+**Dónde está.** Programado y en PRUEBAS CDE. **Sin publicar: falta que lo pruebe y su «publicá».** Sin migración.
 
-**Cómo está hoy.** Un solo interruptor, «Gestión técnica (CDE)» (`cde.ver`), abre todo junto: Documentos, Consultas, Punch list, Materiales y, dentro de Observaciones, los planos con sus pines y su mark-up. Nace apagado para todos los cargos (Hernán, 1/12: «al inicio solo para mí»). Se prende en Ajustes, para un cargo entero o para una persona («Como su rol», «Sí», «No»). El residente ya tiene «Observaciones de obra» de fábrica; sin el CDE no le sale «Punch list» en el menú. La base no comprueba este permiso: lo comprueban las pantallas y dos avisos por correo (`api/_aviso-documento.js`, `api/_avisoDeEntrega.js`).
+**Lo que dijo Hernán (22/12/2026).** «el punch list lo debe ver el residente como opción en ajustes… ¿crees que deba ver todo el CDE?». Se le recomendó que no vea todo el CDE por ahora y darle al punch list su propio interruptor; a la pregunta «¿Con cuál sigo: programo el interruptor del punch list para el residente, programo lo de los PDF con NOVA, o los dos?» contestó **«Las dos»**.
 
-**Lo que se le recomendó:** que no vea todo el CDE por ahora, y darle al punch list su propio interruptor en Ajustes. El punch list es su herramienta de todos los días al cerrar la obra; lo demás del CDE es nuevo y él mismo lo está probando todavía (Materiales ni siquiera está publicado), y con un solo interruptor es todo o nada: lo que se publique después le aparecería solo. De fondo, al residente le sirve casi todo el CDE —los planos vigentes, las consultas, los materiales aprobados: es lo que se construye, y ahí no hay plata—, así que se le puede ir prendiendo después, módulo por módulo si hiciera falta.
+**Cómo estaba.** Un solo interruptor, «Gestión técnica (CDE)» (`cde.ver`), abría todo junto: Documentos, Consultas, Punch list, Materiales y, dentro de Observaciones, los planos con sus pines y su mark-up. Nace apagado para todos los cargos (Hernán, 1/12: «al inicio solo para mí»). El residente ya tiene «Observaciones de obra» de fábrica; sin el CDE no le salía «Punch list» en el menú.
 
-**Cómo se haría (sin aprobar; no programar antes de su sí):** un permiso nuevo, «Punch list», debajo de «Gestión técnica (CDE)» en la lista de Ajustes, apagado para todos de fábrica; «Gestión técnica (CDE)» sigue abriendo todo, también el punch list. Cambia en: `src/lib/permisos.js`; `Sidebar.jsx` (la entrada del menú); `App.jsx` (el número del menú, la vista y el paso desde Observaciones); `ModuloObservaciones.jsx` (hoy «con punch list» es lo mismo que «con planos»: hay que separarlos); y `api/_avisoDeEntrega.js` (a quién se le manda a la puerta de FOREMAN). Sin migración. Falta definir con él si quien tiene solo «Punch list» ve, dentro del punch list, el plano donde está marcado cada punto.
+### Qué hace
+
+- **Un interruptor nuevo, «…o solo el punch list»** (`cde.punchList`), en Ajustes → Permisos, justo debajo de «Gestión técnica (CDE)». **Apagado para todos los cargos de fábrica** (no está en ningún `POR_DEFECTO`). Se prende para un cargo entero —Residente— o para una persona (Ajustes → Usuarios → esa persona: «Como su rol», «Sí», «No»).
+- **A quien lo tiene le sale «Punch list» en el menú, y nada más del CDE:** ni Documentos, ni Materiales, ni Consultas, ni la pestaña «Planos» de Observaciones.
+- **Adentro, el punch list entero:** la lista de proyectos con cuánto falta, las listas, su panel (cuánto falta, por responsable, el PDF), anotar puntos, las fotos, «Anotar algo…» y marcar lo suyo. Lo que pide nivel de editar el proyecto —verificar, cerrar la lista, «Mandar a los responsables», borrar— lo sigue pidiendo: eso se da en Ajustes → Proyectos.
+- **«Gestión técnica (CDE)» lo sigue abriendo,** como siempre: alcanza con cualquiera de los dos. El «No» puesto a una persona en uno no le saca lo que le da el otro.
+- **En Observaciones,** a quien tiene esta entrada no se le muestran ahí las listas ni sus puntos: la línea de siempre le dice cuánto falta y «Ir al punch list». Sus puntos pendientes se cuentan en «Punch list», en el menú y en el Tablero.
+
+### Dónde está
+
+- La regla, en `src/modules/observaciones/entrega/listaDeEntrega.js` → `tieneElPunchList(puede)`: la usan el menú (`Sidebar.jsx`), la app (`App.jsx`: la vista, el paso desde Observaciones, los pendientes) y la pantalla (`ModuloObservaciones.jsx`, donde «tiene el punch list» y «tiene los planos» pasaron a ser dos preguntas).
+- El interruptor, en `src/lib/permisos.js`.
+- En el servidor, `api/_avisoDeEntrega.js` → `tieneElPunchList(usuario, delCargo, deLaPersona)`: mandar la lista por correo lo puede quien tiene el punch list.
+
+### Decidido por Claude, sin confirmar
+
+- **El nombre:** «…o solo el punch list», con la sangría de los que cuelgan de otro. En el mensaje del 22/12 se le había dicho «Punch list».
+- **Quien tiene solo el punch list ve, en cada punto, el plano donde está marcado** («Ver en el plano…», que abre ese plano en esa revisión, con las herramientas de dibujo) y «Dibujar sobre una foto». Así se le había propuesto en la tabla del 22/12. No puede elegir un plano para marcar un punto nuevo: eso se hace en la pestaña «Planos», que es del CDE entero. Una revisión reemplazada la ve solo con «Documentos: revisiones anteriores», como todos.
+- **El PDF de la lista le sale igual que a los demás,** con las hojas de plano que tienen pines.
+- **«Mandar a los responsables» también es suyo** si edita el proyecto: desde ahí se copia el enlace de un Externo, se le da uno o se le extiende, aunque no tenga la pantalla de Documentos → Externos.
+- **No se cambió a dónde entra quien no tiene el Tablero:** alguien con solo «Punch list» y sin ningún otro módulo quedaría en una pantalla vacía hasta tocar el menú. Pasa lo mismo hoy con quien tiene solo el CDE.
+
+### Encontrado de paso, y corregido
+
+- **El servidor miraba solo el cargo.** Para mandar la lista por correo comprobaba «Gestión técnica (CDE)» en `permisos_rol` y no en `usuario_permisos`: a quien se le había prendido el CDE **a él solo** (el «Sí» de Ajustes → Usuarios) el botón «Mandar» le contestaba «No tenés permiso para mandar esta lista». Estaba publicado así desde el 17/12. Ahora mira las dos cosas, igual que la pantalla. En la base de pruebas nadie tenía el CDE puesto a mano (el cargo Arquitecto lo tiene entero), así que no se había notado.
+
+### Probado antes de mandarlo (22/12/2026)
+
+- Las reglas y el enganche, con 7 pruebas nuevas (`pruebas/listaDeEntrega.test.mjs`, `pruebas/enlaceDeLaEntrega.test.mjs`): entre ellas, que el servidor y la pantalla contestan lo mismo en las 81 combinaciones de los dos interruptores, por cargo y por persona.
+- En un navegador, con los módulos de verdad sobre una base inventada y el servidor de verdad (`api/documentos.js`) contra esa base: una residente con solo el interruptor, puesto a ella sola. Ve «Punch list» con su punto pendiente contado; no ve Documentos, Materiales ni Consultas; en Observaciones no tiene la pestaña «Planos» y la línea la lleva al punch list; adentro ve el panel y los puntos, y en un punto, «Dibujar sobre una foto»; manda la lista a dos responsables y el servidor la acepta. A alguien sin ninguno de los dos, el servidor le sigue contestando que no.
+- **No se pudo probar desde acá:** PRUEBAS CDE con una sesión de verdad, ni un teléfono.
+
+**Para probarlo en PRUEBAS CDE** (mirado el 22/12, solo leyendo): hay cuatro residentes; el único punch list es el de «Diners Aereo GYE», todavía sin puntos; Lizeth DLC y Estefania Reyes entran a ese proyecto solo a mirar; «RESIDENTE DE PRUEBA» no tiene ningún proyecto asignado.
