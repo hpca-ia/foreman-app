@@ -853,7 +853,9 @@ Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde n
 
 **Qué no se publicó**, porque no está hecho: el resto de Externos (la entrega 2 del módulo 2), cerrar un recorrido interno o con el cliente, «Todo el proyecto» y la entrega 2 de Consultas.
 
-## 20. Módulo 4: aprobación de materiales (la parte 1, en PRUEBAS CDE desde el 22/12/2026; la parte 2, en diseño)
+## 20. Módulo 4: aprobación de materiales (la parte 1, publicada el 22/12/2026; la parte 2, en diseño)
+
+**La parte 1 se publicó el 22/12/2026**, junto con el §21 y el §22 (cómo se publicó está al final del §22). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «falta producción», así estaba al escribirlo.
 
 **Dónde está.**
 
@@ -988,7 +990,7 @@ Tres dibujos, con datos de ejemplo:
 
 Lo que se propuso con ellos, y que también espera su visto: que **las puertas y ventanas de una pared no se descuenten solas** —se marca lo que lleva el material, o se descuenta a mano—; que si un material ya tenía una cantidad escrita a mano, **la persona elija cuál es la final**; que al llegar **una revisión nueva del plano nada cambie solo** —lo marcado queda en la revisión donde se marcó y se avisa que hay una nueva—; y que **el presupuesto no se toque**.
 
-### Las tablas (migración 519; corrida en foreman-cde el 22/12/2026; falta producción)
+### Las tablas (migración 519; corrida en foreman-cde y en producción el 22/12/2026: no se cambia más)
 
 - `materiales`: el proyecto, el número y el código, el nombre, quién lo revisa (usuario, Externo con enlace o nombre), la fecha, si también lo aprueba el cliente y con qué punto del checklist se le pidió, el estado, la presentación en vigencia, quién lo anotó y, si se anuló, por qué.
 - `material_rubros`: los rubros de cada material, con el número y el nombre copiados, sin atarlos.
@@ -1021,7 +1023,7 @@ Una leyó la migración y la otra las pantallas. Todo esto quedó corregido ante
 
 ### Lo que tiene que decidir Hernán
 
-**Lo que espera hoy:** que pruebe la parte 1 en PRUEBAS CDE y diga «publicá»; su visto a la parte 2, dibujada; y que diga si «esta» era la cantidad de cada material. («Las d» era «las dos»: lo confirmó el 21/12.)
+**Lo que espera hoy:** su visto a la parte 2, dibujada; y que diga si «esta» era la cantidad de cada material. (La parte 1 se publicó el 22/12/2026 sin que la probara antes en PRUEBAS CDE: falta verla con él en el FOREMAN de verdad.) («Las d» era «las dos»: lo confirmó el 21/12.)
 
 **Las cuatro propuestas** (no las contestó; la parte 1 se programó así):
 
@@ -1084,7 +1086,9 @@ Una leyó la migración y la otra las pantallas. Todo esto quedó corregido ante
 
 **En los dibujos de la parte 2 (20/12/2026):** las cuatro herramientas y sus nombres (Zona, Pared, Línea y Punto); la escala por dos puntos y una medida conocida, una vez por hoja; que los vanos no se descuenten solos; que la final sea la suma de lo marcado en todas las hojas; que con una cantidad a mano ya escrita elija la persona; y que con una revisión nueva del plano nada cambie solo.
 
-## 21. El punch list desde un documento, con NOVA (programado; en PRUEBAS CDE desde el 22/12/2026)
+## 21. El punch list desde un documento, con NOVA (publicado el 22/12/2026)
+
+**Publicado el 22/12/2026**, junto con la parte 1 del §20 y el §22 (cómo se publicó está al final del §22). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «falta producción», así estaba al escribirlo.
 
 **Dónde está.** Programado y en PRUEBAS CDE, con la migración 520 corrida **solo en foreman-cde**. **Sin publicar: falta que lo pruebe y su «publicá»**, y antes la 520 en producción, desde ADMIN, con su sí.
 
@@ -1137,7 +1141,7 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 - **NOVA entra por la puerta de siempre** (`pedirANova` → `api/nova.js`). No hay ninguna función nueva en `/api` y `api/nova.js` no se tocó.
 - **El enlace del cliente:** `api/_acuerdosDeEntrega.js`, que `api/portal.js` llama con una línea; y `src/portal/PortalCliente.jsx`. **La página del Externo:** `api/_entregaDelExterno.js` y `ListaDelExterno.jsx`. **El PDF:** `filasDeEntrega.js`.
 
-### Las tablas (migración 520; corrida en foreman-cde el 22/12/2026; falta producción)
+### Las tablas (migración 520; corrida en foreman-cde y en producción el 22/12/2026: no se cambia más)
 
 - `entrega_documentos`: los documentos de una lista, cada uno atado a su archivo del proyecto, con cuántas páginas tiene, cuándo se leyó y qué páginas no se pudieron leer.
 - `entrega_leidos`: el borrador. Cada renglón con su texto, su lugar, de qué documentos y páginas salió, si está marcado para pasar, si NOVA dudó y, cuando pasó, a qué punto.
@@ -1178,7 +1182,9 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 
 **Para probarlo en PRUEBAS CDE** (mirado el 22/12, solo leyendo): el único punch list es el de «Diners Aereo GYE», lista del 16/12, sin puntos. Ese proyecto no tiene enlace del cliente en esa base.
 
-## 22. El punch list para el residente, como opción en Ajustes (programado; en PRUEBAS CDE desde el 22/12/2026)
+## 22. El punch list para el residente, como opción en Ajustes (publicado el 22/12/2026)
+
+**Publicado el 22/12/2026**, junto con la parte 1 del §20 y el §21 (abajo, «Publicado»). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «falta producción», así estaba al escribirlo.
 
 **Dónde está.** Programado y en PRUEBAS CDE. **Sin publicar: falta que lo pruebe y su «publicá».** Sin migración.
 
@@ -1219,3 +1225,25 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 - **No se pudo probar desde acá:** PRUEBAS CDE con una sesión de verdad, ni un teléfono.
 
 **Para probarlo en PRUEBAS CDE** (mirado el 22/12, solo leyendo): hay cuatro residentes; el único punch list es el de «Diners Aereo GYE», todavía sin puntos; Lizeth DLC y Estefania Reyes entran a ese proyecto solo a mirar; «RESIDENTE DE PRUEBA» no tiene ningún proyecto asignado.
+
+### Publicado el 22/12/2026 (Hernán: «publica»)
+
+**Lo que dijo Hernán.** «publica», apenas se le avisó que lo de los PDF estaba mandado a PRUEBAS CDE. Se le contestó qué iba junto y qué faltaba antes, y a la pregunta «¿Publico al FOREMAN de verdad las tres cosas juntas (Materiales parte 1, el interruptor del residente y el punch list desde un documento) apenas ADMIN corra la 519 y la 520?» volvió a contestar **«publica»**; después, «ya pedí…». **No lo probó antes en PRUEBAS CDE.** Se le dijo una vez que la lectura con la NOVA de verdad no estaba probada.
+
+**Qué se publicó.** La parte 1 del §20, el §21 y el §22. `main` quedó en **9196bf8**: es f710f2b —`cde`, con `main` f5c96a3 adentro; ADMIN no había publicado nada nuevo que traer— más un commit sin cambios, para que Vercel lo arme como producción. Contra `main` son 45 archivos.
+
+**Las migraciones fueron primero.** A la pregunta de CDE, el chat de ADMIN contestó primero que no estaban (la más alta del CDE en producción era la 518). Después las corrió en producción, tomándolas de `origin/cde` (f710f2b), cuando Hernán se lo pidió allá (según avisó ADMIN: «publica 519 y 520»), solas, de la 519 a la 520. Lo que comprobó ADMIN, solo leyendo: las dos anotadas en `foreman_migraciones`, y sus ocho tablas (`materiales`, `material_*`, `entrega_*`) con la seguridad por filas puesta.
+
+**Qué se nota sin el permiso del CDE:**
+- Para el equipo, nada de lo que ya se usaba cambia. En Ajustes → Permisos aparece «…o solo el punch list», apagado.
+- **El cliente, por su enlace,** ve en cada punto de un punch list su número, «Para el …» si el punto tiene fecha, y el acuerdo si alguien lo escribió. Los puntos van en el orden de su número. **Las fechas que ya estuvieran cargadas en un punch list de verdad pasan a verse:** se le avisó antes de publicar.
+- **El responsable Externo,** en su página, ve además el acuerdo de cada punto.
+- Mandar la lista por correo lo puede ahora también quien tiene el CDE o el punch list puesto a él solo, y no solo por su cargo.
+
+**Cómo se comprobó.** `npm run revisar` sobre f710f2b: 3.116 pruebas, ninguna falla, y el armado con `CI=true` sin avisos. PRUEBAS CDE armó f710f2b antes de publicar. Después: Vercel armó 9196bf8 como Production y, leyendo el programa público, la dirección real sirve 9196bf8 y trae el interruptor «…o solo el punch list» y la entrada «Materiales».
+
+**Sin comprobar.** Nadie leyó todavía un documento con la NOVA de verdad: no se sabe cuánto tarda ni qué tan bien lee un documento real. Nadie entró a «Materiales» ni a «Desde un documento» en el FOREMAN de verdad: Claude no entra con el PIN, y desde esta carpeta no se ve la base de producción (que las dos migraciones están corridas lo avisó el chat de ADMIN). Tampoco un teléfono ni un iPad de verdad.
+
+**PRUEBAS ADMIN volvió a quedar igual a `main`,** como en cada publicación: lo de Liquidaciones que estaba ahí (45b5c92) salió. No se perdió, está en su rama; volver a mandarlo es de ADMIN, y se le avisó.
+
+**Qué no se publicó**, porque no está hecho: la parte 2 de Materiales («dónde va y cuánto», sobre el plano, que espera su visto), el resto de Externos, cerrar un recorrido interno o con el cliente, «Todo el proyecto» y la entrega 2 de Consultas.
