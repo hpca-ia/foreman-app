@@ -45,7 +45,7 @@ const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpac
  * @param conPlanos      esta persona tiene la pestaña «Planos» de Observaciones («Gestión técnica (CDE)»): a quien tiene
  *                       solo el punch list no se le nombra un lugar al que no entra
  */
-export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, users = [], editable = false, quien = null, verAnteriores = true, conPlanos = true, onCambio }) {
+export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, puntos = {}, users = [], editable = false, quien = null, verAnteriores = true, conPlanos = true, onCambio }) {
   const [soloLoQueFalta, setSoloLoQueFalta] = useState(false);
   const [mandando, setMandando] = useState(null);
   const [aLosResponsables, setALosResponsables] = useState(false);
@@ -66,7 +66,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
     setMandando({ armando: "Armando el PDF…" });
     try {
       const numeros = numerosDeLaLista(observaciones);
-      const filas = filasDeLaLista(observaciones, { responsables, fotos, numeros, soloLoQueFalta });
+      const filas = filasDeLaLista(observaciones, { responsables, fotos, puntos, numeros, soloLoQueFalta });
       const { enlaces, hojas } = await loQueLlevaElPdf({ leadId: lead.id, filas, verAnteriores });
       const pdf = await armarPdfDeLaEntrega({
         proyecto: lead?.nombre || "", recorrido, observaciones, filas, numeros, responsables, enlaces, hojas, abrir: abrirPlano, soloLoQueFalta, quien,

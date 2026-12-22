@@ -1084,32 +1084,99 @@ Una leyó la migración y la otra las pantallas. Todo esto quedó corregido ante
 
 **En los dibujos de la parte 2 (20/12/2026):** las cuatro herramientas y sus nombres (Zona, Pared, Línea y Punto); la escala por dos puntos y una medida conocida, una vez por hoja; que los vanos no se descuenten solos; que la final sea la suma de lo marcado en todas las hojas; que con una cantidad a mano ya escrita elija la persona; y que con una revisión nueva del plano nada cambie solo.
 
-## 21. El punch list desde un documento, con NOVA (en diseño desde el 22/12/2026; espera su visto)
+## 21. El punch list desde un documento, con NOVA (programado; en PRUEBAS CDE desde el 22/12/2026)
 
-**Dónde está.** Dibujado, con tres pantallas y datos de ejemplo. **No hay nada programado: no se programa antes de su visto.**
+**Dónde está.** Programado y en PRUEBAS CDE, con la migración 520 corrida **solo en foreman-cde**. **Sin publicar: falta que lo pruebe y su «publicá»**, y antes la 520 en producción, desde ADMIN, con su sí.
 
-**Lo que dijo Hernán (22/12/2026).** «me envió un cliente unas observaciones del proyecto en un PDF, yo tengo otro con las mías. ¿Dónde crees que las debemos gestionar, en punch list o en observaciones? Sugiere; en ambos casos me gustaría subir documentos, que NOVA los organice y de ahí fechas y acuerdos las organizo manualmente… es para no ingresar todo de manera manual». Y después, por partes: «los dos listados son para cerrar la obra, uno del cliente y otro interno… pienso que sería mejor punch list»; «las dos debe ver el cliente»; «los dos listados se pueden unir, no es necesario que los dividas, igual son pedidos del cliente»; «No todas las observaciones del punch tienen foto… pero sí tal vez cierre con foto»; «¿se puede comentar en cada punto del punch list?».
+**Lo que dijo Hernán (22/12/2026).** «me envió un cliente unas observaciones del proyecto en un PDF, yo tengo otro con las mías. ¿Dónde crees que las debemos gestionar, en punch list o en observaciones? Sugiere; en ambos casos me gustaría subir documentos, que NOVA los organice y de ahí fechas y acuerdos las organizo manualmente… es para no ingresar todo de manera manual». Y después, por partes: «los dos listados son para cerrar la obra, uno del cliente y otro interno… pienso que sería mejor punch list»; «las dos debe ver el cliente»; «los dos listados se pueden unir, no es necesario que los dividas, igual son pedidos del cliente»; «No todas las observaciones del punch tienen foto… pero sí tal vez cierre con foto»; «¿se puede comentar en cada punto del punch list?». A la pregunta «¿Con cuál sigo: programo el interruptor del punch list para el residente, programo lo de los PDF con NOVA, o los dos?» contestó **«Las dos»**.
 
 **Lo decidido por él:**
 
 - Va en **Punch list**, no en Observaciones (la primera sugerencia de Claude había sido Observaciones: quedó descartada).
 - **Una sola lista,** sin dividir ni marcar de quién es cada documento o cada punto.
 - **El cliente ve todos los puntos.**
+- **Las fechas y los acuerdos los pone él, a mano.** NOVA no los escribe.
 
-**Lo dibujado:**
+### Qué hace
 
-1. **Subir los documentos.** En el punch list del proyecto, un botón «Desde un documento». Se suben uno, dos o más PDF (o fotos); salen como «PDF 1», «PDF 2». «Leer con NOVA» separa cada observación, con el lugar que diga el documento y la página de donde salió. Una observación que está en los dos documentos queda una sola vez, marcada, y «separar» lo deshace. **NOVA no inventa fechas, responsables ni acuerdos.**
-2. **Lo que leyó NOVA.** Un borrador que se guarda solo, agrupado por lugar, con filtros (Todos, Repetidos, Para revisar, Sin lugar). Se corrige, se borra o se junta ahí. «Pasar los puntos al punch list» los crea; «Seguir después» lo deja. Hasta que se pasan, el cliente no ve nada.
-3. **La tabla para completar.** Número, punto, **acuerdo**, para cuándo y quién lo arregla; cada casillero se guarda solo; filtros «Sin acuerdo», «Sin fecha», «Sin responsable». **«Acuerdo» es un dato nuevo** de cada punto.
+1. **Subir los documentos.** En el punch list del proyecto, con una lista abierta, el botón **«Desde un documento»**. Se suben uno o más PDF o fotos; salen como «PDF 1», «PDF 2», «Foto 3», en el orden en que se subieron. Un Word o un Excel no entra: se pide guardarlo como PDF. El archivo queda entre los archivos del proyecto, en la carpeta «Punch list», y es interno: el cliente ve los puntos, no el documento.
+2. **«Leer con NOVA».** Separa cada observación, con el lugar que diga el documento y la página de donde salió. Si la misma observación está en dos documentos, queda una sola vez, marcada «Estaba en los dos documentos», y «separar» lo deshace. **NOVA no inventa fechas, responsables, acuerdos ni lugares:** el pedido se lo prohíbe y, además, el código no guarda nada de eso aunque lo conteste.
+3. **El borrador.** Se guarda solo. Agrupado por lugar, con filtros (Todos, Repetidos, Para revisar, Sin lugar). En cada renglón: «corregir» (el texto, el lugar, el detalle), «quitar» y «volver a poner», y la página de donde salió, que se abre ahí mismo. «Pasar los N puntos al punch list» los crea; «Seguir después» lo deja para otro momento; «Descartar el borrador» borra lo que no pasó. **Hasta que se pasan, el cliente no ve nada.**
+4. **La tabla para completar.** El punch list se ve de dos maneras: «Tarjetas», como siempre, o «Tabla para completar»: número, punto, **acuerdo**, para cuándo y quién lo arregla, con filtros «Sin acuerdo», «Sin fecha» y «Sin responsable». Cada casillero se guarda solo. Sirve para todos los puntos de la lista, no solo para los que salieron de un documento.
+5. **El acuerdo es un dato nuevo de cada punto.** Sale en la tarjeta del punto, en el PDF de la lista, en el enlace del cliente y en la página del responsable Externo.
 
-**Las fotos y los comentarios quedan como hoy** (comprobado en el código el 22/12):
+**Las fotos y los comentarios quedan como estaban** (comprobado en el código el 22/12):
 
-- La foto de antes no es obligatoria. La de cómo quedó: el responsable Externo tiene que subirla para marcar «ya lo arreglé» desde su enlace; al equipo, FOREMAN le avisa que falta y lo deja cerrar igual. Las del PDF no se recortan solas: cada punto abre su página del documento.
+- La foto de antes no es obligatoria. La de cómo quedó: el responsable Externo tiene que subirla para marcar «ya lo arreglé» desde su enlace; al equipo, FOREMAN le avisa que falta y lo deja cerrar igual. Las fotos que haya adentro del PDF no se recortan solas: cada punto abre su página del documento.
 - El equipo anota en cada punto («Anotar algo…»); el responsable deja una nota al marcarlo arreglado; el cliente escribe qué falta cuando contesta «Todavía no». El cliente no ve las notas del equipo.
 
-**Supuesto de Claude, sin confirmar:** que el cliente también vea el acuerdo y la fecha de cada punto.
+### Quién hace qué
 
-**Cómo se haría (sin aprobar):** tablas nuevas del CDE (migración 520 en adelante), sin columnas nuevas en `obra_observaciones`, que es de ADMIN; detrás del permiso del CDE; un componente nuevo cargado con `React.lazy`; y NOVA por la puerta de siempre (`pedirANova` → `api/nova.js`), sin función nueva en `/api`.
+| | Quién |
+|---|---|
+| Subir documentos, leerlos con NOVA, corregir el borrador y pasarlo a la lista | quien puede anotar puntos en ese proyecto |
+| Completar la tabla (acuerdo, fecha, quién lo arregla) | quien edita el proyecto; los demás la ven sin poder escribir |
+| Ver el acuerdo, la fecha y el número del punto | el cliente, por su enlace, y el responsable Externo, en su página |
+
+Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «…o solo el punch list»).
+
+### Cómo lee NOVA
+
+- **Cada página se manda como una imagen,** dibujada en el navegador, con su número adelante. Van **de a 3 páginas por pedido**, con el modelo de lectura; el servidor corta a los 45 segundos y devuelve lo que alcanzó.
+- **Si un pedido no entra, se corta o no se entiende, se parte por la mitad** y se vuelve a pedir, hasta llegar a una página sola. Una página que no se pudo leer ni sola queda anotada en el documento —«no se pudo leer la página 3»— para mirarla a mano; lo demás se guarda igual.
+- **Lee NOVA, juzga el código.** El código acepta de cada observación solo el qué, el lugar, el detalle, la página y si quedó dudosa. Una página que no se le mandó no vale; un punto sin texto no entra; una respuesta cortada se sabe que está cortada.
+- **Lo repetido se busca con un segundo pedido,** con el modelo de juicio, sobre el borrador. El código junta solo observaciones de **documentos distintos**: dos del mismo documento no se juntan nunca, y un punto que NOVA nombra y no existe se ignora. Si ese pedido falla, el borrador queda sin comparar y lo dice, con el botón «Comparar ahora».
+- **«Parar»** corta la lectura: no sale ni un pedido más, y de ese documento no se guarda nada a medias.
+- **Topes:** 25 MB por archivo y 60 páginas por documento. Uno más largo se sube en partes.
+
+### Dónde está
+
+- **La pantalla:** `src/modules/observaciones/ModuloObservaciones.jsx` (el botón, la tabla en lugar de las tarjetas, el acuerdo en la tarjeta), y en `src/modules/observaciones/entrega/`: `DesdeUnDocumento.jsx` (subir, leer y el borrador), `TablaParaCompletar.jsx`, `LoDelPunto.jsx` (el acuerdo y de dónde salió, en la tarjeta) y `PaginaDelDocumento.jsx` (la página del documento, en grande). Los cuatro se cargan recién cuando se usan.
+- **Las reglas, sin pantalla ni base:** `reglasDeDocumentos.js` (qué entra, cómo se arma cada pedido, qué se acepta de lo que contesta NOVA, las cuentas del borrador y de la tabla).
+- **La base:** `datosDeDocumentos.js` y `datosDePuntos.js`. La pantalla no escribe en las tablas nuevas: todo pasa por funciones de la 520.
+- **NOVA entra por la puerta de siempre** (`pedirANova` → `api/nova.js`). No hay ninguna función nueva en `/api` y `api/nova.js` no se tocó.
+- **El enlace del cliente:** `api/_acuerdosDeEntrega.js`, que `api/portal.js` llama con una línea; y `src/portal/PortalCliente.jsx`. **La página del Externo:** `api/_entregaDelExterno.js` y `ListaDelExterno.jsx`. **El PDF:** `filasDeEntrega.js`.
+
+### Las tablas (migración 520; corrida en foreman-cde el 22/12/2026; falta producción)
+
+- `entrega_documentos`: los documentos de una lista, cada uno atado a su archivo del proyecto, con cuántas páginas tiene, cuándo se leyó y qué páginas no se pudieron leer.
+- `entrega_leidos`: el borrador. Cada renglón con su texto, su lugar, de qué documentos y páginas salió, si está marcado para pasar, si NOVA dudó y, cuando pasó, a qué punto.
+- `entrega_puntos`: lo nuevo de cada punto de la lista: el **acuerdo** (con quién lo escribió y cuándo) y de qué documentos salió. No se le agregó ninguna columna a `obra_observaciones`, que es de ADMIN.
+- Las tres nacen con su organización, con sus reglas de lectura y **sin escritura directa:** se escribe solo por funciones que firman con la persona que entró. Probada en seco antes de correrla: 75 comprobaciones, todo deshecho al final.
+- **Desde el 22/12/2026 la 520 ya está corrida en foreman-cde: no se cambia más.** Una corrección va en una migración nueva. La próxima libre del CDE es la **521**.
+
+### Decidido por Claude, sin confirmar
+
+- **El cliente ve el acuerdo y la fecha de cada punto,** además del punto. Se le dijo como supuesto el 22/12 y no lo objetó; no lo confirmó.
+- **En el enlace del cliente, cada punto del punch list lleva su número** —el mismo de la pantalla y del PDF— y van en ese orden.
+- **El responsable Externo también ve el acuerdo** en su página: es lo que tiene que cumplir.
+- **Las páginas se leen como imágenes, de a 3 por pedido,** con tope de 60 páginas y 25 MB.
+- **Los documentos se nombran por su lugar:** «PDF 1», «Foto 2».
+- **Lo que el documento marca como ya resuelto no se descarta:** llega al borrador marcado «para revisar».
+- **Se junta solo entre documentos distintos,** y lo que ya se comparó o se separó a mano no se vuelve a juntar.
+- **La comparación mira solo el borrador,** no los puntos que ya están en la lista. Si un documento repite algo que ya se pasó, sale de nuevo.
+- **«quitar» en el borrador solo desmarca:** el renglón queda ahí, sin pasar. Lo que borra de verdad es «Descartar el borrador».
+- **Un documento ya leído no se puede quitar;** uno sin leer, sí, y su archivo se borra de los archivos del proyecto.
+- **Del acuerdo se guarda el último texto,** con quién y cuándo. No hay historial.
+- **La tabla la completa quien edita el proyecto;** subir, leer y pasar, quien puede anotar puntos.
+- **Los casilleros se guardan al salir, al dejar de escribir un segundo y medio, y al cerrar.**
+- **En la tarjeta de un punto del punch list sale «para el …»** cuando tiene fecha y todavía no venció.
+- **Los puntos que salen de un documento nacen con la fecha de la lista,** prioridad media y a la vista del cliente.
+
+### Lo que NO hace
+
+- No recorta las fotos que haya adentro del PDF ni las pone en el punto.
+- No lee Word ni Excel.
+- No propone fechas, responsables ni acuerdos.
+- No compara contra lo que ya está en la lista.
+
+### Probado antes de mandarlo (22/12/2026)
+
+- **56 pruebas nuevas** (`pruebas/punchListDesdeUnDocumento.test.mjs`): qué archivos entran, cómo se arma cada pedido, qué se acepta de lo que contesta NOVA, lo repetido, las cuentas del borrador, la tabla, el PDF, el enlace del cliente, la página del Externo, el enganche y la migración.
+- **En un navegador, con los módulos de verdad sobre una base inventada y una NOVA inventada** (el lector de PDF sí es el de verdad): subir dos PDF, leerlos, comparar, corregir, quitar, separar, pasar los puntos, completar la tabla, la tarjeta, el PDF de la lista y el enlace del cliente, también al ancho de un teléfono. Y los casos malos: NOVA que no contesta a tiempo, que corta la respuesta, que contesta cualquier cosa, que está saturada, la sesión vencida, «Parar», un Word, una foto, alguien que solo mira, una lista cerrada y una base sin la 520.
+- **No se pudo probar desde acá:** una lectura de NOVA de verdad —cuánto tarda y qué tan bien lee un documento real—, PRUEBAS CDE con una sesión de verdad, ni un teléfono.
+
+**Para probarlo en PRUEBAS CDE** (mirado el 22/12, solo leyendo): el único punch list es el de «Diners Aereo GYE», lista del 16/12, sin puntos. Ese proyecto no tiene enlace del cliente en esa base.
 
 ## 22. El punch list para el residente, como opción en Ajustes (programado; en PRUEBAS CDE desde el 22/12/2026)
 

@@ -283,6 +283,28 @@ input, select, textarea { outline: none; font-family: var(--font); }
   .obs-solapas button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
+/* ══ La tabla para completar del punch list (CDE) ════════════════════════
+   Cinco columnas: N°, el punto, el acuerdo, para cuándo y quién lo arregla.
+   En el teléfono cinco columnas no son columnas: el punto queda arriba y cada
+   casillero debajo, con su nombre adelante. */
+.tabla-para-completar .fila {
+  display: grid; grid-template-columns: 30px minmax(0, 1.5fr) minmax(0, 1.6fr) 142px minmax(0, 1fr);
+  gap: 6px 10px; align-items: start; padding: 8px 0; border-top: 1px solid var(--neutral-soft);
+}
+.tabla-para-completar .fila.encabezado { border-top: none; padding: 6px 0 4px; }
+
+@media (max-width: 768px) {
+  .tabla-para-completar .fila { grid-template-columns: 24px minmax(0, 1fr); }
+  .tabla-para-completar .fila.encabezado { display: none; }
+  .tabla-para-completar .fila > .celda { grid-column: 2; }
+  .tabla-para-completar .fila > .celda[data-rotulo]::before {
+    content: attr(data-rotulo); display: block; margin-bottom: 2px;
+    color: var(--muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px;
+  }
+  .tabla-para-completar .fila:first-of-type,
+  .tabla-para-completar .fila.encabezado + .fila { border-top: none; }
+}
+
 /* Los botones de un modal: en el teléfono, guardar ocupa la línea entera y el
    resto va debajo. Antes se salían de la pantalla y "Guardar cambios" quedaba
    cortado por la mitad. */

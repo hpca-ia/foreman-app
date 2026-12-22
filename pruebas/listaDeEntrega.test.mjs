@@ -180,6 +180,8 @@ test("las filas del PDF van en el orden de su número, cada una con su primera f
   assert.deepEqual(filas[0], {
     id: 10, numero: "1", falta: true, anulada: false, que: "Fisura en la losa", detalle: "Sobre el eje 3", donde: "En el plano P2DC-ARQ-101 rev B · hoja 2", quien: "Albañil Ruiz",
     limite: "20/12/2026", estado: "Abierta", color: "#C0392B", cliente: "", notaDelCliente: "", antes: { id: 1, momento: "problema" }, despues: null,
+    // El acuerdo con el cliente (migración 520): vacío mientras nadie lo escriba. Sus reglas están en punchListDesdeUnDocumento.test.mjs.
+    acuerdo: "",
   });
   assert.deepEqual([filas[2].antes.id, filas[2].despues.id, filas[2].cliente, filas[2].quien, filas[2].color], [4, 5, "Conforme", "Johanna", "#15803D"]);
   assert.deepEqual([filas[1].color, filas[1].anulada, filas[1].falta], ["#6B7280", true, false], "la anulada, en gris");
@@ -666,7 +668,7 @@ test("con solo el punch list se ve su entrada y nada más del CDE: ni Documentos
 test("quien tiene solo el punch list ve en cada punto el plano donde está marcado, y su panel no le nombra la pestaña «Planos»", () => {
   const modulo = leer(MODULO);
   assert.match(modulo, /\{\(conPlanos \|\| enPunchList\) && \(\s+<Suspense fallback=\{null\}>\s+<EnElPlano observacion=\{o\}/);
-  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} onCambio=\{cargar\} \/>/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
+  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} puntos=\{deLosPuntos\.puntos\} onCambio=\{cargar\} \/>/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
   const panel = leer("../src/modules/observaciones/entrega/PanelDeEntrega.jsx");
   assert.match(panel, /verAnteriores = true, conPlanos = true, onCambio \}\) \{/);
   assert.match(panel, /`Cada cosa que se anote acá es un punto de la lista\.\$\{conPlanos \? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»\." : ""\}`/);

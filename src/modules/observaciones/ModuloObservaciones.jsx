@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ChevronRight, ClipboardList, AlertTriangle, MessageCircleQuestion, Lock, ListChecks } from "lucide-react";
+import { Plus, Camera, ImagePlus, Check, X, Eye, RotateCcw, ChevronLeft, ChevronRight, ClipboardList, AlertTriangle, MessageCircleQuestion, Lock, ListChecks, FileText } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
@@ -19,6 +19,7 @@ import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
 import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
 import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
+import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
 // Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
@@ -48,6 +49,11 @@ const ConsultasDeLaObservacion = lazy(() => import("../consultas/ConsultasDeLaOb
 // o su interruptor propio, `cde.punchList` (22/12/2026: «el punch list lo debe ver el residente como opción en
 // ajustes»). Quién tiene la entrada lo dice tieneElPunchList.
 const PanelDeEntrega = lazy(() => import("./entrega/PanelDeEntrega"));
+// El punch list desde un documento, con NOVA, y lo que se completa a mano después (22/12/2026, migración 520).
+const DesdeUnDocumento = lazy(() => import("./entrega/DesdeUnDocumento"));
+const TablaParaCompletar = lazy(() => import("./entrega/TablaParaCompletar"));
+const LoDelPunto = lazy(() => import("./entrega/LoDelPunto"));
+const PaginaDelDocumento = lazy(() => import("./entrega/PaginaDelDocumento"));
 
 // Observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
 //
@@ -137,6 +143,11 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const [consultasDe, setConsultasDe] = useState({});
   // La observación a la que se llega desde su consulta («Ver la observación»).
   const [buscada, setBuscada] = useState(null);
+  // En «Punch list»: el bloque «Desde un documento», cómo se ve la lista (tarjetas o la tabla para completar) y la
+  // página de un documento abierta.
+  const [desdeDocumento, setDesdeDocumento] = useState(false);
+  const [enTabla, setEnTabla] = useState(false);
+  const [paginaVista, setPaginaVista] = useState(null);
   const camRef = useRef(null);
   // Sin `capture`: la galería o Archivos del teléfono, para la foto que ya se
   // sacó o la que mandaron por WhatsApp.
@@ -240,6 +251,17 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   }, [lead?.id, conPlanos, conPunchList, enPunchList]);
   useEffect(() => { cargar(); }, [cargar]);
   const cargado = cargadoDe != null && cargadoDe === lead?.id;
+
+  // Lo que cada punto del punch list tiene además de la observación: el acuerdo con el cliente y de qué documento
+  // y página salió (migración 520). Solo en «Punch list» y con una lista a la vista; fuera de ahí no se pide nada.
+  const listaALaVista = enPunchList && recorridas.some(x => x.id === recorridaSel && esEntrega(x)) ? recorridaSel : null;
+  const deLosPuntos = usePuntosDeLaLista(listaALaVista, listaALaVista ? observaciones.filter(o => o.recorrida_id === listaALaVista).map(o => o.id) : []);
+  // Al cambiar de lista, el bloque de los documentos arranca cerrado.
+  useEffect(() => { setDesdeDocumento(false); }, [listaALaVista]);
+  const verPagina = (documentoId, pagina) => {
+    const documento = deLosPuntos.documentos.find(d => String(d.id) === String(documentoId));
+    if (documento) setPaginaVista({ documento, pagina: pagina || 1 });
+  };
 
   // Las consultas que salieron de las observaciones de este proyecto. Van aparte: si no llegan,
   // la lista de observaciones sale igual.
@@ -552,6 +574,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
               <Plus size={13} /> {dice.empezar}
             </Button>
         )}
+        {/* Los puntos también entran desde un documento —el PDF del cliente, el de la oficina—, leído por NOVA. */}
+        {enPunchList && entregaSel && puedeAnotar && !cerradoSel && !desdeDocumento && !deLosPuntos.sinTablas && (
+          <Button variant="outline" size="sm" className="desde-un-documento-boton" onClick={() => { setNueva(null); setDesdeDocumento(true); }}>
+            <FileText size={13} /> Desde un documento
+          </Button>
+        )}
       </div>
 
       {/* Los números que dicen cómo va la obra. El de la más vieja es el que
@@ -812,11 +840,21 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         </div>
       )}
 
+      {/* DESDE UN DOCUMENTO: subir, que NOVA lea, revisar el borrador y pasarlo a la lista. Va ARRIBA del panel,
+          por lo mismo que «Otra lista»: debajo se abría donde no se veía. Cerrado, avisa si quedó algo sin pasar. */}
+      {enPunchList && entregaSel && !deLosPuntos.sinTablas && (
+        <Suspense fallback={null}>
+          <DesdeUnDocumento key={entregaSel.id} recorrido={entregaSel} quien={currentUser} abierto={desdeDocumento} puedeAnotar={puedeAnotar} cerrada={cerradoSel}
+            onAbrir={() => setDesdeDocumento(true)} onCerrar={() => setDesdeDocumento(false)} onPasaron={cargar} onDocumentos={deLosPuntos.recargar}
+            onCompletar={() => { setDesdeDocumento(false); setEnTabla(true); }} />
+        </Suspense>
+      )}
+
       {/* Dentro de una vuelta se dice cuál, porque lo que se anote va ahí. */}
       {entregaSel && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
           <PanelDeEntrega key={entregaSel.id} lead={lead} recorrido={entregaSel} observaciones={deLaEntrega} fotos={fotos} responsables={responsables}
-            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} onCambio={cargar} />
+            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} puntos={deLosPuntos.puntos} onCambio={cargar} />
         </Suspense>
       )}
       {recorridaSel && !entregaSel && (() => {
@@ -831,6 +869,15 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           </div>
         );
       })()}
+
+      {/* TARJETAS, O LA TABLA PARA COMPLETAR: los mismos puntos, con los casilleros del acuerdo, para cuándo y quién
+          lo arregla (Hernán, 22/12/2026: «fechas y acuerdos las organizo manualmente»). */}
+      {enPunchList && deLaEntrega.length > 0 && !deLosPuntos.sinTablas && (
+        <div className="como-se-ve" role="group" aria-label="Cómo se ve la lista" style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
+          <button onClick={() => setEnTabla(false)} aria-pressed={!enTabla} style={fichaRec(!enTabla, colors.ink)}>Tarjetas</button>
+          <button onClick={() => setEnTabla(true)} aria-pressed={enTabla} style={fichaRec(enTabla, colors.ink)}>Tabla para completar</button>
+        </div>
+      )}
 
       {(!enPunchList || deLaEntrega.length > 0) && (
         <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: colors.inkSoft, cursor: "pointer", marginBottom: 8 }}>
@@ -888,7 +935,14 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         </div>
       )}
 
-      {lista.map(o => {
+      {enPunchList && enTabla && entregaSel && lista.length > 0 && (
+        <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
+          <TablaParaCompletar observaciones={lista} numeros={numeroEnLaLista} puntos={deLosPuntos.puntos} responsables={responsables} documentos={deLosPuntos.documentos}
+            users={users} editable={editable} quien={currentUser} onCambio={cargar} onPunto={deLosPuntos.ponerPunto} onVer={verPagina} />
+        </Suspense>
+      )}
+
+      {!(enPunchList && enTabla) && lista.map(o => {
         const esta = abierta === o.id;
         const e = ESTADOS_OBS[o.estado] || ESTADOS_OBS.abierta;
         const vencida = o.fecha_limite && o.fecha_limite < hoyISO && ABIERTAS_OBS.includes(o.estado);
@@ -915,6 +969,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                   {o.ubicacion ? `${o.ubicacion} · ` : ""}vista el {dia(o.fecha_visto)}
                   {ABIERTAS_OBS.includes(o.estado) && dias > 0 && ` · ${dias} ${dias === 1 ? "día" : "días"}`}
                   {o.responsable_nombre || o.responsable_externo ? ` · ${o.responsable_nombre || o.responsable_externo}` : ""}
+                  {/* En el punch list la fecha se pone en la tabla para completar: acá se ve. Si ya pasó, lo dice la etiqueta. */}
+                  {enPunchList && o.fecha_limite && !vencida && ABIERTAS_OBS.includes(o.estado) ? ` · para el ${dia(o.fecha_limite)}` : ""}
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
@@ -928,6 +984,13 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             {esta && (
               <div style={{ marginTop: 10, paddingTop: 9, borderTop: `1px solid ${colors.neutralSoft}` }}>
                 {o.detalle && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginBottom: 8, lineHeight: 1.5 }}>{o.detalle}</div>}
+
+                {/* El acuerdo con el cliente y de qué documento y página salió el punto. */}
+                {enPunchList && deLosPuntos.puntos[o.id] && (
+                  <Suspense fallback={null}>
+                    <LoDelPunto punto={deLosPuntos.puntos[o.id]} documentos={deLosPuntos.documentos} onVer={verPagina} />
+                  </Suspense>
+                )}
 
                 {/* El antes y el después, uno al lado del otro: es lo que
                     convierte "ya lo arreglé" en un hecho. */}
@@ -1107,6 +1170,13 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         }} />
 
       </>)}
+
+      {/* La página del documento de donde salió un punto. */}
+      {paginaVista && (
+        <Suspense fallback={null}>
+          <PaginaDelDocumento documento={paginaVista.documento} documentos={deLosPuntos.documentos} pagina={paginaVista.pagina} onCerrar={() => setPaginaVista(null)} />
+        </Suspense>
+      )}
 
       {/* La foto a pantalla completa, sin salir de FOREMAN. */}
       {mirando && (
