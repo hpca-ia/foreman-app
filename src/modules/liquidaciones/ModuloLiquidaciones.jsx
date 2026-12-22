@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { colors } from "../../theme/colors";
-import CampoProveedor from "../../components/CampoProveedor";
 import * as datos from "./datos";
 import { plata, periodoCorto, estadoDe, leTocaA, meToca, pagadaEnParte, GRUPOS, estaEn, contarGrupos, grupoInicial } from "./reglas";
 import { Chip, Caja, Boton, th, td, num } from "./piezas";
@@ -26,7 +25,7 @@ export default function ModuloLiquidaciones({ currentUser, puede, nivelProyecto 
   const [solapa, setSolapa] = useState("planillas");
   const [grupo, setGrupo] = useState(null);
   const [abierto, setAbierto] = useState(null); // { tipo: "contrato" | "planilla", id }
-  const [nuevo, setNuevo] = useState(null);     // el formulario de contrato nuevo
+  const [eligeProyecto, setEligeProyecto] = useState(false); // para un contrato nuevo, con varios proyectos
   const [eligePlanilla, setEligePlanilla] = useState(false);
   const [aviso, setAviso] = useState("");
 
@@ -60,25 +59,28 @@ export default function ModuloLiquidaciones({ currentUser, puede, nivelProyecto 
     return !nivelProyecto || (p && nivelProyecto(p.id) === "editar");
   };
 
+  const nombreDe = obraId => proyectoDeObra.get(Number(obraId))?.nombre || "";
   if (abierto?.tipo === "contrato") {
-    return <FichaContrato id={abierto.id} puede={puede} onVolver={() => { setAbierto(null); cargar(); }} onCambio={cargar}
+    // Sin id es un contrato nuevo: la hoja se abre vacía y el contrato se crea solo.
+    return <FichaContrato key={abierto.id || `nuevo-${abierto.obraId}`} id={abierto.id || null} obraNueva={abierto.obraId || null}
+      puede={puede} proyectoDe={nombreDe} onVolver={() => { setAbierto(null); cargar(); }} onCambio={cargar}
       onAbrirPlanilla={id => setAbierto({ tipo: "planilla", id })} />;
   }
   if (abierto?.tipo === "planilla") {
     return <FichaPlanilla id={abierto.id} currentUser={currentUser} puede={puede}
-      proyectoDe={obraId => proyectoDeObra.get(Number(obraId))?.nombre || ""} onVolver={() => { setAbierto(null); cargar(); }}
+      proyectoDe={nombreDe} onVolver={() => { setAbierto(null); cargar(); }}
       onCambio={cargar} onAbrirContrato={id => setAbierto({ tipo: "contrato", id })} />;
   }
 
-  const crearContrato = async () => {
-    const obraId = nuevo.obraId || (visibles.length === 1 ? visibles[0].obra_id : null);
-    if (!obraId) { setAviso("Elegí el proyecto del contrato."); return; }
-    if (!String(nuevo.proveedor || "").trim()) { setAviso("Falta el proveedor."); return; }
-    setNuevo(n => ({ ...n, ocupado: true }));
-    const r = await datos.nuevoContrato({ obraId, proveedor: nuevo.proveedor, ruc: nuevo.ruc, objeto: nuevo.objeto, fecha: nuevo.fecha });
-    if (r.error) { setAviso(r.error); setNuevo(n => ({ ...n, ocupado: false })); return; }
-    setNuevo(null); setAviso("");
-    setAbierto({ tipo: "contrato", id: r.contrato.id });
+  // Un contrato nuevo se abre ya a pantalla completa en su proyecto. Si se ven
+  // varios proyectos, primero se elige cuál (con botones: nada desplegable).
+  const conProyectos = proyectos.filter(p => p.obra_id && editable(p.obra_id));
+  const delFiltro = visibles.filter(p => p.obra_id && editable(p.obra_id));
+  const nuevoContrato = () => {
+    setAviso(""); setEligePlanilla(false);
+    if (delFiltro.length === 1) { setAbierto({ tipo: "contrato", id: null, obraId: delFiltro[0].obra_id }); return; }
+    if (!conProyectos.length) { setAviso("No tenés ningún proyecto donde cargar un contrato."); return; }
+    setEligeProyecto(true);
   };
 
   const crearPlanilla = async k => {
@@ -88,7 +90,6 @@ export default function ModuloLiquidaciones({ currentUser, puede, nivelProyecto 
     setAbierto({ tipo: "planilla", id: r.planilla.id });
   };
 
-  const campo = { border: `1px solid ${colors.border}`, borderRadius: 8, padding: "7px 9px", fontSize: 13, fontFamily: colors.font, width: "100%", boxSizing: "border-box" };
 
   return (
     <div style={{ fontFamily: colors.font, color: colors.ink }}>
@@ -103,10 +104,10 @@ export default function ModuloLiquidaciones({ currentUser, puede, nivelProyecto 
             <option value="todos">Todos los proyectos</option>
             {proyectos.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
           </select>
-          <Boton tono="borde" onClick={() => { setAviso(""); setEligePlanilla(false); setNuevo({ obraId: visibles.length === 1 ? visibles[0].obra_id : "", proveedor: "", ruc: "", objeto: "", fecha: "" }); }}>+ Nuevo contrato</Boton>
+          <Boton tono="borde" onClick={nuevoContrato}>+ Nuevo contrato</Boton>
           <Boton tono="brand" apagado={!vigentes.length} onClick={() => {
             if (!vigentes.length) { setAviso("Primero hace falta un contrato: la planilla se arma con sus rubros."); return; }
-            setAviso(""); setNuevo(null); setEligePlanilla(true);
+            setAviso(""); setEligeProyecto(false); setEligePlanilla(true);
           }}>+ Nueva planilla de liquidación</Boton>
         </div>
       </div>
@@ -118,33 +119,13 @@ export default function ModuloLiquidaciones({ currentUser, puede, nivelProyecto 
       )}
       {error && <div style={{ background: colors.dangerSoft, border: `1px solid ${colors.dangerBorder}`, color: colors.danger, borderRadius: 8, padding: "8px 12px", fontSize: 12.5, marginBottom: 10 }}>{error}</div>}
 
-      {nuevo && (
-        <Caja titulo="CONTRATO NUEVO">
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-            <label style={{ fontSize: 11.5, color: colors.inkSoft }}>Proyecto
-              <select value={nuevo.obraId} onChange={e => setNuevo(n => ({ ...n, obraId: e.target.value }))} style={campo}>
-                <option value="">Elegí el proyecto</option>
-                {proyectos.filter(p => editable(p.obra_id)).map(p => <option key={p.id} value={p.obra_id}>{p.nombre}</option>)}
-              </select>
-            </label>
-            <label style={{ fontSize: 11.5, color: colors.inkSoft }}>Proveedor
-              <CampoProveedor valor={nuevo.proveedor} onChange={v => setNuevo(n => ({ ...n, proveedor: v }))}
-                ruc={nuevo.ruc} onRuc={v => setNuevo(n => ({ ...n, ruc: v }))} registrar={false} estilo={campo} />
-            </label>
-            <label style={{ fontSize: 11.5, color: colors.inkSoft }}>RUC
-              <input value={nuevo.ruc} onChange={e => setNuevo(n => ({ ...n, ruc: e.target.value }))} style={campo} />
-            </label>
-            <label style={{ fontSize: 11.5, color: colors.inkSoft }}>Objeto
-              <input value={nuevo.objeto} placeholder="Qué se contrata" onChange={e => setNuevo(n => ({ ...n, objeto: e.target.value }))} style={campo} />
-            </label>
-            <label style={{ fontSize: 11.5, color: colors.inkSoft }}>Fecha del contrato
-              <input type="date" value={nuevo.fecha} onChange={e => setNuevo(n => ({ ...n, fecha: e.target.value }))} style={campo} />
-            </label>
-          </div>
-          <div style={{ display: "flex", gap: 6, marginTop: 10, alignItems: "center", flexWrap: "wrap" }}>
-            <Boton tono="brand" ocupado={nuevo.ocupado} onClick={crearContrato}>Crear el contrato</Boton>
-            <Boton tono="borde" onClick={() => setNuevo(null)}>Cancelar</Boton>
-            <span style={{ fontSize: 11.5, color: colors.inkSoft }}>El código (CT-01, CT-02…) sale solo. El anticipo, la garantía y los rubros se cargan adentro.</span>
+      {eligeProyecto && (
+        <Caja titulo="¿DE QUÉ PROYECTO ES EL CONTRATO?">
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {(delFiltro.length ? delFiltro : conProyectos).map(p => (
+              <Boton key={p.id} tono="borde" onClick={() => { setEligeProyecto(false); setAbierto({ tipo: "contrato", id: null, obraId: p.obra_id }); }}>{p.nombre}</Boton>
+            ))}
+            <Boton tono="borde" chico onClick={() => setEligeProyecto(false)} style={{ alignSelf: "center" }}>Cancelar</Boton>
           </div>
         </Caja>
       )}

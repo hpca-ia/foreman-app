@@ -324,6 +324,26 @@ input, select, textarea { outline: none; font-family: var(--font); }
 @media (max-width: 640px) {
   .liq-dos-iguales { grid-template-columns: 1fr; }
 }
+/* A pantalla completa (22/12/2026): el encabezado del contrato en cuatro
+   columnas, las cajas de abajo en las que entren, y lo que se paga en una
+   franja ancha debajo de la planilla. */
+.liq-datos { display: grid; grid-template-columns: 2.2fr 1.2fr 1.3fr 1fr; gap: 12px 14px; }
+.liq-datos .ancho { grid-column: span 2; }
+.liq-cuatro { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; align-items: start; }
+.liq-paga { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(170px, 0.8fr); }
+.liq-paga > div { padding: 4px 16px; border-right: 1px solid var(--neutral-soft, #EFEFEC); }
+.liq-paga > div:last-child { border-right: none; }
+@media (max-width: 900px) {
+  .liq-datos { grid-template-columns: 1fr 1fr; }
+  .liq-paga { grid-template-columns: 1fr 1fr; row-gap: 10px; }
+  .liq-paga > div:nth-child(2n) { border-right: none; }
+}
+@media (max-width: 560px) {
+  .liq-datos { grid-template-columns: 1fr; }
+  .liq-datos .ancho { grid-column: auto; }
+  .liq-paga { grid-template-columns: 1fr; }
+  .liq-paga > div { border-right: none; }
+}
 
 /* EL PRESUPUESTO FLOTANTE (components/PresupuestoFlotante.jsx): en las
    pantallas sin lugar para una columna, a la derecha y encima. */

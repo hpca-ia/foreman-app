@@ -279,3 +279,21 @@ test("NOVA lee la oferta con el mismo lector de las cotizaciones, y nada entra s
   assert.equal((c.match(/datos\.agregarRubros\(/g) || []).length, 1);
   assert.match(c, /const agregar = async/);
 });
+
+test("a pantalla completa (22/12/2026): el contrato se crea solo y sus renglones se escriben en el vacío del final", () => {
+  const k = codigoDe("../src/modules/liquidaciones/FichaContrato.jsx");
+  const p = codigoDe("../src/modules/liquidaciones/FichaPlanilla.jsx");
+  const m = codigoDe("../src/modules/liquidaciones/ModuloLiquidaciones.jsx");
+  assert.match(k, /<PantallaCompleta/);
+  assert.match(p, /<PantallaCompleta/);
+  // Sin formulario ni botón de «Crear»: la hoja se abre y el contrato nace con el proveedor.
+  assert.doesNotMatch(m, /Crear el contrato/);
+  assert.match(m, /setAbierto\(\{ tipo: "contrato", id: null, obraId:/);
+  // Nada de renglones en blanco: el vacío del final crea el renglón con lo escrito.
+  assert.match(k, /Escribí aquí y se agrega otro renglón/);
+  assert.doesNotMatch(k, />\+ Rubro</);
+  assert.match(codigoDe("../src/modules/liquidaciones/datos.js"), /agregarRubro\(contratoId, \{ orden, esTitulo = false, valores = \{\} \}\)/);
+  // Lo que se paga ya no va en una columna angosta.
+  assert.doesNotMatch(p, /className="liq-dos"/);
+  assert.match(p, /className="liq-paga"/);
+});

@@ -98,9 +98,13 @@ export async function borrarContrato(id) {
   return error ? { error: dice(error) } : {};
 }
 
-export async function agregarRubro(contratoId, { orden, esTitulo = false }) {
+/**
+ * Un renglón del contrato. Nace con lo que ya se escribió en el renglón vacío
+ * del final (`valores`): así nunca queda uno en blanco.
+ */
+export async function agregarRubro(contratoId, { orden, esTitulo = false, valores = {} }) {
   const { data, error } = await supabase.from("liq_contrato_rubros")
-    .insert({ contrato_id: Number(contratoId), orden, es_titulo: !!esTitulo, descripcion: esTitulo ? "TÍTULO" : "" }).select().single();
+    .insert({ contrato_id: Number(contratoId), orden, es_titulo: !!esTitulo, descripcion: esTitulo ? "TÍTULO" : "", ...valores }).select().single();
   return error ? { error: dice(error) } : { rubro: data };
 }
 

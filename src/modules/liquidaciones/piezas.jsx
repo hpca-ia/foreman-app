@@ -39,13 +39,32 @@ export function Caja({ titulo, extra, children, style, sinRelleno = false }) {
   );
 }
 
-export const th = { fontSize: 10, color: colors.muted, fontWeight: 700, letterSpacing: 0.4, textAlign: "left", padding: "7px 8px",
+// Las letras y las casillas son grandes: se trabaja en el iPad, con el dedo
+// (Hernán, 22/12/2026: «El espacio para trabajar… es muy pequeño»).
+export const th = { fontSize: 10.5, color: colors.muted, fontWeight: 700, letterSpacing: 0.4, textAlign: "left", padding: "9px 8px",
   borderBottom: `1px solid ${colors.border}`, background: colors.bg, whiteSpace: "nowrap" };
-export const td = { padding: "7px 8px", borderBottom: `1px solid ${colors.neutralSoft}`, verticalAlign: "middle", fontSize: 12.5 };
+export const td = { padding: "6px 8px", borderBottom: `1px solid ${colors.neutralSoft}`, verticalAlign: "middle", fontSize: 14 };
 export const num = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
 
-const caja = { border: `1px solid ${colors.border}`, borderRadius: 6, padding: "4px 7px", fontSize: 12.5, fontFamily: colors.font,
-  color: colors.ink, background: colors.surface, outline: "none", boxSizing: "border-box" };
+const caja = { border: `1.5px solid ${colors.border}`, borderRadius: 8, padding: "7px 9px", fontSize: 14, fontFamily: colors.font,
+  color: colors.ink, background: colors.surface, outline: "none", boxSizing: "border-box", minHeight: 36 };
+
+/**
+ * «Enter» baja a la misma columna del renglón siguiente, como en Excel. Cada
+ * casilla de una tabla dice su lugar con `celda={{ fila, col }}`. Si el
+ * renglón siguiente todavía no está (se está creando), se lo espera un poco.
+ */
+function bajar(el, celda) {
+  const tabla = el?.closest("table");
+  if (!tabla || !celda) return;
+  const buscar = n => {
+    const sig = tabla.querySelector(`[data-fila="${celda.fila + 1}"][data-col="${celda.col}"]`);
+    if (sig) { sig.focus(); return; }
+    if (n > 0) setTimeout(() => buscar(n - 1), 120);
+  };
+  setTimeout(() => buscar(15), 0);
+}
+const lugar = celda => (celda ? { "data-fila": celda.fila, "data-col": celda.col } : {});
 
 const mostrarNumero = (v, decimales) => (v == null || v === "" ? "" : decimales === 2 ? fmtCantidad(v) : String(v));
 
@@ -53,8 +72,8 @@ const mostrarNumero = (v, decimales) => (v == null || v === "" ? "" : decimales 
  * Un número que se guarda al salir de la casilla. Se escribe como se quiera
  * («1.234,5» o «1234.5»); vacío vale `vacio`.
  */
-export function CampoNumero({ valor, onGuardar, deshabilitado = false, ancho = 78, decimales = 2, vacio = 0, permitirVacio = false,
-  placeholder = "", resaltar = false, ariaLabel }) {
+export function CampoNumero({ valor, onGuardar, deshabilitado = false, ancho = 96, decimales = 2, vacio = 0, permitirVacio = false,
+  placeholder = "", resaltar = false, ariaLabel, celda = null }) {
   const mostrar = v => mostrarNumero(v, decimales);
   const [texto, setTexto] = useState(mostrar(valor));
   const [error, setError] = useState(false);
@@ -73,17 +92,17 @@ export function CampoNumero({ valor, onGuardar, deshabilitado = false, ancho = 7
     if (r?.error) { setError(true); setTexto(mostrar(valor)); }
   };
   return (
-    <input value={texto} inputMode="decimal" aria-label={ariaLabel} placeholder={placeholder}
+    <input value={texto} inputMode="decimal" aria-label={ariaLabel} placeholder={placeholder} {...lugar(celda)}
       onFocus={e => { enfocado.current = true; e.target.select(); }}
       onChange={e => { setTexto(e.target.value); setError(false); }}
-      onBlur={salir} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+      onBlur={salir} onKeyDown={e => { if (e.key === "Enter") { const el = e.currentTarget; el.blur(); bajar(el, celda); } }}
       style={{ ...caja, width: ancho, textAlign: "right", fontWeight: 700,
         borderColor: error ? colors.danger : resaltar ? colors.brand : colors.border }} />
   );
 }
 
 /** Un texto que se guarda al salir de la casilla. */
-export function CampoTexto({ valor, onGuardar, deshabilitado = false, placeholder = "", multilinea = false, ancho = "100%", ariaLabel, negrita = false }) {
+export function CampoTexto({ valor, onGuardar, deshabilitado = false, placeholder = "", multilinea = false, ancho = "100%", ariaLabel, negrita = false, celda = null }) {
   const [texto, setTexto] = useState(valor || "");
   const enfocado = useRef(false);
   useEffect(() => { if (!enfocado.current) setTexto(valor || ""); }, [valor]);
@@ -94,13 +113,13 @@ export function CampoTexto({ valor, onGuardar, deshabilitado = false, placeholde
     await onGuardar(texto.trim());
   };
   const comun = {
-    value: texto, placeholder, "aria-label": ariaLabel,
+    value: texto, placeholder, "aria-label": ariaLabel, ...lugar(celda),
     onFocus: () => { enfocado.current = true; },
     onChange: e => setTexto(e.target.value),
     onBlur: salir,
     style: { ...caja, width: ancho, fontWeight: negrita ? 700 : 400, ...(multilinea ? { minHeight: 54, resize: "vertical" } : {}) },
   };
-  return multilinea ? <textarea {...comun} /> : <input {...comun} onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
+  return multilinea ? <textarea {...comun} /> : <input {...comun} onKeyDown={e => { if (e.key === "Enter") { const el = e.currentTarget; el.blur(); bajar(el, celda); } }} />;
 }
 
 /** Una fecha que se guarda al elegirla. */
@@ -108,7 +127,7 @@ export function CampoFecha({ valor, onGuardar, deshabilitado = false, ariaLabel 
   if (deshabilitado) return <span>{valor || "—"}</span>;
   return (
     <input type="date" value={valor || ""} aria-label={ariaLabel}
-      onChange={e => onGuardar(e.target.value || null)} style={{ ...caja, width: 140 }} />
+      onChange={e => onGuardar(e.target.value || null)} style={{ ...caja, width: 160 }} />
   );
 }
 
@@ -124,7 +143,7 @@ export function Boton({ children, onClick, tono = "brand", apagado = false, ocup
   const gris = apagado || ocupado ? { background: colors.neutralSoft, color: colors.muted, border: `1.5px solid ${colors.border}` } : {};
   return (
     <button type="button" onClick={ocupado ? undefined : onClick}
-      style={{ ...t, ...gris, borderRadius: 8, padding: chico ? "3px 9px" : "7px 12px", fontWeight: 600, fontSize: chico ? 11.5 : 12,
+      style={{ ...t, ...gris, borderRadius: 8, padding: chico ? "5px 10px" : "9px 14px", fontWeight: 600, fontSize: chico ? 12.5 : 13.5,
         fontFamily: colors.font, cursor: ocupado ? "wait" : "pointer", whiteSpace: "nowrap", ...style }}>
       {children}
     </button>
@@ -176,10 +195,56 @@ export function Renglon({ texto, valor, nota, fuerte = false, raya = false, colo
     <>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: fuerte ? "8px 0 2px" : "3px 0",
         borderTop: fuerte ? `1.5px solid ${colors.ink}` : raya ? `1px solid ${colors.border}` : "none",
-        fontWeight: fuerte ? 800 : raya ? 700 : 400, fontSize: fuerte ? 14 : 12.5, color: color || colors.ink }}>
+        fontWeight: fuerte ? 800 : raya ? 700 : 400, fontSize: fuerte ? 15 : 13.5, color: color || colors.ink }}>
         <span>{texto}</span><span style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{valor}</span>
       </div>
-      {nota && <div style={{ fontSize: 11, color: colors.muted, marginTop: -2 }}>{nota}</div>}
+      {nota && <div style={{ fontSize: 11.5, color: colors.muted, marginTop: -2 }}>{nota}</div>}
     </>
+  );
+}
+
+/**
+ * LA HOJA A PANTALLA COMPLETA (Hernán, 22/12/2026: «El espacio para trabajar
+ * planilla por planilla y la final es muy pequeño»). Tapa el menú de FOREMAN;
+ * arriba queda fija una barra con el volver, el título y lo que importa a la
+ * derecha (el total y el botón del paso). La franja de PRUEBAS sigue a la vista.
+ */
+export function PantallaCompleta({ volver, onVolver, titulo, sub, derecha, children }) {
+  useEffect(() => {
+    const antes = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = antes; };
+  }, []);
+  const arriba = typeof document !== "undefined" ? parseInt(document.body.style.paddingTop, 10) || 0 : 0;
+  return (
+    <div role="dialog" aria-modal="true" aria-label={typeof titulo === "string" ? titulo : "Liquidaciones"} className="liq-pantalla"
+      style={{ position: "fixed", top: arriba, left: 0, right: 0, bottom: 0, zIndex: 900, background: colors.bg,
+        display: "flex", flexDirection: "column", fontFamily: colors.font, color: colors.ink }}>
+      <div style={{ background: colors.brand, color: "#fff", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap",
+        padding: "10px 18px", paddingTop: arriba ? 10 : "max(10px, env(safe-area-inset-top))", flexShrink: 0 }}>
+        <button type="button" onClick={onVolver}
+          style={{ border: "none", background: "none", padding: "6px 4px", color: "#cfe3e1", cursor: "pointer", fontFamily: colors.font, fontSize: 14, whiteSpace: "nowrap" }}>
+          ← {volver}
+        </button>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.25 }}>{titulo}</div>
+          {sub && <div style={{ fontSize: 12.5, color: "#cfe3e1", marginTop: 1 }}>{sub}</div>}
+        </div>
+        {derecha}
+      </div>
+      <div style={{ flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }}>
+        <div style={{ padding: "12px 18px calc(40px + env(safe-area-inset-bottom, 0px))", maxWidth: 1600, margin: "0 auto" }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Una cifra grande en la barra de arriba: «TOTAL A PAGAR $643,93». */
+export function CifraDeArriba({ texto, valor }) {
+  return (
+    <div style={{ textAlign: "right", lineHeight: 1.15 }}>
+      <div style={{ fontSize: 11, color: "#cfe3e1", letterSpacing: 0.4 }}>{texto}</div>
+      <div style={{ fontSize: 21, fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{valor}</div>
+    </div>
   );
 }
