@@ -148,7 +148,8 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
       if (sigo) setEnlaces(e => ({ ...e, ...Object.fromEntries(faltan.map((r, i) => [r, dir[i]]).filter(x => x[1])) }));
     }, () => {});
     return () => { sigo = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Solo cuando cambian las fotos del borrador: `enlaces` se lee, no se escucha.
+    // eslint-disable-next-line
   }, [rutas]);
   const sinFotos = documentos.filter(faltanSusFotos);
   const etiquetas = etiquetasDe(documentos);
