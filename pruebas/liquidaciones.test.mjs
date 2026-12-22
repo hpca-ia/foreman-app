@@ -109,6 +109,8 @@ test("los grupos de la lista: cada planilla cae donde se la busca", () => {
   assert.deepEqual(GRUPOS.map(g => g.id), ["mias", "por_aprobar", "observadas", "para_pago", "pagadas", "borradores", "todas"]);
   assert.equal(estaEn("todas", planillas[6], residente, sinOficina), false, "una anulada no se cuenta");
   assert.equal(meToca(planillas[0], asistente, conOficina), false, "la enviada espera al residente, no a la oficina");
+  assert.equal(meToca(planillas[2], asistente, conOficina), true, "la lista para pago espera a la oficina, que la paga");
+  assert.equal(meToca(planillas[2], residente, sinOficina), false);
 });
 
 test("la lista abre en lo que me toca, y si no hay nada, en todas", () => {
@@ -181,4 +183,78 @@ test("la migración 237: sin datos reales, con su deshacer, y el historial solo 
   for (const t of ["liq_historial", "liq_archivos", "liq_planilla_lineas", "liq_planillas", "liq_contrato_rubros", "liq_contratos"]) {
     assert.match(deshacer, new RegExp(`drop table if exists public\\.${t};`));
   }
+});
+
+test("el deshacer de la 237 también borra las funciones del pago", () => {
+  const deshacer = codigoDe("../supabase/deshacer/237_liquidaciones_a_proveedores.sql");
+  for (const f of ["liq_pagar_anticipo", "liq_pagar", "liq_factura_de_la_obra", "liq_facturas_del_proveedor"]) {
+    assert.match(deshacer, new RegExp(`drop function if exists public\\.${f}\\(`));
+  }
+});
+
+// Una planilla N° 2 inventada, como la devuelve liq_planilla: dos rubros, la N° 1 ya pagada.
+const planillaInventada = () => ({
+  planilla: { id: 22, numero: 2, es_final: false, estado: "lista_para_pago", desde: "2026-11-16", hasta: "2026-11-30",
+    actividades: "Empaste de la planta baja", observaciones: "", residente_nombre: "Residente inventado",
+    residente_at: "2026-12-01T15:00:00Z", oficina_nombre: "Oficina inventada", oficina_at: "2026-12-02T16:30:00Z" },
+  contrato: { codigo: "CT-09", objeto: "Pintura de prueba", fecha: "2026-10-28", proveedor_nombre: "PROVEEDOR INVENTADO",
+    proveedor_ruc: "1790000000001", iva_pct: 15, garantia_pct: 5, anticipo_pct: 30 },
+  anticipo_total: 300,
+  cuentas: [
+    { planilla_id: 21, numero: 1, estado: "pagada", base: 400, iva: 60, valor: 460, garantia: 20, anticipo: 120, total: 320,
+      total_a_pagar: 320, pagado: 320 },
+    { planilla_id: 22, numero: 2, estado: "lista_para_pago", base: 600, iva: 90, valor: 690, garantia: 30, anticipo: 180, total: 480,
+      adicionales: 0, adicionales_iva: 0, descuentos: 0, devolucion: 0, saldo_anterior: 0, total_a_pagar: 480 },
+  ],
+  rubros: [
+    { es_titulo: true, descripcion: "PLANTA BAJA" },
+    { descripcion: "Empaste inventado", unidad: "m²", contratado: 100, precio_unitario: 4, esta: 50, acumulado: 100, saldo: 0,
+      valor_esta: 200, valor_acumulado: 400, por_planilla: [{ numero: 1, cantidad: 50, valor: 200 }] },
+    { descripcion: "Pintura inventada", unidad: "m²", contratado: 100, precio_unitario: 6, esta: 66.67, acumulado: 100, saldo: 0,
+      valor_esta: 400, valor_acumulado: 600, por_planilla: [{ numero: 1, cantidad: 33.33, valor: 200 }] },
+  ],
+  otras: [],
+});
+
+test("la hoja impresa sigue su formato: una columna por planilla, el resumen y las firmas", async () => {
+  const { hojaDeLiquidacion, dinero } = await import("../src/modules/liquidaciones/hoja.js");
+  const h = hojaDeLiquidacion(planillaInventada(), { proyecto: "Proyecto inventado" });
+  assert.equal(h.titulo, "PLANILLA DE LIQUIDACIÓN N° 2 · PINTURA DE PRUEBA");
+  assert.deepEqual(h.columnas, ["PLANILLA 1"]);
+  assert.equal(h.actual, "PLANILLA 2 ACTUAL");
+  assert.deepEqual(h.cabecera[3], ["PERÍODO", "16 AL 30 DE NOVIEMBRE DE 2026"]);
+  const empaste = h.filas.find(f => f.descripcion === "Empaste inventado");
+  assert.deepEqual([empaste.cantidades, empaste.cantidadActual, empaste.valores, empaste.valorActual, empaste.valorTotal], [[50], 50, [200], 200, 400]);
+  assert.deepEqual([h.totalValores, h.totalActual, h.totalAcumulado], [[400], 600, 1000]);
+  assert.deepEqual(h.resumen.find(r => r.texto === "TOTAL").valores, [320, 480, 800]);
+  assert.deepEqual(h.anticipo.at(-1), ["Por amortizar", 0]);
+  assert.deepEqual(h.garantia[2], ["Total a esta fecha", 50]);
+  assert.deepEqual(h.planillas, [["1", "$320,00", "$320,00", "Pagada"], ["2", "$480,00", "-", "Pendiente de pago"]]);
+  assert.deepEqual(h.totalAPagar, { texto: "TOTAL A PAGAR PLANILLA 2", valor: 480 });
+  // La hora de las firmas es la de Quito.
+  assert.equal(h.firmas[0].cuando, "Aprobó en FOREMAN el 02/12/2026 11:30");
+  assert.equal(h.firmas[1].nombre, "Residente inventado");
+  assert.equal(dinero(-5), "-$5,00");
+});
+
+test("la hoja junta las planillas viejas cuando son muchas, para que entre en el papel", async () => {
+  const { hojaDeLiquidacion } = await import("../src/modules/liquidaciones/hoja.js");
+  const d = planillaInventada();
+  d.planilla.numero = 7; d.planilla.id = 77; d.planilla.estado = "borrador";
+  d.cuentas = [1, 2, 3, 4, 5, 6].map(n => ({ planilla_id: n, numero: n, estado: "pagada", base: 10, total_a_pagar: 10, pagado: 10 }))
+    .concat([{ planilla_id: 77, numero: 7, estado: "borrador", base: 10, total_a_pagar: 10 }]);
+  d.rubros = [{ descripcion: "Rubro inventado", contratado: 70, precio_unitario: 1, esta: 10, acumulado: 70, saldo: 0, valor_esta: 10,
+    valor_acumulado: 70, por_planilla: [1, 2, 3, 4, 5, 6].map(n => ({ numero: n, cantidad: 10, valor: 10 })) }];
+  const h = hojaDeLiquidacion(d);
+  assert.deepEqual(h.columnas, ["PLANILLAS 1 A 3", "PLANILLA 4", "PLANILLA 5", "PLANILLA 6"]);
+  assert.deepEqual(h.filas[0].cantidades, [30, 10, 10, 10]);
+  assert.equal(h.borrador, true);
+});
+
+test("el Excel tiene los números como números", async () => {
+  const { filasDeExcel } = await import("../src/modules/liquidaciones/excel.js");
+  const { filas } = filasDeExcel(planillaInventada());
+  const fila = filas.find(f => f[1] === "Pintura inventada");
+  assert.deepEqual(fila.slice(0, 5), [2, "Pintura inventada", "m²", 100, 6]);
+  assert.equal(filas.find(f => String(f[1]).startsWith("TOTAL A PAGAR")).at(-1), 480);
 });

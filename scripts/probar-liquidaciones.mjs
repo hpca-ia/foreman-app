@@ -65,13 +65,13 @@ try {
 
   const linea = (planilla, cr, cant) => q(`insert into liq_planilla_lineas (planilla_id, tipo, contrato_rubro_id, cantidad) values ($1,'rubro',$2,$3)
     on conflict (planilla_id, contrato_rubro_id) do update set cantidad = excluded.cantidad`, [planilla, cr, cant]);
-  const pagar = async (planilla, monto) => {
-    await c.query("reset role");
-    await c.query("select set_config('liq.funcion','si',true)");
-    await c.query("update liq_planillas set estado = 'pagada', pagado = $2 where id = $1", [planilla, monto]);
-    await c.query("select set_config('liq.funcion','',true)");
-    await c.query("set local role authenticated");
-  };
+  // Una factura inventada del proveedor en el control de esta obra (se deshace con todo lo demás).
+  await c.query("reset role");
+  const [fac] = (await c.query(`insert into obra_facturas (obra_id, fecha, ruc, razon_social, total, tipo, origen)
+    values ($1, '2026-11-17', '1790000000001', 'PINTURAS INVENTADAS', 259.60, 'gasto', 'manual') returning id, tr`, [o.id])).rows;
+  await c.query("set local role authenticated");
+  const pagar = (planilla, monto, factura = null) =>
+    q("select * from liq_pagar($1, $2, '2026-11-18', 'TRANSF 123', $3)", [planilla, monto, factura]);
 
   // Planilla 1.
   const [p1] = await q("select * from liq_planilla_nueva($1, '2026-11-01', '2026-11-15')", [k.id]);
@@ -85,7 +85,17 @@ try {
   await q("select liq_aprobar($1)", [p1.id]);
   await q("select liq_aprobar($1)", [p1.id]);
   igual("p1 lista para pago", (await q("select estado from liq_planillas where id = $1", [p1.id]))[0].estado, "lista_para_pago");
-  await pagar(p1.id, 259.60);
+  await falla("pagar antes de que esté lista", "select liq_pagar($1, 10, '2026-11-18')", [k.id + 999999], "No se encontró");
+  const facs = await q("select * from liq_facturas_del_proveedor($1)", [k.id]);
+  igual("la factura del proveedor se ve por su RUC", facs.map(f => Number(f.id)), [Number(fac.id)]);
+  const [pp1] = await pagar(p1.id, 259.60, fac.id);
+  igual("pagada con su factura", [pp1.estado, Number(pp1.pago_factura_id), pp1.pago_referencia], ["pagada", Number(fac.id), "TRANSF 123"]);
+  igual("el TR de la factura queda copiado", pp1.pago_tr == null ? null : Number(pp1.pago_tr), fac.tr == null ? null : Number(fac.tr));
+  await falla("pagar con monto cero", "select liq_pagar($1, 0, '2026-11-18')", [p1.id], "Falta cuánto");
+  await falla("pagado a mano", "update liq_planillas set pagado = 1 where id = $1", [p1.id], "con sus botones");
+  const [kp] = await q("select * from liq_pagar_anticipo($1, 421.20, '2026-10-30', 'TRANSF 99', null)", [k.id]);
+  igual("anticipo pagado", Number(kp.anticipo_pagado), 421.20);
+  await falla("anticipo pagado a mano", "update liq_contratos set anticipo_pagado = 1 where id = $1", [k.id], "con su botón");
 
   // Lo que ya entró en una planilla enviada no cambia.
   await falla("precio de un rubro usado", "update liq_contrato_rubros set precio_unitario = 4 where id = $1", [r1], "su precio no cambia");
@@ -107,7 +117,8 @@ try {
   await falla("el residente no da el visto de la oficina", "select liq_aprobar($1)", [p2.id], "lo da la oficina");
   await como("owner", u.id);
   await q("select liq_aprobar($1)", [p2.id]);
-  await pagar(p2.id, 480);
+  await pagar(p2.id, 400);
+  await pagar(p2.id, 480); // se corrige mientras la siguiente no se envíe
 
   // Planilla 3, la final.
   const [p3] = await q("select * from liq_planilla_nueva($1, '2026-12-01', '2026-12-15')", [k.id]);
@@ -157,7 +168,9 @@ try {
   igual("resumen: la 2 dejó saldo", n(res[1].saldo_paso), 32);
   igual("resumen: en la 3 pasa un rubro", res[2].pasan, 1);
   igual("resumen: la 3 tiene un adicional", res[2].adicionales, 1);
+  igual("resumen: cómo se pagó la 1", [res[0].pago_referencia, String(res[0].pago_fecha instanceof Date ? res[0].pago_fecha.toISOString().slice(0, 10) : res[0].pago_fecha)], ["TRANSF 123", "2026-11-18"]);
 
+  await falla("corregir el pago de la 2 con la 3 enviada", "select liq_pagar($1, 512, '2026-11-18')", [p2.id], "ya no se corrige");
   await falla("otra planilla después de la final", "select liq_planilla_nueva($1, null, null)", [k.id], "ya tiene su planilla final");
   await falla("borrar un contrato con planillas", "delete from liq_contratos where id = $1", [k.id], "no se borra");
   await falla("escribir el historial a mano", "insert into liq_historial (planilla_id, que) values ($1, 'x')", [p3.id]);
@@ -174,6 +187,10 @@ try {
   // Un borrador se borra si es el último.
   await q("delete from liq_planillas where id = $1", [w1.id]);
   igual("borrador borrado", (await q("select count(*)::int n from liq_planillas where contrato_id = $1", [k2.id]))[0].n, 0);
+
+  await como("residente", u.id);
+  await falla("el residente no registra el pago", "select liq_pagar($1, 1, '2026-11-18')", [p1.id], "lo registra la oficina");
+  await falla("el residente no ve las facturas", "select * from liq_facturas_del_proveedor($1)", [k.id], "lo ve la oficina");
 
   // Sin el permiso no se ve nada.
   await como("residente", -1);

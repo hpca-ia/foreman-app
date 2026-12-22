@@ -93,10 +93,11 @@ export function queMeToca(p, usuario, puede) {
   };
 }
 
-/** ¿Esta planilla espera algo de esta persona? */
+/** ¿Esta planilla espera algo de esta persona? Aprobarla, corregirla si la observaron, o pagarla. */
 export function meToca(p, usuario, puede) {
   const t = queMeToca(p, usuario, puede);
-  return t.aprobar || (p?.estado === "borrador" && !!p.observada_texto);
+  return t.aprobar || (p?.estado === "borrador" && !!p.observada_texto)
+    || (p?.estado === "lista_para_pago" && !!puede?.("liquidaciones.aprobar"));
 }
 
 // ── Los grupos de la lista ──

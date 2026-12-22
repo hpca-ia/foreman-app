@@ -3,8 +3,9 @@ import { colors } from "../../theme/colors";
 import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import * as datos from "./datos";
-import { plata, cantidad, pct, periodoLargo, estadoDe, leTocaA, queMeToca, pagadaEnParte } from "./reglas";
+import { plata, cantidad, pct, periodoLargo, fechaLarga, estadoDe, leTocaA, queMeToca, pagadaEnParte } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Pasos, Renglon, th, td, num } from "./piezas";
+import RegistrarPago from "./RegistrarPago";
 
 // LA PLANILLA DE LIQUIDACIÓN (Hernán, 21/12/2026: «Se llama planilla de
 // liquidación»). Armada como su formato: los rubros del contrato con una
@@ -18,7 +19,7 @@ import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Pasos, Renglon,
 
 const MAX_COLUMNAS = 3; // planillas anteriores a la vista; las demás se juntan en «anteriores»
 
-export default function FichaPlanilla({ id, currentUser, puede, onVolver, onAbrirContrato, onCambio }) {
+export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVolver, onAbrirContrato, onCambio }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -30,6 +31,7 @@ export default function FichaPlanilla({ id, currentUser, puede, onVolver, onAbri
   const [verFaltas, setVerFaltas] = useState(false);
   const [borrando, setBorrando] = useState(false);
   const [verTodo, setVerTodo] = useState(false);
+  const [corrigiendoPago, setCorrigiendoPago] = useState(false);
   const subir = useRef(null);
   const subirPara = useRef(null);
 
@@ -53,6 +55,7 @@ export default function FichaPlanilla({ id, currentUser, puede, onVolver, onAbri
   const esta = cuentas.find(c => Number(c.planilla_id) === Number(p.id)) || {};
   const anteriores = cuentas.filter(c => c.numero < p.numero);
   const toca = queMeToca(p, currentUser, puede);
+  const oficina = !!puede?.("liquidaciones.aprobar");
   const editar = toca.editar;
   const estado = estadoDe({ ...p, total_a_pagar: esta.total_a_pagar });
   const falta = d.falta || [];
@@ -162,6 +165,16 @@ export default function FichaPlanilla({ id, currentUser, puede, onVolver, onAbri
             {k.proveedor_nombre} · Período: <b>{p.desde && p.hasta ? periodoLargo(p.desde, p.hasta) : "sin período"}</b>
             {p.creado_nombre ? ` · cargada por ${p.creado_nombre}` : ""} · <Chip tono={estado.tono}>{estado.texto}</Chip>
           </div>
+        </div>
+        <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+          <Boton tono="borde" ocupado={ocupado === "pdf"} onClick={() => conCandado("pdf", async () => {
+            try { const { bajarPdfDeLiquidacion } = await import("./pdf"); await bajarPdfDeLiquidacion(d, { proyecto: proyectoDe?.(k.obra_id) || "" }); }
+            catch (e) { setAviso(`No se pudo armar el PDF: ${e?.message || e}`); }
+          })}>{ocupado === "pdf" ? "Armando…" : "Bajar en PDF"}</Boton>
+          <Boton tono="borde" ocupado={ocupado === "excel"} onClick={() => conCandado("excel", async () => {
+            try { const { bajarExcelDeLiquidacion } = await import("./excel"); await bajarExcelDeLiquidacion(d, { proyecto: proyectoDe?.(k.obra_id) || "" }); }
+            catch (e) { setAviso(`No se pudo armar el Excel: ${e?.message || e}`); }
+          })}>{ocupado === "excel" ? "Armando…" : "Bajar en Excel"}</Boton>
         </div>
       </div>
       <Pasos estado={p.estado} />
@@ -441,14 +454,36 @@ export default function FichaPlanilla({ id, currentUser, puede, onVolver, onAbri
             </Caja>
           )}
 
-          {!editar && !toca.aprobar && !toca.observar && leTocaA(p) && (
+          {p.estado === "lista_para_pago" && oficina && (
+            <Caja titulo="EL PAGO">
+              <RegistrarPago contratoId={k.id} sugerido={esta.total_a_pagar}
+                onRegistrar={async pago => { const r = await datos.pagar(p.id, pago); if (!r.error) await hecho(r, "Pago registrado."); return r; }} />
+            </Caja>
+          )}
+          {p.estado === "pagada" && (
+            <Caja titulo="EL PAGO">
+              {!corrigiendoPago ? (
+                <>
+                  <div style={{ fontSize: 12.5 }}>
+                    Pagado <b>{plata(p.pagado)}</b>{p.pago_fecha ? ` el ${fechaLarga(p.pago_fecha)}` : ""}
+                    {p.pago_tr ? <> · <b>TR {p.pago_tr}</b></> : ""}{p.pago_referencia ? ` · ${p.pago_referencia}` : ""}
+                  </div>
+                  {!p.pago_factura_id && <div style={{ marginTop: 4 }}><Chip tono="ambar">falta la factura</Chip></div>}
+                  {p.pagado_nombre && <div style={{ fontSize: 11, color: colors.muted, marginTop: 4 }}>Lo registró {p.pagado_nombre}.</div>}
+                  {oficina && <Boton tono="borde" chico onClick={() => setCorrigiendoPago(true)} style={{ marginTop: 8 }}>{p.pago_factura_id ? "Corregir el pago" : "Ligar la factura o corregir el pago"}</Boton>}
+                </>
+              ) : (
+                <RegistrarPago contratoId={k.id} sugerido={esta.total_a_pagar} texto="Guardar el pago"
+                  antes={{ monto: p.pagado, fecha: p.pago_fecha, referencia: p.pago_referencia, facturaId: p.pago_factura_id }}
+                  onCancelar={() => setCorrigiendoPago(false)}
+                  onRegistrar={async pago => { const r = await datos.pagar(p.id, pago); if (!r.error) { setCorrigiendoPago(false); await hecho(r, "Pago corregido."); } return r; }} />
+              )}
+            </Caja>
+          )}
+
+          {!editar && !toca.aprobar && !toca.observar && leTocaA(p) && !(p.estado === "lista_para_pago" && oficina) && (
             <Caja titulo="AHORA">
               <div style={{ fontSize: 12.5 }}>Le toca a: <b>{leTocaA(p)}</b>.</div>
-              {p.estado === "lista_para_pago" && (
-                <div style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 6 }}>
-                  El pago con la factura del proveedor en el control llega en la próxima tanda.
-                </div>
-              )}
             </Caja>
           )}
         </div>

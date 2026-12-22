@@ -61,11 +61,12 @@ export default function ModuloLiquidaciones({ currentUser, puede, nivelProyecto 
   };
 
   if (abierto?.tipo === "contrato") {
-    return <FichaContrato id={abierto.id} onVolver={() => { setAbierto(null); cargar(); }} onCambio={cargar}
+    return <FichaContrato id={abierto.id} puede={puede} onVolver={() => { setAbierto(null); cargar(); }} onCambio={cargar}
       onAbrirPlanilla={id => setAbierto({ tipo: "planilla", id })} />;
   }
   if (abierto?.tipo === "planilla") {
-    return <FichaPlanilla id={abierto.id} currentUser={currentUser} puede={puede} onVolver={() => { setAbierto(null); cargar(); }}
+    return <FichaPlanilla id={abierto.id} currentUser={currentUser} puede={puede}
+      proyectoDe={obraId => proyectoDeObra.get(Number(obraId))?.nombre || ""} onVolver={() => { setAbierto(null); cargar(); }}
       onCambio={cargar} onAbrirContrato={id => setAbierto({ tipo: "contrato", id })} />;
   }
 
@@ -214,6 +215,8 @@ export default function ModuloLiquidaciones({ currentUser, puede, nivelProyecto 
                               <Chip tono={e.tono}>{e.texto}</Chip>
                               {p.observada_texto && p.estado === "borrador" && <div style={{ fontSize: 11, color: colors.inkSoft }}>«{String(p.observada_texto).slice(0, 60)}»</div>}
                               {pagadaEnParte(p) && <div style={{ fontSize: 11, color: colors.inkSoft }}>{plata(p.pagado)} · el saldo de {plata(p.saldo_paso)} pasa a la N° {p.numero + 1}</div>}
+                              {p.estado === "pagada" && (p.pago_tr || p.pago_fecha) && <div style={{ fontSize: 11, color: colors.inkSoft }}>{[p.pago_tr ? `TR ${p.pago_tr}` : null, p.pago_fecha ? periodoCorto(p.pago_fecha, null) : null].filter(Boolean).join(" · ")}</div>}
+                              {p.estado === "pagada" && !p.pago_factura_id && <div style={{ marginTop: 3 }}><Chip tono="ambar">falta la factura</Chip></div>}
                               {(p.pasan > 0 || p.adicionales > 0) && (
                                 <div style={{ display: "flex", gap: 4, marginTop: 3, flexWrap: "wrap" }}>
                                   {p.pasan > 0 && <Chip tono="mal">{p.pasan} pasa{p.pasan === 1 ? "" : "n"} lo contratado</Chip>}

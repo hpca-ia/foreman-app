@@ -95,6 +95,12 @@ create table if not exists public.liq_contratos (
   estado            text   not null default 'vigente',
   oferta_path       text,
   oferta_nombre     text,
+  -- El pago del anticipo: cuánto, cuándo y con qué factura (TR) del control.
+  anticipo_pagado      numeric(14,2),
+  anticipo_fecha       date,
+  anticipo_referencia  text,
+  anticipo_factura_id  bigint references public.obra_facturas(id) on delete set null,
+  anticipo_tr          bigint,
   creado_por        bigint,
   creado_nombre     text,
   created_at        timestamptz not null default now(),
@@ -145,6 +151,15 @@ create table if not exists public.liq_planillas (
   -- Lo que se le pagó. Si es menos que el total a pagar, la diferencia pasa a
   -- la planilla siguiente como «saldo de planillas anteriores».
   pagado             numeric(14,2),
+  -- Cómo se pagó: la fecha, la referencia de la transferencia y la factura
+  -- del proveedor en el control (su TR se copia para mostrarla sin leer el control).
+  pago_fecha         date,
+  pago_referencia    text,
+  pago_factura_id    bigint references public.obra_facturas(id) on delete set null,
+  pago_tr            bigint,
+  pagado_por         bigint,
+  pagado_nombre      text,
+  pagado_at          timestamptz,
   residente_id       bigint,
   residente_nombre   text,
   residente_at       timestamptz,
@@ -280,7 +295,10 @@ begin
   if public.liq_desde_funcion() then return new; end if;
   if new.estado is distinct from old.estado or new.pagado is distinct from old.pagado
      or new.residente_at is distinct from old.residente_at or new.oficina_at is distinct from old.oficina_at
-     or new.observada_at is distinct from old.observada_at then
+     or new.observada_at is distinct from old.observada_at
+     or new.pago_fecha is distinct from old.pago_fecha or new.pago_referencia is distinct from old.pago_referencia
+     or new.pago_factura_id is distinct from old.pago_factura_id or new.pago_tr is distinct from old.pago_tr
+     or new.pagado_at is distinct from old.pagado_at then
     raise exception 'El recorrido de la planilla se cambia con sus botones.';
   end if;
   if new.contrato_id <> old.contrato_id or new.numero <> old.numero then
@@ -369,6 +387,11 @@ begin
     return old;
   end if;
   if new.obra_id <> old.obra_id then raise exception 'Un contrato no cambia de obra.'; end if;
+  if not public.liq_desde_funcion() and (new.anticipo_pagado is distinct from old.anticipo_pagado
+       or new.anticipo_fecha is distinct from old.anticipo_fecha or new.anticipo_referencia is distinct from old.anticipo_referencia
+       or new.anticipo_factura_id is distinct from old.anticipo_factura_id or new.anticipo_tr is distinct from old.anticipo_tr) then
+    raise exception 'El pago del anticipo se registra con su botón.';
+  end if;
   if public.liq_contrato_en_uso(old.id) and (new.anticipo_pct is distinct from old.anticipo_pct
        or new.garantia_pct is distinct from old.garantia_pct or new.iva_pct is distinct from old.iva_pct) then
     raise exception 'El contrato ya tiene planillas enviadas: el anticipo, la garantía y el IVA no cambian.';
@@ -641,7 +664,7 @@ create or replace function public.liq_resumen(p_obras bigint[] default null)
 returns table (planilla_id bigint, contrato_id bigint, obra_id bigint, codigo text, objeto text,
   proveedor_nombre text, sin_anticipo boolean, numero int, desde date, hasta date, estado text, es_final boolean,
   base numeric, total_a_pagar numeric, pagado numeric, saldo_paso numeric, observada_texto text,
-  pasan int, adicionales int)
+  pasan int, adicionales int, pago_fecha date, pago_tr bigint, pago_referencia text, pago_factura_id bigint)
 language sql stable as $$
   select c.planilla_id, k.id, k.obra_id, k.codigo, k.objeto, k.proveedor_nombre, k.anticipo_pct is null,
          c.numero, p.desde, p.hasta, c.estado, c.es_final, c.base, c.total_a_pagar, c.pagado,
@@ -651,7 +674,8 @@ language sql stable as $$
            where l.planilla_id = p.id and l.cantidad > 0 and cr.cantidad < (
              select coalesce(sum(l2.cantidad), 0) from public.liq_planilla_lineas l2 join public.liq_planillas p2 on p2.id = l2.planilla_id
               where l2.contrato_rubro_id = cr.id and p2.estado <> 'anulada' and p2.numero <= p.numero)),
-         (select count(*)::int from public.liq_planilla_lineas l where l.planilla_id = p.id and l.tipo = 'adicional')
+         (select count(*)::int from public.liq_planilla_lineas l where l.planilla_id = p.id and l.tipo = 'adicional'),
+         p.pago_fecha, p.pago_tr, p.pago_referencia, p.pago_factura_id
     from public.liq_contratos k
     cross join lateral public.liq_cuentas(k.id) c
     join public.liq_planillas p on p.id = c.planilla_id
@@ -846,18 +870,122 @@ begin
   return l;
 end $$;
 
+-- Las facturas del proveedor en el control de la obra, para ligar el pago. Las
+-- lee la función y no la pantalla: quien da el visto de la oficina no siempre
+-- entra al Control de Obra.
+create or replace function public.liq_facturas_del_proveedor(p_contrato bigint)
+returns table (id bigint, tr bigint, numero_factura text, fecha date, total numeric, pagado numeric, razon_social text)
+language plpgsql stable security definer set search_path = public as $$
+declare k public.liq_contratos;
+begin
+  if not public.liquidaciones_puede('liquidaciones.aprobar') then raise exception 'Esto lo ve la oficina.'; end if;
+  select * into k from public.liq_contratos c where c.id = p_contrato;
+  if not found then raise exception 'No se encontró el contrato.'; end if;
+  return query
+    select f.id, f.tr, f.numero_factura, f.fecha, f.total,
+           (select coalesce(sum(pg.monto), 0) from public.obra_pagos pg where pg.factura_id = f.id),
+           f.razon_social
+      from public.obra_facturas f
+     where f.obra_id = k.obra_id and f.anulada_at is null and coalesce(f.clase, '') <> 'proforma'
+       and ((k.proveedor_id is not null and f.proveedor_id = k.proveedor_id)
+            or (nullif(btrim(k.proveedor_ruc), '') is not null and btrim(f.ruc) = btrim(k.proveedor_ruc)))
+     order by f.fecha desc nulls last, f.id desc
+     limit 60;
+end $$;
+
+-- La factura de la obra que se usa para un pago: tiene que ser de esta obra.
+create or replace function public.liq_factura_de_la_obra(p_factura bigint, p_obra bigint) returns bigint
+language plpgsql stable security definer set search_path = public as $$
+declare v_tr bigint;
+begin
+  if p_factura is null then return null; end if;
+  select f.tr into v_tr from public.obra_facturas f where f.id = p_factura and f.obra_id = p_obra and f.anulada_at is null;
+  if not found then raise exception 'Esa factura no es de esta obra, o está anulada.'; end if;
+  return v_tr;
+end $$;
+
+-- Registrar el pago de una planilla lista para pago. Si se pagó menos que el
+-- total a pagar, la diferencia pasa a la planilla siguiente como «saldo de
+-- planillas anteriores». Se puede corregir mientras la siguiente siga en
+-- borrador, porque después cambiaría una planilla ya enviada.
+create or replace function public.liq_pagar(p_planilla bigint, p_monto numeric, p_fecha date,
+  p_referencia text default null, p_factura bigint default null) returns public.liq_planillas
+language plpgsql security definer set search_path = public as $$
+declare
+  p public.liq_planillas;
+  k public.liq_contratos;
+  f record;
+  v_tr bigint;
+  v_antes text;
+begin
+  p := public.liq_tomar(p_planilla);
+  if not public.liquidaciones_puede('liquidaciones.aprobar') then raise exception 'El pago lo registra la oficina.'; end if;
+  if p.estado not in ('lista_para_pago', 'pagada') then raise exception 'Primero tiene que quedar lista para pago.'; end if;
+  if p_monto is null or p_monto <= 0 then raise exception 'Falta cuánto se pagó.'; end if;
+  if p_fecha is null then raise exception 'Falta la fecha del pago.'; end if;
+  if p.estado = 'pagada' and exists (select 1 from public.liq_planillas x where x.contrato_id = p.contrato_id
+       and x.numero > p.numero and x.estado not in ('borrador', 'anulada')) then
+    raise exception 'La planilla siguiente ya se envió: este pago ya no se corrige.';
+  end if;
+  select * into k from public.liq_contratos c where c.id = p.contrato_id;
+  v_tr := public.liq_factura_de_la_obra(p_factura, k.obra_id);
+  select * into f from public.liq_firma();
+  v_antes := p.estado;
+  perform set_config('liq.funcion', 'si', true);
+  update public.liq_planillas x set estado = 'pagada', pagado = round(p_monto, 2), pago_fecha = p_fecha,
+         pago_referencia = nullif(btrim(coalesce(p_referencia, '')), ''), pago_factura_id = p_factura, pago_tr = v_tr,
+         pagado_por = f.id, pagado_nombre = f.nombre, pagado_at = now()
+   where x.id = p.id returning * into p;
+  perform set_config('liq.funcion', '', true);
+  perform public.liq_anota(p.contrato_id, p.id, 'pagada',
+    format('%s el pago: $%s el %s%s', case when v_antes = 'pagada' then 'corrigió' else 'registró' end,
+      to_char(p.pagado, 'FM999G999G990D00'), to_char(p_fecha, 'DD/MM/YYYY'),
+      case when v_tr is not null then format(' · TR %s', v_tr) else '' end));
+  return p;
+end $$;
+
+-- Registrar el pago del anticipo del contrato.
+create or replace function public.liq_pagar_anticipo(p_contrato bigint, p_monto numeric, p_fecha date,
+  p_referencia text default null, p_factura bigint default null) returns public.liq_contratos
+language plpgsql security definer set search_path = public as $$
+declare
+  k public.liq_contratos;
+  v_tr bigint;
+begin
+  if not public.liquidaciones_puede('liquidaciones.aprobar') then raise exception 'El pago lo registra la oficina.'; end if;
+  select * into k from public.liq_contratos c where c.id = p_contrato for update;
+  if not found then raise exception 'No se encontró el contrato.'; end if;
+  if k.anticipo_pct is null then raise exception 'Este contrato no tiene anticipo.'; end if;
+  if p_monto is null or p_monto <= 0 then raise exception 'Falta cuánto se pagó.'; end if;
+  if p_fecha is null then raise exception 'Falta la fecha del pago.'; end if;
+  v_tr := public.liq_factura_de_la_obra(p_factura, k.obra_id);
+  perform set_config('liq.funcion', 'si', true);
+  update public.liq_contratos x set anticipo_pagado = round(p_monto, 2), anticipo_fecha = p_fecha,
+         anticipo_referencia = nullif(btrim(coalesce(p_referencia, '')), ''), anticipo_factura_id = p_factura, anticipo_tr = v_tr
+   where x.id = k.id returning * into k;
+  perform set_config('liq.funcion', '', true);
+  perform public.liq_anota(k.id, null, 'anticipo',
+    format('registró el pago del anticipo: $%s el %s%s', to_char(k.anticipo_pagado, 'FM999G999G990D00'), to_char(p_fecha, 'DD/MM/YYYY'),
+      case when v_tr is not null then format(' · TR %s', v_tr) else '' end));
+  return k;
+end $$;
+
 do $$
 declare fn text;
 begin
   foreach fn in array array[
     'liq_contrato_nuevo(bigint,bigint,text,text,text,date)', 'liq_planilla_nueva(bigint,date,date)', 'liq_tomar(bigint)',
     'liq_enviar(bigint)', 'liq_aprobar(bigint)', 'liq_observar(bigint,text)', 'liq_aprobar_precio(bigint,numeric)',
-    'liq_firma()', 'liq_anota(bigint,bigint,text,text)', 'liq_contrato_en_uso(bigint)', 'liq_anotar_cambios()'] loop
+    'liq_firma()', 'liq_anota(bigint,bigint,text,text)', 'liq_contrato_en_uso(bigint)', 'liq_anotar_cambios()',
+    'liq_facturas_del_proveedor(bigint)', 'liq_factura_de_la_obra(bigint,bigint)',
+    'liq_pagar(bigint,numeric,date,text,bigint)', 'liq_pagar_anticipo(bigint,numeric,date,text,bigint)'] loop
     execute format('revoke all on function public.%s from public, anon', fn);
   end loop;
   foreach fn in array array[
     'liq_contrato_nuevo(bigint,bigint,text,text,text,date)', 'liq_planilla_nueva(bigint,date,date)',
-    'liq_enviar(bigint)', 'liq_aprobar(bigint)', 'liq_observar(bigint,text)', 'liq_aprobar_precio(bigint,numeric)'] loop
+    'liq_enviar(bigint)', 'liq_aprobar(bigint)', 'liq_observar(bigint,text)', 'liq_aprobar_precio(bigint,numeric)',
+    'liq_facturas_del_proveedor(bigint)', 'liq_pagar(bigint,numeric,date,text,bigint)',
+    'liq_pagar_anticipo(bigint,numeric,date,text,bigint)'] loop
     execute format('grant execute on function public.%s to authenticated', fn);
   end loop;
 end $$;

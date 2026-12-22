@@ -5,6 +5,10 @@
 -- propósito. Se pega a mano en el editor de SQL de Supabase, y solo si Hernán
 -- lo pide. Después hay que sacar la 237 de foreman_migraciones.
 
+drop function if exists public.liq_pagar_anticipo(bigint, numeric, date, text, bigint);
+drop function if exists public.liq_pagar(bigint, numeric, date, text, bigint);
+drop function if exists public.liq_factura_de_la_obra(bigint, bigint);
+drop function if exists public.liq_facturas_del_proveedor(bigint);
 drop function if exists public.liq_aprobar_precio(bigint, numeric);
 drop function if exists public.liq_observar(bigint, text);
 drop function if exists public.liq_aprobar(bigint);

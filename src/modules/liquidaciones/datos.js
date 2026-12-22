@@ -203,6 +203,20 @@ export async function quitarArchivo(archivo) {
   return {};
 }
 
+// ── El pago ──
+
+/** Las facturas del proveedor en el control de la obra, con lo que ya se les pagó allá. */
+export async function facturasDelProveedor(contratoId) {
+  const r = await llamar("liq_facturas_del_proveedor", { p_contrato: Number(contratoId) });
+  return r.error ? { facturas: [], error: r.error } : { facturas: r.dato || [] };
+}
+
+const datosDelPago = ({ monto, fecha, referencia = "", facturaId = null }) =>
+  ({ p_monto: monto, p_fecha: fecha || null, p_referencia: referencia || null, p_factura: facturaId ? Number(facturaId) : null });
+
+export const pagar = (planillaId, pago) => llamar("liq_pagar", { p_planilla: Number(planillaId), ...datosDelPago(pago) });
+export const pagarAnticipo = (contratoId, pago) => llamar("liq_pagar_anticipo", { p_contrato: Number(contratoId), ...datosDelPago(pago) });
+
 // ── El recorrido ──
 
 export const enviar = id => llamar("liq_enviar", { p_planilla: Number(id) });

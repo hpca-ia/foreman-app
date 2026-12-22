@@ -5,6 +5,7 @@ import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import * as datos from "./datos";
 import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, th, td, num } from "./piezas";
+import RegistrarPago from "./RegistrarPago";
 
 // EL CONTRATO DEL PROVEEDOR: lo que se contrató, a qué precio, con qué
 // anticipo y qué garantía. Es la base de todas sus planillas de liquidación.
@@ -15,7 +16,7 @@ import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, th, td
 // enviada no cambia: el precio de ese rubro, el anticipo, la garantía y el IVA.
 // La base lo impide aunque se intente por fuera de esta pantalla (migración 237).
 
-export default function FichaContrato({ id, onVolver, onAbrirPlanilla, onCambio }) {
+export default function FichaContrato({ id, puede, onVolver, onAbrirPlanilla, onCambio }) {
   const [d, setD] = useState(null);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -24,6 +25,7 @@ export default function FichaContrato({ id, onVolver, onAbrirPlanilla, onCambio 
   const [busca, setBusca] = useState("");
   const [ocupado, setOcupado] = useState("");
   const [borrando, setBorrando] = useState(false);
+  const [pagandoAnticipo, setPagandoAnticipo] = useState(false);
   const subir = useRef(null);
 
   const cargar = useCallback(async () => {
@@ -273,11 +275,27 @@ export default function FichaContrato({ id, onVolver, onAbrirPlanilla, onCambio 
           {k.anticipo_pct != null && (
             <Caja titulo="ANTICIPO">
               <Renglon texto={`${pct(k.anticipo_pct)} del contrato`} valor={plata(d.anticipo_total)} />
+              {k.anticipo_pagado != null && (
+                <Renglon texto={["Pagado", k.anticipo_tr ? `TR ${k.anticipo_tr}` : null, k.anticipo_fecha ? fechaLarga(k.anticipo_fecha) : null].filter(Boolean).join(" · ")}
+                  valor={plata(k.anticipo_pagado)} />
+              )}
               <Renglon texto={`Amortizado${deCuales}`} valor={plata(-d.amortizado)} />
               <Renglon texto="Por amortizar" valor={plata(Number(d.anticipo_total) - Number(d.amortizado))} raya />
               <div style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 6 }}>
                 Cada planilla descuenta el {pct(k.anticipo_pct)} hasta que no quede anticipo. Si queda menos, descuenta solo lo que queda.
               </div>
+              {puede?.("liquidaciones.aprobar") && (pagandoAnticipo ? (
+                <div style={{ marginTop: 10 }}>
+                  <RegistrarPago contratoId={k.id} sugerido={d.anticipo_total} texto="Registrar el pago del anticipo"
+                    antes={k.anticipo_pagado != null ? { monto: k.anticipo_pagado, fecha: k.anticipo_fecha, referencia: k.anticipo_referencia, facturaId: k.anticipo_factura_id } : null}
+                    onCancelar={() => setPagandoAnticipo(false)}
+                    onRegistrar={async pago => { const r = await datos.pagarAnticipo(k.id, pago); if (!r.error) { setPagandoAnticipo(false); await hecho(r, "Pago del anticipo registrado."); } return r; }} />
+                </div>
+              ) : (
+                <Boton tono="borde" chico onClick={() => setPagandoAnticipo(true)} style={{ marginTop: 8 }}>
+                  {k.anticipo_pagado == null ? "Registrar el pago del anticipo" : "Corregir el pago del anticipo"}
+                </Boton>
+              ))}
             </Caja>
           )}
           {k.garantia_pct != null && (
