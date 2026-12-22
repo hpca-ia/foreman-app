@@ -81,18 +81,19 @@ test("los grupos, los nombres y el orden son los de siempre: lo dibuja la misma 
   assert.doesNotMatch(cajon, /m\.corto/);
   assert.match(boton, /onClick=\{\(\) => \{ setVista\(m\.v\); setVerTodo\(false\); \}\}/, "elegir lleva a la sección y cierra el cajón");
   // Arriba, Tablero y Oficina (13/12/2026). Gestión técnica: Documentos, Observaciones, Punch list, Materiales y Consultas.
-  assert.deepEqual(seccionesPorGrupo(menu), [2, 3, 7, 5], "Tablero y Oficina · Proyectos · Obra · Gestión técnica");
+  // Obra tiene ocho desde «Liquidaciones» (22/12/2026), que va al lado de la séptima: no abre otra fila.
+  assert.deepEqual(seccionesPorGrupo(menu), [2, 3, 8, 5], "Tablero y Oficina · Proyectos · Obra · Gestión técnica");
   // Pero «Consultas» va adentro de Observaciones (14/12/2026, «La A»): en el menú sale solo para quien
   // no ve Observaciones. A la vez, en Gestión técnica se ven cuatro.
   assert.match(menu, /puede\("cde\.ver"\) && !puede\("observaciones\.ver"\) && item\("consultas", "Consultas"/);
-  assert.deepEqual(seVenALaVez(menu), [2, 3, 7, 4]);
+  assert.deepEqual(seVenALaVez(menu), [2, 3, 8, 4]);
   // «Punch list» tiene su entrada (16/12/2026: «quería decir que lo pongas en el menú principal»), al lado de Observaciones.
   assert.match(menu, /tieneElPunchList\(puede\) && item\("punchList", "Punch list", ListChecks, "Punch"\),/);
   // «Materiales» (20/12/2026, el módulo 4 del CDE) va debajo de «Punch list», detrás del mismo permiso.
   assert.match(menu, /item\("punchList", "Punch list", ListChecks, "Punch"\),\s*(?:\/\/[^\n]*\n\s*)*puede\("cde\.ver"\) && item\("materiales", "Materiales", PackageCheck, "Material\."\),/);
 });
 
-test("LA CUENTA: con las dieciséis secciones que se ven a la vez entra entero en el teléfono más chico, sin deslizar", () => {
+test("LA CUENTA: con las diecisiete secciones que se ven a la vez entra entero en el teléfono más chico, sin deslizar", () => {
   const TELEFONO_MAS_CHICO = 568;     // 320 × 568
   const franja = numero(cajon, /maxHeight: "calc\(100% - (\d+)px\)"/, "la franja de arriba");
   const alto = altoDelCajon(seVenALaVez(menu));
@@ -104,22 +105,22 @@ test("LA CUENTA: con las dieciséis secciones que se ven a la vez entra entero e
   assert.ok(alto <= TELEFONO_MAS_CHICO - franja,
     `el cajón mide ${alto} y en el teléfono más chico hay ${TELEFONO_MAS_CHICO - franja}: ya no entra entero. `
     + "Si se agregó una sección, o se achica algo o se acepta que ahí haya que deslizar (lo avisa «Hay más abajo»): preguntarle a Hernán.");
-  // Lo que era antes: una columna, un renglón de 44 por sección. Hoy son dieciséis secciones en nueve filas.
+  // Lo que era antes: una columna, un renglón de 44 por sección. Hoy son diecisiete secciones en nueve filas.
   const seVen = seVenALaVez(menu);
-  assert.equal(seVen.reduce((t, n) => t + n, 0), 16);
+  assert.equal(seVen.reduce((t, n) => t + n, 0), 17);
   assert.equal(seVen.reduce((t, n) => t + Math.ceil(n / 2), 0), 9);
-  const enUnaColumna = alto + (16 - 9) * 44;
+  const enUnaColumna = alto + (17 - 9) * 44;
   assert.ok(enUnaColumna > 675, "en una columna no entraba ni en un teléfono de 390 × 844, que deja 675");
 });
 
 test("una sección más en el hueco que queda no agranda el cajón; la que abre otra fila, sí, y la cuenta lo avisa", () => {
-  const hoy = altoDelCajon([2, 3, 7, 4]);
+  const hoy = altoDelCajon([2, 3, 8, 4]);
   assert.equal(hoy, altoDelCajon(seVenALaVez(menu)), "lo que se ve a la vez hoy");
-  assert.equal(altoDelCajon([1, 3, 7, 4]), hoy, "Oficina fue al lado de Tablero (13/12/2026)");
-  // Proyectos tiene tres y Obra siete: en cada uno queda media fila libre. Arriba y en Gestión técnica, las filas están llenas.
-  assert.equal(altoDelCajon([2, 4, 7, 4]), hoy, "una cuarta en Proyectos va al lado de Presupuestos");
-  assert.equal(altoDelCajon([2, 3, 8, 4]), hoy, "una octava en Obra va al lado de Caja Chica");
-  assert.equal(altoDelCajon([2, 3, 7, 3]), hoy, "«Materiales» (20/12/2026) fue al lado de Punch list: con tres medía lo mismo");
+  assert.equal(altoDelCajon([1, 3, 8, 4]), hoy, "Oficina fue al lado de Tablero (13/12/2026)");
+  // Proyectos tiene tres: queda media fila libre. Arriba, en Obra (ocho) y en Gestión técnica (cuatro a la vez), las filas están llenas.
+  assert.equal(altoDelCajon([2, 4, 8, 4]), hoy, "una cuarta en Proyectos va al lado de Presupuestos");
+  assert.equal(altoDelCajon([2, 3, 7, 4]), hoy, "la octava de Obra, «Liquidaciones» (22/12/2026), fue al lado de la séptima");
+  assert.equal(altoDelCajon([2, 3, 8, 3]), hoy, "«Materiales» (20/12/2026) fue al lado de Punch list: con tres medía lo mismo");
   // La tercera de Gestión técnica abrió otra fila: pasó con «Consultas» en el menú (12/12/2026), hasta que fue
   // adentro de Observaciones (14/12/2026), y de nuevo con «Punch list» (16/12/2026).
   assert.equal(altoDelCajon([2, 3, 7, 2]), hoy - 44, "antes de «Punch list» medía una fila menos");
