@@ -130,6 +130,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             <div style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
               {[p.ubicacion, p.limite ? `para el ${diaCorto(p.limite)}` : ""].filter(Boolean).join(" · ")}
             </div>
+            {p.acuerdo && <div className="acuerdo-del-punto" style={{ fontSize: 12.5, color: colors.ink, marginTop: 4, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><strong>Acuerdo con el cliente:</strong> {p.acuerdo}</div>}
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
             {chip(estado.dice, estado.tono)}
@@ -204,6 +205,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             <div style={{ fontSize: 11, color: colors.muted, marginTop: 1 }}>
               {[p.ubicacion, p.quienes.join(", "), p.limite ? `para el ${diaCorto(p.limite)}` : ""].filter(Boolean).join(" · ")}
             </div>
+            {p.acuerdo && <div className="acuerdo-del-punto" style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 2, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Acuerdo con el cliente: {p.acuerdo}</div>}
           </div>
           {chip(estado.dice, estado.tono)}
         </div>

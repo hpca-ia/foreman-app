@@ -15,10 +15,11 @@ const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]
  * Las observaciones de la lista, como van escritas en el PDF y en el mensaje:
  * en el orden de su número. Con `soloLoQueFalta`, sin las verificadas ni las
  * anuladas; cada una conserva su número.
- * @param fotos  { [observacion_id]: [{ id, momento }] }: de cada una, la primera de cómo estaba y la primera de cómo quedó
- * @returns [{ id, numero, falta, anulada, que, detalle, donde, quien, limite, estado, color, cliente, notaDelCliente, antes, despues }]
+ * @param fotos   { [observacion_id]: [{ id, momento }] }: de cada una, la primera de cómo estaba y la primera de cómo quedó
+ * @param puntos  { [observacion_id]: { acuerdo } }: lo que se quedó con el cliente sobre cada punto (migración 520)
+ * @returns [{ id, numero, falta, anulada, que, detalle, donde, acuerdo, quien, limite, estado, color, cliente, notaDelCliente, antes, despues }]
  */
-export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = {}, numeros = null, soloLoQueFalta = false } = {}) {
+export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = {}, puntos = {}, numeros = null, soloLoQueFalta = false } = {}) {
   const todas = (Array.isArray(observaciones) ? observaciones : []).filter(Boolean);
   const n = numeros || numerosDeLaLista(todas);
   return todas.filter(o => !soloLoQueFalta || leFalta(o)).sort((a, b) => (n[a.id] ?? 1e9) - (n[b.id] ?? 1e9)).map(o => {
@@ -26,6 +27,7 @@ export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = 
     return {
       id: o.id, numero: n[o.id] != null ? String(n[o.id]) : "-", falta: leFalta(o), anulada: o.estado === "anulada",
       que: o.titulo || "-", detalle: o.detalle || "", donde: o.ubicacion || "",
+      acuerdo: String((puntos || {})[o.id]?.acuerdo || "").trim(),
       quien: quienesLaArreglan(o, responsables).join(", "), limite: fechaCorta(o.fecha_limite),
       estado: ESTADO_DE_LA_OBSERVACION[o.estado] || o.estado || "", color: COLOR_DEL_ESTADO[o.estado] || GRIS,
       cliente: loQueDijoElCliente(o), notaDelCliente: String(o.cliente_nota || "").trim(),
@@ -61,9 +63,10 @@ export function resumenDeLaLista({ proyecto = "", fecha = "", cerrada = false, a
   return `${texto.slice(0, tope).replace(/\n[^\n]*$/, "")}\n… (sigue en el PDF)`;
 }
 
-/** Lo que va escrito de cada observación en la tabla: qué es, dónde, quién la arregla y para cuándo. */
+/** Lo que va escrito de cada observación en la tabla: qué es, dónde, qué se acordó, quién la arregla y para cuándo. */
 export const textoDeLaFila = f => [
   f.que, f.detalle, f.donde ? `Dónde: ${f.donde}` : "",
+  f.acuerdo ? `Acuerdo: ${f.acuerdo}` : "",
   f.quien ? `La arregla: ${f.quien}` : f.falta ? "Sin responsable" : "",
   f.limite ? `Para el ${f.limite}` : "",
 ].filter(Boolean).join("\n");

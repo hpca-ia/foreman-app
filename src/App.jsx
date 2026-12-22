@@ -10,7 +10,7 @@ import { unirProyectos } from "./lib/proyectos";
 import { nivelDeAcceso, nivelDeArea, veLaTarea } from "./lib/acceso";
 import { volvioAlVisto } from "./lib/estadoDeCompra";
 import { misObservaciones } from "./modules/observaciones/observaciones";
-import { repartirLasMias } from "./modules/observaciones/entrega/listaDeEntrega";
+import { repartirLasMias, tieneElPunchList } from "./modules/observaciones/entrega/listaDeEntrega";
 import { misConsultas } from "./modules/consultas/datos";
 import { claseDe } from "./theme/constants";
 import { esAvisoDePago } from "./modules/controlObra/pagosAutorizados.js";
@@ -61,6 +61,7 @@ const ModuloOficina = lazy(() => import("./modules/oficina/ModuloOficina"));
 // El CDE: la gestión técnica de la obra. Va detrás de su permiso (`cde.ver`).
 const ModuloDocumentos = lazy(() => import("./modules/documentos/ModuloDocumentos"));
 const ModuloConsultas = lazy(() => import("./modules/consultas/ModuloConsultas"));
+const ModuloMateriales = lazy(() => import("./modules/materiales/ModuloMateriales"));
 const PanelAjustes = lazy(() => import("./components/PanelAjustes"));
 
 // Mientras llega el módulo: un renglón discreto, no una pantalla en blanco.
@@ -154,6 +155,9 @@ export default function App() {
   // Las consultas al diseñador que esperan algo de esta persona: las que tiene
   // que responder, y las que preguntó y ya le respondieron (CDE, módulo 3).
   const [misCons, setMisCons] = useState([]);
+  // Los materiales que esperan algo de esta persona: los que le toca revisar y
+  // los que presentó y le devolvieron para reenviar (CDE, módulo 4).
+  const [misMats, setMisMats] = useState(0);
   // Lo que un módulo del CDE le pide al otro: desde un documento, preguntar
   // sobre él o abrir una de sus consultas; desde una consulta, ver su documento.
   const [consultaPedida, setConsultaPedida] = useState(null);
@@ -206,13 +210,22 @@ export default function App() {
     else setMisCons(antes => (antes.length ? [] : antes));
   }, [miId, conElCde]);
   useEffect(() => { refrescarConsultas(); }, [refrescarConsultas]);
+  // El número de «Materiales», igual: SOLO para quien tiene el CDE. Y lo del módulo se trae recién ahí:
+  // a quien no tiene el CDE no se le carga nada de Materiales, ni se le pregunta nada a la base.
+  const refrescarMateriales = useCallback(() => {
+    if (miId && conElCde) import("./modules/materiales/datos").then(m => m.misMateriales(miId)).then(lista => setMisMats(lista.length)).catch(() => {});
+    else setMisMats(0);
+  }, [miId, conElCde]);
+  useEffect(() => { refrescarMateriales(); }, [refrescarMateriales]);
   // LOS PUNTOS DE UN PUNCH LIST SE CUENTAN EN SU ENTRADA DEL MENÚ, no en Observaciones (16/12/2026): un
   // pendiente contado donde no se lo encuentra no lo resuelve nadie. Para repartirlos hay que saber cuáles
-  // de sus recorridos son un punch list. Se pregunta SOLO para quien tiene el CDE y tiene algo a su cargo
-  // en un recorrido: a los demás no les cambia nada, y es un pedido menos al entrar. Si no se puede saber,
+  // de sus recorridos son un punch list. Se pregunta SOLO para quien tiene la entrada «Punch list» —con
+  // «Gestión técnica (CDE)» o con su interruptor propio (22/12/2026)— y tiene algo a su cargo en un
+  // recorrido: a los demás no les cambia nada, y es un pedido menos al entrar. Si no se puede saber,
   // quedan todas en Observaciones, como antes. Va acá, antes de la pantalla de ingreso.
+  const conElPunchList = tieneElPunchList(crearPuede(usuario, permisos, permisosUsuario));
   useEffect(() => {
-    const enRecorrido = conElCde ? misObs.map(o => o.recorrida_id).filter(id => id != null) : [];
+    const enRecorrido = conElPunchList ? misObs.map(o => o.recorrida_id).filter(id => id != null) : [];
     if (!enRecorrido.length) { setListasMias(antes => (antes.length ? [] : antes)); return undefined; }
     let vivo = true;
     import("./modules/observaciones/entrega/datosDelPunchList")
@@ -220,7 +233,7 @@ export default function App() {
       .then(ids => { if (vivo) setListasMias(ids); })
       .catch(() => {});
     return () => { vivo = false; };
-  }, [conElCde, misObs]);
+  }, [conElPunchList, misObs]);
   useEffect(() => {
     if (!usuario) return;
     // Quién entra a cada proyecto del pipeline: es lo que antes decían los
@@ -533,7 +546,7 @@ export default function App() {
   // quien tiene el CDE y no ve Observaciones: si no, no tendría por dónde entrar.
   const consultasEnObservaciones = puede("cde.ver") && puede("observaciones.ver");
   // Lo que esta persona tiene encima, repartido entre «Observaciones» y «Punch list».
-  const mias = repartirLasMias(misObs, listasMias, puede("cde.ver"));
+  const mias = repartirLasMias(misObs, listasMias, conElPunchList);
   const vista = vistaQueToca === "consultas" && consultasEnObservaciones ? "observaciones" : vistaQueToca;
   // CAMBIAR DE MÓDULO CON UNA VERSIÓN NUEVA PUBLICADA: se recarga ahí, ya en el
   // módulo pedido. Lo que se deja atrás se iba a cerrar igual; si queda algo a
@@ -735,7 +748,7 @@ export default function App() {
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
           pendientes={{ observaciones: mias.observaciones.length + (consultasEnObservaciones ? misCons.length : 0), punchList: mias.puntos.length,
-            compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length }} />
+            compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length, materiales: misMats }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
           {puede("tareas.ver") && vista === "tareas" && (
@@ -826,13 +839,19 @@ export default function App() {
                   pedido: consultaPedida, onPedidoTomado: () => setConsultaPedida(null), onCambio: refrescarConsultas,
                   onVerDocumento: pedido => { setDocumentoPedido(pedido); setVista("documentos"); },
                 } : null}
-                onPunchList={puede("cde.ver") ? pedido => { setPunchListPedido(pedido); setVista("punchList"); } : null} />
+                onPunchList={conElPunchList ? pedido => { setPunchListPedido(pedido); setVista("punchList"); } : null} />
             )}
             {/* EL PUNCH LIST TIENE SU ENTRADA EN EL MENÚ (Hernán, 16/12/2026). Es la pantalla de Observaciones
-                abierta con `punchList`: solo las listas de entrega y sus puntos. Es del CDE: detrás de `cde.ver`. */}
-            {puede("cde.ver") && vista === "punchList" && (
+                abierta con `punchList`: solo las listas de entrega y sus puntos. Es del CDE: detrás de `cde.ver`
+                o de su interruptor propio, `cde.punchList` (22/12/2026: para el residente, sin el resto del CDE). */}
+            {conElPunchList && vista === "punchList" && (
               <ModuloObservaciones key="punchList" punchList currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra}
                 abrir={punchListPedido} onAbierto={() => setPunchListPedido(null)} />
+            )}
+            {/* LA APROBACIÓN DE MATERIALES (CDE, módulo 4): detrás de `cde.ver`. Quien revisa se elige entre
+                los del equipo que tienen el CDE: a otro no le aparecería el material para responderlo. */}
+            {puede("cde.ver") && vista === "materiales" && (
+              <ModuloMateriales currentUser={usuario} users={conCde} nivelProyecto={nivelProyecto} onCambio={refrescarMateriales} />
             )}
             {puede("actas.ver") && vista === "actas" && (
               <ModuloActas currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra} />

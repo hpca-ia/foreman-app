@@ -1,0 +1,91 @@
+// LO DEL PUNCH LIST QUE SE VE POR UN ENLACE: el acuerdo de cada punto, su fecha
+// y su número (Hernán, 22/12/2026: «fechas y acuerdos las organizo
+// manualmente»; y el cliente ve todos los puntos).
+//
+// Lo usan el enlace del cliente (portal.js) y la página del responsable
+// externo (_entregaDelExterno.js). El acuerdo vive en `entrega_puntos`
+// (migración 520): la 520 se corre ANTES de publicar esto. Igual, si esa tabla
+// no contesta, la página sale sin acuerdos: nunca se queda en blanco por esto.
+//
+// QUÉ VE EL CLIENTE DE MÁS, y solo en los puntos de una lista de entrega:
+//   · el ACUERDO, que es lo que se quedó con él;
+//   · PARA CUÁNDO (`fecha_limite`): en las observaciones de una visita esa
+//     fecha es interna y no sale;
+//   · el NÚMERO del punto, el mismo de la pantalla y del PDF —se cuenta sobre
+//     la lista entera, también lo que él no ve—, para que «el 7» sea el mismo
+//     punto para todos.
+import { rest } from "./_supabase.js";
+
+export const ENTREGA = "entrega";
+const TANDA = 1000;
+const limpio = t => String(t ?? "").trim();
+const numeros = ids => [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+const filasDe = async r => (r?.ok ? (await r.json().catch(() => [])) || [] : []);
+
+/**
+ * Los acuerdos de esos puntos.
+ * @returns { [observacion_id]: texto }; lo que no tiene acuerdo no figura
+ */
+export async function acuerdosDe(ids = [], leer = rest) {
+  const todos = numeros(ids);
+  const salida = {};
+  for (let i = 0; i < todos.length; i += 150) {
+    try {
+      const filas = await filasDe(await leer(`entrega_puntos?observacion_id=in.(${todos.slice(i, i + 150).join(",")})&acuerdo=not.is.null&select=observacion_id,acuerdo`));
+      for (const f of Array.isArray(filas) ? filas : []) if (f && limpio(f.acuerdo)) salida[f.observacion_id] = limpio(f.acuerdo);
+    } catch { /* sin acuerdos: la página sale igual */ }
+  }
+  return salida;
+}
+
+/**
+ * El número de cada punto en su lista: en el orden en que se anotó, contando
+ * la lista ENTERA. Es la misma cuenta que `numerosDeLaLista` (listaDeEntrega.js).
+ * @param puntos  [{ id, recorrida_id }] de todas las observaciones de esas listas
+ * @returns { [observacion_id]: número }
+ */
+export function numerosPorLista(puntos = []) {
+  const enOrden = (Array.isArray(puntos) ? puntos : []).filter(p => p && p.id != null).sort((a, b) => Number(a.id) - Number(b.id));
+  const van = {}, salida = {};
+  for (const p of enOrden) {
+    van[p.recorrida_id] = (van[p.recorrida_id] || 0) + 1;
+    salida[p.id] = van[p.recorrida_id];
+  }
+  return salida;
+}
+
+/**
+ * Las observaciones que ve el cliente, con lo del punch list en las que son de
+ * una lista de entrega. Las demás quedan como siempre, sin la fecha interna.
+ * Sin base: se puede probar sola.
+ *
+ * @param observaciones  las visibles para el cliente, con `fecha_limite`
+ * @param recorridas     [{ id, tipo }]
+ * @param acuerdos       { [observacion_id]: texto }
+ * @param numerosDeCada  { [observacion_id]: número }
+ */
+export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}) {
+  const deEntrega = new Set((Array.isArray(recorridas) ? recorridas : []).filter(r => r && r.tipo === ENTREGA).map(r => String(r.id)));
+  return (Array.isArray(observaciones) ? observaciones : []).map(o => {
+    const { fecha_limite: limite, ...resto } = o || {};
+    if (!deEntrega.has(String(resto.recorrida_id))) return resto;
+    return { ...resto, fecha_limite: limite || null, acuerdo: acuerdos[resto.id] || "", numero: numerosDeCada[resto.id] ?? null };
+  });
+}
+
+/** Lo mismo, leyendo de la base lo que hace falta. Si no hay ninguna lista de entrega, no lee nada. */
+export async function conSusAcuerdos(observaciones = [], recorridas = [], leer = rest) {
+  const listas = numeros((Array.isArray(recorridas) ? recorridas : []).filter(r => r && r.tipo === ENTREGA).map(r => r.id));
+  const suyas = (Array.isArray(observaciones) ? observaciones : []).filter(o => o && listas.includes(Number(o.recorrida_id)));
+  if (!suyas.length) return conLoDelPunchList(observaciones, recorridas);
+  let puntos = [];
+  try {
+    for (let desde = 0; desde < 20 * TANDA; desde += TANDA) {
+      const tanda = await filasDe(await leer(`obra_observaciones?recorrida_id=in.(${listas.join(",")})&select=id,recorrida_id&order=id&limit=${TANDA}&offset=${desde}`));
+      puntos.push(...tanda);
+      if (tanda.length < TANDA) break;
+    }
+  } catch { puntos = []; }
+  const acuerdos = await acuerdosDe(suyas.map(o => o.id), leer);
+  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos));
+}
