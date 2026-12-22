@@ -313,6 +313,18 @@ input, select, textarea { outline: none; font-family: var(--font); }
 }
 .pie-sacar-la-orden > button:disabled { opacity: 0.5; cursor: default; }
 
+/* LIQUIDACIONES (modules/liquidaciones): la planilla y el contrato a la
+   izquierda, y lo que se paga a la derecha. Con la tablet parada o en el
+   teléfono, una columna debajo de la otra. */
+.liq-dos { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.liq-dos-iguales { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 960px) {
+  .liq-dos { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .liq-dos-iguales { grid-template-columns: 1fr; }
+}
+
 /* EL PRESUPUESTO FLOTANTE (components/PresupuestoFlotante.jsx): en las
    pantallas sin lugar para una columna, a la derecha y encima. */
 .presupuesto-flotante {

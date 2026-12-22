@@ -55,6 +55,7 @@ const ModuloObservaciones = lazy(() => import("./modules/observaciones/ModuloObs
 const ModuloActas = lazy(() => import("./modules/actas/ModuloActas"));
 const ModuloCronograma = lazy(() => import("./modules/cronograma/ModuloCronograma"));
 const ModuloManoDeObra = lazy(() => import("./modules/manoDeObra/ModuloManoDeObra"));
+const ModuloLiquidaciones = lazy(() => import("./modules/liquidaciones/ModuloLiquidaciones"));
 // Lo de HCARQ que no es de una obra: la cuenta central y los préstamos.
 const ModuloOficina = lazy(() => import("./modules/oficina/ModuloOficina"));
 // El CDE: la gestión técnica de la obra. Va detrás de su permiso (`cde.ver`).
@@ -518,7 +519,7 @@ export default function App() {
       ["tareas", "tareas.ver"], ["leads", null], ["presupuestos", "presupuestos.ver"],
       ["controlObra", "controlObra.ver"], ["libro", "libro.ver"], ["observaciones", "observaciones.ver"],
       ["actas", "actas.ver"],
-      ["compras", "compras.ver"], ["cajaChica", "cajaChica.ver"], ["oficina", "oficina.ver"],
+      ["compras", "compras.ver"], ["liquidaciones", "liquidaciones.ver"], ["cajaChica", "cajaChica.ver"], ["oficina", "oficina.ver"],
     ];
     for (const [v, permiso] of puertas) {
       if (v === "leads" ? verPipeline : puede(permiso)) return v;
@@ -842,6 +843,9 @@ export default function App() {
             )}
             {puede("manoObra.ver") && vista === "manoObra" && (
               <ModuloManoDeObra currentUser={usuario} puede={puede} nivelProyecto={nivelObra} />
+            )}
+            {puede("liquidaciones.ver") && vista === "liquidaciones" && (
+              <ModuloLiquidaciones currentUser={usuario} puede={puede} nivelProyecto={nivelObra} />
             )}
             {puede("oficina.ver") && vista === "oficina" && (
               <ModuloOficina currentUser={usuario} onCambio={contarOficina} />

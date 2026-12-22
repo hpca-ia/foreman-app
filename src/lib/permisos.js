@@ -35,6 +35,12 @@ export const GRUPOS_PERMISOS = [
       // préstamos de la central no salen ni por fuera de la pantalla.
       { id: "oficina.ver", label: "Oficina", nota: "Los gastos y los sueldos de HCARQ, lo que quedó por pagar de proyectos cerrados, su cuenta central y los préstamos con los proyectos, el director y los externos. Muestra cuánto gana cada uno. De fábrica, solo el Director y Admin" },
       { id: "compras.ver", label: "Órdenes de compra", nota: "Pedir lo que hace falta en obra y seguir en qué va" },
+      // LIQUIDACIONES A PROVEEDORES (fase 1a). Nace apagado para todos, como el
+      // CDE: no está en ningún POR_DEFECTO. Hernán, 20/12/2026: «solo lo veo yo».
+      // La base también lo comprueba (migración 237, liquidaciones_puede).
+      { id: "liquidaciones.ver", label: "Liquidaciones", nota: "Los contratos de cada proveedor o subcontratista y sus planillas de liquidación, con su anticipo y su garantía. Carga la planilla y la envía; el visto del residente lo da el residente. En construcción: prendelo solo a quien lo vaya a probar" },
+      { id: "liquidaciones.aprobar", sangria: true, label: "…y dar el visto de la oficina",
+        nota: "Revisar la planilla que ya aprobó el residente, aprobar el precio de los trabajos adicionales y dejarla lista para pago" },
       { id: "libro.ver", label: "Libro de Obra", nota: "El registro diario de la obra: quién estuvo, qué se hizo, qué llegó. Solo el de sus proyectos" },
       { id: "libro.reabrir", sangria: true, label: "…y volver a abrir un día cerrado",
         nota: "Para completar o corregir lo que faltó. Queda escrito en el libro quién lo reabrió y por qué, así que no es un permiso para repartir" },

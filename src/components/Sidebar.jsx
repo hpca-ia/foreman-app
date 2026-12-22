@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ListTodo, Wallet, HardHat, PiggyBank, Target, ShoppingCart, BookOpen, ClipboardList,
-  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2, MessageCircleQuestion, ListChecks } from "lucide-react";
+  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2, MessageCircleQuestion, ListChecks, FileSpreadsheet } from "lucide-react";
 import { rolInfo } from "../lib/roles";
 import { colors } from "../theme/colors";
 import Avatar from "./ui/Avatar";
@@ -128,6 +128,7 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
       puede("manoObra.ver") && item("manoObra", "Mano de obra", HardHat, "Personal"),
       puede("actas.ver") && item("actas", "Actas de reunión", FileSignature, "Actas"),
       puede("compras.ver") && item("compras", "Órdenes de compra", ShoppingCart, "O. compra"),
+      puede("liquidaciones.ver") && item("liquidaciones", "Liquidaciones", FileSpreadsheet, "Liquid."),
       puede("cajaChica.ver") && item("cajaChica", "Caja Chica", PiggyBank, "Caja"),
     ]],
     // El CDE: la gestión técnica. Documentos va escondido detrás de un permiso
