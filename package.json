@@ -28,6 +28,7 @@
     "refrescar-pruebas": "bash scripts/refrescar-base.sh admin",
     "refrescar-cde": "bash scripts/refrescar-base.sh cde",
     "migrar-pruebas": "bash scripts/migrar-pruebas.sh",
+    "probar-liquidaciones": "bash scripts/probar-liquidaciones.sh",
     "conexion-cde": "node scripts/conexion-cde.mjs",
     "sombra": "node scripts/sombra-de-props.mjs",
     "clave": "node scripts/clave.mjs",
