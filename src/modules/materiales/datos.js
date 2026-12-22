@@ -11,12 +11,17 @@
 // Documentos. Por eso se abren con el visor de siempre y se le pueden mostrar
 // al cliente con el pedido de aprobación que FOREMAN ya tiene.
 //
-// AL CLIENTE SE LE PIDE CON LO QUE YA EXISTE (`agregarTarea`, `mostrarAlCliente`
-// y `pedirAprobacion`, de la ficha del proyecto): acá no hay un mecanismo nuevo.
+// AL CLIENTE SE LE PIDE CON LO QUE YA EXISTE (`agregarTarea`, `mostrarAlCliente`,
+// `escribirleAlCliente` y `pedirAprobacion`, de la ficha del proyecto): acá no
+// hay un mecanismo nuevo.
+//
+// RESPONDER, SUMAR UN ARCHIVO Y PEDIRLE AL CLIENTE SON SOBRE UNA PRESENTACIÓN:
+// la que la persona tenía a la vista. Se le dice a la base cuál es
+// (`p_presentacion`), y si mientras tanto se presentó de nuevo, no entra.
 import { supabase } from "../../lib/supabase";
 import { subirArchivo, enlacesArchivos } from "../../lib/archivos";
 import { claseDeArchivo } from "../documentos/reglas";
-import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
+import { agregarTarea, mostrarAlCliente, pedirAprobacion, escribirleAlCliente, enlaceDelClienteDe } from "../leads/proyecto";
 import { rutaDelArchivo, porQueNoSube, losQueMeEsperan, CARPETA, descripcionDelArchivo, tituloDelPedido } from "./reglas";
 
 const BUCKET = "task-files";
@@ -25,6 +30,9 @@ export const SIN_MATERIALES = "Falta la migración 519 del CDE en esta base.";
 const dice = e => (falta(e) ? SIN_MATERIALES : e?.message || "No se pudo guardar. Probá de nuevo.");
 const firma = quien => ({ p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null });
 const enTandas = (lista, n) => Array.from({ length: Math.ceil(lista.length / n) }, (_, i) => lista.slice(i * n, i * n + n));
+const mismoId = (a, b) => String(a ?? "") === String(b ?? "");
+// Los rubros que van a la base: números de verdad, sin repetir. Uno que no es un número no viaja.
+const idsDeRubros = lista => [...new Set((lista || []).map(Number).filter(n => Number.isFinite(n) && n > 0))];
 
 async function llamar(funcion, datos) {
   const { data, error } = await supabase.rpc(funcion, datos);
@@ -128,7 +136,14 @@ export async function misMateriales(usuarioId) {
  * Lo que hace falta para anotar o presentar un material en un proyecto: los
  * rubros de su obra, con la cantidad y la unidad del presupuesto —es la
  * referencia; sin precios—, los externos con enlace, la sigla y los proveedores.
- * @returns { rubros, accesos, sigla, proveedores, error }
+ *
+ * `rubros` son los que se pueden elegir. `rubrosDeReferencia`, aquellos de los
+ * que se lee la cantidad del presupuesto: también los que el control esconde
+ * por estar en $0 (`oculto`), que siguen en el presupuesto. Los que tachó una
+ * orden de cambio vieja (`anulado_por_oc`) no están en ninguna de las dos.
+ * `sinPresupuesto`: el presupuesto NO SE PUDO LEER. No es lo mismo que no
+ * tenerlo, y la pantalla lo dice distinto.
+ * @returns { rubros, rubrosDeReferencia, sinPresupuesto, accesos, sigla, proveedores, error }
  */
 export async function cargarParaMateriales(lead) {
   const [x, s, r, pr] = await Promise.all([
@@ -139,9 +154,12 @@ export async function cargarParaMateriales(lead) {
       : Promise.resolve({ data: [] }),
     supabase.from("proveedores").select("id,nombre").order("nombre").limit(3000),
   ]);
-  if (x.error) return { rubros: [], accesos: [], sigla: "", proveedores: [], error: dice(x.error) };
+  if (x.error) return { rubros: [], rubrosDeReferencia: [], sinPresupuesto: !!r.error, accesos: [], sigla: "", proveedores: [], error: dice(x.error) };
+  const delPresupuesto = r.error ? [] : (r.data || []).filter(rubro => !rubro.anulado_por_oc);
   return {
-    rubros: (r.data || []).filter(rubro => !rubro.oculto && !rubro.anulado_por_oc),
+    rubros: delPresupuesto.filter(rubro => !rubro.oculto),
+    rubrosDeReferencia: delPresupuesto,
+    sinPresupuesto: !!r.error,
     accesos: x.data || [],
     sigla: s.data?.sigla || "",
     proveedores: pr.error ? [] : pr.data || [],
@@ -152,10 +170,10 @@ export async function cargarParaMateriales(lead) {
 
 /** Anotar un material: queda «por presentar». El número lo da la base. @returns { material } o { error } */
 export const nuevoMaterial = async ({ leadId, nombre, rubros = [], conCliente = false, quien = null }) =>
-  conMaterial(await llamar("material_nuevo", { p_lead_id: Number(leadId), p_nombre: nombre, p_rubros: rubros.map(Number), p_con_cliente: !!conCliente, ...firma(quien) }));
+  conMaterial(await llamar("material_nuevo", { p_lead_id: Number(leadId), p_nombre: nombre, p_rubros: idsDeRubros(rubros), p_con_cliente: !!conCliente, ...firma(quien) }));
 
 export const renombrar = async (material, nombre, quien) => conMaterial(await llamar("material_renombrar", { p_material: material.id, p_nombre: nombre, ...firma(quien) }));
-export const ponerRubros = async (material, rubros, quien) => conMaterial(await llamar("material_poner_rubros", { p_material: material.id, p_rubros: (rubros || []).map(Number), ...firma(quien) }));
+export const ponerRubros = async (material, rubros, quien) => conMaterial(await llamar("material_poner_rubros", { p_material: material.id, p_rubros: idsDeRubros(rubros), ...firma(quien) }));
 export const marcarConCliente = async (material, con, quien) => conMaterial(await llamar("material_con_cliente", { p_material: material.id, p_con: !!con, ...firma(quien) }));
 export const cambiarFecha = async (material, fecha, quien) => conMaterial(await llamar("material_cambiar_fecha", { p_material: material.id, p_fecha_limite: fecha, ...firma(quien) }));
 export const anular = async (material, motivo, quien) => conMaterial(await llamar("material_anular", { p_material: material.id, p_motivo: motivo, ...firma(quien) }));
@@ -192,13 +210,15 @@ export async function presentar(material, datos, quien) {
 
 /**
  * La respuesta de quien lo revisa, o la que llegó por otro lado y alguien anota.
+ * Es sobre la presentación que el material tenía en vigencia EN LA PANTALLA: si
+ * mientras tanto se presentó de nuevo, la base no la toma.
  * @param datos  lo que devuelve reglas.paraResponder
  * @returns { presentacion } o { error }
  */
 export async function responder(material, datos, quien) {
   const r = await llamar("material_responder", {
     p_material: material.id, p_respuesta: datos.respuesta, p_texto: datos.texto,
-    p_de_nombre: datos.deNombre, p_de_empresa: datos.deEmpresa, p_por_donde: datos.porDonde, ...firma(quien),
+    p_de_nombre: datos.deNombre, p_de_empresa: datos.deEmpresa, p_por_donde: datos.porDonde, p_presentacion: material.presentacion_id ?? null, ...firma(quien),
   });
   return r.error ? r : { presentacion: r.dato };
 }
@@ -208,8 +228,9 @@ export async function responder(material, datos, quien) {
 /**
  * Sube un archivo, lo anota en los archivos del proyecto (carpeta
  * «Materiales») y lo liga al material: a la presentación en vigencia o, con
- * `deLaRespuesta`, a su respuesta. Si no se puede ligar, se deshace: suelto en
- * el depósito no lo vería nadie.
+ * `deLaRespuesta`, a su respuesta. Va a la presentación que el material tenía
+ * en la pantalla: si ya es otra, no entra. Si no se puede ligar, se deshace:
+ * suelto en el depósito no lo vería nadie.
  * @returns { archivo } o { error }
  */
 export async function adjuntar(material, archivo, { deLaRespuesta = false, numero = material?.presentacion_numero, quien = null, orden = 0 } = {}) {
@@ -228,7 +249,7 @@ export async function adjuntar(material, archivo, { deLaRespuesta = false, numer
     await supabase.storage.from(BUCKET).remove([ruta]);
     return { error: `«${archivo.name}» no se pudo guardar: ${error.message}` };
   }
-  const r = await llamar("material_adjuntar", { p_material: material.id, p_archivo_id: fila.id, p_de_la_respuesta: !!deLaRespuesta, ...firma(quien) });
+  const r = await llamar("material_adjuntar", { p_material: material.id, p_archivo_id: fila.id, p_de_la_respuesta: !!deLaRespuesta, p_presentacion: material.presentacion_id ?? null, ...firma(quien) });
   if (r.error) {
     await supabase.from("proyecto_archivos").delete().eq("id", fila.id);
     await supabase.storage.from(BUCKET).remove([ruta]);
@@ -264,29 +285,55 @@ export async function enlacesDeArchivos(archivos = []) {
 /** El punto del checklist, con la forma que piden las funciones de la ficha del proyecto. */
 const puntoDe = (material, taskId) => ({ id: taskId, lead_id: material.lead_id, texto: tituloDelPedido(material) });
 
+/** Lo que se dice cuando el material ya no está como se veía en la pantalla. */
+export const CAMBIO_MIENTRAS = "El material cambió mientras lo tenías abierto: al cliente no se le pidió nada. Mirá cómo quedó y, si corresponde, pedíselo de nuevo.";
+
 /**
  * PEDIRLE AL CLIENTE QUE APRUEBE UN MATERIAL, con lo que FOREMAN ya tiene.
  *
  * Es el mismo pedido que sale de la pestaña «Aprobaciones» del proyecto y el
  * que usa Documentos con una revisión: un punto del checklist con el número y
- * el nombre del material, mostrado al cliente, con SOLO los archivos de la
- * presentación aprobada (migración 191), su fecha límite y su aviso.
+ * el nombre del material, mostrado al cliente, con lo que se le dice y con SOLO
+ * los archivos de la presentación aprobada (migración 191), su fecha límite y
+ * su aviso.
+ *
+ * ANTES DE TOCAR NADA DEL CLIENTE se mira cómo está el material AHORA. Si
+ * mientras la ficha estaba abierta se presentó de nuevo, se anuló u otra
+ * persona ya se lo pidió, al cliente no le sale un pedido por algo que cambió.
  *
  * UN MATERIAL, UN PUNTO: si ya se le había pedido por una presentación
  * anterior, se le pide de nuevo sobre el mismo punto —lo que había contestado
- * queda en el registro— y el checklist no se llena de puntos repetidos.
+ * queda en el registro— y el checklist no se llena de puntos repetidos. Lo
+ * mismo si un intento anterior se cortó a mitad de camino: se usa el punto que
+ * dejó.
+ *
+ * LO QUE APRUEBA ES ESTA PRESENTACIÓN: los archivos de las anteriores que
+ * estaban en ese punto dejan de mostrársele (siguen en el material y en los
+ * archivos del proyecto, y lo que ya contestó quedó en el registro con los
+ * suyos). Si esta no tiene archivos, aprueba lo que se le escribe.
  *
  * @param presentaciones  todas las del material: de ahí sale el punto anterior
  * @param archivos        los del material (con presentacion_id y archivo_id)
  * @returns { ok, aviso, material } o { error }
  */
 export async function pedirleAlCliente({ lead, material, presentaciones = [], archivos = [], quien = null, hasta = null, descripcion = "" }) {
+  const { data: ahora, error: e0 } = await supabase.from("materiales").select("id,estado,con_cliente,presentacion_id,aprobacion_task_id").eq("id", material.id).maybeSingle();
+  if (e0 || !ahora) return { error: "No se pudo comprobar cómo está el material: al cliente no se le pidió nada. Probá de nuevo." };
+  if (ahora.estado !== material.estado || !ahora.con_cliente || !mismoId(ahora.presentacion_id, material.presentacion_id) || !mismoId(ahora.aprobacion_task_id, material.aprobacion_task_id)) {
+    return { error: CAMBIO_MIENTRAS };
+  }
   // ¿Hay un punto de antes que siga abierto en el checklist? Uno que ya se dio por hecho no se reabre: entra otro.
   let item = null;
   const anteriores = [...presentaciones].sort((a, b) => Number(b.numero) - Number(a.numero)).map(p => p.aprobacion_task_id).filter(Boolean);
   if (anteriores.length) {
     const { data } = await supabase.from("tasks").select("id,lead_id,title,status").eq("id", anteriores[0]).eq("lead_id", material.lead_id).maybeSingle();
     if (data && data.status !== "listo") item = { id: data.id, lead_id: data.lead_id, texto: data.title };
+  }
+  // ¿Quedó el punto de un intento que se cortó antes de anotarse en el material? Se usa ese: reintentar no repite el punto.
+  if (!item) {
+    const { data } = await supabase.from("tasks").select("id,lead_id,title,status").eq("lead_id", material.lead_id).eq("title", tituloDelPedido(material)).order("id", { ascending: false }).limit(5);
+    const suelto = (data || []).find(t => t.status !== "listo");
+    if (suelto) item = { id: suelto.id, lead_id: suelto.lead_id, texto: suelto.title };
   }
   if (!item) {
     const { count } = await supabase.from("tasks").select("id", { count: "exact", head: true }).eq("lead_id", lead.id);
@@ -299,32 +346,45 @@ export async function pedirleAlCliente({ lead, material, presentaciones = [], ar
   }
   const e1 = await mostrarAlCliente(item, true, quien);
   if (e1) return { error: `El punto quedó en el checklist, pero no se le pudo mostrar al cliente: ${e1}` };
-  // Los archivos de la presentación aprobada pasan a ser de ese punto y a verse en su enlace.
-  const ids = archivos.filter(a => String(a.presentacion_id) === String(material.presentacion_id) && !a.de_la_respuesta).map(a => a.archivo_id).filter(Boolean);
-  if (ids.length) {
-    const { error: e2 } = await supabase.from("proyecto_archivos").update({ task_id: item.id, visible_cliente: true }).in("id", ids);
-    if (e2) return { error: `El punto quedó en el checklist, pero no se le pudieron mostrar los archivos al cliente: ${e2.message}` };
+  // Lo que se le dice es lo que lee en su enlace, junto al punto. Vacío, se quita lo que decía por la presentación anterior.
+  const e2 = await escribirleAlCliente(item, { descripcion });
+  if (e2) return { error: `El punto quedó en el checklist, pero no se pudo guardar lo que se le dice al cliente: ${e2}` };
+  // Los archivos de la presentación aprobada pasan a ser de ese punto y a verse en su enlace; los de las
+  // anteriores que estaban en ese punto dejan de mostrársele. Los de la respuesta de quien revisa no se le muestran nunca.
+  const deEsta = a => mismoId(a.presentacion_id, material.presentacion_id);
+  const ids = archivos.filter(a => deEsta(a) && !a.de_la_respuesta).map(a => a.archivo_id).filter(Boolean);
+  const deAntes = archivos.filter(a => !deEsta(a) && !a.de_la_respuesta).map(a => a.archivo_id).filter(Boolean);
+  if (deAntes.length) {
+    const { error: e3 } = await supabase.from("proyecto_archivos").update({ visible_cliente: false }).in("id", deAntes).eq("task_id", item.id);
+    if (e3) return { error: `El punto quedó en el checklist, pero no se pudieron dejar de mostrar los archivos de la presentación anterior: ${e3.message}` };
   }
-  const e3 = await pedirAprobacion(item, true, quien, { descripcion, hasta, archivos: ids });
-  if (e3 && !/^Quedó pedido/.test(e3)) return { error: `El punto quedó en el checklist, pero no se pudo pedir la aprobación: ${e3}` };
-  const r = await llamar("material_pedido_al_cliente", { p_material: material.id, p_task_id: item.id, p_hasta: hasta || null, ...firma(quien) });
+  if (ids.length) {
+    const { error: e4 } = await supabase.from("proyecto_archivos").update({ task_id: item.id, visible_cliente: true }).in("id", ids);
+    if (e4) return { error: `El punto quedó en el checklist, pero no se le pudieron mostrar los archivos al cliente: ${e4.message}` };
+  }
+  const e5 = await pedirAprobacion(item, true, quien, { descripcion, hasta, archivos: ids });
+  if (e5 && !/^Quedó pedido/.test(e5)) return { error: `El punto quedó en el checklist, pero no se pudo pedir la aprobación: ${e5}` };
+  const r = await llamar("material_pedido_al_cliente", { p_material: material.id, p_task_id: item.id, p_hasta: hasta || null, p_presentacion: material.presentacion_id ?? null, ...firma(quien) });
   if (r.error) return { error: `El pedido le llegó al cliente, pero no quedó anotado en el material: ${r.error}` };
   const enlace = await enlaceDelClienteDe(lead.id);
   return {
     ok: true, material: r.dato,
-    aviso: [e3, enlace ? "" : "Este proyecto todavía no tiene prendido el enlace del cliente: sin él no tiene dónde aprobar. Se prende en la ficha del proyecto."].filter(Boolean).join(" "),
+    aviso: [e5, enlace ? "" : "Este proyecto todavía no tiene prendido el enlace del cliente: sin él no tiene dónde aprobar. Se prende en la ficha del proyecto."].filter(Boolean).join(" "),
   };
 }
 
 /**
  * Antes de presentar de nuevo o de anular: si el cliente tiene un pedido
  * abierto por este material, se retira —lo que se presentó ya no es lo que
- * tendría que aprobar—. Queda en el registro como retirado.
- * @returns null o el error
+ * tendría que aprobar—. Queda en el registro como retirado. Lo que el cliente
+ * ya contestó no se toca.
+ * @returns null o el error (también si no se pudo leer el registro)
  */
 export async function retirarElPedidoAlCliente(material, quien) {
   if (!material?.aprobacion_task_id) return null;
-  const { data } = await supabase.from("aprobaciones_cliente").select("id").eq("task_id", material.aprobacion_task_id).is("respuesta", null).is("retirada_at", null).limit(1);
+  const { data, error } = await supabase.from("aprobaciones_cliente").select("id").eq("task_id", material.aprobacion_task_id).is("respuesta", null).is("retirada_at", null).limit(1);
+  // Si no se pudo leer, no se sigue como si no tuviera ninguno: el cliente se quedaría con un pedido por algo que ya no vale.
+  if (error) return "no se pudo leer el registro de aprobaciones. Probá de nuevo en un momento.";
   if (!data?.length) return null;
   return pedirAprobacion(puntoDe(material, material.aprobacion_task_id), false, quien);
 }

@@ -24,6 +24,7 @@ import {
   loPresentado, firmaDeLaRespuesta, archivosDe, movimientoDice,
   BORRADOR_VACIO, claveDelBorrador, claveDeLaPresentacion, borradorLimpio, hayBorrador, hayPresentacion, porQueNoSeAnota, porQueNoSePresenta, avisosAlPresentar,
   correoDelAviso, paraPresentar, borradorDesde, LO_ESCRITO_VACIO, claveDeLoEscrito, loEscritoLimpio, seAnotaDeOtro, porQueNoSeResponde, paraResponder,
+  loEscritoPara, hayAlgoEscrito, seLePidioAlCliente, notaSinCantidad, tocoLaPresentacion,
   quePuedeHacer, CARPETA, carpetaDe, rutaDelArchivo, descripcionDelArchivo, constanciaDeMaterial, listaDeMateriales, aQuienDe, MEDIOS,
 } from "../src/modules/materiales/reglas.js";
 
@@ -971,10 +972,11 @@ test("las pantallas solo leen las tablas de materiales: todo lo que se escribe p
     assert.match(datos, new RegExp(`llamar\\("${funcion}"`), funcion);
   }
   // A mano se escribe solo en los archivos del proyecto —que son de FOREMAN, no de este módulo—: la fila del
-  // archivo que se sube, mostrárselo al cliente con su punto, y deshacerla si no se pudo ligar al material.
+  // archivo que se sube, deshacerla si no se pudo ligar al material, y qué archivos ve el cliente en su punto
+  // (dejar de mostrarle los de la presentación anterior, y mostrarle los de esta).
   const aMano = [...datos.matchAll(/from\("(\w+)"\)\s*\.(insert|update|upsert|delete)\(/g)].map(m => `${m[1]}.${m[2]}`);
-  assert.deepEqual(aMano, ["proyecto_archivos.insert", "proyecto_archivos.delete", "proyecto_archivos.update"]);
-  assert.equal((datos.match(/\.(insert|update|upsert|delete)\(/g) || []).length, 3, "y ningún otro cambio a mano, se escriba como se escriba");
+  assert.deepEqual(aMano, ["proyecto_archivos.insert", "proyecto_archivos.delete", "proyecto_archivos.update", "proyecto_archivos.update"]);
+  assert.equal((datos.match(/\.(insert|update|upsert|delete)\(/g) || []).length, 4, "y ningún otro cambio a mano, se escriba como se escriba");
   assert.doesNotMatch(datos, /from\("material\w*"\)\s*\.(insert|update|upsert|delete)/);
   // Si el archivo no se pudo ligar, no queda suelto: se quita su fila y se quita del depósito.
   assert.match(datos, /if \(r\.error\) \{\s+await supabase\.from\("proyecto_archivos"\)\.delete\(\)\.eq\("id", fila\.id\);\s+await supabase\.storage\.from\(BUCKET\)\.remove\(\[ruta\]\);/);
@@ -1000,7 +1002,17 @@ test("los archivos de un material son archivos del proyecto, y mientras un mater
   // Varios, de a uno: si uno falla, los demás siguen y se dice cuál.
   assert.match(datos, /if \(r\.error\) fallas\.push\(r\.error\); else subidos\.push\(r\.archivo\);/);
   const sql = leer("../supabase/migrations/519_aprobacion_de_materiales.sql");
-  assert.match(sql, /archivo_id\s+bigint not null unique references public\.proyecto_archivos\(id\) on delete restrict,/);
+  // La base no deja borrar el renglón de un archivo que un material usa. Se comprueba al terminar todo el cambio y
+  // no en el momento: si un día se borra el proyecto entero, sus materiales y sus archivos se van juntos y esta
+  // regla no lo traba (comprobada en el momento, lo trababa: los archivos se van antes que los materiales).
+  assert.match(sql, /archivo_id\s+bigint not null unique references public\.proyecto_archivos\(id\) on delete no action deferrable initially deferred,/);
+  // Y la pantalla de archivos del proyecto pregunta ANTES de tocar nada: si no, se borraría el archivo guardado
+  // —que va primero— y el material quedaría con un enlace roto.
+  const delProyecto = leer("../src/modules/leads/ArchivosDelProyecto.jsx");
+  const borrar = delProyecto.slice(delProyecto.indexOf("async function borrar(a)"));
+  const guarda = borrar.indexOf('from("material_archivos").select("id").eq("archivo_id", a.id).limit(1)');
+  assert.ok(guarda > 0 && guarda < borrar.indexOf("window.confirm(") && guarda < borrar.indexOf(".remove([a.storage_path])"), "primero se mira si es de un material");
+  assert.match(borrar, /if \(\(deUnMaterial \|\| \[\]\)\.length\) \{\s+window\.alert\(`"\$\{a\.nombre\}" es parte de un material presentado para aprobar \(módulo Materiales\): queda guardado con su historia y no se borra desde acá\.`\);\s+return;/);
   const adjuntar = sql.slice(sql.indexOf("create or replace function public.material_adjuntar("), sql.indexOf("create or replace function public.material_anular("));
   assert.match(adjuntar, /lead_id/, "el archivo tiene que ser de ese proyecto");
   // No hay ninguna función que quite un archivo ni que borre un material: lo que se presentó queda.
@@ -1010,18 +1022,21 @@ test("los archivos de un material son archivos del proyecto, y mientras un mater
 
 test("al cliente se le pide con lo que FOREMAN ya tiene: un punto del checklist por material, con los archivos de lo aprobado", () => {
   const datos = leer("../src/modules/materiales/datos.js");
-  assert.match(datos, /import \{ agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe \} from "\.\.\/leads\/proyecto";/);
+  assert.match(datos, /import \{ agregarTarea, mostrarAlCliente, pedirAprobacion, escribirleAlCliente, enlaceDelClienteDe \} from "\.\.\/leads\/proyecto";/);
   assert.doesNotMatch(datos, /from\("aprobaciones_cliente"\)\s*\.(insert|update|delete)/, "el registro lo escribe FOREMAN, con su función de siempre");
   assert.doesNotMatch(datos, /from\("tasks"\)\s*\.(insert|update|delete)/);
   const pedir = datos.slice(datos.indexOf("export async function pedirleAlCliente("), datos.indexOf("export async function retirarElPedidoAlCliente("));
   // Un material, un punto: el de la presentación anterior se vuelve a usar, salvo que ya se haya dado por hecho.
   assert.match(pedir, /if \(data && data\.status !== "listo"\) item = \{ id: data\.id, lead_id: data\.lead_id, texto: data\.title \};/);
+  // Y si un intento anterior se cortó antes de anotarse en el material, se usa el punto que dejó: reintentar no lo repite.
+  assert.match(pedir, /\.eq\("lead_id", material\.lead_id\)\.eq\("title", tituloDelPedido\(material\)\)\.order\("id", \{ ascending: false \}\)\.limit\(5\);\s+const suelto = \(data \|\| \[\]\)\.find\(t => t\.status !== "listo"\);/);
   assert.match(pedir, /titulo: tituloDelPedido\(material\), tipo: "Gestión"/);
   // Van SOLO los archivos de la presentación en vigencia; los de la respuesta de quien revisa no se le muestran.
-  assert.match(pedir, /archivos\.filter\(a => String\(a\.presentacion_id\) === String\(material\.presentacion_id\) && !a\.de_la_respuesta\)\.map\(a => a\.archivo_id\)/);
+  assert.match(pedir, /const deEsta = a => mismoId\(a\.presentacion_id, material\.presentacion_id\);/);
+  assert.match(pedir, /const ids = archivos\.filter\(a => deEsta\(a\) && !a\.de_la_respuesta\)\.map\(a => a\.archivo_id\)\.filter\(Boolean\);/);
   assert.match(pedir, /pedirAprobacion\(item, true, quien, \{ descripcion, hasta, archivos: ids \}\)/);
   // Primero el pedido de FOREMAN y recién después se anota en el material: nunca al revés.
-  const orden = ["await mostrarAlCliente(", "await pedirAprobacion(", 'await llamar("material_pedido_al_cliente"', "await enlaceDelClienteDe("].map(t => pedir.indexOf(t));
+  const orden = ["await mostrarAlCliente(", "await escribirleAlCliente(", "await pedirAprobacion(", 'await llamar("material_pedido_al_cliente"', "await enlaceDelClienteDe("].map(t => pedir.indexOf(t));
   assert.ok(orden.every(i => i > 0) && orden.every((i, n) => n === 0 || i > orden[n - 1]), `el orden de los pasos: ${orden}`);
   assert.match(pedir, /Este proyecto todavía no tiene prendido el enlace del cliente: sin él no tiene dónde aprobar\./);
   // Antes de presentar de nuevo o de anular, el pedido que el cliente tenía abierto se retira: era por lo de antes.
@@ -1030,9 +1045,55 @@ test("al cliente se le pide con lo que FOREMAN ya tiene: un punto del checklist 
   assert.ok(presentar.indexOf("await retirarElPedidoAlCliente(m, quien)") > 0 && presentar.indexOf("await retirarElPedidoAlCliente(m, quien)") < presentar.indexOf("await presentar(m, paraPresentar(b, aQuien), quien)"));
   const anular = ficha.slice(ficha.indexOf("async function anularlo()"));
   assert.ok(anular.indexOf("await retirarElPedidoAlCliente(m, quien)") > 0 && anular.indexOf("await retirarElPedidoAlCliente(m, quien)") < anular.indexOf("anular(m, motivo.trim(), quien)"));
-  assert.match(datos, /\.eq\("task_id", material\.aprobacion_task_id\)\.is\("respuesta", null\)\.is\("retirada_at", null\)\.limit\(1\);\s+if \(!data\?\.length\) return null;/, "lo que el cliente ya contestó no se toca");
+  assert.match(datos, /\.eq\("task_id", material\.aprobacion_task_id\)\.is\("respuesta", null\)\.is\("retirada_at", null\)\.limit\(1\);[\s\S]{0,260}if \(!data\?\.length\) return null;/, "lo que el cliente ya contestó no se toca");
   // Y se avisa: aprobar de nuevo lo que ya aprobó hay que pedírselo otra vez.
   assert.match(ficha, /El cliente ya aprobó lo presentado antes\. Esa aprobación queda con esa presentación: por esta se le pide otra vez cuando esté aprobada\./);
+});
+
+test("al cliente no le sale un pedido por algo que cambió: antes de pedirle se mira cómo está el material AHORA", () => {
+  const datos = leer("../src/modules/materiales/datos.js");
+  const pedir = datos.slice(datos.indexOf("export async function pedirleAlCliente("), datos.indexOf("export async function retirarElPedidoAlCliente("));
+  // La ficha pudo quedar abierta un rato: si mientras tanto se presentó de nuevo, se anuló, se destildó el cliente
+  // u otra persona ya se lo pidió, no se le pide nada. Y es lo PRIMERO que se hace.
+  const mirar = pedir.indexOf('from("materiales").select("id,estado,con_cliente,presentacion_id,aprobacion_task_id").eq("id", material.id).maybeSingle()');
+  assert.ok(mirar > 0 && mirar < pedir.indexOf('from("tasks")') && mirar < pedir.indexOf("await agregarTarea(") && mirar < pedir.indexOf("await mostrarAlCliente("), "antes de tocar nada del cliente");
+  assert.match(pedir, /if \(e0 \|\| !ahora\) return \{ error: "No se pudo comprobar cómo está el material: al cliente no se le pidió nada\. Probá de nuevo\." \};/);
+  assert.match(pedir, /if \(ahora\.estado !== material\.estado \|\| !ahora\.con_cliente \|\| !mismoId\(ahora\.presentacion_id, material\.presentacion_id\) \|\| !mismoId\(ahora\.aprobacion_task_id, material\.aprobacion_task_id\)\) \{\s+return \{ error: CAMBIO_MIENTRAS \};/);
+  assert.match(datos, /export const CAMBIO_MIENTRAS = "El material cambió mientras lo tenías abierto: al cliente no se le pidió nada\./);
+  // La base cuida lo mismo al anotarlo: el pedido es sobre la presentación que se tenía a la vista.
+  assert.match(pedir, /llamar\("material_pedido_al_cliente", \{ p_material: material\.id, p_task_id: item\.id, p_hasta: hasta \|\| null, p_presentacion: material\.presentacion_id \?\? null, \.\.\.firma\(quien\) \}\)/);
+  // Si no salió, la ficha trae cómo quedó.
+  const ficha = leer("../src/modules/materiales/FichaDeMaterial.jsx");
+  assert.match(ficha, /if \(r\.error\) \{ setAviso\(r\.error\); await cargar\(\); return; \}\s+setPanel\(null\); setAviso\(r\.aviso \|\| ""\);/);
+});
+
+test("lo que se le escribe al cliente es lo que lee en su enlace, y lo que aprueba es ESTA presentación", () => {
+  const datos = leer("../src/modules/materiales/datos.js");
+  const pedir = datos.slice(datos.indexOf("export async function pedirleAlCliente("), datos.indexOf("export async function retirarElPedidoAlCliente("));
+  // El texto se guarda en el punto, que es de donde lo lee su enlace. Va siempre: vacío, borra lo que decía por la presentación anterior.
+  assert.match(pedir, /const e2 = await escribirleAlCliente\(item, \{ descripcion \}\);\s+if \(e2\) return \{ error: `El punto quedó en el checklist, pero no se pudo guardar lo que se le dice al cliente: \$\{e2\}` \};/);
+  assert.match(leer("../api/_listaDelCliente.js"), /descripcion: limpio\(t\.cliente_descripcion\),/, "el enlace del cliente lee ese texto");
+  assert.match(leer("../src/modules/leads/proyecto.js"), /if \(campos\.descripcion !== undefined\) cambio\.cliente_descripcion = String\(campos\.descripcion \|\| ""\)\.trim\(\) \|\| null;/);
+  // Los archivos de las presentaciones anteriores que estaban en ESE punto dejan de mostrársele: si esta no trae
+  // archivos, no aprueba mirando la ficha vieja. Se hace antes de pedirle, y solo en ese punto.
+  assert.match(pedir, /const deAntes = archivos\.filter\(a => !deEsta\(a\) && !a\.de_la_respuesta\)\.map\(a => a\.archivo_id\)\.filter\(Boolean\);/);
+  assert.match(pedir, /from\("proyecto_archivos"\)\.update\(\{ visible_cliente: false \}\)\.in\("id", deAntes\)\.eq\("task_id", item\.id\);/);
+  assert.ok(pedir.indexOf("update({ visible_cliente: false })") < pedir.indexOf("await pedirAprobacion("), "antes de pedirle");
+  assert.ok(pedir.indexOf("update({ visible_cliente: false })") < pedir.indexOf("update({ task_id: item.id, visible_cliente: true })"), "primero se sacan los de antes y después entran los de esta");
+  // La ficha se lo dice a quien lo pide.
+  const ficha = leer("../src/modules/materiales/FichaDeMaterial.jsx");
+  assert.match(ficha, /el cliente ve en su enlace lo que le escribas acá/);
+});
+
+test("si no se pudo leer el registro de aprobaciones, no se sigue como si el cliente no tuviera ningún pedido", () => {
+  const datos = leer("../src/modules/materiales/datos.js");
+  const retirar = datos.slice(datos.indexOf("export async function retirarElPedidoAlCliente("));
+  assert.match(retirar, /const \{ data, error \} = await supabase\.from\("aprobaciones_cliente"\)\.select\("id"\)/);
+  assert.match(retirar, /if \(error\) return "no se pudo leer el registro de aprobaciones\. Probá de nuevo en un momento\.";\s+if \(!data\?\.length\) return null;/);
+  // Y la ficha no presenta de nuevo ni anula: lo dice, y lo escrito sigue ahí.
+  const ficha = leer("../src/modules/materiales/FichaDeMaterial.jsx");
+  assert.match(ficha, /if \(noSeRetiro\) \{ setAviso\(`No se pudo retirar el pedido que tiene el cliente: \$\{noSeRetiro\}`\); return; \}/);
+  assert.match(ficha, /if \(noSeRetiro\) return \{ error: `No se pudo retirar el pedido que tiene el cliente: \$\{noSeRetiro\}` \};/);
 });
 
 test("el rubro se elige en el presupuesto, al costado y sin precios; no en una lista desplegable", () => {
@@ -1051,7 +1112,9 @@ test("el rubro se elige en el presupuesto, al costado y sin precios; no en una l
   assert.deepEqual(desplegables("CantidadFinal.jsx"), []);
   // En la ficha los rubros tocados se guardan al cerrar el presupuesto, y también si se cierra la ficha con él abierto.
   const ficha = leer("../src/modules/materiales/FichaDeMaterial.jsx");
-  assert.match(ficha, /if \(p\) await hacer\(\(\) => ponerRubros\(m, p\.rubros, quien\)\);/);
+  assert.match(ficha, /const x = await ponerRubros\(m, p\.rubros, quien\);\s+if \(!x\.error && sinGuardar\.current === p\) sinGuardar\.current = null;/, "lo elegido se suelta recién cuando quedó guardado");
+  assert.match(ficha, /if \(r\) setRubrosTocados\(null\);/, "si no se pudo guardar, el presupuesto sigue abierto con lo tocado");
+  assert.match(ficha, /if \(ocupado\) \{ setAviso\("Se está guardando otra cosa: esperá un momento y volvé a ocultar el presupuesto, que ahí se guardan los rubros\."\); return; \}/, "y si la ficha está ocupada, no se pierden: se dice");
   assert.match(ficha, /useEffect\(\(\) => \(\) => \{\s+const p = sinGuardar\.current;\s+if \(p\) ponerRubros\(p\.material, p\.rubros, p\.quien\)/);
 });
 
@@ -1059,17 +1122,37 @@ test("nada se pierde por cerrar: lo escrito queda en el aparato y se suelta reci
   const nuevo = leer("../src/modules/materiales/MaterialNuevo.jsx");
   assert.match(nuevo, /if \(hayBorrador\(b\)\) saveToStorage\(clave, b\);/);
   assert.ok(nuevo.indexOf("const r = await nuevoMaterial(") < nuevo.indexOf("localStorage.removeItem(claveDelBorrador(quien.id))"), "primero se anota");
-  // Si se anotó y no se pudo presentar, no se pierde: queda «por presentar», y se dice.
-  assert.match(nuevo, /Quedó «por presentar»: no se pudo presentar \(\$\{p\.error\}\)\. Se presenta desde su ficha\./);
+  // Si se anotó y no se pudo presentar, no se pierde: queda «por presentar», lo que se iba a presentar pasa a
+  // su ficha —la misma llave de la que la ficha lo trae al tocar «Presentar»—, y se dice.
+  assert.match(nuevo, /if \(p\.error\) \{[\s\S]{0,160}saveToStorage\(claveDeLaPresentacion\(material\.id, quien\.id\), b\);/);
+  assert.match(nuevo, /Quedó «por presentar»: no se pudo presentar \(\$\{p\.error\}\)\. Lo que escribiste quedó guardado en este aparato: abrí su ficha y tocá «Presentar»\./);
+  assert.match(nuevo, /\$\{archivos\.length \? " Los archivos hay que elegirlos de nuevo ahí\." : ""\}/, "los archivos elegidos no se guardan en el aparato: se dice");
   // Anotar no pide nada más que el nombre: se puede guardar sin presentar.
   assert.match(nuevo, /if \(ocupado \|\| \(ahora \? faltaPresentar : faltaAnotar\)\) return;/);
   const ficha = leer("../src/modules/materiales/FichaDeMaterial.jsx");
-  assert.match(ficha, /if \(escrito\.respuesta\) saveToStorage\(clave, escrito\);/, "la respuesta a medio escribir");
+  assert.match(ficha, /const guardado = loadFromStorage\(claveDeLaPresentacion\(m\.id, quien\.id\), null\);/, "de ahí lo trae la ficha");
+  assert.match(ficha, /if \(hayAlgoEscrito\(escrito\)\) saveToStorage\(clave, \{ \.\.\.escrito, de: deOtra \? eraDe\.current : deCual\.current \}\);/, "la respuesta a medio escribir, con la presentación de la que es");
+  assert.match(ficha, /if \(deCual\.current === undefined\) return; \/\/ todavía no se trajo lo guardado: no se pisa/);
   assert.match(ficha, /useEffect\(\(\) => \{ if \(b\) saveToStorage\(claveDeLaPresentacion\(materialId, quien\.id\), b\); \}, \[b, materialId, quien\.id\]\);/, "y la presentación a medio armar");
   const presentar = ficha.slice(ficha.indexOf("async function presentarAhora()"), ficha.indexOf("// ── Responder ──"));
-  assert.ok(presentar.indexOf("if (r.error) { setOcupado(false); setAviso(r.error); return; }") < presentar.indexOf("localStorage.removeItem(claveDeLaPresentacion(m.id, quien.id))"), "si no se pudo presentar, lo escrito sigue ahí");
+  assert.ok(presentar.indexOf("if (r.error) { setAviso(r.error); return; }") > 0 && presentar.indexOf("if (r.error) { setAviso(r.error); return; }") < presentar.indexOf("localStorage.removeItem(claveDeLaPresentacion(m.id, quien.id))"), "si no se pudo presentar, lo escrito sigue ahí");
   const responder = ficha.slice(ficha.indexOf("async function responderAhora()"), ficha.indexOf("// ── Archivos que se suman"));
-  assert.ok(responder.indexOf("if (r.error) { setOcupado(false); setAviso(r.error); return; }") < responder.indexOf("setEscrito({ ...LO_ESCRITO_VACIO })"), "si no se pudo guardar la respuesta, lo escrito sigue ahí");
+  assert.ok(responder.indexOf("if (r.error) { setAviso(r.error); await cargar(); return; }") > 0 && responder.indexOf("if (r.error) { setAviso(r.error); await cargar(); return; }") < responder.indexOf("setEscrito({ ...LO_ESCRITO_VACIO })"), "si no se pudo guardar la respuesta, lo escrito sigue ahí");
+  // Abrir «Presentar» no borra la respuesta que se estaba escribiendo ni los archivos ya elegidos; «Todavía no»
+  // solo lo cierra. Lo borra «Descartar», que pregunta antes si hay algo que perder.
+  const abrir = ficha.slice(ficha.indexOf("function empezarAPresentar()"), ficha.indexOf("function dejarDePresentar("));
+  assert.doesNotMatch(abrir, /setEscrito|setAdjuntos|setPorSubir/);
+  const dejar = ficha.slice(ficha.indexOf("function dejarDePresentar("), ficha.indexOf("async function presentarAhora()"));
+  assert.match(dejar, /if \(descartar\) \{[\s\S]{0,520}!window\.confirm\("¿Descartar lo que ibas a presentar\? No se puede recuperar\."\)\) return;[\s\S]{0,220}setB\(null\); setPorSubir\(\[\]\);\s+\}\s+setPanel\(null\); setAviso\(""\);/);
+  assert.match(dejar, /tocoLaPresentacion\(b, borradorDesde\(m, vigente \|\| \{\}, hoy\)\) \|\| porSubir\.length > 0/);
+  // Guardar otra cosa de la ficha —los rubros, el tilde del cliente— no cierra lo que se estaba por presentar.
+  assert.match(ficha, /setPanel\(p => \(p === "presentar" \? p : null\)\); setMotivo\(""\);/);
+  // Y una falla a mitad de camino no deja la ficha trabada en «Guardando…».
+  for (const accion of ["async function hacer(accion)", "async function presentarAhora()", "async function responderAhora()", "async function subir(lista)", "async function pedirle()"]) {
+    const cuerpo = ficha.slice(ficha.indexOf(accion), ficha.indexOf("\n  }\n", ficha.indexOf(accion)));
+    assert.match(cuerpo, /finally \{ setOcupado\(false\); \}/, accion);
+  }
+  assert.match(nuevo, /\} finally \{ setOcupado\(false\); \}\s+onLista\?\.\(material, nota\);/);
 });
 
 test("la cantidad final se guarda sola: al dejar de escribir, al salir del casillero y al cerrar la ficha", () => {
@@ -1157,7 +1240,7 @@ test("la base: las cinco tablas nacen protegidas y con su organización, y solo 
     assert.match(sinComentarios.slice(desde, sinComentarios.indexOf("$$;", desde)), /material_firma\(p_autor_id, p_autor_nombre\)/, `${f}: firma`);
   }
   // Las de adentro —la que firma, la que toma el material, la que anota la historia— no las llama nadie desde afuera.
-  for (const f of ["firma", "tomar", "quien_revisa", "anota", "rubros_de"]) {
+  for (const f of ["firma", "tomar", "quien_revisa", "anota", "rubros_de", "misma_presentacion"]) {
     assert.match(sinComentarios, new RegExp(`revoke all on function public\\.material_${f}\\([^)]*\\) from public, anon, authenticated;`), f);
     assert.match(sinComentarios, new RegExp(`grant execute on function public\\.material_${f}\\([^)]*\\) to service_role;`), f);
   }
@@ -1170,4 +1253,175 @@ test("la base: las cinco tablas nacen protegidas y con su organización, y solo 
   // El número lo da la base, por proyecto, y no se repite.
   assert.match(sinComentarios, /unique \(lead_id, numero\)/);
   assert.match(sinComentarios, /unique \(material_id, numero\)/);
+});
+
+// ── Lo que encontraron las dos revisiones del 22/12/2026, antes de mandarlo a PRUEBAS ──
+
+test("el último pedido de un punto es el último que ENTRÓ al registro: la hora la pone el aparato de quien pidió, y puede estar mal", () => {
+  const m = aprobado({ con_cliente: true, aprobacion_task_id: 900 });
+  // El primer pedido salió de un aparato con el reloj tres días adelantado, y el cliente lo observó. Después se
+  // le pidió de nuevo. Por la hora, el viejo parece el último; por el orden en que entraron, no.
+  const adelantado = pedido(1, { pedida_at: "2026-12-21T15:00:00Z", created_at: "2026-12-18T15:00:01Z", respuesta: "observado", respuesta_at: "2026-12-19T10:00:00Z" });
+  const elNuevo = pedido(2, { pedida_at: "2026-12-19T12:00:00Z", created_at: "2026-12-19T12:00:01Z" });
+  assert.equal(clienteDe(m, [adelantado, elNuevo]).estado, "pendiente", "vale el que se pidió después");
+  assert.equal(clienteDe(m, [elNuevo, adelantado]).estado, "pendiente", "lleguen en el orden que lleguen");
+  // Lo mismo al decir qué contestó por una presentación anterior.
+  const p1 = { id: 11, numero: 1, created_at: "2026-12-10T10:00:00Z", aprobacion_task_id: 900 };
+  const p2 = { id: 12, numero: 2, created_at: "2026-12-25T10:00:00Z", aprobacion_task_id: null };
+  assert.equal(clienteDeLaPresentacion(p1, p2, [adelantado, elNuevo]).estado, "sin_respuesta", "el último que entró no llegó a contestarse: no se le cuenta el «observado» del anterior");
+});
+
+test("sin saber qué contestó el cliente, un material que él también aprueba no sale en verde", () => {
+  // Si a la pantalla no le llega lo del cliente, se toma lo prudente: todavía falta.
+  assert.equal(situacionDe(aprobado({ con_cliente: true }), null, HOY).dice, "Falta pedirle al cliente");
+  assert.equal(situacionDe(aprobado({ con_cliente: true }), undefined, HOY).tono, "ojo");
+  assert.equal(situacionDe(aprobado({ con_cliente: true, aprobacion_task_id: 900 }), null, HOY).dice, "Espera al cliente");
+  assert.equal(situacionDe(aprobado({ con_cliente: true, estado: "aprobado_con_observaciones" }), null, HOY).tono, "ojo");
+  // El que no lleva cliente sigue igual.
+  assert.deepEqual([situacionDe(aprobado(), null, HOY).dice, situacionDe(aprobado(), null, HOY).tono], ["Aprobado", "bien"]);
+});
+
+test("que lo apruebe el cliente no se saca una vez que se le pidió, aunque después se haya presentado de nuevo", () => {
+  const hacer = (m, presentaciones) => quePuedeHacer(m, { usuarioId: 1, nivel: "editar", presentaciones });
+  const p1 = { id: 31, numero: 1, pedido_al_cliente_at: "2026-12-18T15:00:00Z", aprobacion_task_id: 900 };
+  const p2 = { id: 32, numero: 2, pedido_al_cliente_at: null, aprobacion_task_id: null };
+  // Se presentó de nuevo: el material ya no tiene punto —la base lo vacía—, pero al cliente ya se le había pedido,
+  // y capaz que ya contestó. Destildando, lo que contestó quedaría de lado y el material saldría «Aprobado».
+  const m = material({ con_cliente: true, presentacion_id: 32, presentacion_numero: 2, aprobacion_task_id: null });
+  assert.equal(hacer(m, [p1, p2]).conCliente, false);
+  assert.equal(hacer(m, [p2]).conCliente, true, "si nunca se le pidió, se puede cambiar");
+  assert.equal(hacer(m, undefined).conCliente, true);
+  assert.equal(seLePidioAlCliente([p1, p2]), true);
+  assert.equal(seLePidioAlCliente([p2]), false);
+  assert.equal(seLePidioAlCliente(null), false);
+  // La ficha le pasa todas las presentaciones, y la base lo cuida igual.
+  assert.match(leer("../src/modules/materiales/FichaDeMaterial.jsx"), /quePuedeHacer\(m, \{ usuarioId: quien\.id, nivel, cliente, presentacion: vigente, presentaciones \}\)/);
+  const sql = leer("../supabase/migrations/519_aprobacion_de_materiales.sql");
+  const tilde = sql.slice(sql.indexOf("create or replace function public.material_con_cliente("));
+  assert.match(tilde.slice(0, tilde.indexOf("$$;")), /if m\.aprobacion_task_id is not null\s+or exists \(select 1 from public\.material_presentaciones x where x\.material_id = m\.id and x\.pedido_al_cliente_at is not null\) then\s+raise exception 'Ya se le pidió al cliente que lo apruebe: eso no se cambia\.';/);
+});
+
+test("la respuesta a medio escribir es de UNA presentación: si se presentó de nuevo, la respuesta elegida no pasa a lo nuevo", () => {
+  const guardado = { respuesta: "rechazado", texto: "No cumple la norma.", porDonde: "whatsapp", deNombre: "Arq. Paz", deEmpresa: "", de: 31 };
+  const limpio = { respuesta: "rechazado", texto: "No cumple la norma.", porDonde: "whatsapp", deNombre: "Arq. Paz", deEmpresa: "" };
+  assert.deepEqual(loEscritoPara(guardado, 31), { escrito: limpio, deOtra: false }, "la misma presentación: tal cual");
+  assert.deepEqual(loEscritoPara({ ...guardado, de: "31" }, 31), { escrito: limpio, deOtra: false }, "el número llega como texto o como número");
+  // Se presentó de nuevo (la 32). Nadie rechaza ni aprueba con un toque lo que no vio: la respuesta se suelta.
+  // Lo escrito no se pierde: queda el texto, y se avisa.
+  assert.deepEqual(loEscritoPara(guardado, 32), { escrito: { ...LO_ESCRITO_VACIO, texto: "No cumple la norma." }, deOtra: true });
+  assert.deepEqual(loEscritoPara({ ...guardado, respuesta: "aprobado", texto: "" }, 32), { escrito: LO_ESCRITO_VACIO, deOtra: false }, "sin texto no queda nada que avisar");
+  // Lo guardado que no dice de cuál es: la respuesta no se le cree.
+  assert.deepEqual(loEscritoPara({ respuesta: "aprobado", texto: "Va." }, 31), { escrito: { ...LO_ESCRITO_VACIO, texto: "Va." }, deOtra: true });
+  assert.deepEqual(loEscritoPara(null, 31), { escrito: LO_ESCRITO_VACIO, deOtra: false });
+  assert.deepEqual(loEscritoPara(guardado, null), { escrito: { ...LO_ESCRITO_VACIO, texto: "No cumple la norma." }, deOtra: true });
+  // Qué vale la pena guardar en el aparato: una respuesta elegida, o texto.
+  assert.equal(hayAlgoEscrito({ respuesta: "aprobado", texto: "" }), true);
+  assert.equal(hayAlgoEscrito({ respuesta: "", texto: "Va." }), true);
+  assert.equal(hayAlgoEscrito({ respuesta: "", texto: "   " }), false);
+  assert.equal(hayAlgoEscrito(null), false);
+  // La ficha lo trae recién cuando sabe qué presentación está en vigencia, y lo mira de nuevo si cambia con ella abierta.
+  const ficha = leer("../src/modules/materiales/FichaDeMaterial.jsx");
+  assert.match(ficha, /const r = loEscritoPara\(guardado, vigenteId\);/);
+  assert.match(ficha, /\}, \[cargado, vigenteId, materialId, quien\.id\]\);/);
+  assert.match(ficha, /Esto lo habías empezado a escribir para la presentación anterior, y después se presentó de nuevo\. La respuesta que habías elegido no vale para esta: elegila otra vez\. El texto quedó guardado: revisalo antes de guardar\./);
+  // Mientras se arma una presentación nueva no se responde la anterior.
+  assert.match(ficha, /const seResponde = m\.estado === "en_revision" && puede\.responder && panel !== "presentar";/);
+});
+
+test("responder, sumar un archivo y pedirle al cliente son sobre la presentación que se tenía a la vista: si ya es otra, la base no los toma", () => {
+  const datos = leer("../src/modules/materiales/datos.js");
+  assert.equal((datos.match(/p_presentacion: material\.presentacion_id \?\? null/g) || []).length, 3, "las tres llamadas dicen sobre cuál es");
+  const sql = leer("../supabase/migrations/519_aprobacion_de_materiales.sql").replace(/--.*$/gm, "");
+  for (const funcion of ["material_responder", "material_pedido_al_cliente", "material_adjuntar"]) {
+    const desde = sql.indexOf(`create or replace function public.${funcion}(`);
+    const cuerpo = sql.slice(desde, sql.indexOf("$$;", desde));
+    assert.match(cuerpo, /p_presentacion\s+bigint\s+default null\s*\)/, `${funcion}: es el último dato, y el servidor puede no mandarlo`);
+    assert.match(cuerpo, /perform public\.material_misma_presentacion\(m\.presentacion_id, p_presentacion\);/, funcion);
+    // Se comprueba antes de escribir nada.
+    assert.ok(cuerpo.indexOf("perform public.material_misma_presentacion(") < cuerpo.search(/\n\s*(update|insert into) public\./), `${funcion}: antes de cambiar nada`);
+  }
+  const misma = sql.slice(sql.indexOf("create or replace function public.material_misma_presentacion("));
+  const cuerpo = misma.slice(0, misma.indexOf("$$;"));
+  // Desde la app hay que decir cuál: una pantalla vieja que no lo dice no entra. El servidor puede no decirlo.
+  assert.match(cuerpo, /if p_vista is null then\s+if public\.material_desde_la_app\(\) then\s+raise exception 'Falta decir sobre qué presentación es\. Cerrá el material y volvé a abrirlo\.';\s+end if;\s+return;/);
+  assert.match(cuerpo, /if p_vista is distinct from p_vigente then\s+raise exception 'El material se presentó de nuevo mientras lo tenías abierto: lo que estabas viendo ya no es lo que vale\. Miralo de nuevo antes de seguir\.';/);
+  // Presentar no la pide: presentar de nuevo es, justamente, dejar atrás la anterior.
+  const presentar = sql.slice(sql.indexOf("create or replace function public.material_presentar("));
+  assert.doesNotMatch(presentar.slice(0, presentar.indexOf("$$;")), /p_presentacion|material_misma_presentacion/);
+});
+
+test("firma la persona de la sesión: desde la app, una sesión que no dice quién es no firma con lo que manda la pantalla", () => {
+  const sql = leer("../supabase/migrations/519_aprobacion_de_materiales.sql").replace(/--.*$/gm, "");
+  const firma = sql.slice(sql.indexOf("create or replace function public.material_firma("));
+  const cuerpo = firma.slice(0, firma.indexOf("$$;"));
+  assert.match(cuerpo, /if public\.material_desde_la_app\(\) then\s+yo := public\.usuario_foreman\(\);\s+select u\.id, u\.nombre into id, nombre from public\.usuarios u where u\.id = yo and u\.activo is not false;\s+if not found then\s+raise exception 'No se pudo saber quién sos por tu sesión: salí y volvé a entrar con tu PIN\.';/);
+  // Lo que manda la pantalla vale solo fuera de la app: el servidor, que firma por quien corresponde.
+  assert.match(cuerpo, /else\s+id := p_autor_id;\s+nombre := nullif\(btrim\(coalesce\(p_autor_nombre, ''\)\), ''\);\s+end if;/);
+  assert.doesNotMatch(cuerpo, /coalesce\(u\.id, p_autor_id\)/, "desde la app nunca se cae en lo que diga la pantalla");
+  assert.match(cuerpo, /select u\.id, u\.nombre into/, "del equipo, solo el número y el nombre: nunca el PIN");
+});
+
+test("la base no guarda una cantidad ni una respuesta a medias", () => {
+  const sql = leer("../supabase/migrations/519_aprobacion_de_materiales.sql").replace(/--.*$/gm, "");
+  // Con un dato vacío, «in (…)» no da ni sí ni no, y la regla lo dejaba pasar: por eso se pide que no esté vacío.
+  assert.match(sql, /cantidad_final is not null and cantidad_final > 0\s+and length\(btrim\(coalesce\(cantidad_unidad, ''\)\)\) between 1 and 20\s+and cantidad_origen is not null and cantidad_origen in \('mano', 'plano', 'revit'\)/);
+  assert.match(sql, /respuesta is not null and respuesta in \('aprobado', 'aprobado_con_observaciones', 'reenviar', 'rechazado'\)/);
+  assert.match(sql, /and respuesta_por_donde is not null and respuesta_por_donde in \('foreman', 'whatsapp', 'telefono', 'correo', 'obra', 'reunion', 'otro'\)/);
+  // El número del material no se corta al pasar de 999.
+  assert.match(sql, /'-MAT-' \|\| lpad\(n::text, greatest\(3, length\(n::text\)\), '0'\)/);
+  assert.doesNotMatch(sql, /lpad\(n::text, 3, '0'\)/);
+});
+
+test("la nota de dónde sale la cantidad no se guarda sola, y se dice", () => {
+  assert.equal(notaSinCantidad({ cantidad: "", unidad: "m²", nota: "Medida en obra." }), true);
+  assert.equal(notaSinCantidad({ cantidad: "  ", unidad: "", nota: "Del plano A-201" }), true);
+  assert.equal(notaSinCantidad({ cantidad: "27,2", unidad: "m²", nota: "Medida en obra." }), false);
+  assert.equal(notaSinCantidad({ cantidad: "", unidad: "m²", nota: "   " }), false);
+  assert.equal(notaSinCantidad(), false);
+  const cantidad = leer("../src/modules/materiales/CantidadFinal.jsx");
+  assert.match(cantidad, /const faltaLaCantidad = notaSinCantidad\(f\);/);
+  assert.match(cantidad, /: faltaLaCantidad \? "falta la cantidad: la nota sola no se guarda"/);
+});
+
+test("los rubros que van a la base son números de verdad y sin repetir", () => {
+  const datos = leer("../src/modules/materiales/datos.js");
+  assert.match(datos, /const idsDeRubros = lista => \[\.\.\.new Set\(\(lista \|\| \[\]\)\.map\(Number\)\.filter\(n => Number\.isFinite\(n\) && n > 0\)\)\];/);
+  assert.equal((datos.match(/p_rubros: idsDeRubros\(rubros\)/g) || []).length, 2, "al anotarlo y al cambiarle los rubros");
+  // Y la base saca los vacíos antes de comparar: con uno adentro, «está en la lista» no da ni sí ni no.
+  const sql = leer("../supabase/migrations/519_aprobacion_de_materiales.sql").replace(/--.*$/gm, "");
+  assert.equal((sql.match(/pedidos bigint\[\] := array\(select distinct x from unnest\(coalesce\(p_rubros, '\{\}'::bigint\[\]\)\) x where x is not null\);/g) || []).length, 2);
+});
+
+test("un presupuesto que no se pudo leer no es un proyecto sin presupuesto: se dice, y no se suelta lo elegido", () => {
+  const datos = leer("../src/modules/materiales/datos.js");
+  assert.match(datos, /const delPresupuesto = r\.error \? \[\] : \(r\.data \|\| \[\]\)\.filter\(rubro => !rubro\.anulado_por_oc\);/);
+  // Se elige entre los que el control muestra; la cantidad del presupuesto se lee también de los que esconde por
+  // estar en $0, que siguen en el presupuesto: no se dice de ellos «ya no está».
+  assert.match(datos, /rubros: delPresupuesto\.filter\(rubro => !rubro\.oculto\),\s+rubrosDeReferencia: delPresupuesto,\s+sinPresupuesto: !!r\.error,/);
+  const ficha = leer("../src/modules/materiales/FichaDeMaterial.jsx");
+  assert.match(ficha, /const referencia = referenciaDe\(rubros, delProyecto\?\.rubrosDeReferencia \|\| rubrosDeLaObra\);/);
+  assert.match(ficha, /conPresupuesto=\{!!delProyecto && obraId != null && !sinLeerElPresupuesto\} sinLeer=\{sinLeerElPresupuesto\}/);
+  const escondido = referenciaDe([{ obra_rubro_id: 801, rubro_numero: "8.01", rubro_nombre: "Porcelanato de piso", rubro_unidad: "m2" }], [{ id: 801, numero: "8.01", descripcion: "Porcelanato de piso", unidad: "m2", cantidad: 18.4, oculto: true }]);
+  assert.equal(escondido.rubros[0].esta, true, "el escondido del control sigue en el presupuesto");
+  const cantidad = leer("../src/modules/materiales/CantidadFinal.jsx");
+  assert.match(cantidad, /\{sinLeer && !!referencia\.rubros\.length && <div role="status" className="presupuesto-sin-leer"[^>]*>No se pudo leer el presupuesto: por ahora no se muestra su cantidad\./);
+  const nuevo = leer("../src/modules/materiales/MaterialNuevo.jsx");
+  assert.match(nuevo, /rubros: d\.sinPresupuesto \? x\.rubros : x\.rubros\.filter\(id => d\.rubros\.some\(r => String\(r\.id\) === String\(id\)\)\),/, "los rubros del borrador no se sueltan sin saber");
+  assert.match(nuevo, /datos\.sinPresupuesto \? <span role="status"[^>]*>No se pudo leer el presupuesto de este proyecto\./);
+});
+
+test("descartar lo que se iba a presentar pregunta solo si hay algo que perder", () => {
+  const base = borradorDesde(material(), { marca: "Graiman", modelo: "Beige 60×60", muestra: false }, HOY);
+  assert.equal(tocoLaPresentacion(base, base), false);
+  assert.equal(tocoLaPresentacion({ ...base, marca: " Graiman " }, base), false, "un espacio no es un cambio");
+  assert.equal(tocoLaPresentacion({ ...base, nota: "Otro color." }, base), true);
+  assert.equal(tocoLaPresentacion({ ...base, modelo: "Gris mate 60×60" }, base), true);
+  assert.equal(tocoLaPresentacion({ ...base, muestra: true }, base), true);
+  assert.equal(tocoLaPresentacion({ ...base, avisar: true }, base), true);
+  assert.equal(tocoLaPresentacion({ ...base, para: "otra", paraNombre: "Arq. Paz" }, base), true);
+  // La fecha propuesta cambia sola de un día para el otro: cuenta solo si la tocó la persona.
+  assert.equal(tocoLaPresentacion({ ...base, fecha: "2027-01-10", fechaTocada: false }, base), false);
+  assert.equal(tocoLaPresentacion({ ...base, fecha: "2027-01-10", fechaTocada: true }, base), true);
+  assert.equal(tocoLaPresentacion(null, base), false);
+  assert.equal(tocoLaPresentacion(base, null), false);
 });

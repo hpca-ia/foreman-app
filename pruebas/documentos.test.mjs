@@ -1058,3 +1058,16 @@ test("la 511: un pin dice dónde está una observación de ADMIN, sin tocar su t
   assert.match(sql, /create trigger documento_pin_coherente before insert or update on public\.documento_pines/);
   assert.doesNotMatch(sql, /\bto (anon|public)\b(?!\.)|security definer/i);
 });
+
+test("el mensaje al cliente de un pedido de aprobación es lo que lee en su enlace, junto al punto", () => {
+  // Se guardaba solo en el registro del pedido, y el enlace del cliente lee el texto del punto: no lo veía.
+  const datos = leer("../src/modules/documentos/datos.js");
+  assert.match(datos, /import \{ agregarTarea, mostrarAlCliente, pedirAprobacion, escribirleAlCliente, enlaceDelClienteDe \} from "\.\.\/leads\/proyecto";/);
+  const pedir = datos.slice(datos.indexOf("export async function pedirAprobacionDelCliente("));
+  const cuerpo = pedir.slice(0, pedir.indexOf("\n}\n"));
+  assert.match(cuerpo, /if \(String\(descripcion \|\| ""\)\.trim\(\)\) \{\s+const e = await escribirleAlCliente\(item, \{ descripcion \}\);\s+if \(e\) return \{ error: `El punto quedó en el checklist, pero no se pudo guardar el mensaje para el cliente: \$\{e\}` \};/);
+  assert.ok(cuerpo.indexOf("await escribirleAlCliente(") > cuerpo.indexOf("await mostrarAlCliente(") && cuerpo.indexOf("await escribirleAlCliente(") < cuerpo.indexOf("await pedirAprobacion("), "antes de pedirle");
+  // Es el mismo texto que escribe el pedido de aprobación de siempre, y el que arma su enlace.
+  assert.match(leer("../src/modules/leads/proyecto.js"), /if \(String\(descripcion \|\| ""\)\.trim\(\)\) await escribirleAlCliente\(item, \{ descripcion \}\);/);
+  assert.match(leer("../api/_listaDelCliente.js"), /descripcion: limpio\(t\.cliente_descripcion\),/);
+});

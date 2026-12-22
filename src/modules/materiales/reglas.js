@@ -91,8 +91,13 @@ const instante = t => { const n = t ? new Date(t).getTime() : 0; return Number.i
  * —que fecha la base— vale el primero, y así un reloj atrasado no cambia nada.
  */
 const entroEl = f => instante(f?.created_at || f?.pedida_at);
-/** Los pedidos de un punto, en el orden en que FOREMAN los numera: por la hora en que se pidieron. */
-const enOrdenDePedido = (a, b) => instante(a.pedida_at) - instante(b.pedida_at) || (Number(a.id) || 0) - (Number(b.id) || 0);
+/**
+ * Los pedidos de un punto, en el orden en que ENTRARON al registro: por su
+ * número, que lo da la base. La hora del pedido (`pedida_at`) la pone el
+ * aparato de quien pidió: con un reloj adelantado, un pedido viejo pasaría por
+ * el último, y lo que el cliente contestó entonces se contaría como de ahora.
+ */
+const enOrdenDePedido = (a, b) => (Number(a.id) || 0) - (Number(b.id) || 0) || entroEl(a) - entroEl(b);
 
 /**
  * Qué pasa con la aprobación del cliente, leyendo el registro que FOREMAN ya
@@ -177,7 +182,7 @@ export function descripcionParaElCliente(presentacion) {
 /**
  * Lo que dice la lista. «Aprobado», en verde, quiere decir que tiene TODAS las
  * aprobaciones que le tocan: la técnica y, si corresponde, la del cliente.
- * @param cliente  lo que devuelve clienteDe
+ * @param cliente  lo que devuelve clienteDe. Sin él, a uno que también aprueba el cliente todavía le falta.
  * @returns { id, dice, tono: "bien" | "ojo" | "mal" | "espera" | "nada", vencido }
  */
 export function situacionDe(material, cliente = null, hoy = "") {
@@ -188,7 +193,8 @@ export function situacionDe(material, cliente = null, hoy = "") {
   if (e === "para_reenviar") return { id: "para_reenviar", dice: "Para reenviar", tono: "ojo", vencido: false };
   if (e === "rechazado") return { id: "rechazado", dice: "Rechazado", tono: "mal", vencido: false };
   if (!estaAprobado(material)) return { id: "otro", dice: estadoDice(e), tono: "nada", vencido: false };
-  const c = cliente === undefined ? null : cliente;
+  // Si también lo aprueba el cliente y acá no llegó qué contestó, se toma lo prudente: todavía falta. Nunca verde de más.
+  const c = cliente ?? (material.con_cliente ? clienteDe(material, []) : null);
   if (c?.estado === "falta_pedir") return { id: "falta_pedir", dice: "Falta pedirle al cliente", tono: "ojo", vencido: false };
   if (c?.estado === "pendiente") return { id: "espera_al_cliente", dice: "Espera al cliente", tono: "espera", vencido: !!hoy && !!c.vence_el && diasEntre(hoy, c.vence_el) < 0 };
   if (c?.estado === "observado") return { id: "observado", dice: "Lo observó el cliente", tono: "ojo", vencido: false };
@@ -512,6 +518,9 @@ export function cantidadParaGuardar(f = {}) {
   return cantidad == null ? { cantidad: null, unidad: null, nota: null } : { cantidad, unidad: texto(f.unidad).slice(0, 20) || null, nota: texto(f.nota).slice(0, 500) || null };
 }
 
+/** Se escribió de dónde sale y falta el número: la nota es de la cantidad, y sola no se guarda. */
+export const notaSinCantidad = (f = {}) => !texto(f.cantidad) && !!texto(f.nota);
+
 /**
  * ¿Lo escrito es distinto de lo guardado? Con número y sin unidad todavía no
  * se guarda. Y si lo escrito no es una cantidad, no se guarda NI SE QUITA
@@ -620,6 +629,18 @@ export const hayBorrador = b => !!b && !!(texto(b.nombre) || texto(b.marca) || t
 /** ¿Se escribió algo de la presentación? Con eso el formulario sabe que se quiere presentar ya. */
 export const hayPresentacion = b => !!b && !!(texto(b.marca) || texto(b.modelo) || texto(b.nota) || texto(b.proveedorNombre) || b.proveedorId || b.muestra || b.para);
 
+/**
+ * ¿Lo que se está por presentar es distinto de lo que se propuso al abrirlo?
+ * Si no se cambió nada, descartarlo no pierde nada y no hace falta preguntar.
+ * @param b     lo que está en pantalla
+ * @param base  lo que se propuso al abrirlo (borradorDesde)
+ */
+export function tocoLaPresentacion(b, base) {
+  if (!b || !base) return false;
+  const escritos = ["marca", "modelo", "proveedorId", "proveedorNombre", "muestraDonde", "nota", "para", "paraNombre", "paraEmpresa"];
+  return escritos.some(c => texto(b[c]) !== texto(base[c])) || !!b.muestra !== !!base.muestra || !!b.avisar !== !!base.avisar || (!!b.fechaTocada && b.fecha !== base.fecha);
+}
+
 /** Por qué no se puede anotar el material, o "" si ya se puede: alcanza con el proyecto y el nombre. */
 export function porQueNoSeAnota(b = {}) {
   if (!texto(b.leadId)) return "Falta elegir el proyecto.";
@@ -700,6 +721,24 @@ export function loEscritoLimpio(x) {
   };
 }
 
+/**
+ * Lo que se estaba respondiendo vale para UNA presentación: se guarda diciendo
+ * de cuál es (`de`). Si la que está en vigencia es otra —se presentó de nuevo—,
+ * la respuesta elegida NO pasa: nadie aprueba ni rechaza con un toque lo que no
+ * vio. Lo escrito no se pierde: queda el texto, y se avisa (`deOtra`).
+ * @param guardado        lo que había en el aparato, o lo que se tenía en pantalla, con su `de`
+ * @param presentacionId  la presentación en vigencia
+ * @returns { escrito, deOtra }
+ */
+export function loEscritoPara(guardado, presentacionId) {
+  const e = loEscritoLimpio(guardado);
+  const de = guardado && typeof guardado === "object" ? guardado.de : null;
+  if (mismo(de, presentacionId)) return { escrito: e, deOtra: false };
+  return { escrito: { ...LO_ESCRITO_VACIO, texto: e.texto }, deOtra: !!texto(e.texto) };
+}
+/** ¿Hay algo de la respuesta que valga la pena guardar en el aparato? */
+export const hayAlgoEscrito = e => !!e && !!(e.respuesta || texto(e.texto));
+
 /** ¿Se anota lo que dijo otro? Sí, salvo que quien escribe sea quien lo revisa. */
 export const seAnotaDeOtro = (material, usuarioId) => !mismo(material?.revisor_id, usuarioId);
 
@@ -723,6 +762,9 @@ export function paraResponder(e = {}, { material = null, usuarioId = null } = {}
 
 // ── Quién puede qué ──
 
+/** ¿Ya se le pidió al cliente, por la presentación que sea? Desde ahí, que él lo aprueba no se saca: lo que contestó no se deja de lado destildando. */
+export const seLePidioAlCliente = (presentaciones = []) => (Array.isArray(presentaciones) ? presentaciones : []).some(p => !!p?.pedido_al_cliente_at);
+
 /**
  * Lo que esta persona puede hacer con un material. La base firma y cuida los
  * estados; quién puede cada cosa lo cuida la pantalla, como en el resto del CDE:
@@ -734,10 +776,12 @@ export function paraResponder(e = {}, { material = null, usuarioId = null } = {}
  *     rubros y anular: quien lo anotó o lo presentó, o quien edita el proyecto.
  *   · Quien lo revisa entra a SU material aunque no entre al proyecto.
  *
- * @param nivel    "editar" | "ver" | null: cómo entra esta persona al proyecto
- * @param cliente  lo que devuelve clienteDe
+ * @param nivel           "editar" | "ver" | null: cómo entra esta persona al proyecto
+ * @param cliente         lo que devuelve clienteDe
+ * @param presentacion    la que está en vigencia
+ * @param presentaciones  todas las del material: si por alguna ya se le pidió al cliente, que él lo aprueba no se cambia
  */
-export function quePuedeHacer(material, { usuarioId = null, nivel = null, cliente = null, presentacion = null } = {}) {
+export function quePuedeHacer(material, { usuarioId = null, nivel = null, cliente = null, presentacion = null, presentaciones = [] } = {}) {
   const nada = { ver: false, soyRevisor: false, esPropio: false, presentar: false, presentarDeNuevo: false, responder: false, cambiarFecha: false, cambiarRevisor: false,
     rubros: false, conCliente: false, renombrar: false, pedirAlCliente: false, cantidad: false, adjuntarALaPresentacion: false, adjuntarALaRespuesta: false, anular: false };
   if (!material) return nada;
@@ -756,7 +800,7 @@ export function quePuedeHacer(material, { usuarioId = null, nivel = null, client
     cambiarFecha: manda && e === "en_revision",
     cambiarRevisor: manda && e === "en_revision",
     rubros: manda && vivo,
-    conCliente: manda && vivo && !material.aprobacion_task_id,
+    conCliente: manda && vivo && !material.aprobacion_task_id && !seLePidioAlCliente(presentaciones),
     renombrar: manda && e === "por_presentar",
     pedirAlCliente: manda && !!material.con_cliente && estaAprobado(material) && (cliente?.estado === "falta_pedir" || cliente?.estado === "observado"),
     cantidad: delProyecto && vivo,

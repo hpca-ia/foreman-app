@@ -11,7 +11,7 @@ import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { subirPesado } from "./subida";
 import { seLeeEntero } from "./subidaReglas";
-import { agregarTarea, mostrarAlCliente, pedirAprobacion, enlaceDelClienteDe } from "../leads/proyecto";
+import { agregarTarea, mostrarAlCliente, pedirAprobacion, escribirleAlCliente, enlaceDelClienteDe } from "../leads/proyecto";
 import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos, losQueSiguenALaDisciplina, enTandas } from "./reglas";
 
 const BUCKET = "task-files";
@@ -459,6 +459,11 @@ export async function pedirAprobacionDelCliente({ lead, documento, revision, qui
   const item = r.item;
   const e1 = await mostrarAlCliente(item, true, quien);
   if (e1) return { error: `El punto quedó en el checklist, pero no se le pudo mostrar al cliente: ${e1}` };
+  // El mensaje para el cliente es lo que lee en su enlace, junto al punto: como en el pedido de aprobación de siempre.
+  if (String(descripcion || "").trim()) {
+    const e = await escribirleAlCliente(item, { descripcion });
+    if (e) return { error: `El punto quedó en el checklist, pero no se pudo guardar el mensaje para el cliente: ${e}` };
+  }
   // El archivo de la revisión —y su PDF para verlo, si lo tiene— pasan a ser de ese punto y a verse en su enlace.
   const ids = [revision.archivo_id, revision.vista_archivo_id].filter(Boolean);
   const { error: e2 } = await supabase.from("proyecto_archivos").update({ task_id: item.id, visible_cliente: true }).in("id", ids);

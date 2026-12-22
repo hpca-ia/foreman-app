@@ -62,9 +62,15 @@
 -- definer).
 --
 -- QUIÉN FIRMA: desde la app, la persona de la sesión (`usuario_foreman`, 022),
--- no lo que diga la pantalla. Así «quién la anotó» es cierto. Y la respuesta
--- escrita acá es de quien revisa: otro del proyecto solo puede anotar la que
--- llegó por otro lado, diciendo por dónde.
+-- no lo que diga la pantalla. Así «quién la anotó» es cierto. Una sesión que
+-- no dice quién es no firma con lo que mande la pantalla: no entra. Y la
+-- respuesta escrita acá es de quien revisa: otro del proyecto solo puede
+-- anotar la que llegó por otro lado, diciendo por dónde.
+--
+-- SOBRE QUÉ PRESENTACIÓN: responder, sumar un archivo y pedirle al cliente
+-- son sobre UNA presentación, la que la persona tenía a la vista. La pantalla
+-- la dice, y si mientras tanto se presentó de nuevo, no entra: nadie aprueba
+-- lo que no vio.
 --
 -- QUIÉN LO VE: el equipo. Quién puede presentar de nuevo, cambiar la fecha o
 -- anular —quien lo presentó o quien edita el proyecto— lo cuida la pantalla,
@@ -167,12 +173,14 @@ alter table public.materiales add constraint materiales_estado check (
     when 'anulado'       then anulado_at is not null and length(btrim(coalesce(anulado_motivo, ''))) > 0
     else false end);
 -- La cantidad final va entera o no va: el número, mayor que cero, con su
--- unidad y de dónde salió.
+-- unidad y de dónde salió. (Cada parte dice «is not null»: en un `check`, una
+-- comparación con un vacío no da falso, y dejaría pasar una cantidad a medias.)
 alter table public.materiales drop constraint if exists materiales_cantidad;
 alter table public.materiales add constraint materiales_cantidad check (
   (cantidad_final is null and cantidad_unidad is null and cantidad_origen is null and cantidad_nota is null)
-  or (cantidad_final > 0 and length(btrim(coalesce(cantidad_unidad, ''))) between 1 and 20
-      and cantidad_origen in ('mano', 'plano', 'revit')));
+  or (cantidad_final is not null and cantidad_final > 0
+      and length(btrim(coalesce(cantidad_unidad, ''))) between 1 and 20
+      and cantidad_origen is not null and cantidad_origen in ('mano', 'plano', 'revit')));
 
 create table if not exists public.material_rubros (
   id              bigserial primary key,
@@ -247,10 +255,10 @@ alter table public.material_presentaciones drop constraint if exists material_pr
 alter table public.material_presentaciones add constraint material_presentaciones_respuesta check (
   (respuesta is null and respuesta_texto is null and respuesta_de_nombre is null and respuesta_de_empresa is null
    and respuesta_por_donde is null and respuesta_anotada_por is null and respuesta_anotada_nombre is null and respuesta_at is null)
-  or (respuesta in ('aprobado', 'aprobado_con_observaciones', 'reenviar', 'rechazado')
+  or (respuesta is not null and respuesta in ('aprobado', 'aprobado_con_observaciones', 'reenviar', 'rechazado')
       and respuesta_at is not null
       and length(btrim(coalesce(respuesta_de_nombre, ''))) between 1 and 200
-      and respuesta_por_donde in ('foreman', 'whatsapp', 'telefono', 'correo', 'obra', 'reunion', 'otro')
+      and respuesta_por_donde is not null and respuesta_por_donde in ('foreman', 'whatsapp', 'telefono', 'correo', 'obra', 'reunion', 'otro')
       and (respuesta_texto is null or length(respuesta_texto) <= 6000)
       and (respuesta = 'aprobado' or length(btrim(coalesce(respuesta_texto, ''))) > 0)));
 
@@ -263,8 +271,14 @@ create table if not exists public.material_archivos (
   -- del WhatsApp, la ficha con anotaciones).
   de_la_respuesta boolean not null default false,
   -- El archivo, en `proyecto_archivos`. Mientras un material lo use, no se
-  -- borra desde los archivos del proyecto (como el de una revisión, 501).
-  archivo_id      bigint not null unique references public.proyecto_archivos(id) on delete restrict,
+  -- borra desde los archivos del proyecto (como el de una revisión, 501). Se
+  -- comprueba AL TERMINAR TODO EL CAMBIO («deferrable initially deferred») y
+  -- no en el momento: así, si un día se borra el proyecto entero, sus
+  -- materiales y sus archivos se van juntos y esta regla no lo traba. Probado
+  -- en seco el 22/12/2026: comprobada en el momento («restrict» o «no action»
+  -- a secas), borrar el proyecto fallaba, porque los archivos se van antes
+  -- que los materiales.
+  archivo_id      bigint not null unique references public.proyecto_archivos(id) on delete no action deferrable initially deferred,
   subido_por      bigint,
   subido_nombre   text,
   created_at      timestamptz not null default now()
@@ -300,13 +314,46 @@ create or replace function public.material_desde_la_app() returns boolean
 $$;
 
 -- Quién firma: desde la app, la persona de la sesión, con su nombre de la
--- lista del equipo; si no, lo que diga quien llama. La sesión se mira SOLO si
--- quien llama viene de la app: una conexión directa puede no traer ninguna.
+-- lista del equipo, y NUNCA lo que diga la pantalla: una sesión que no dice
+-- quién es, o de alguien que ya no está en el equipo, no firma. Fuera de la
+-- app —el servidor, una conexión directa—, lo que diga quien llama. La sesión
+-- se mira SOLO si quien llama viene de la app: una conexión directa puede no
+-- traer ninguna.
 create or replace function public.material_firma(p_autor_id bigint, p_autor_nombre text, out id bigint, out nombre text)
-  language sql stable security definer set search_path = public as $$
-  select coalesce(u.id, p_autor_id), coalesce(u.nombre, nullif(btrim(coalesce(p_autor_nombre, '')), ''))
-    from (select case when public.material_desde_la_app() then public.usuario_foreman() end as yo) sesion
-    left join public.usuarios u on u.id = sesion.yo;
+  language plpgsql stable security definer set search_path = public as $$
+declare
+  yo bigint;
+begin
+  if public.material_desde_la_app() then
+    yo := public.usuario_foreman();
+    select u.id, u.nombre into id, nombre from public.usuarios u where u.id = yo and u.activo is not false;
+    if not found then
+      raise exception 'No se pudo saber quién sos por tu sesión: salí y volvé a entrar con tu PIN.';
+    end if;
+  else
+    id := p_autor_id;
+    nombre := nullif(btrim(coalesce(p_autor_nombre, '')), '');
+  end if;
+end;
+$$;
+
+-- Responder, sumar un archivo y pedirle al cliente son sobre UNA presentación:
+-- la que la persona tenía a la vista. Si mientras tanto se presentó de nuevo,
+-- lo que iba a hacer era sobre otra cosa: no entra, y se le dice. Desde la app
+-- la pantalla la dice siempre.
+create or replace function public.material_misma_presentacion(p_vigente bigint, p_vista bigint) returns void
+  language plpgsql as $$
+begin
+  if p_vista is null then
+    if public.material_desde_la_app() then
+      raise exception 'Falta decir sobre qué presentación es. Cerrá el material y volvé a abrirlo.';
+    end if;
+    return;
+  end if;
+  if p_vista is distinct from p_vigente then
+    raise exception 'El material se presentó de nuevo mientras lo tenías abierto: lo que estabas viendo ya no es lo que vale. Miralo de nuevo antes de seguir.';
+  end if;
+end;
 $$;
 
 -- El material, tomado para cambiarlo: con candado, así dos personas a la vez
@@ -416,7 +463,7 @@ begin
   select p.sigla into la_sigla from public.documento_proyectos p where p.lead_id = p_lead_id;
 
   insert into public.materiales (lead_id, numero, codigo, nombre, con_cliente, creado_por, creado_nombre)
-  values (p_lead_id, n, coalesce(nullif(btrim(coalesce(la_sigla, '')), ''), 'PR' || p_lead_id) || '-MAT-' || lpad(n::text, 3, '0'),
+  values (p_lead_id, n, coalesce(nullif(btrim(coalesce(la_sigla, '')), ''), 'PR' || p_lead_id) || '-MAT-' || lpad(n::text, greatest(3, length(n::text)), '0'),
           left(btrim(p_nombre), 200), coalesce(p_con_cliente, false), firma.id, firma.nombre)
   returning * into m;
 
@@ -463,21 +510,23 @@ declare
   antes  text;
   ahora  text;
   iguales boolean;
+  -- Sin vacíos: con uno solo en la lista, «no está entre estos» no daría ni sí ni no, y no se quitaría ninguno.
+  pedidos bigint[] := array(select distinct x from unnest(coalesce(p_rubros, '{}'::bigint[])) x where x is not null);
 begin
   m := public.material_tomar(p_material);
   if m.estado = 'anulado' then raise exception '%', public.material_no_admite(m.estado); end if;
   -- Comprueba que sean de la obra antes de tocar nada.
-  perform 1 from public.material_rubros_de(m.lead_id, p_rubros);
+  perform 1 from public.material_rubros_de(m.lead_id, pedidos);
   select not exists (select 1 from (select r.obra_rubro_id from public.material_rubros r where r.material_id = m.id) a
-                      full join (select n.obra_rubro_id from public.material_rubros_de(m.lead_id, p_rubros) n) b using (obra_rubro_id)
+                      full join (select n.obra_rubro_id from public.material_rubros_de(m.lead_id, pedidos) n) b using (obra_rubro_id)
                       where a.obra_rubro_id is null or b.obra_rubro_id is null) into iguales;
   if iguales then return m; end if;
   select string_agg(coalesce(r.rubro_numero, '—'), ', ' order by r.id) into antes from public.material_rubros r where r.material_id = m.id;
   select * into firma from public.material_firma(p_autor_id, p_autor_nombre);
   delete from public.material_rubros r
-   where r.material_id = m.id and not (r.obra_rubro_id = any (coalesce(p_rubros, '{}'::bigint[])));
+   where r.material_id = m.id and not (r.obra_rubro_id = any (pedidos));
   insert into public.material_rubros (material_id, obra_rubro_id, rubro_numero, rubro_nombre, rubro_unidad)
-  select m.id, n.obra_rubro_id, n.rubro_numero, n.rubro_nombre, n.rubro_unidad from public.material_rubros_de(m.lead_id, p_rubros) n
+  select m.id, n.obra_rubro_id, n.rubro_numero, n.rubro_nombre, n.rubro_unidad from public.material_rubros_de(m.lead_id, pedidos) n
   on conflict (material_id, obra_rubro_id) do nothing;
   select string_agg(coalesce(r.rubro_numero, '—'), ', ' order by r.id) into ahora from public.material_rubros r where r.material_id = m.id;
   perform public.material_anota(m.id, 'rubros', antes, ahora, null, firma.id, firma.nombre);
@@ -485,8 +534,9 @@ begin
 end;
 $$;
 
--- Si también lo aprueba el cliente. Una vez que se le pidió la presentación en
--- vigencia, no se cambia: el pedido ya salió.
+-- Si también lo aprueba el cliente. Una vez que se le pidió —por la
+-- presentación en vigencia o por una anterior—, no se cambia: el pedido ya
+-- salió, y lo que el cliente contestó no se deja de lado destildando.
 create or replace function public.material_con_cliente(p_material bigint, p_con boolean, p_autor_id bigint default null, p_autor_nombre text default null)
 returns public.materiales
 language plpgsql security definer set search_path = public
@@ -499,7 +549,10 @@ begin
   m := public.material_tomar(p_material);
   if m.estado = 'anulado' then raise exception '%', public.material_no_admite(m.estado); end if;
   if con = m.con_cliente then return m; end if;
-  if m.aprobacion_task_id is not null then raise exception 'Ya se le pidió al cliente que lo apruebe: eso no se cambia.'; end if;
+  if m.aprobacion_task_id is not null
+     or exists (select 1 from public.material_presentaciones x where x.material_id = m.id and x.pedido_al_cliente_at is not null) then
+    raise exception 'Ya se le pidió al cliente que lo apruebe: eso no se cambia.';
+  end if;
   select * into firma from public.material_firma(p_autor_id, p_autor_nombre);
   update public.materiales set con_cliente = con where id = m.id returning * into m;
   perform public.material_anota(m.id, 'con_cliente', null, case when con then 'si' else 'no' end, null, firma.id, firma.nombre);
@@ -590,7 +643,8 @@ create or replace function public.material_responder(
   p_de_empresa   text   default null,
   p_por_donde    text   default 'foreman',
   p_autor_id     bigint default null,
-  p_autor_nombre text   default null
+  p_autor_nombre text   default null,
+  p_presentacion bigint default null
 ) returns public.material_presentaciones
 language plpgsql security definer set search_path = public
 as $$
@@ -605,6 +659,7 @@ declare
 begin
   m := public.material_tomar(p_material);
   if m.estado <> 'en_revision' then raise exception '%', public.material_no_admite(m.estado); end if;
+  perform public.material_misma_presentacion(m.presentacion_id, p_presentacion);
   if p_respuesta is null or p_respuesta not in ('aprobado', 'aprobado_con_observaciones', 'reenviar', 'rechazado') then
     raise exception 'La respuesta es una de las cuatro: aprobado, aprobado con observaciones, reenviar o rechazado.';
   end if;
@@ -714,7 +769,8 @@ create or replace function public.material_pedido_al_cliente(
   p_task_id      bigint,
   p_hasta        date   default null,
   p_autor_id     bigint default null,
-  p_autor_nombre text   default null
+  p_autor_nombre text   default null,
+  p_presentacion bigint default null
 ) returns public.materiales
 language plpgsql security definer set search_path = public
 as $$
@@ -727,6 +783,7 @@ begin
     raise exception 'Al cliente se le pide después de la aprobación de quien lo revisa.';
   end if;
   if not m.con_cliente then raise exception 'Este material no está marcado para que lo apruebe el cliente.'; end if;
+  perform public.material_misma_presentacion(m.presentacion_id, p_presentacion);
   if p_task_id is null or not exists (select 1 from public.tasks t where t.id = p_task_id and t.lead_id = m.lead_id) then
     raise exception 'Ese punto no es del checklist de este proyecto.';
   end if;
@@ -808,7 +865,8 @@ create or replace function public.material_adjuntar(
   p_archivo_id      bigint,
   p_de_la_respuesta boolean default false,
   p_autor_id        bigint  default null,
-  p_autor_nombre    text    default null
+  p_autor_nombre    text    default null,
+  p_presentacion    bigint  default null
 ) returns public.material_archivos
 language plpgsql security definer set search_path = public
 as $$
@@ -824,6 +882,7 @@ begin
   if not de_r and m.estado <> 'en_revision' then
     raise exception 'La presentación ya tuvo respuesta: lo que falte va en una presentación nueva.';
   end if;
+  perform public.material_misma_presentacion(m.presentacion_id, p_presentacion);
   if p_archivo_id is null or not exists (select 1 from public.proyecto_archivos f where f.id = p_archivo_id and f.lead_id = m.lead_id) then
     raise exception 'Ese archivo no es de este proyecto.';
   end if;
@@ -900,11 +959,13 @@ revoke all on function public.material_no_admite(text) from public, anon;
 grant execute on function public.material_desde_la_app() to authenticated, service_role;
 grant execute on function public.material_no_admite(text) to authenticated, service_role;
 revoke all on function public.material_firma(bigint, text) from public, anon, authenticated;
+revoke all on function public.material_misma_presentacion(bigint, bigint) from public, anon, authenticated;
 revoke all on function public.material_tomar(bigint) from public, anon, authenticated;
 revoke all on function public.material_quien_revisa(bigint, bigint, bigint, text, text) from public, anon, authenticated;
 revoke all on function public.material_anota(bigint, text, text, text, text, bigint, text) from public, anon, authenticated;
 revoke all on function public.material_rubros_de(bigint, bigint[]) from public, anon, authenticated;
 grant execute on function public.material_firma(bigint, text) to service_role;
+grant execute on function public.material_misma_presentacion(bigint, bigint) to service_role;
 grant execute on function public.material_tomar(bigint) to service_role;
 grant execute on function public.material_quien_revisa(bigint, bigint, bigint, text, text) to service_role;
 grant execute on function public.material_anota(bigint, text, text, text, text, bigint, text) to service_role;
@@ -916,24 +977,24 @@ revoke all on function public.material_renombrar(bigint, text, bigint, text) fro
 revoke all on function public.material_poner_rubros(bigint, bigint[], bigint, text) from public, anon;
 revoke all on function public.material_con_cliente(bigint, boolean, bigint, text) from public, anon;
 revoke all on function public.material_presentar(bigint, date, bigint, bigint, text, text, text, text, bigint, text, boolean, text, text, bigint, text) from public, anon;
-revoke all on function public.material_responder(bigint, text, text, text, text, text, bigint, text) from public, anon;
+revoke all on function public.material_responder(bigint, text, text, text, text, text, bigint, text, bigint) from public, anon;
 revoke all on function public.material_cambiar_revisor(bigint, bigint, bigint, text, text, bigint, text) from public, anon;
 revoke all on function public.material_cambiar_fecha(bigint, date, bigint, text) from public, anon;
-revoke all on function public.material_pedido_al_cliente(bigint, bigint, date, bigint, text) from public, anon;
+revoke all on function public.material_pedido_al_cliente(bigint, bigint, date, bigint, text, bigint) from public, anon;
 revoke all on function public.material_cantidad(bigint, numeric, text, text, bigint, text) from public, anon;
-revoke all on function public.material_adjuntar(bigint, bigint, boolean, bigint, text) from public, anon;
+revoke all on function public.material_adjuntar(bigint, bigint, boolean, bigint, text, bigint) from public, anon;
 revoke all on function public.material_anular(bigint, text, bigint, text) from public, anon;
 grant execute on function public.material_nuevo(bigint, text, bigint[], boolean, bigint, text) to authenticated, service_role;
 grant execute on function public.material_renombrar(bigint, text, bigint, text) to authenticated, service_role;
 grant execute on function public.material_poner_rubros(bigint, bigint[], bigint, text) to authenticated, service_role;
 grant execute on function public.material_con_cliente(bigint, boolean, bigint, text) to authenticated, service_role;
 grant execute on function public.material_presentar(bigint, date, bigint, bigint, text, text, text, text, bigint, text, boolean, text, text, bigint, text) to authenticated, service_role;
-grant execute on function public.material_responder(bigint, text, text, text, text, text, bigint, text) to authenticated, service_role;
+grant execute on function public.material_responder(bigint, text, text, text, text, text, bigint, text, bigint) to authenticated, service_role;
 grant execute on function public.material_cambiar_revisor(bigint, bigint, bigint, text, text, bigint, text) to authenticated, service_role;
 grant execute on function public.material_cambiar_fecha(bigint, date, bigint, text) to authenticated, service_role;
-grant execute on function public.material_pedido_al_cliente(bigint, bigint, date, bigint, text) to authenticated, service_role;
+grant execute on function public.material_pedido_al_cliente(bigint, bigint, date, bigint, text, bigint) to authenticated, service_role;
 grant execute on function public.material_cantidad(bigint, numeric, text, text, bigint, text) to authenticated, service_role;
-grant execute on function public.material_adjuntar(bigint, bigint, boolean, bigint, text) to authenticated, service_role;
+grant execute on function public.material_adjuntar(bigint, bigint, boolean, bigint, text, bigint) to authenticated, service_role;
 grant execute on function public.material_anular(bigint, text, bigint, text) to authenticated, service_role;
 
 comment on table public.materiales is

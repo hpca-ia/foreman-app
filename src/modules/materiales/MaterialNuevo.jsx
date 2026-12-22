@@ -6,7 +6,7 @@ import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { estadoDelAcceso, siglaDe, siglaLimpia } from "../documentos/reglas";
 import { guardarSigla } from "../documentos/datos";
-import { BORRADOR_VACIO, claveDelBorrador, borradorLimpio, hayBorrador, hayPresentacion, aQuienDe, porQueNoSeAnota, porQueNoSePresenta, avisosAlPresentar, correoDelAviso, paraPresentar,
+import { BORRADOR_VACIO, claveDelBorrador, claveDeLaPresentacion, borradorLimpio, hayBorrador, hayPresentacion, aQuienDe, porQueNoSeAnota, porQueNoSePresenta, avisosAlPresentar, correoDelAviso, paraPresentar,
   fechaPropuesta, hoyEn, cantidadDice } from "./reglas";
 import { cargarParaMateriales, nuevoMaterial, presentar, adjuntarVarios, avisarElMaterial } from "./datos";
 import { etiqueta, enlace, alCostado } from "./partes";
@@ -25,6 +25,8 @@ const Presupuesto = lazy(() => import("../controlObra/PanelPresupuesto"));
 // SE GUARDA SOLO MIENTRAS SE ESCRIBE (Hernán: lo que se escribe no se pierde
 // por cerrar). Lo escrito queda en este aparato hasta que se envía; cerrar el
 // formulario no lo borra. Los archivos elegidos no: se suben al presentar.
+// Si el material se anota y no se puede presentar, lo que se iba a presentar
+// pasa a su ficha —queda en este aparato—: no hay que escribirlo de nuevo.
 //
 // LOS RUBROS SE ELIGEN EN EL PRESUPUESTO, AL COSTADO, y no en una lista
 // desplegable (Hernán, 12/12/2026). Pueden ser varios, o ninguno: un proyecto
@@ -83,7 +85,8 @@ export default function MaterialNuevo({ proyectos = [], pedida = null, usuarios 
       // Lo elegido antes que no es de este proyecto se suelta.
       setB(x => ({
         ...x,
-        rubros: x.rubros.filter(id => d.rubros.some(r => String(r.id) === String(id))),
+        // Si el presupuesto no se pudo leer, los rubros elegidos se dejan: no hay contra qué mirarlos, y la base los comprueba al guardar.
+        rubros: d.sinPresupuesto ? x.rubros : x.rubros.filter(id => d.rubros.some(r => String(r.id) === String(id))),
         para: x.para.startsWith("x:") && !d.accesos.some(a => `x:${a.id}` === x.para) ? "" : x.para,
       }));
     });
@@ -114,38 +117,52 @@ export default function MaterialNuevo({ proyectos = [], pedida = null, usuarios 
     setArchivos([]); setRecuperado(false); setAviso("");
   }
 
-  /** Anota el material y, con `ahora`, lo presenta. Si se anotó y no se pudo presentar, queda «por presentar» y se dice. */
+  /**
+   * Anota el material y, con `ahora`, lo presenta. Si se anotó y no se pudo
+   * presentar, queda «por presentar» y se dice; lo que se iba a presentar no se
+   * pierde: pasa a ser lo que su ficha propone al tocar «Presentar».
+   */
   async function guardar(ahora) {
     if (ocupado || (ahora ? faltaPresentar : faltaAnotar)) return;
     setOcupado(true); setAviso("");
-    if (faltaSigla) {
-      const e = await guardarSigla(lead.id, sigla);
-      if (e) { setOcupado(false); setAviso(e); return; }
-    }
-    const r = await nuevoMaterial({ leadId: lead.id, nombre: b.nombre, rubros: b.rubros, conCliente: b.conCliente, quien });
-    if (r.error) { setOcupado(false); setAviso(r.error); return; }
-    // Ya está anotado: lo escrito deja de ser un borrador.
-    enviado.current = true;
-    try { localStorage.removeItem(claveDelBorrador(quien.id)); } catch { /* nada que borrar */ }
+    let material = null;
     let nota = "";
-    let material = r.material;
-    if (ahora) {
-      const p = await presentar(material, paraPresentar(b, aQuien), quien);
-      if (p.error) nota = ` Quedó «por presentar»: no se pudo presentar (${p.error}). Se presenta desde su ficha.`;
-      else {
-        material = { ...material, estado: "en_revision", presentacion_id: p.presentacion.id, presentacion_numero: p.presentacion.numero };
-        if (archivos.length) {
-          const s = await adjuntarVarios(material, archivos, { quien });
-          if (s.fallas.length) nota += ` ${s.fallas.join(" ")} Se puede volver a subir desde su ficha.`;
-        }
-        if (b.avisar && correo) {
-          const a = await avisarElMaterial(material.id);
-          // En PRUEBAS no sale ningún correo: se dice, para que nadie se quede esperándolo.
-          if (!a.ok) nota += ` El correo de aviso no salió${a.motivo ? `: ${a.motivo}` : "."}`; else if (a.motivo) nota += ` ${a.motivo}`;
+    try {
+      if (faltaSigla) {
+        const e = await guardarSigla(lead.id, sigla);
+        if (e) { setAviso(e); return; }
+      }
+      const r = await nuevoMaterial({ leadId: lead.id, nombre: b.nombre, rubros: b.rubros, conCliente: b.conCliente, quien });
+      if (r.error) { setAviso(r.error); return; }
+      // Ya está anotado: lo escrito deja de ser un borrador.
+      enviado.current = true;
+      try { localStorage.removeItem(claveDelBorrador(quien.id)); } catch { /* nada que borrar */ }
+      material = r.material;
+      if (ahora) {
+        let p;
+        try { p = await presentar(material, paraPresentar(b, aQuien), quien); } catch { p = { error: "se cortó a mitad de camino" }; }
+        if (p.error) {
+          // Lo que se iba a presentar pasa a la ficha del material: ahí se retoma, sin escribirlo de nuevo.
+          saveToStorage(claveDeLaPresentacion(material.id, quien.id), b);
+          nota = ` Quedó «por presentar»: no se pudo presentar (${p.error}). Lo que escribiste quedó guardado en este aparato: abrí su ficha y tocá «Presentar».${archivos.length ? " Los archivos hay que elegirlos de nuevo ahí." : ""}`;
+        } else {
+          material = { ...material, estado: "en_revision", presentacion_id: p.presentacion.id, presentacion_numero: p.presentacion.numero };
+          if (archivos.length) {
+            const s = await adjuntarVarios(material, archivos, { quien });
+            if (s.fallas.length) nota += ` ${s.fallas.join(" ")} Se puede volver a subir desde su ficha.`;
+          }
+          if (b.avisar && correo) {
+            const a = await avisarElMaterial(material.id);
+            // En PRUEBAS no sale ningún correo: se dice, para que nadie se quede esperándolo.
+            if (!a.ok) nota += ` El correo de aviso no salió${a.motivo ? `: ${a.motivo}` : "."}`; else if (a.motivo) nota += ` ${a.motivo}`;
+          }
         }
       }
-    }
-    setOcupado(false);
+    } catch {
+      // Si ya quedó anotado, no se lo anota dos veces: se sale a la lista y se dice qué mirar.
+      if (!material) { setAviso("Algo falló a mitad de camino. Probá de nuevo."); return; }
+      nota += " Algo falló a mitad de camino: abrí su ficha y mirá cómo quedó.";
+    } finally { setOcupado(false); }
     onLista?.(material, nota);
   }
 
@@ -195,6 +212,7 @@ export default function MaterialNuevo({ proyectos = [], pedida = null, usuarios 
           ))}
           {!lead ? <span style={{ fontSize: 12, color: colors.muted }}>Elegí primero el proyecto.</span>
             : !datos ? <span style={{ fontSize: 12, color: colors.muted }}>Cargando…</span>
+            : datos.sinPresupuesto ? <span role="status" style={{ fontSize: 12, color: colors.warning }}>No se pudo leer el presupuesto de este proyecto. El material se puede anotar igual{b.rubros.length ? `, con ${b.rubros.length === 1 ? "el rubro que habías elegido" : `los ${b.rubros.length} rubros que habías elegido`}` : ": el rubro se le pone después, desde su ficha"}.</span>
             : !rubros.length ? <span style={{ fontSize: 12, color: colors.muted }}>Este proyecto todavía no tiene presupuesto de obra: el material se anota sin rubro.</span>
             : <button type="button" style={{ ...enlace, marginTop: elegidos.length ? 5 : 0 }} onClick={() => setCostado(c => !c)}>{costado ? "Cerrar el presupuesto" : elegidos.length ? "Elegir otro rubro en el presupuesto" : "Elegir en el presupuesto"}</button>}
         </div>

@@ -8,7 +8,7 @@ import { inputStyle } from "../../components/ui/Input";
 import { estadoDelAcceso } from "../documentos/reglas";
 import { hoyEn, fechaCorta, fechaYHora, esFecha, esImagen, MEDIOS, RESPUESTAS, respuestaDice, presentacionDice, plazoDe, comoLlegoLaRespuesta, clienteDe, situacionDe,
   loTieneDice, referenciaDe, cantidadDice, loPresentado, firmaDeLaRespuesta, archivosDe, movimientoDice, quePuedeHacer, aQuienDe, porQueNoSePresenta, avisosAlPresentar, correoDelAviso, clienteDeLaPresentacion, clienteDeAntesDice,
-  paraPresentar, borradorDesde, borradorLimpio, claveDeLaPresentacion, LO_ESCRITO_VACIO, claveDeLoEscrito, loEscritoLimpio, seAnotaDeOtro, porQueNoSeResponde, paraResponder,
+  paraPresentar, borradorDesde, borradorLimpio, claveDeLaPresentacion, LO_ESCRITO_VACIO, claveDeLoEscrito, loEscritoPara, hayAlgoEscrito, tocoLaPresentacion, seAnotaDeOtro, porQueNoSeResponde, paraResponder,
   descripcionParaElCliente } from "./reglas";
 import { cargarMaterial, cargarParaMateriales, renombrar, ponerRubros, marcarConCliente, cambiarFecha, cambiarRevisor, anular, presentar, responder, adjuntarVarios,
   enlacesDeArchivos, pedirleAlCliente, retirarElPedidoAlCliente, avisarElMaterial, SIN_REGISTRO } from "./datos";
@@ -40,9 +40,18 @@ const Presupuesto = lazy(() => import("../controlObra/PanelPresupuesto"));
 // referencia (Hernán, 17/12/2026). Ver CantidadFinal.jsx.
 //
 // Lo que se está escribiendo —una presentación, una respuesta— queda en este
-// aparato hasta que se envía: cerrar la ficha no lo borra.
+// aparato hasta que se envía: cerrar la ficha no lo borra, y abrir o cerrar
+// «Presentar» tampoco. Lo borra solo «Descartar», que pregunta antes.
+//
+// LA RESPUESTA A MEDIO ESCRIBIR ES DE UNA PRESENTACIÓN. Si mientras tanto se
+// presentó de nuevo, la respuesta elegida no pasa a lo nuevo —nadie aprueba ni
+// rechaza con un toque lo que no vio—: queda el texto, y se avisa. La base
+// cuida lo mismo: responder, sumar un archivo y pedirle al cliente dicen sobre
+// qué presentación son.
 
 const diaDe = (momento, hoy) => (momento ? fechaCorta(hoyEn(new Date(momento)), hoy) : "");
+const igual = (a, b) => String(a ?? "") === String(b ?? "");
+const FALLO = "Algo falló a mitad de camino. Mirá cómo quedó y probá de nuevo.";
 const numerito = { width: 22, height: 22, borderRadius: 11, background: colors.brand, color: "#fff", fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
 
 export default function FichaDeMaterial({ materialId, proyectos = [], usuarios = [], quien, nivelDe = () => null, onVolver, onCambio }) {
@@ -54,7 +63,14 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
   const [panel, setPanel] = useState(null);
   const [b, setB] = useState(null);
   const [porSubir, setPorSubir] = useState([]);
-  const [escrito, setEscrito] = useState(() => loEscritoLimpio(loadFromStorage(claveDeLoEscrito(materialId, quien.id), null)));
+  // Lo que se está respondiendo es de UNA presentación: se trae del aparato recién cuando se sabe cuál está en vigencia
+  // (`deCual`). `eraDe` dice de cuál es lo escrito; mientras sea de otra (`deOtra`) se avisa, hasta que se toque el texto.
+  const [escrito, setEscrito] = useState({ ...LO_ESCRITO_VACIO });
+  const [deOtra, setDeOtra] = useState(false);
+  const deCual = useRef(undefined);
+  const eraDe = useRef(null);
+  const loEscrito = useRef(escrito);
+  loEscrito.current = escrito;
   const [adjuntos, setAdjuntos] = useState([]);
   const [motivo, setMotivo] = useState("");
   const [fechaNueva, setFechaNueva] = useState("");
@@ -92,12 +108,29 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
     return () => { sigue = false; };
   }, [leadId, obraId]);
 
-  // Lo que se está escribiendo queda en el aparato en cada cambio.
+  // La respuesta a medio escribir se trae cuando ya se sabe qué presentación está en vigencia, y se mira de nuevo si
+  // cambia con la ficha abierta: la respuesta elegida para una NO pasa a la que sigue. El texto queda, y se avisa.
+  const cargado = !!datos;
+  const vigenteId = datos?.material?.presentacion_id ?? null;
   useEffect(() => {
+    if (!cargado) return;
+    const antes = deCual.current;
+    if (antes !== undefined && igual(antes, vigenteId)) return;
+    deCual.current = vigenteId;
+    const guardado = antes === undefined ? loadFromStorage(claveDeLoEscrito(materialId, quien.id), null) : { ...loEscrito.current, de: eraDe.current };
+    const r = loEscritoPara(guardado, vigenteId);
+    // Lo que quedó de otra presentación sigue diciendo de cuál era: al volver a abrir la ficha se avisa de nuevo.
+    eraDe.current = r.deOtra ? guardado?.de ?? null : vigenteId;
+    setEscrito(r.escrito); setDeOtra(r.deOtra);
+  }, [cargado, vigenteId, materialId, quien.id]);
+
+  // Lo que se está escribiendo queda en el aparato en cada cambio, con la presentación de la que es.
+  useEffect(() => {
+    if (deCual.current === undefined) return; // todavía no se trajo lo guardado: no se pisa
     const clave = claveDeLoEscrito(materialId, quien.id);
-    if (escrito.respuesta) saveToStorage(clave, escrito);
+    if (hayAlgoEscrito(escrito)) saveToStorage(clave, { ...escrito, de: deOtra ? eraDe.current : deCual.current });
     else try { localStorage.removeItem(clave); } catch { /* sin lugar donde guardar: se sigue igual */ }
-  }, [escrito, materialId, quien.id]);
+  }, [escrito, deOtra, materialId, quien.id]);
   useEffect(() => { if (b) saveToStorage(claveDeLaPresentacion(materialId, quien.id), b); }, [b, materialId, quien.id]);
 
   // Al cerrar la ficha con el presupuesto abierto, los rubros tocados se guardan igual.
@@ -123,12 +156,14 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
   const anteriores = presentaciones.filter(p => p !== vigente).sort((x, y) => Number(y.numero) - Number(x.numero));
   const cliente = clienteDe(m, aprobaciones);
   const situacion = situacionDe(m, cliente, hoy);
-  const puede = quePuedeHacer(m, { usuarioId: quien.id, nivel, cliente, presentacion: vigente });
+  const puede = quePuedeHacer(m, { usuarioId: quien.id, nivel, cliente, presentacion: vigente, presentaciones });
   const plazo = plazoDe(m, hoy);
   const llego = vigente ? comoLlegoLaRespuesta(vigente) : null;
   const tiene = loTieneDice(m, quien.id, cliente);
   const rubrosDeLaObra = delProyecto?.rubros || [];
-  const referencia = referenciaDe(rubros, rubrosDeLaObra);
+  // La cantidad del presupuesto se lee también de los rubros que el control esconde por estar en $0: siguen en el presupuesto.
+  const referencia = referenciaDe(rubros, delProyecto?.rubrosDeReferencia || rubrosDeLaObra);
+  const sinLeerElPresupuesto = !!delProyecto?.sinPresupuesto;
   const externos = (delProyecto?.accesos || []).filter(a => estadoDelAcceso(a, hoy).vale);
   const opciones = { usuarios, accesos: externos };
   const aQuien = b ? aQuienDe(b, opciones) : null;
@@ -141,73 +176,95 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
   const pedidoAbierto = cliente?.estado === "pendiente";
   const suyos = archivosDe(vigente, archivos);
   const tono = TONO[situacion.id] || TONO.otro;
+  // Mientras se arma una presentación nueva no se responde la anterior: son dos cosas, de a una.
+  const seResponde = m.estado === "en_revision" && puede.responder && panel !== "presentar";
 
   const abrirPanel = cual => { setAviso(""); setMotivo(""); setPanel(p => (p === cual ? null : cual)); };
 
+  /** Una cosa por vez, y la ficha se suelta pase lo que pase: una falla a mitad de camino no la deja trabada. */
   async function hacer(accion) {
     if (ocupado) return null;
     setOcupado(true); setAviso("");
-    const r = await accion();
-    setOcupado(false);
+    let r;
+    try { r = await accion(); } catch { r = { error: FALLO }; } finally { setOcupado(false); }
     if (r?.error) { setAviso(r.error); return null; }
-    setPanel(null); setMotivo("");
+    // Lo que se estaba por presentar sigue abierto: guardar otra cosa de la ficha no lo cierra.
+    setPanel(p => (p === "presentar" ? p : null)); setMotivo("");
     await cargar(); onCambio?.();
     return r;
   }
 
   // ── Presentar, o presentar de nuevo ──
+  // Abrirlo no borra nada: ni la respuesta que se estaba escribiendo ni los archivos ya elegidos para presentar.
   function empezarAPresentar() {
+    const base = borradorDesde(m, vigente || {}, hoy);
     const guardado = loadFromStorage(claveDeLaPresentacion(m.id, quien.id), null);
-    setB(guardado ? { ...borradorDesde(m, vigente || {}, hoy), ...borradorLimpio(guardado), leadId: String(m.lead_id), nombre: m.nombre, conCliente: !!m.con_cliente } : borradorDesde(m, vigente || {}, hoy));
-    setPorSubir([]); setEscrito({ ...LO_ESCRITO_VACIO }); setAdjuntos([]); setAviso(""); setPanel("presentar");
+    const limpio = guardado ? borradorLimpio(guardado) : null;
+    // La fecha propuesta se calcula hoy: la de un borrador de la semana pasada ya no sirve.
+    setB(limpio ? { ...base, ...limpio, fecha: limpio.fechaTocada ? limpio.fecha : base.fecha, leadId: String(m.lead_id), nombre: m.nombre, conCliente: !!m.con_cliente } : base);
+    setAviso(""); setPanel("presentar");
   }
+  // «Todavía no» lo cierra y deja todo como estaba: lo escrito, en el aparato, y los archivos elegidos. Lo borra solo «Descartar», que pregunta antes.
   function dejarDePresentar(descartar) {
-    if (descartar) { try { localStorage.removeItem(claveDeLaPresentacion(m.id, quien.id)); } catch { /* nada que borrar */ } }
-    setB(null); setPorSubir([]); setPanel(null); setAviso("");
+    if (descartar) {
+      // Se pregunta solo si hay algo que perder: algo cambiado respecto de lo que se propuso al abrirlo, o archivos ya elegidos.
+      if ((tocoLaPresentacion(b, borradorDesde(m, vigente || {}, hoy)) || porSubir.length > 0) && !window.confirm("¿Descartar lo que ibas a presentar? No se puede recuperar.")) return;
+      try { localStorage.removeItem(claveDeLaPresentacion(m.id, quien.id)); } catch { /* nada que borrar */ }
+      setB(null); setPorSubir([]);
+    }
+    setPanel(null); setAviso("");
   }
   async function presentarAhora() {
     if (ocupado || faltaPresentar) return;
     setOcupado(true); setAviso("");
-    // Lo que el cliente tenía pendiente era por lo presentado antes: se retira.
-    const noSeRetiro = await retirarElPedidoAlCliente(m, quien);
-    if (noSeRetiro) { setOcupado(false); setAviso(`No se pudo retirar el pedido que tiene el cliente: ${noSeRetiro}`); return; }
-    const r = await presentar(m, paraPresentar(b, aQuien), quien);
-    if (r.error) { setOcupado(false); setAviso(r.error); return; }
-    let nota = "";
-    if (porSubir.length) {
-      const s = await adjuntarVarios({ ...m, estado: "en_revision", presentacion_id: r.presentacion.id, presentacion_numero: r.presentacion.numero }, porSubir, { quien });
-      if (s.fallas.length) nota = `${s.fallas.join(" ")} Se puede volver a subir desde acá.`;
-    }
-    if (b.avisar && correo) {
-      const a = await avisarElMaterial(m.id);
-      // En PRUEBAS no sale ningún correo: se dice, para que nadie se quede esperándolo.
-      if (!a.ok) nota += ` El correo de aviso no salió${a.motivo ? `: ${a.motivo}` : "."}`; else if (a.motivo) nota += ` ${a.motivo}`;
-    }
-    try { localStorage.removeItem(claveDeLaPresentacion(m.id, quien.id)); } catch { /* nada que borrar */ }
-    setB(null); setPorSubir([]); setPanel(null);
-    setOcupado(false); setAviso(nota.trim());
-    await cargar(); onCambio?.();
+    try {
+      // Lo que el cliente tenía pendiente era por lo presentado antes: se retira.
+      const noSeRetiro = await retirarElPedidoAlCliente(m, quien);
+      if (noSeRetiro) { setAviso(`No se pudo retirar el pedido que tiene el cliente: ${noSeRetiro}`); return; }
+      const r = await presentar(m, paraPresentar(b, aQuien), quien);
+      if (r.error) { setAviso(r.error); return; }
+      let nota = "";
+      if (porSubir.length) {
+        const s = await adjuntarVarios({ ...m, estado: "en_revision", presentacion_id: r.presentacion.id, presentacion_numero: r.presentacion.numero }, porSubir, { quien });
+        if (s.fallas.length) nota = `${s.fallas.join(" ")} Se puede volver a subir desde acá.`;
+      }
+      if (b.avisar && correo) {
+        const a = await avisarElMaterial(m.id);
+        // En PRUEBAS no sale ningún correo: se dice, para que nadie se quede esperándolo.
+        if (!a.ok) nota += ` El correo de aviso no salió${a.motivo ? `: ${a.motivo}` : "."}`; else if (a.motivo) nota += ` ${a.motivo}`;
+      }
+      try { localStorage.removeItem(claveDeLaPresentacion(m.id, quien.id)); } catch { /* nada que borrar */ }
+      setB(null); setPorSubir([]); setPanel(null);
+      setAviso(nota.trim());
+      await cargar(); onCambio?.();
+    } catch { setAviso(FALLO); } finally { setOcupado(false); }
   }
 
   // ── Responder ──
   const elegirRespuesta = cual => { setAviso(""); setPanel(null); setEscrito(e => ({ ...LO_ESCRITO_VACIO, texto: e.texto, porDonde: e.porDonde, deNombre: e.deNombre, deEmpresa: e.deEmpresa, respuesta: cual })); };
+  // Tocar el texto es hacerse cargo de lo escrito: desde ahí es de la presentación que está a la vista.
+  const yaEsDeEsta = () => { eraDe.current = deCual.current; setDeOtra(false); };
   function descartarRespuesta() {
     if (escrito.texto.trim() && !window.confirm("¿Descartar lo escrito? No se puede recuperar.")) return;
-    setEscrito({ ...LO_ESCRITO_VACIO }); setAdjuntos([]); setAviso("");
+    setEscrito({ ...LO_ESCRITO_VACIO }); setAdjuntos([]); yaEsDeEsta(); setAviso("");
   }
   async function responderAhora() {
     if (ocupado || faltaResponder) return;
     setOcupado(true); setAviso("");
-    const r = await responder(m, paraResponder(escrito, { material: m, usuarioId: quien.id }), quien);
-    if (r.error) { setOcupado(false); setAviso(r.error); return; }
-    let nota = "";
-    if (adjuntos.length) {
-      const s = await adjuntarVarios({ ...m, estado: escrito.respuesta }, adjuntos, { deLaRespuesta: true, quien });
-      if (s.fallas.length) nota = `${s.fallas.join(" ")} Se puede volver a subir desde la respuesta.`;
-    }
-    setEscrito({ ...LO_ESCRITO_VACIO }); setAdjuntos([]);
-    setOcupado(false); setAviso(nota);
-    await cargar(); onCambio?.();
+    try {
+      // La respuesta es sobre la presentación que está en la pantalla: si ya es otra, la base no la toma.
+      const r = await responder(m, paraResponder(escrito, { material: m, usuarioId: quien.id }), quien);
+      // Si no entró, lo escrito sigue ahí; y se trae cómo quedó el material, que puede haber cambiado.
+      if (r.error) { setAviso(r.error); await cargar(); return; }
+      let nota = "";
+      if (adjuntos.length) {
+        const s = await adjuntarVarios({ ...m, estado: escrito.respuesta }, adjuntos, { deLaRespuesta: true, quien });
+        if (s.fallas.length) nota = `${s.fallas.join(" ")} Se puede volver a subir desde la respuesta.`;
+      }
+      setEscrito({ ...LO_ESCRITO_VACIO }); setAdjuntos([]); yaEsDeEsta();
+      setAviso(nota);
+      await cargar(); onCambio?.();
+    } catch { setAviso(FALLO); } finally { setOcupado(false); }
   }
 
   // ── Archivos que se suman a lo ya guardado: a la presentación o a su respuesta ──
@@ -216,10 +273,11 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
     const { buenos, rechazos } = separarArchivos(lista);
     if (!buenos.length) { setAviso(rechazos.join(" ")); return; }
     setOcupado(true); setAviso("");
-    const s = await adjuntarVarios(m, buenos, { deLaRespuesta: destino.current, quien });
-    setOcupado(false);
-    setAviso([...rechazos, ...s.fallas].join(" "));
-    await cargar(); onCambio?.();
+    try {
+      const s = await adjuntarVarios(m, buenos, { deLaRespuesta: destino.current, quien });
+      setAviso([...rechazos, ...s.fallas].join(" "));
+      await cargar(); onCambio?.();
+    } catch { setAviso(FALLO); } finally { setOcupado(false); }
   }
 
   // ── Los rubros: se tocan en el presupuesto, al costado, y se guardan al cerrarlo ──
@@ -232,11 +290,17 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
     const cambio = [...lista].sort().join(",") !== [...idsDeAhora].sort().join(",");
     sinGuardar.current = cambio ? { material: m, rubros: lista, quien, avisar: onCambio } : null;
   }
+  // Lo elegido se suelta recién cuando quedó guardado: si no se pudo, el presupuesto sigue abierto con lo tocado.
   async function cerrarRubros() {
     const p = sinGuardar.current;
-    sinGuardar.current = null;
-    setRubrosTocados(null);
-    if (p) await hacer(() => ponerRubros(m, p.rubros, quien));
+    if (!p) { setRubrosTocados(null); return; }
+    if (ocupado) { setAviso("Se está guardando otra cosa: esperá un momento y volvé a ocultar el presupuesto, que ahí se guardan los rubros."); return; }
+    const r = await hacer(async () => {
+      const x = await ponerRubros(m, p.rubros, quien);
+      if (!x.error && sinGuardar.current === p) sinGuardar.current = null;
+      return x;
+    });
+    if (r) setRubrosTocados(null);
   }
 
   // ── El cliente ──
@@ -247,20 +311,22 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
   async function pedirle() {
     if (ocupado) return;
     setOcupado(true); setAviso("");
-    const r = await pedirleAlCliente({ lead: lead || { id: m.lead_id, nombre: "" }, material: m, presentaciones, archivos, quien, hasta: esFecha(alCliente.hasta) ? alCliente.hasta : null, descripcion: alCliente.descripcion.trim() });
-    setOcupado(false);
-    if (r.error) { setAviso(r.error); await cargar(); return; }
-    setPanel(null); setAviso(r.aviso || "");
-    await cargar(); onCambio?.();
+    try {
+      const r = await pedirleAlCliente({ lead: lead || { id: m.lead_id, nombre: "" }, material: m, presentaciones, archivos, quien, hasta: esFecha(alCliente.hasta) ? alCliente.hasta : null, descripcion: alCliente.descripcion.trim() });
+      // Si no salió, se trae cómo quedó: el material pudo cambiar mientras la ficha estaba abierta.
+      if (r.error) { setAviso(r.error); await cargar(); return; }
+      setPanel(null); setAviso(r.aviso || "");
+      await cargar(); onCambio?.();
+    } catch { setAviso(FALLO); } finally { setOcupado(false); }
   }
 
   async function anularlo() {
-    if (ocupado || !motivo.trim()) return;
-    setOcupado(true); setAviso("");
-    const noSeRetiro = await retirarElPedidoAlCliente(m, quien);
-    setOcupado(false);
-    if (noSeRetiro) { setAviso(`No se pudo retirar el pedido que tiene el cliente: ${noSeRetiro}`); return; }
-    await hacer(() => anular(m, motivo.trim(), quien));
+    if (!motivo.trim()) return;
+    await hacer(async () => {
+      const noSeRetiro = await retirarElPedidoAlCliente(m, quien);
+      if (noSeRetiro) return { error: `No se pudo retirar el pedido que tiene el cliente: ${noSeRetiro}` };
+      return anular(m, motivo.trim(), quien);
+    });
   }
 
   async function constancia() {
@@ -427,7 +493,7 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
 
         {/* ── La cantidad final, y la del presupuesto al lado ── */}
         {(m.estado !== "anulado" || m.cantidad_final != null) && (
-          <CantidadFinal key={`${m.id}-${m.estado === "anulado"}`} material={m} referencia={referencia} conPresupuesto={!!delProyecto && obraId != null} puede={puede.cantidad} quien={quien}
+          <CantidadFinal key={`${m.id}-${m.estado === "anulado"}`} material={m} referencia={referencia} conPresupuesto={!!delProyecto && obraId != null && !sinLeerElPresupuesto} sinLeer={sinLeerElPresupuesto} puede={puede.cantidad} quien={quien}
             onGuardada={nuevo => { setDatos(d => (d ? { ...d, material: { ...d.material, ...nuevo } } : d)); cargarMaterial(m.id).then(f => { if (!f.error) setDatos(d => (d ? { ...d, movimientos: f.movimientos } : d)); }); onCambio?.(); }} />
         )}
 
@@ -445,15 +511,21 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
             <div style={{ ...titulo, margin: "14px 0 0" }}>LA RESPUESTA DE QUIEN LO REVISA</div>
             {vigente.respuesta && respuestaDe(vigente, suyos.deLaRespuesta, puede.adjuntarALaRespuesta)}
             {vigente.respuesta && <div style={{ fontSize: 11, color: colors.muted, marginTop: 5 }}>No se corrige ni se borra: si cambia algo, se presenta de nuevo y esta queda a la vista.</div>}
-            {m.estado === "en_revision" && !puede.responder && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 6 }}>Todavía no respondió.</div>}
+            {m.estado === "en_revision" && !seResponde && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 6 }}>Todavía no respondió.</div>}
             {m.estado === "anulado" && !vigente.respuesta && <div style={{ fontSize: 12.5, color: colors.muted, marginTop: 6 }}>Se anuló antes de que llegara la respuesta.</div>}
-            {m.estado === "en_revision" && puede.responder && (
+            {seResponde && (
               <>
                 <div style={{ fontSize: 12, color: colors.inkSoft, margin: "5px 0 8px", lineHeight: 1.5 }}>
                   {deOtro
                     ? <>Todavía no respondió. Si {m.revisor_nombre || "quien lo revisa"} contestó por WhatsApp, por teléfono o mirando la muestra en la obra, tocá lo que dijo y anotá por dónde llegó.</>
                     : "Te toca a vos. Tocá tu respuesta."}
                 </div>
+                {deOtra && (
+                  <div role="note" className="de-otra-presentacion" style={{ fontSize: 11.5, color: colors.warning, background: colors.warningSoft, borderRadius: 7, padding: "6px 9px", marginBottom: 8, lineHeight: 1.5 }}>
+                    Esto lo habías empezado a escribir para la presentación anterior, y después se presentó de nuevo. La respuesta que habías elegido no vale para esta: elegila otra vez. El texto quedó guardado: revisalo antes de guardar.
+                    {!escrito.respuesta && <> <button type="button" style={enlace} disabled={ocupado} onClick={descartarRespuesta}>Descartar el texto</button></>}
+                  </div>
+                )}
                 <div className="las-cuatro-respuestas" role="radiogroup" aria-label="La respuesta" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 8 }}>
                   {Object.entries(RESPUESTAS).map(([id, r]) => {
                     const t = TONO_DE_LA_RESPUESTA[id];
@@ -471,7 +543,7 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
               </>
             )}
 
-            {m.estado === "en_revision" && puede.responder && escrito.respuesta && (
+            {seResponde && escrito.respuesta && (
               <div className="responder" style={{ border: `1.5px solid ${colors.brand}`, borderRadius: 9, padding: 12, marginTop: 10 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 7 }}>
                   <span style={{ fontSize: 13.5, fontWeight: 700, color: colors.ink, flex: 1 }}>{deOtro ? "La respuesta que llegó" : "Tu respuesta"}: {RESPUESTAS[escrito.respuesta].dice}</span>
@@ -490,7 +562,7 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
                 )}
                 <label style={{ display: "block", marginBottom: 8 }}>
                   <span style={etiqueta}>{RESPUESTAS[escrito.respuesta].pide || "Comentario"}{escrito.respuesta === "aprobado" && <span style={{ fontWeight: 400, color: colors.muted }}> (si aplica)</span>}</span>
-                  <textarea aria-label="Texto de la respuesta" rows={3} value={escrito.texto} onChange={e => setEscrito(x => ({ ...x, texto: e.target.value }))}
+                  <textarea aria-label="Texto de la respuesta" rows={3} value={escrito.texto} onChange={e => { yaEsDeEsta(); setEscrito(x => ({ ...x, texto: e.target.value })); }}
                     placeholder={deOtro ? "Tal como lo dijo, sin resumir." : ""} style={{ ...inputStyle, resize: "vertical", lineHeight: 1.5 }} /></label>
                 <div style={{ marginBottom: 8 }}>
                   <ArchivosPorSubir nombre="Archivos de la respuesta" boton={deOtro ? "Agregar la captura o el archivo" : "Agregar un archivo"} archivos={adjuntos} disabled={ocupado}
@@ -538,8 +610,8 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
                 <label style={{ display: "block", marginBottom: 8 }}><span style={etiqueta}>¿Hasta cuándo tiene para contestar? <span style={{ fontWeight: 400, color: colors.muted }}>(si aplica)</span></span>
                   <input type="date" aria-label="Hasta cuándo tiene el cliente" value={alCliente.hasta} onChange={e => setAlCliente(x => ({ ...x, hasta: e.target.value }))} style={{ ...inputStyle, width: 180, background: "#fff" }} /></label>
                 <div style={{ fontSize: 11, color: colors.muted, marginBottom: 8, lineHeight: 1.5 }}>
-                  Es el pedido de aprobación de siempre: entra un punto al checklist del proyecto con el número y el nombre del material, y el cliente ve
-                  {suyos.presentados.length ? (suyos.presentados.length === 1 ? " el archivo de esta presentación" : ` los ${suyos.presentados.length} archivos de esta presentación`) : " lo que escribas acá (esta presentación no tiene archivos)"} en su enlace.
+                  Es el pedido de aprobación de siempre: entra un punto al checklist del proyecto con el número y el nombre del material, y el cliente ve en su enlace lo que le escribas acá
+                  {suyos.presentados.length ? (suyos.presentados.length === 1 ? " y el archivo de esta presentación" : ` y los ${suyos.presentados.length} archivos de esta presentación`) : " (esta presentación no tiene archivos)"}.
                 </div>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                   <Button variant="primary" size="md" disabled={ocupado} onClick={pedirle}><Send size={13} /> {ocupado ? "Pidiendo…" : "Pedirle la aprobación"}</Button>

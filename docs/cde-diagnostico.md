@@ -853,14 +853,14 @@ Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde n
 
 **Qué no se publicó**, porque no está hecho: el resto de Externos (la entrega 2 del módulo 2), cerrar un recorrido interno o con el cliente, «Todo el proyecto» y la entrega 2 de Consultas.
 
-## 20. Módulo 4: aprobación de materiales (la parte 1, programada el 20/12/2026 y todavía sin mandar a PRUEBAS CDE; la parte 2, en diseño)
+## 20. Módulo 4: aprobación de materiales (la parte 1, en PRUEBAS CDE desde el 22/12/2026; la parte 2, en diseño)
 
 **Dónde está.**
 
-- **La parte 1 —la aprobación, con la cantidad final escrita a mano— está programada (20/12/2026) y guardada en la rama `cde`, pero todavía NO está en PRUEBAS CDE:** falta terminar la revisión aparte, la revisión completa (`npm run revisar`), correr la 519 en foreman-cde y subirla. La 519 no está corrida en ninguna base. **No está publicada.** Para publicarla, antes hay que correr la 519 en producción, desde ADMIN y con su sí.
+- **La parte 1 —la aprobación, con la cantidad final escrita a mano— está en PRUEBAS CDE desde el 22/12/2026,** con la 519 corrida ese día en foreman-cde (y solo ahí). Antes pasó por dos revisiones aparte (abajo, «Lo que encontraron dos revisiones aparte»). **No está publicada:** falta que Hernán la pruebe y diga «publicá»; para publicarla, antes hay que correr la 519 en producción, desde ADMIN y con su sí. En foreman-cde la lista empieza vacía; el proyecto para probar es «PISO 2 DINERS CLUB» (tiene obra, rubros y el enlace del cliente prendido).
 - **La parte 2 —«dónde va y cuánto», sobre el plano— está en diseño.** El 20/12 se le mandaron tres dibujos más (abajo, en «La parte 2, dibujada»). **No se programa antes de su visto.**
 
-**Cómo se llegó.** El 17/12 se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo. Ese mismo día dio una definición que manda sobre el diseño: **la cantidad final de un material, la que se ejecuta, no es la del presupuesto, que es siempre referencial** (abajo, en «Dónde va»). A la pregunta del orden (A, primero la aprobación; B, primero el plano) contestó el 20/12: **«Las d»**, cortado. Se leyó **«las dos»** —las dos partes—, se le dijo así, y se empezó por la aprobación, que no depende del plano. **Falta que confirme esa lectura y la de «esta»** (abajo). Sobre las cuatro propuestas no dijo nada: la parte 1 se programó con ellas, y están en «Decidido por Claude, sin confirmar».
+**Cómo se llegó.** El 17/12 se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo. Ese mismo día dio una definición que manda sobre el diseño: **la cantidad final de un material, la que se ejecuta, no es la del presupuesto, que es siempre referencial** (abajo, en «Dónde va»). A la pregunta del orden (A, primero la aprobación; B, primero el plano) contestó el 20/12: **«Las d»**, cortado. Se leyó **«las dos»** —las dos partes—, se le dijo así, y se empezó por la aprobación, que no depende del plano. **El 21/12 lo confirmó: «Las do», «Dos», «Continua»; y el 22/12, «Contina».** Falta que confirme la lectura de «esta» (abajo). Sobre las cuatro propuestas no dijo nada: la parte 1 se programó con ellas, y están en «Decidido por Claude, sin confirmar».
 
 **Lo que dijo Hernán.** «siguiente tema de el prompt CDE?», el 17/12/2026, con el punch list recién publicado. El punto que sigue en su prompt: «4. Aprobación de materiales (submittals): ficha técnica o muestra ligada a un rubro, ciclo técnico (aprobado, con observaciones, rechazado, reenviar) y luego, si corresponde, la aprobación del cliente con el mecanismo actual». El encargo del 1/12 decía además quién revisa: «ciclo de revisión técnica (…) por diseñador o fiscalizador». El 15/12, cuando preguntó qué quedaba del prompt, se le dijo que este era el punto siguiente y que se empezaba por el diseño.
 
@@ -988,22 +988,40 @@ Tres dibujos, con datos de ejemplo:
 
 Lo que se propuso con ellos, y que también espera su visto: que **las puertas y ventanas de una pared no se descuenten solas** —se marca lo que lleva el material, o se descuenta a mano—; que si un material ya tenía una cantidad escrita a mano, **la persona elija cuál es la final**; que al llegar **una revisión nueva del plano nada cambie solo** —lo marcado queda en la revisión donde se marcó y se avisa que hay una nueva—; y que **el presupuesto no se toque**.
 
-### Las tablas (migración 519; escrita, sin correr en ninguna base)
+### Las tablas (migración 519; corrida en foreman-cde el 22/12/2026; falta producción)
 
 - `materiales`: el proyecto, el número y el código, el nombre, quién lo revisa (usuario, Externo con enlace o nombre), la fecha, si también lo aprueba el cliente y con qué punto del checklist se le pidió, el estado, la presentación en vigencia, quién lo anotó y, si se anuló, por qué.
 - `material_rubros`: los rubros de cada material, con el número y el nombre copiados, sin atarlos.
 - `material_presentaciones`: cada presentación, con su número de orden, la marca y el modelo, el proveedor, la muestra, la nota y quién la presentó; y su respuesta: cuál de las cuatro, el texto, quién la dio, por dónde y quién la anotó.
-- `material_archivos`: los archivos y las fotos de cada presentación y de cada respuesta, apuntando a `proyecto_archivos`.
+- `material_archivos`: los archivos y las fotos de cada presentación y de cada respuesta, apuntando a `proyecto_archivos`. **Mientras un material lo use, ese archivo no se borra desde los archivos del proyecto;** la base lo comprueba al terminar el cambio entero (`deferrable initially deferred`) y no en el momento: comprobado en el momento —así está la de Documentos, 501—, borrar el proyecto entero fallaba, porque sus archivos se van antes que sus materiales (probado en seco el 22/12/2026).
 - `material_movimientos`: la historia.
 - Como en Consultas (516): todas con `organizacion_id`; **el equipo solo lee, y todo lo que se escribe pasa por funciones de la base**, que firman con la persona de la sesión; sin disparadores; ninguna regla para `anon` hasta la segunda entrega. No cambia ninguna tabla de ADMIN.
+- **A diferencia de Consultas, una sesión de la app que no dice quién es no firma** con lo que mande la pantalla: se le pide salir y volver a entrar con el PIN. Y **responder, sumar un archivo y anotar el pedido al cliente dicen sobre qué presentación son** (`p_presentacion`): si mientras tanto se presentó de nuevo, la base no lo acepta y la pantalla vuelve a cargar el material.
 - **Y en `materiales`, la cantidad final:** el número (hasta cuatro decimales), su unidad, de dónde salió (`mano`, y para después `plano` y `revit`), la nota, quién la escribió y cuándo. La del presupuesto no se copia: se lee del rubro cada vez.
 - Las pantallas llaman a doce funciones: `material_nuevo`, `_renombrar`, `_poner_rubros`, `_con_cliente`, `_presentar`, `_responder`, `_cambiar_revisor`, `_cambiar_fecha`, `_pedido_al_cliente`, `_cantidad`, `_adjuntar` y `_anular`. No hay ninguna que borre un material, una presentación ni un archivo.
 - El código está en `src/modules/materiales/`, cargado con `React.lazy`, más la entrada del menú (`Sidebar.jsx`, `App.jsx`) y `api/_aviso-material.js`. Sus reglas las cuida `pruebas/materiales.test.mjs`.
 - **Para «dónde va» (la parte 2, en otra migración):** `material_zonas`, con el material, el documento y su revisión, la hoja, si es una zona o una pared, la forma —sus puntos, en medidas de la hoja y no de la pantalla, para que después se puedan medir— y, en una pared, el alto. Tabla propia: no entra en `observacion_marcas`, que es de las observaciones y de los cambios al plano y va por revisiones con fecha. Además: la escala de cada hoja de cada revisión de un documento (cuánto mide en el papel una medida conocida), y en el material su cantidad final, con su unidad, de dónde salió —del plano, a mano o de Revit—, quién la dio y cuándo. La cantidad del presupuesto no se copia: se lee del rubro cada vez. El visor (`VisorDePlano.jsx`) tiene 1.293 renglones: las dos herramientas van en componentes nuevos, sobre lo que ya dibuja la hoja y atiende los dedos.
 
+### Lo que encontraron dos revisiones aparte, antes de mandarlo (22/12/2026)
+
+Una leyó la migración y la otra las pantallas. Todo esto quedó corregido antes de subir a PRUEBAS CDE, y cada punto tiene su prueba en `pruebas/materiales.test.mjs`:
+
+- **Responder lo que no se vio.** Si alguien presentaba de nuevo mientras otro tenía la ficha abierta, la respuesta de este entraba a la presentación nueva, que no había visto. Ahora la respuesta, el archivo y el pedido al cliente dicen sobre qué presentación son, y la base rechaza los que llegan tarde. El borrador de la respuesta queda atado a su presentación: si cambió, la respuesta elegida se suelta y el texto se conserva, con un aviso.
+- **Lo que se le escribe al cliente no le llegaba.** El texto se guardaba en el registro de aprobaciones, pero el enlace del cliente lee el del punto del checklist (`tasks.cliente_descripcion`). Ahora se escribe ahí, como hace ADMIN. **Lo mismo pasaba en Documentos (módulo 1, ya publicado) y se corrigió con este cambio.**
+- **Al pedirle de nuevo, el cliente seguía viendo los archivos de la presentación anterior** en el mismo punto. Ahora esos dejan de mostrársele (no se borran) y se le muestran los de la presentación aprobada.
+- **Pedidos a medias.** Antes de pedirle al cliente se vuelve a leer el material: si cambió mientras tanto, no se pide nada. Si un intento anterior dejó el punto creado y sin anotar, se usa ese en vez de crear otro.
+- **«También lo aprueba el cliente» se podía sacar** después de presentar de nuevo, aunque al cliente ya se le hubiera pedido antes. Ya no.
+- **Quién firma.** Una sesión de la app sin persona firmaba con el nombre que mandara la pantalla. Ya no entra.
+- **Borrar un archivo de un material desde los archivos del proyecto** borraba primero el archivo de verdad y después fallaba la base: quedaba el renglón sin archivo. Ahora la pantalla de archivos avisa antes y no toca nada. Y la regla de la base se comprueba al terminar el cambio, para no trabar el borrado de un proyecto entero.
+- **Lo escrito no se pierde:** si se anota un material y falla el paso de presentarlo, lo escrito queda guardado para su ficha; «Todavía no» cierra el panel de presentar sin borrar nada; si falla guardar los rubros, la selección queda en pantalla.
+- **El presupuesto que no se pudo leer** se dice («No se pudo leer el presupuesto»), en vez de mostrar el material como si su rubro ya no existiera. Un rubro oculto en el control (`oculto`) sigue dando su cantidad de referencia.
+- **Menores:** el verde de «Aprobado» no sale sin saber qué dijo el cliente; el orden de los pedidos al cliente es el de la base; una nota sin cantidad no se guarda y se dice; el código de un material no se corta después del 999; las formas a medias (cantidad sin origen, respuesta sin por dónde) no entran a la base.
+
+**Queda como está, a propósito:** cualquiera del proyecto puede ponerse como quien revisa y responder. Es el diseño (quién revisa lo elige quien presenta, y se puede cambiar); queda escrito en la historia quién lo cambió.
+
 ### Lo que tiene que decidir Hernán
 
-**Lo que espera hoy:** su visto a la parte 2, dibujada; que diga si «Las d» era «las dos» y si «esta» era la cantidad de cada material; y, cuando la pruebe, su «publicá» de la parte 1.
+**Lo que espera hoy:** que pruebe la parte 1 en PRUEBAS CDE y diga «publicá»; su visto a la parte 2, dibujada; y que diga si «esta» era la cantidad de cada material. («Las d» era «las dos»: lo confirmó el 21/12.)
 
 **Las cuatro propuestas** (no las contestó; la parte 1 se programó así):
 
@@ -1012,7 +1030,7 @@ Lo que se propuso con ellos, y que también espera su visto: que **las puertas y
 3. **Quién da la respuesta:** quien revisa, si es del equipo; si la dio por WhatsApp o mirando la muestra en la obra, la anota cualquiera del proyecto, y queda dicho quién la dio y quién la anotó.
 4. **El cliente:** se marca en cada material si también lo aprueba, y se le pide recién después de la aprobación técnica, con el pedido de aprobación de siempre.
 
-**Y en qué orden se programa** (contestó «Las d» el 20/12: se leyó «las dos», y se empezó por la aprobación). La primera vez se le dieron tres órdenes (A, por partes; B, todo junto; C, primero la medición) y no eligió: contestó con su definición de la cantidad final. Con ella se le volvió a preguntar, más corto (se le recomendó la A, una vez):
+**Y en qué orden se programa** (contestó «Las d» el 20/12: se leyó «las dos», y se empezó por la aprobación; el 21/12 lo confirmó: «Dos»). La primera vez se le dieron tres órdenes (A, por partes; B, todo junto; C, primero la medición) y no eligió: contestó con su definición de la cantidad final. Con ella se le volvió a preguntar, más corto (se le recomendó la A, una vez):
 
 - **A.** Primero la aprobación —las cuatro respuestas y el cliente—, con las cuatro propuestas y con la cantidad final escrita a mano; después «dónde va y cuánto» sobre el plano, con la cantidad medida.
 - **B.** Primero «dónde va y cuánto» sobre el plano; después la aprobación.
@@ -1055,4 +1073,50 @@ Lo que se propuso con ellos, y que también espera su visto: que **las puertas y
 - Quién puede revisar: el equipo con el permiso del CDE —también uno mismo—, los Externos con un enlace que sirva en ese proyecto, u otra persona por su nombre. El proveedor se escribe, y propone los de la lista.
 - «Materiales» en el menú con el nombre corto «Material.» y el ícono de la caja con el visto.
 
+**Al corregir lo de las revisiones (22/12/2026):**
+
+- «También lo aprueba el cliente» ya no se puede sacar si al cliente se le pidió por cualquier presentación, aunque después se haya presentado de nuevo.
+- Al pedirle de nuevo al cliente, los archivos de las presentaciones anteriores dejan de mostrársele en ese punto (quedan guardados).
+- El borrador de una respuesta vale para una sola presentación: si se presentó de nuevo, la respuesta elegida se suelta y el texto queda, con un aviso y «Descartar el texto».
+- Una sesión sin persona no puede escribir nada en Materiales.
+- Un archivo de un material no se borra desde los archivos del proyecto: se avisa y no se toca.
+- El «Mensaje al cliente» de Documentos (módulo 1) ahora llega a su enlace: es un arreglo de algo publicado, y viaja con este cambio.
+
 **En los dibujos de la parte 2 (20/12/2026):** las cuatro herramientas y sus nombres (Zona, Pared, Línea y Punto); la escala por dos puntos y una medida conocida, una vez por hoja; que los vanos no se descuenten solos; que la final sea la suma de lo marcado en todas las hojas; que con una cantidad a mano ya escrita elija la persona; y que con una revisión nueva del plano nada cambie solo.
+
+## 21. El punch list desde un documento, con NOVA (en diseño desde el 22/12/2026; espera su visto)
+
+**Dónde está.** Dibujado, con tres pantallas y datos de ejemplo. **No hay nada programado: no se programa antes de su visto.**
+
+**Lo que dijo Hernán (22/12/2026).** «me envió un cliente unas observaciones del proyecto en un PDF, yo tengo otro con las mías. ¿Dónde crees que las debemos gestionar, en punch list o en observaciones? Sugiere; en ambos casos me gustaría subir documentos, que NOVA los organice y de ahí fechas y acuerdos las organizo manualmente… es para no ingresar todo de manera manual». Y después, por partes: «los dos listados son para cerrar la obra, uno del cliente y otro interno… pienso que sería mejor punch list»; «las dos debe ver el cliente»; «los dos listados se pueden unir, no es necesario que los dividas, igual son pedidos del cliente»; «No todas las observaciones del punch tienen foto… pero sí tal vez cierre con foto»; «¿se puede comentar en cada punto del punch list?».
+
+**Lo decidido por él:**
+
+- Va en **Punch list**, no en Observaciones (la primera sugerencia de Claude había sido Observaciones: quedó descartada).
+- **Una sola lista,** sin dividir ni marcar de quién es cada documento o cada punto.
+- **El cliente ve todos los puntos.**
+
+**Lo dibujado:**
+
+1. **Subir los documentos.** En el punch list del proyecto, un botón «Desde un documento». Se suben uno, dos o más PDF (o fotos); salen como «PDF 1», «PDF 2». «Leer con NOVA» separa cada observación, con el lugar que diga el documento y la página de donde salió. Una observación que está en los dos documentos queda una sola vez, marcada, y «separar» lo deshace. **NOVA no inventa fechas, responsables ni acuerdos.**
+2. **Lo que leyó NOVA.** Un borrador que se guarda solo, agrupado por lugar, con filtros (Todos, Repetidos, Para revisar, Sin lugar). Se corrige, se borra o se junta ahí. «Pasar los puntos al punch list» los crea; «Seguir después» lo deja. Hasta que se pasan, el cliente no ve nada.
+3. **La tabla para completar.** Número, punto, **acuerdo**, para cuándo y quién lo arregla; cada casillero se guarda solo; filtros «Sin acuerdo», «Sin fecha», «Sin responsable». **«Acuerdo» es un dato nuevo** de cada punto.
+
+**Las fotos y los comentarios quedan como hoy** (comprobado en el código el 22/12):
+
+- La foto de antes no es obligatoria. La de cómo quedó: el responsable Externo tiene que subirla para marcar «ya lo arreglé» desde su enlace; al equipo, FOREMAN le avisa que falta y lo deja cerrar igual. Las del PDF no se recortan solas: cada punto abre su página del documento.
+- El equipo anota en cada punto («Anotar algo…»); el responsable deja una nota al marcarlo arreglado; el cliente escribe qué falta cuando contesta «Todavía no». El cliente no ve las notas del equipo.
+
+**Supuesto de Claude, sin confirmar:** que el cliente también vea el acuerdo y la fecha de cada punto.
+
+**Cómo se haría (sin aprobar):** tablas nuevas del CDE (migración 520 en adelante), sin columnas nuevas en `obra_observaciones`, que es de ADMIN; detrás del permiso del CDE; un componente nuevo cargado con `React.lazy`; y NOVA por la puerta de siempre (`pedirANova` → `api/nova.js`), sin función nueva en `/api`.
+
+## 22. El punch list para el residente, como opción en Ajustes (pedido del 22/12/2026; espera su respuesta)
+
+**Lo que dijo Hernán.** «el punch list lo debe ver el residente como opción en ajustes… ¿crees que deba ver todo el CDE?»
+
+**Cómo está hoy.** Un solo interruptor, «Gestión técnica (CDE)» (`cde.ver`), abre todo junto: Documentos, Consultas, Punch list, Materiales y, dentro de Observaciones, los planos con sus pines y su mark-up. Nace apagado para todos los cargos (Hernán, 1/12: «al inicio solo para mí»). Se prende en Ajustes, para un cargo entero o para una persona («Como su rol», «Sí», «No»). El residente ya tiene «Observaciones de obra» de fábrica; sin el CDE no le sale «Punch list» en el menú. La base no comprueba este permiso: lo comprueban las pantallas y dos avisos por correo (`api/_aviso-documento.js`, `api/_avisoDeEntrega.js`).
+
+**Lo que se le recomendó:** que no vea todo el CDE por ahora, y darle al punch list su propio interruptor en Ajustes. El punch list es su herramienta de todos los días al cerrar la obra; lo demás del CDE es nuevo y él mismo lo está probando todavía (Materiales ni siquiera está publicado), y con un solo interruptor es todo o nada: lo que se publique después le aparecería solo. De fondo, al residente le sirve casi todo el CDE —los planos vigentes, las consultas, los materiales aprobados: es lo que se construye, y ahí no hay plata—, así que se le puede ir prendiendo después, módulo por módulo si hiciera falta.
+
+**Cómo se haría (sin aprobar; no programar antes de su sí):** un permiso nuevo, «Punch list», debajo de «Gestión técnica (CDE)» en la lista de Ajustes, apagado para todos de fábrica; «Gestión técnica (CDE)» sigue abriendo todo, también el punch list. Cambia en: `src/lib/permisos.js`; `Sidebar.jsx` (la entrada del menú); `App.jsx` (el número del menú, la vista y el paso desde Observaciones); `ModuloObservaciones.jsx` (hoy «con punch list» es lo mismo que «con planos»: hay que separarlos); y `api/_avisoDeEntrega.js` (a quién se le manda a la puerta de FOREMAN). Sin migración. Falta definir con él si quien tiene solo «Punch list» ve, dentro del punch list, el plano donde está marcado cada punto.
