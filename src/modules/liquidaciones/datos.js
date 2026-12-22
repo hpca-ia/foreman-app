@@ -114,6 +114,23 @@ export async function borrarRubro(id) {
   return error ? { error: dice(error) } : {};
 }
 
+/** Varios rubros de una vez: los que NOVA leyó de la oferta y se eligieron. */
+export async function agregarRubros(contratoId, filas = []) {
+  if (!filas.length) return {};
+  const { error } = await supabase.from("liq_contrato_rubros").insert(filas.map(f => ({
+    contrato_id: Number(contratoId), orden: f.orden, es_titulo: false, descripcion: f.descripcion, unidad: f.unidad || null,
+    cantidad: Number(f.cantidad) || 0, precio_unitario: Number(f.precio_unitario) || 0, obra_rubro_id: numero(f.obra_rubro_id),
+  })));
+  return error ? { error: dice(error) } : {};
+}
+
+/** Un archivo guardado, para leerlo (la oferta, que lee NOVA). */
+export async function bajarArchivo(ruta) {
+  if (!ruta) return { error: "Primero subí la oferta del proveedor." };
+  const { data, error } = await supabase.storage.from(BUCKET).download(ruta);
+  return error || !data ? { error: "No se pudo abrir el papel guardado. Probá de nuevo." } : { blob: data };
+}
+
 /** La oferta del proveedor, guardada con el contrato. */
 export async function subirOferta(contratoId, file) {
   const ruta = rutaDelArchivo({ contratoId, nombre: file.name });
@@ -214,12 +231,29 @@ export async function facturasDelProveedor(contratoId) {
 const datosDelPago = ({ monto, fecha, referencia = "", facturaId = null }) =>
   ({ p_monto: monto, p_fecha: fecha || null, p_referencia: referencia || null, p_factura: facturaId ? Number(facturaId) : null });
 
-export const pagar = (planillaId, pago) => llamar("liq_pagar", { p_planilla: Number(planillaId), ...datosDelPago(pago) });
+export const pagar = (planillaId, pago) => conAvisos(llamar("liq_pagar", { p_planilla: Number(planillaId), ...datosDelPago(pago) }));
 export const pagarAnticipo = (contratoId, pago) => llamar("liq_pagar_anticipo", { p_contrato: Number(contratoId), ...datosDelPago(pago) });
 
 // ── El recorrido ──
+//
+// Cada paso deja en la base una tarea para quien sigue y cierra la anterior
+// (migración 237, liq_avisar). Acá solo se pide el correo de cada tarea nueva:
+// lo manda el aviso de tareas de siempre. Si el correo no sale, el paso ya quedó.
 
-export const enviar = id => llamar("liq_enviar", { p_planilla: Number(id) });
-export const aprobar = id => llamar("liq_aprobar", { p_planilla: Number(id) });
-export const observar = (id, texto) => llamar("liq_observar", { p_planilla: Number(id), p_texto: texto });
+/** Pide el correo de cada tarea que dejó el paso. */
+export function avisarTareas(fila) {
+  for (const id of fila?.tareas || []) {
+    fetch("/api/aviso?de=tarea", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tareaId: id }) })
+      .catch(() => { /* la tarea ya está en su tablero */ });
+  }
+}
+async function conAvisos(promesa) {
+  const r = await promesa;
+  if (!r.error) avisarTareas(r.dato);
+  return r;
+}
+
+export const enviar = id => conAvisos(llamar("liq_enviar", { p_planilla: Number(id) }));
+export const aprobar = id => conAvisos(llamar("liq_aprobar", { p_planilla: Number(id) }));
+export const observar = (id, texto) => conAvisos(llamar("liq_observar", { p_planilla: Number(id), p_texto: texto }));
 export const aprobarPrecio = (lineaId, precio = null) => llamar("liq_aprobar_precio", { p_linea: Number(lineaId), p_precio: precio });

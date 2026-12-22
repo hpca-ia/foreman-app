@@ -258,3 +258,24 @@ test("el Excel tiene los números como números", async () => {
   assert.deepEqual(fila.slice(0, 5), [2, "Pintura inventada", "m²", 100, 6]);
   assert.equal(filas.find(f => String(f[1]).startsWith("TOTAL A PAGAR")).at(-1), 480);
 });
+
+test("cada paso deja la tarea en la base y la pantalla pide su correo", () => {
+  const sql = codigoDe("../supabase/migrations/237_liquidaciones_a_proveedores.sql");
+  for (const f of ["liq_enviar", "liq_aprobar", "liq_observar", "liq_pagar"]) {
+    const cuerpo = sql.slice(sql.indexOf(`create or replace function public.${f}(`), sql.indexOf("end $$;", sql.indexOf(`create or replace function public.${f}(`)));
+    assert.match(cuerpo, /p\.tareas := public\.liq_avisar\(p\);\s+return p;/, f);
+  }
+  assert.match(sql, /'liq_puede_el\(bigint,text\)', 'liq_avisar\(public\.liq_planillas\)'\] loop\s+execute format\('revoke all on function public\.%s from public, anon, authenticated'/);
+  const datos = codigoDe("../src/modules/liquidaciones/datos.js");
+  assert.match(datos, /fetch\("\/api\/aviso\?de=tarea"/);
+  for (const f of ["enviar", "aprobar", "observar", "pagar"]) assert.match(datos, new RegExp(`export const ${f} = .*conAvisos\\(llamar\\("liq_${f}"`));
+});
+
+test("NOVA lee la oferta con el mismo lector de las cotizaciones, y nada entra sin revisarlo", () => {
+  const c = codigoDe("../src/modules/liquidaciones/LeerOferta.jsx");
+  assert.match(c, /import\("\.\.\/controlObra\/cotizacionesOrden"\)/);
+  assert.match(c, /leerConNova\(/);
+  // Se guarda solo con «Agregar», después de mirar la lectura.
+  assert.equal((c.match(/datos\.agregarRubros\(/g) || []).length, 1);
+  assert.match(c, /const agregar = async/);
+});

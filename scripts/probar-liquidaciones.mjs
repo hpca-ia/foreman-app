@@ -44,6 +44,13 @@ try {
   // Para la prueba, esta persona tiene el módulo (y la oficina no): se deshace al final.
   await c.query("delete from usuario_permisos where usuario_id = $1 and permiso like 'liquidaciones.%'", [u.id]);
   await c.query("insert into usuario_permisos (usuario_id, permiso, activo) values ($1, 'liquidaciones.ver', true)", [u.id]);
+  // Otra persona da el visto de la oficina, y un residente entra al proyecto: así se ve a quién le llegan las tareas.
+  const { rows: [v] } = await c.query("select id from usuarios where id <> $1 and coalesce(activo, true) order by id limit 1", [u.id]);
+  await c.query("delete from usuario_permisos where usuario_id = $1 and permiso like 'liquidaciones.%'", [v.id]);
+  await c.query("insert into usuario_permisos (usuario_id, permiso, activo) values ($1, 'liquidaciones.ver', true), ($1, 'liquidaciones.aprobar', true)", [v.id]);
+  const { rows: [lead] } = await c.query("select id from leads where obra_id = $1 order by id limit 1", [o.id]);
+  const { rows: [w] } = await c.query("select id from usuarios where rol = 'residente' and coalesce(activo, true) and id not in ($1, $2) order by id limit 1", [u.id, v.id]);
+  if (lead && w) await c.query("insert into lead_accesos (lead_id, usuario_id) select $1, $2 where not exists (select 1 from lead_accesos where lead_id = $1 and usuario_id = $2)", [lead.id, w.id]);
   await como("owner", u.id);
   await c.query("set local role authenticated");
   const q = async (consulta, args) => (await c.query(consulta, args)).rows;
@@ -79,17 +86,39 @@ try {
   await falla("dos borradores", "select liq_planilla_nueva($1, null, null)", [k.id], "ya tiene una planilla en borrador");
   await linea(p1.id, r1, 60); await linea(p1.id, r3, 20); await linea(p1.id, r4, 10);
   igual("p1 no le falta nada", (await q("select liq_que_falta($1) f", [p1.id]))[0].f, []);
-  await q("select liq_enviar($1)", [p1.id]);
+  const [e1] = await q("select * from liq_enviar($1)", [p1.id]);
+  // Las tareas se leen sin el rol de la app: la tabla de tareas tiene sus propias reglas.
+  const tareas = async ids => { await c.query("reset role"); const r = (await c.query("select id, assignee_id, status, title, lead_id, notes from tasks where id = any($1::bigint[]) order by id", [ids])).rows; await c.query("set local role authenticated"); return r; };
+  const t1 = await tareas(e1.tareas);
+  igual("enviada: la función devuelve sus tareas", t1.length, e1.tareas.length);
+  igual("enviada: a quien la envió no le llega", t1.some(t => Number(t.assignee_id) === Number(u.id)), false);
+  igual("enviada: el título", [...new Set(t1.map(t => t.title))], t1.length ? ["Aprobar la planilla de liquidación N° 1 · PINTURAS INVENTADAS"] : []);
+  if (lead && w) {
+    igual("enviada: le llega al residente del proyecto", t1.some(t => Number(t.assignee_id) === Number(w.id)), true);
+    igual("enviada: la tarea es del proyecto", t1.every(t => Number(t.lead_id) === Number(lead.id)), true);
+  }
+  igual("enviada: la nota dice de qué contrato", t1.every(t => t.notes.startsWith("Liquidaciones · CT-01 Pintura y empaste de interiores · PINTURAS INVENTADAS")), true);
+  await falla("las tareas no se cambian a mano", "update liq_planillas set tareas = '{}' where id = $1", [p1.id], "con sus botones");
+  await falla("la app no deja tareas por su cuenta", "select liq_avisar(p) from liq_planillas p where id = $1", [p1.id], "permission denied");
+  await falla("la app no escribe el historial", "select liq_anota($1, $2, 'x', 'x')", [k.id, p1.id], "permission denied");
   await falla("tocar una enviada", "update liq_planilla_lineas set cantidad = 1 where planilla_id = $1", [p1.id], "ya se envió");
   await falla("cambiar estado a mano", "update liq_planillas set estado = 'pagada' where id = $1", [p1.id], "con sus botones");
-  await q("select liq_aprobar($1)", [p1.id]);
-  await q("select liq_aprobar($1)", [p1.id]);
+  const [a1] = await q("select * from liq_aprobar($1)", [p1.id]);
+  igual("aprobada: la tarea de aprobar se cerró", (await tareas(e1.tareas)).every(t => t.status === "listo"), true);
+  const t2 = await tareas(a1.tareas);
+  igual("aprobada: le llega a la oficina", t2.some(t => Number(t.assignee_id) === Number(v.id)), true);
+  igual("aprobada: el título", [...new Set(t2.map(t => t.title))], ["Visto de la oficina: planilla de liquidación N° 1 · PINTURAS INVENTADAS"]);
+  const [l1] = await q("select * from liq_aprobar($1)", [p1.id]);
   igual("p1 lista para pago", (await q("select estado from liq_planillas where id = $1", [p1.id]))[0].estado, "lista_para_pago");
+  const t3 = await tareas(l1.tareas);
+  igual("lista: el título dice cuánto", t3.find(t => Number(t.assignee_id) === Number(v.id))?.title, "Pagar la planilla de liquidación N° 1 · PINTURAS INVENTADAS · $259,60");
   await falla("pagar antes de que esté lista", "select liq_pagar($1, 10, '2026-11-18')", [k.id + 999999], "No se encontró");
   const facs = await q("select * from liq_facturas_del_proveedor($1)", [k.id]);
   igual("la factura del proveedor se ve por su RUC", facs.map(f => Number(f.id)), [Number(fac.id)]);
   const [pp1] = await pagar(p1.id, 259.60, fac.id);
   igual("pagada con su factura", [pp1.estado, Number(pp1.pago_factura_id), pp1.pago_referencia], ["pagada", Number(fac.id), "TRANSF 123"]);
+  igual("pagada: no deja tareas y cierra la de pagar", [pp1.tareas, (await tareas(l1.tareas)).every(t => t.status === "listo")], [[], true]);
+  igual("la plata del historial se escribe como en Ecuador", (await q("select detalle from liq_historial where planilla_id = $1 and que = 'pagada'", [p1.id]))[0].detalle.startsWith("registró el pago: $259,60 el 18/11/2026"), true);
   igual("el TR de la factura queda copiado", pp1.pago_tr == null ? null : Number(pp1.pago_tr), fac.tr == null ? null : Number(fac.tr));
   await falla("pagar con monto cero", "select liq_pagar($1, 0, '2026-11-18')", [p1.id], "Falta cuánto");
   await falla("pagado a mano", "update liq_planillas set pagado = 1 where id = $1", [p1.id], "con sus botones");
@@ -110,8 +139,13 @@ try {
   // El residente la observa: vuelve a borrador con el comentario.
   await como("residente", u.id);
   await falla("observar sin texto", "select liq_observar($1, '  ')", [p2.id], "hay que escribir");
-  await q("select liq_observar($1, 'Revisá el empaste')", [p2.id]);
+  await como("residente", v.id);
+  const [o2] = await q("select * from liq_observar($1, 'Revisá el empaste')", [p2.id]);
+  await como("residente", u.id);
   igual("observada vuelve a borrador", (await q("select estado, observada_texto from liq_planillas where id = $1", [p2.id]))[0], { estado: "borrador", observada_texto: "Revisá el empaste" });
+  const t4 = await tareas(o2.tareas);
+  igual("observada: a quien la cargó, para corregirla", t4.map(t => [Number(t.assignee_id), t.title]), [[Number(u.id), "Corregir la planilla de liquidación N° 2 · PINTURAS INVENTADAS"]]);
+  igual("observada: la nota dice qué corregir", t4[0]?.notes.endsWith("«Revisá el empaste»"), true);
   await q("select liq_enviar($1)", [p2.id]);
   await q("select liq_aprobar($1)", [p2.id]);
   await falla("el residente no da el visto de la oficina", "select liq_aprobar($1)", [p2.id], "lo da la oficina");
@@ -184,8 +218,15 @@ try {
   const [cw] = await q("select * from liq_cuentas($1)", [k2.id]);
   igual("sin anticipo: total a pagar", n(cw.total_a_pagar), 4830);
   igual("sin anticipo: anticipo", n(cw.anticipo), 0);
-  // Un borrador se borra si es el último.
+  // Un borrador se borra si es el último, y su tarea se cierra.
+  await c.query("reset role");
+  const [tw] = (await c.query("insert into tasks (title, assignee_id, created_by, status, type) values ('Corregir la planilla de prueba', $1, $1, 'en-progreso', 'Gestión') returning id", [u.id])).rows;
+  await c.query("select set_config('liq.funcion', 'si', true)");
+  await c.query("update liq_planillas set tareas = array[$2::bigint] where id = $1", [w1.id, tw.id]);
+  await c.query("select set_config('liq.funcion', '', true)");
+  await c.query("set local role authenticated");
   await q("delete from liq_planillas where id = $1", [w1.id]);
+  igual("borrar el borrador cierra su tarea", (await tareas([tw.id]))[0].status, "listo");
   igual("borrador borrado", (await q("select count(*)::int n from liq_planillas where contrato_id = $1", [k2.id]))[0].n, 0);
 
   await como("residente", u.id);

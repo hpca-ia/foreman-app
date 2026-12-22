@@ -6,6 +6,7 @@ import * as datos from "./datos";
 import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, th, td, num } from "./piezas";
 import RegistrarPago from "./RegistrarPago";
+import LeerOferta from "./LeerOferta";
 
 // EL CONTRATO DEL PROVEEDOR: lo que se contrató, a qué precio, con qué
 // anticipo y qué garantía. Es la base de todas sus planillas de liquidación.
@@ -26,6 +27,7 @@ export default function FichaContrato({ id, puede, onVolver, onAbrirPlanilla, on
   const [ocupado, setOcupado] = useState("");
   const [borrando, setBorrando] = useState(false);
   const [pagandoAnticipo, setPagandoAnticipo] = useState(false);
+  const [leyendoOferta, setLeyendoOferta] = useState(false);
   const subir = useRef(null);
 
   const cargar = useCallback(async () => {
@@ -81,7 +83,10 @@ export default function FichaContrato({ id, puede, onVolver, onAbrirPlanilla, on
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    await conCandado("oferta", async () => hecho(await datos.subirOferta(k.id, file), "Oferta guardada."));
+    await conCandado("oferta", async () => {
+      const r = await hecho(await datos.subirOferta(k.id, file), "Oferta guardada.");
+      if (!r?.error && !enUso) setLeyendoOferta(true);
+    });
   };
 
   const mover = async (r, paso) => {
@@ -174,6 +179,7 @@ export default function FichaContrato({ id, puede, onVolver, onAbrirPlanilla, on
                   <span>📄 {k.oferta_nombre || "Oferta del proveedor"}</span>
                   <Boton tono="borde" chico onClick={() => abrirArchivo(k.oferta_path, { nombre: k.oferta_nombre })}>Ver el papel</Boton>
                   <Boton tono="borde" chico ocupado={ocupado === "oferta"} onClick={() => subir.current?.click()}>Subir otra</Boton>
+                  {!enUso && !leyendoOferta && <Boton tono="brand" chico onClick={() => setLeyendoOferta(true)}>Leer los rubros con NOVA</Boton>}
                 </>
               ) : (
                 <Boton tono="borde" chico ocupado={ocupado === "oferta"} onClick={() => subir.current?.click()}>Subir la oferta del proveedor</Boton>
@@ -181,6 +187,10 @@ export default function FichaContrato({ id, puede, onVolver, onAbrirPlanilla, on
             </div>
           </Caja>
 
+          {leyendoOferta && !enUso && k.oferta_path && (
+            <LeerOferta contrato={k} rubrosObra={rubrosObra} ultimoOrden={ultimoOrden} onCancelar={() => setLeyendoOferta(false)}
+              onListo={async n => { setLeyendoOferta(false); await hecho({}, `Se agregaron ${n} ${n === 1 ? "rubro" : "rubros"} de la oferta. Revisalos en la tabla.`); }} />
+          )}
           <Caja titulo="RUBROS DEL CONTRATO" sinRelleno>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse" }}>

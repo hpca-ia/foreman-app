@@ -168,6 +168,8 @@ create table if not exists public.liq_planillas (
   oficina_at         timestamptz,
   creado_por         bigint,
   creado_nombre      text,
+  -- Las tareas que dejó el último paso (una por persona). El paso siguiente las cierra.
+  tareas             bigint[] not null default '{}',
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now(),
   constraint liq_planillas_numero unique (contrato_id, numero),
@@ -272,6 +274,12 @@ create or replace function public.liq_anota(p_contrato bigint, p_planilla bigint
   select p_contrato, p_planilla, p_que, p_detalle, f.id, f.nombre from public.liq_firma() f;
 $$;
 
+-- La plata escrita como en Ecuador, para el historial y las tareas: 1.234,56.
+create or replace function public.liq_plata(v numeric) returns text
+  language sql immutable as $$
+  select translate(to_char(round(coalesce(v, 0), 2), 'FM999,999,999,990.00'), ',.', '.,');
+$$;
+
 -- ¿Hay alguna planilla de este contrato que ya salió del borrador?
 create or replace function public.liq_contrato_en_uso(p_contrato bigint) returns boolean
   language sql stable security definer set search_path = public as $$
@@ -290,6 +298,8 @@ begin
     if exists (select 1 from public.liq_planillas p where p.contrato_id = old.contrato_id and p.numero > old.numero) then
       raise exception 'Solo se borra la última planilla del contrato.';
     end if;
+    -- «Corregir la planilla…» ya no tiene qué corregir.
+    update public.tasks t set status = 'listo' where t.id = any(old.tareas) and t.status <> 'listo';
     return old;
   end if;
   if public.liq_desde_funcion() then return new; end if;
@@ -298,7 +308,7 @@ begin
      or new.observada_at is distinct from old.observada_at
      or new.pago_fecha is distinct from old.pago_fecha or new.pago_referencia is distinct from old.pago_referencia
      or new.pago_factura_id is distinct from old.pago_factura_id or new.pago_tr is distinct from old.pago_tr
-     or new.pagado_at is distinct from old.pagado_at then
+     or new.pagado_at is distinct from old.pagado_at or new.tareas is distinct from old.tareas then
     raise exception 'El recorrido de la planilla se cambia con sus botones.';
   end if;
   if new.contrato_id <> old.contrato_id or new.numero <> old.numero then
@@ -683,6 +693,84 @@ language sql stable as $$
    order by p.updated_at desc;
 $$;
 
+-- ── 4b. Los avisos ──────────────────────────────────────────────────────────
+-- Cada paso le deja una tarea a quien le toca el siguiente, y cierra la del
+-- paso anterior. La tarea aparece en su tablero y en el resumen de la mañana,
+-- y la pantalla pide el correo de cada una (api/_aviso-tarea.js). A quien dio
+-- el paso no se le deja nada.
+--   enviada              los residentes del proyecto (ficha → equipo); si no hay, el Director
+--   aprobada_residente   quienes dan el visto de la oficina (liquidaciones.aprobar)
+--   lista_para_pago      la oficina, para pagarla
+--   borrador observada   quien la cargó, para corregirla
+--   pagada               nadie: solo se cierra lo abierto
+
+-- ¿Esa persona tiene el permiso? La misma cuenta que liquidaciones_puede(), para otro.
+create or replace function public.liq_puede_el(p_usuario bigint, p_permiso text) returns boolean
+  language sql stable security definer set search_path = public as $$
+  select coalesce(u.activo, true) and (u.rol = 'owner' or coalesce(
+           (select x.activo from public.usuario_permisos x where x.usuario_id = u.id and x.permiso = p_permiso),
+           (select x.activo from public.permisos_rol x where x.rol = u.rol and x.permiso = p_permiso),
+           false))
+  from public.usuarios u where u.id = p_usuario;
+$$;
+
+create or replace function public.liq_avisar(p public.liq_planillas) returns bigint[]
+language plpgsql security definer set search_path = public as $$
+declare
+  k public.liq_contratos;
+  f record;
+  v_lead bigint;
+  v_para bigint[];
+  v_titulo text;
+  v_nota text;
+  v_total numeric;
+  v_ids bigint[] := '{}';
+  v_id bigint;
+  u bigint;
+begin
+  update public.tasks t set status = 'listo' where t.id = any(p.tareas) and t.status <> 'listo';
+  select * into k from public.liq_contratos c where c.id = p.contrato_id;
+  select * into f from public.liq_firma();
+  select l.id into v_lead from public.leads l where l.obra_id = k.obra_id order by l.id limit 1;
+  v_nota := format('Liquidaciones · %s%s · %s', k.codigo, coalesce(' ' || nullif(btrim(k.objeto), ''), ''), k.proveedor_nombre);
+  if p.observada_texto is not null then
+    v_nota := v_nota || E'\n' || format('La observó %s: «%s»', coalesce(p.observada_nombre, 'alguien'), p.observada_texto);
+  end if;
+
+  if p.estado = 'enviada' then
+    select array_agg(distinct x.id) into v_para from public.lead_accesos a join public.usuarios x on x.id = a.usuario_id
+     where a.lead_id = v_lead and x.rol = 'residente' and coalesce(x.activo, true);
+    if v_para is null then
+      select array_agg(x.id) into v_para from public.usuarios x where x.rol = 'owner' and coalesce(x.activo, true);
+    end if;
+    v_titulo := format('Aprobar la planilla de liquidación N° %s · %s', p.numero, k.proveedor_nombre);
+  elsif p.estado = 'aprobada_residente' then
+    select array_agg(x.id) into v_para from public.usuarios x where public.liq_puede_el(x.id, 'liquidaciones.aprobar');
+    v_titulo := format('Visto de la oficina: planilla de liquidación N° %s · %s', p.numero, k.proveedor_nombre);
+  elsif p.estado = 'lista_para_pago' then
+    select array_agg(x.id) into v_para from public.usuarios x where public.liq_puede_el(x.id, 'liquidaciones.aprobar');
+    select c.total_a_pagar into v_total from public.liq_cuentas(p.contrato_id) c where c.planilla_id = p.id;
+    v_titulo := format('Pagar la planilla de liquidación N° %s · %s · $%s', p.numero, k.proveedor_nombre,
+      public.liq_plata(v_total));
+  elsif p.estado = 'borrador' and p.observada_texto is not null then
+    v_para := array[p.creado_por];
+    v_titulo := format('Corregir la planilla de liquidación N° %s · %s', p.numero, k.proveedor_nombre);
+  end if;
+
+  foreach u in array coalesce(v_para, '{}'::bigint[]) loop
+    continue when u is null or u = f.id;
+    insert into public.tasks (title, lead_id, assignee_id, created_by, type, priority, status, notes)
+    values (v_titulo, v_lead, u, coalesce(f.id, u), 'Gestión', 'media', 'en-progreso', v_nota)
+    returning id into v_id;
+    v_ids := v_ids || v_id;
+  end loop;
+
+  perform set_config('liq.funcion', 'si', true);
+  update public.liq_planillas x set tareas = v_ids where x.id = p.id;
+  perform set_config('liq.funcion', '', true);
+  return v_ids;
+end $$;
+
 -- ── 5. Lo que se hace con botones ───────────────────────────────────────────
 -- Cada una comprueba el permiso y el paso, firma con la persona de la sesión
 -- y anota en el historial, todo o nada.
@@ -771,6 +859,7 @@ begin
    where x.id = p.id returning * into p;
   perform set_config('liq.funcion', '', true);
   perform public.liq_anota(p.contrato_id, p.id, 'enviada', 'la envió a aprobación');
+  p.tareas := public.liq_avisar(p);
   return p;
 end $$;
 
@@ -803,6 +892,7 @@ begin
     raise exception 'En este paso la planilla no se aprueba.';
   end if;
   perform set_config('liq.funcion', '', true);
+  p.tareas := public.liq_avisar(p);
   return p;
 end $$;
 
@@ -834,6 +924,7 @@ begin
    where x.id = p.id returning * into p;
   perform set_config('liq.funcion', '', true);
   perform public.liq_anota(p.contrato_id, p.id, 'observada', format('la observó: «%s»', btrim(p_texto)));
+  p.tareas := public.liq_avisar(p);
   return p;
 end $$;
 
@@ -866,7 +957,7 @@ begin
    where x.id = l.id returning * into l;
   perform set_config('liq.funcion', '', true);
   perform public.liq_anota(p.contrato_id, p.id, 'precio',
-    format('aprobó el precio de «%s»: $%s', l.descripcion, to_char(l.precio_unitario, 'FM999G999G990D00')));
+    format('aprobó el precio de «%s»: $%s', l.descripcion, public.liq_plata(l.precio_unitario)));
   return l;
 end $$;
 
@@ -939,8 +1030,9 @@ begin
   perform set_config('liq.funcion', '', true);
   perform public.liq_anota(p.contrato_id, p.id, 'pagada',
     format('%s el pago: $%s el %s%s', case when v_antes = 'pagada' then 'corrigió' else 'registró' end,
-      to_char(p.pagado, 'FM999G999G990D00'), to_char(p_fecha, 'DD/MM/YYYY'),
+      public.liq_plata(p.pagado), to_char(p_fecha, 'DD/MM/YYYY'),
       case when v_tr is not null then format(' · TR %s', v_tr) else '' end));
+  p.tareas := public.liq_avisar(p);
   return p;
 end $$;
 
@@ -965,7 +1057,7 @@ begin
    where x.id = k.id returning * into k;
   perform set_config('liq.funcion', '', true);
   perform public.liq_anota(k.id, null, 'anticipo',
-    format('registró el pago del anticipo: $%s el %s%s', to_char(k.anticipo_pagado, 'FM999G999G990D00'), to_char(p_fecha, 'DD/MM/YYYY'),
+    format('registró el pago del anticipo: $%s el %s%s', public.liq_plata(k.anticipo_pagado), to_char(p_fecha, 'DD/MM/YYYY'),
       case when v_tr is not null then format(' · TR %s', v_tr) else '' end));
   return k;
 end $$;
@@ -974,12 +1066,18 @@ do $$
 declare fn text;
 begin
   foreach fn in array array[
-    'liq_contrato_nuevo(bigint,bigint,text,text,text,date)', 'liq_planilla_nueva(bigint,date,date)', 'liq_tomar(bigint)',
+    'liq_contrato_nuevo(bigint,bigint,text,text,text,date)', 'liq_planilla_nueva(bigint,date,date)',
     'liq_enviar(bigint)', 'liq_aprobar(bigint)', 'liq_observar(bigint,text)', 'liq_aprobar_precio(bigint,numeric)',
-    'liq_firma()', 'liq_anota(bigint,bigint,text,text)', 'liq_contrato_en_uso(bigint)', 'liq_anotar_cambios()',
-    'liq_facturas_del_proveedor(bigint)', 'liq_factura_de_la_obra(bigint,bigint)',
+    'liq_contrato_en_uso(bigint)', 'liq_anotar_cambios()', 'liq_facturas_del_proveedor(bigint)',
     'liq_pagar(bigint,numeric,date,text,bigint)', 'liq_pagar_anticipo(bigint,numeric,date,text,bigint)'] loop
     execute format('revoke all on function public.%s from public, anon', fn);
+  end loop;
+  -- Estas escriben el historial, firman o dejan tareas: solo las usan las de arriba.
+  -- Supabase le da permiso a «authenticated» sobre toda función nueva; acá se lo saca.
+  foreach fn in array array[
+    'liq_tomar(bigint)', 'liq_firma()', 'liq_anota(bigint,bigint,text,text)', 'liq_factura_de_la_obra(bigint,bigint)',
+    'liq_puede_el(bigint,text)', 'liq_avisar(public.liq_planillas)'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', fn);
   end loop;
   foreach fn in array array[
     'liq_contrato_nuevo(bigint,bigint,text,text,text,date)', 'liq_planilla_nueva(bigint,date,date)',

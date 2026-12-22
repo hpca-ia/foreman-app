@@ -6,6 +6,9 @@
 -- lo pide. Después hay que sacar la 237 de foreman_migraciones.
 
 drop function if exists public.liq_pagar_anticipo(bigint, numeric, date, text, bigint);
+drop function if exists public.liq_avisar(public.liq_planillas);
+drop function if exists public.liq_puede_el(bigint, text);
+drop function if exists public.liq_plata(numeric);
 drop function if exists public.liq_pagar(bigint, numeric, date, text, bigint);
 drop function if exists public.liq_factura_de_la_obra(bigint, bigint);
 drop function if exists public.liq_facturas_del_proveedor(bigint);
