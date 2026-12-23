@@ -1908,3 +1908,55 @@ La pantalla no muestra nada de categorías y nada se rompe: la lista guardada no
 **Cómo se comprobó.** `npm run revisar` había pasado sobre ese mismo contenido (1e1fdb8): 3.293 pruebas, ninguna falla, y el armado con `CI=true` bien. Después: Vercel armó 1cd4586 como Production y, leyendo el programa público, la dirección real sirve 1cd4586 y los pedazos que carga aparte ya nombran `entrega_categorias`. `cde` avanzó a 1cd4586 con `npm run traer-admin`.
 
 **Sin comprobar.** Nadie usó las categorías antes de publicarlas, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN. No se vieron en un iPad.
+
+## 31. Pegar una captura y arrastrar fotos a un punto del punch list (23/12/2026)
+
+Hernán, 23/12/2026, uno detrás del otro:
+
+> «en punch list a parte de subir o elegior fotos. poder hacer compy paste de una pantalla.»
+>
+> «o arrastrar fotos»
+>
+> «no pases or pruebas solo sube al main»
+
+**Sin migración.** Por su tercer mensaje no pasó por PRUEBAS CDE: es el «publicá directo» de la hoja. Cómo se subió, al final de esta sección.
+
+### Qué hace
+
+En la ficha de un punto, una foto entra ahora de cuatro maneras: la cámara, la galería, **pegada** y **arrastrada**.
+
+- **El botón «Pegar».** Cada mitad de «FOTOS» —cómo estaba y cómo quedó— tiene el suyo, al lado de «Sacar una foto» y «Elegir fotos». Sube la captura de pantalla que está copiada, a esa mitad.
+- **Con el teclado:** ⌘V en la Mac, Ctrl+V en Windows, con la ficha abierta. Va a la mitad sobre la que está el cursor.
+- **Arrastrando:** una o varias fotos, desde otra ventana, soltadas sobre una mitad. Mientras se arrastra, esa mitad se marca con una línea punteada.
+- **Lo que llega sin decir a qué mitad va, se pregunta:** «Pegaste 1 captura. ¿Dónde va? · Cómo estaba · Cómo quedó · No pegarla». Pasa al pegar con el cursor en otra parte, y al soltar fuera de las dos mitades. No sube nada hasta que se elige.
+- **Suben como las demás,** de a una y por el mismo lugar que las de la galería. Ahora se avisa «Subiendo la foto…» también cuando es una sola: lo pegado y lo arrastrado no abren ninguna ventana, y sin eso no se vería que algo está pasando.
+- **Lo que no es una imagen** —un PDF, un Excel— no sube, y se dice.
+- **En un casillero de escribir, pegar texto sigue pegando texto.**
+- **Un punto nuevo que todavía no dice qué falta no recibe fotos:** se avisa que primero se escriba eso.
+- **Mientras sube lo anterior, lo nuevo no entra:** se avisa que espere.
+- **Una foto soltada en cualquier parte de la ficha ya no hace que el navegador abra la foto en lugar de FOREMAN.**
+
+### Decidido por Claude, sin confirmar
+
+- **⌘V va a la mitad donde está el cursor; si el cursor está en otro lado, se pregunta.** Nunca se adivina si una foto es de cómo estaba o de cómo quedó.
+- **En un casillero de escribir, si lo copiado trae texto, gana el texto:** lo copiado de una planilla trae el texto y también su dibujo.
+- **Una foto de la misma ficha no se puede arrastrar:** soltarla en la otra mitad la subiría de nuevo. No hay «mover de una mitad a la otra».
+- **La captura pegada con el botón se llama «captura-AAAAMMDD-HHMMSS.png».** La pegada con el teclado, como la entrega el navegador.
+- **No se achican ni se convierten:** suben como llegan, igual que las de la galería.
+
+### Lo que NO hace
+
+- **No está en el enlace del Externo ni en el del cliente.**
+- **No está en Observaciones** (recorridos internos o con el cliente): ahí las fotos siguen entrando por la cámara y la galería.
+- **No está en «Desde un documento»,** donde se suben los PDF que lee NOVA.
+- **El botón «Pegar» depende del navegador.** Safari, en la Mac y en el iPad, antes de dejar leer lo copiado muestra un cartelito «Pegar» que hay que tocar. Donde no se puede, se dice cómo pegar con el teclado.
+- **No se probó con un portapapeles de verdad, ni arrastrando con la mano, ni en un iPad.** En el simulador se le dio a la pantalla lo mismo que le da el navegador: el aviso de «pegaron esto» y el de «soltaron esto», con sus archivos.
+
+### Dónde está
+
+`entrega/fotosPegadas.js` (las reglas; no trae nada), `entrega/FichaDelPunto.jsx` (el botón, lo pegado, lo soltado y la pregunta) y `ModuloObservaciones.jsx` (`subirFotos`: la subida de varias fotos quedó en un solo lugar, que usan la galería, lo pegado y lo arrastrado). Pruebas: `pruebas/punchListPegarYArrastrar.test.mjs`. Dos pruebas viejas que miraban el texto de la subida se pusieron al día: la regla que cuidan es la misma.
+
+### Probado antes de subirlo (23/12/2026)
+
+- **En el simulador, con datos inventados y los módulos de verdad:** dos fotos soltadas sobre «cómo quedó» suben a «cómo quedó», y la mitad se marca mientras se arrastra; una captura pegada con el cursor en otro lado pregunta dónde va, no sube antes de elegir, y sube a la mitad elegida; con el cursor sobre «cómo quedó», va directo ahí; el botón «Pegar» sube lo copiado con su nombre de captura; si lo copiado es solo texto, o el navegador no deja leer, lo dice; un PDF soltado no sube y lo dice; tres fotos soltadas fuera de las mitades preguntan dónde van; en un casillero, lo copiado con texto se pega como texto; en un punto nuevo sin escribir, avisa y no sube nada; «No pegarla» no sube nada. En el ancho del teléfono nada se sale de su lugar.
+- **Pruebas de lo tocado:** 427, ninguna falla.
