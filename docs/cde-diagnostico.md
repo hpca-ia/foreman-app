@@ -1534,7 +1534,9 @@ Hernán, 22/12/2026: «Hay que poner fecha de realización y hora de realizació
 
 ---
 
-## 26. La hora se elige de una lista de horas marcadas (en PRUEBAS CDE desde el 22/12/2026)
+## 26. La hora se elige de una lista de horas marcadas (publicado el 23/12/2026)
+
+**Publicado el 23/12/2026**, junto con los §26 a §29 (cómo se publicó está al final del §29). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «SIN PUBLICAR», así estaba al escribirlo.
 
 Hernán, 22/12/2026, casi a medianoche, usando el punch list: «Escoger la hora es difícil pues el contador de horas y minutos arranca en minutos random, debe tener horas marcadas como 14:00 a 15:30. No tan exacto como está».
 
@@ -1559,7 +1561,9 @@ Hernán, 22/12/2026, casi a medianoche, usando el punch list: «Escoger la hora 
 
 **Se le propuso, y espera su palabra (no programar antes):** el botón «No se realiza», con su motivo; que la SALIDA planificada tenga su propia fecha; y el enlace del cliente también adentro de «Punch list».
 
-## 27. Los cinco estados de un punto, y el PDF como matriz (en PRUEBAS CDE desde el 23/12/2026)
+## 27. Los cinco estados de un punto, y el PDF como matriz (publicado el 23/12/2026)
+
+**Publicado el 23/12/2026**, junto con los §26 a §29 (cómo se publicó está al final del §29). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «SIN PUBLICAR», así estaba al escribirlo.
 
 Hernán, 22/12/2026, a medianoche, después de leer lo que había (§26, «Lo demás que dijo»):
 
@@ -1626,7 +1630,9 @@ Antes era un listado: un bloque por punto. Ahora es **una tabla, con la hoja apa
 
 «Cuando se incluyan proveedores externos se vayan grabando y estén en un dropdown. TAMBIEN elegido la lista por responsables para poder enviar solo a cada quien sus responsabilidades.» Hecho en la entrega siguiente: §28.
 
-## 28. Los Externos en una lista para elegir, y la lista por responsable (en PRUEBAS CDE desde el 23/12/2026)
+## 28. Los Externos en una lista para elegir, y la lista por responsable (publicado el 23/12/2026)
+
+**Publicado el 23/12/2026**, junto con los §26 a §29 (cómo se publicó está al final del §29). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «SIN PUBLICAR», así estaba al escribirlo.
 
 Hernán, 23/12/2026:
 
@@ -1701,7 +1707,9 @@ En el simulador, con datos inventados y los módulos de verdad:
 - **Con dedo simulado, en tamaño de tableta:** al abrir la lista el cursor no va al renglón de buscar (no sale el teclado).
 - **Por responsable:** «Ver lo suyo» (el aviso, las cuentas y la matriz con sus 2 puntos), «PDF de lo suyo» (3 hojas: la matriz con sus 2 puntos y sus números de la lista, y los 2 planos con sus pines) y el mensaje escrito para WhatsApp.
 
-## 29. Agregar un punto en una sola página, y la ficha sencilla (en PRUEBAS CDE desde el 23/12/2026)
+## 29. Agregar un punto en una sola página, y la ficha sencilla (publicado el 23/12/2026)
+
+**Publicado el 23/12/2026**, junto con los §26 a §29 (cómo se publicó está al final del §29). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «SIN PUBLICAR», así estaba al escribirlo.
 
 Hernán, 23/12/2026:
 
@@ -1809,7 +1817,25 @@ En el simulador, con datos inventados y los módulos de verdad:
 - **Un punto que ya estaba:** los bloques en orden, las dos fotos lado a lado (también a 390 de ancho), y «Anotado antes: salida 12:30».
 - **La matriz** entra a 1.024 de ancho. **El PDF:** 6 hojas, la matriz con las nueve columnas y sus notas al pie.
 
+### Publicado el 23/12/2026 (Hernán: «Si. Publica»)
+
+**Lo que dijo Hernán.** Se le pasaron las categorías (§30) con la lista de todo lo que seguía en PRUEBAS CDE sin publicar —las horas marcadas, los cinco estados, el PDF como matriz, los Externos en lista, la lista por responsable, la página única y las categorías— y la pregunta «¿Publico todo eso en el FOREMAN de verdad, o primero lo mirás en PRUEBAS CDE?». Contestó: «Si. Publica».
+
+**Qué se publicó.** Los §26 a §29, enteros. `main` quedó en **cdc5995**: es `cde` 05e9db1 —lo que se le había mostrado— unido a lo que ADMIN había publicado minutos antes (8d75e46: los gastos en órdenes de cambio por aprobar, con la 236). No había ningún archivo en común.
+
+**No se publicaron las categorías (§30, 795bca5),** aunque su «Publica» las incluye: necesitan la migración 524 corrida en producción, y eso lo hace ADMIN cuando Hernán se lo pide en ese chat. Si el código llegara antes, cada lectura de la tabla que falta le mandaría un aviso a Sentry. Por eso el commit de publicación se armó sin ellas, y van en una segunda publicación.
+
+**`main` se movió mientras se preparaba.** El primer commit de publicación se armó sobre 45fdd22, sin saber que ADMIN acababa de publicar. No se empujó: la comprobación «¿`main` es parte de este commit?» dio que no —las dos carpetas comparten lo que saben del remoto, así que se vio enseguida— y ADMIN lo avisó. Se rehízo saliendo de 8d75e46. El empuje a `main` va siempre sin `--force`: de haberse intentado, GitHub lo habría rechazado.
+
+**Cómo se comprobó.** `npm run revisar` sobre cdc5995: 3.280 pruebas (las 3.267 de 05e9db1 y las 13 que sumó ADMIN), ninguna falla, y el armado con `CI=true` bien. Después: Vercel armó cdc5995 como Production y, leyendo el programa público, la dirección real sirve cdc5995. Se trajo a `cde` con `npm run traer-admin` (94a680e).
+
+**Sin comprobar.** Nadie usó esto antes de publicarlo, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN. No se vio en un iPad: falta ver si el teclado sale solo al tocar «+ Punto».
+
+**PRUEBAS ADMIN siguió a `main`,** como en cada publicación. ADMIN estaba avisado.
+
 ## 30. La categoría de cada punto del punch list (en PRUEBAS CDE desde el 23/12/2026)
+
+**Hernán dijo «Si. Publica» el 23/12/2026** (final del §29). El código está aprobado y espera una sola cosa: que la 524 corra en producción. Recién entonces llega a `main`.
 
 Hernán, 23/12/2026, mientras se hacía la ficha sencilla (sección 29):
 
