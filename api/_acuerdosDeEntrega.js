@@ -16,6 +16,13 @@
 //     y de salida»). Vive en `entrega_puntos` desde la migración 521; se pide
 //     aparte del acuerdo, así que si la 521 no está, la página sale igual, con
 //     sus acuerdos y sin horarios;
+//   · LA REALIZACIÓN Y CUÁNDO CULMINÓ (Hernán, 22/12/2026: «Hay que poner fecha
+//     de realización y hora de realización. TAMBIÉN puede suponer cuándo y hora
+//     que se culminó»): lo que alguien escribió a mano en `entrega_puntos`
+//     (migración 523). Se pide aparte, así que sin la 523 la página sale igual.
+//     Acá van los cuatro casilleros como están: qué se muestra —lo escrito o,
+//     si no hay, el momento en que el punto se marcó resuelto— lo decide la
+//     página (realizacion.js), igual que la pantalla de FOREMAN;
 //   · el NÚMERO del punto, el mismo de la pantalla y del PDF —se cuenta sobre
 //     la lista entera, también lo que él no ve—, para que «el 7» sea el mismo
 //     punto para todos.
@@ -64,6 +71,33 @@ export async function horariosDe(ids = [], leer = rest) {
   return salida;
 }
 
+const dia = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(limpio(d)); return m ? `${m[1]}-${m[2]}-${m[3]}` : ""; };
+
+/**
+ * La realización y cuándo culminó de esos puntos, lo escrito a mano: las fechas como «2026-12-26» y las horas como «22:10».
+ * @returns { [observacion_id]: { realizacion_fecha, realizacion_hora, culmino_fecha, culmino_hora } }; lo que no tiene nada no figura
+ */
+export async function realizadosDe(ids = [], leer = rest) {
+  const todos = numeros(ids);
+  const salida = {};
+  for (let i = 0; i < todos.length; i += 150) {
+    try {
+      const filas = await filasDe(await leer(`entrega_puntos?observacion_id=in.(${todos.slice(i, i + 150).join(",")})&select=observacion_id,realizacion_fecha,realizacion_hora,culmino_fecha,culmino_hora`));
+      for (const f of Array.isArray(filas) ? filas : []) {
+        const suyo = f ? { realizacion_fecha: dia(f.realizacion_fecha), realizacion_hora: hora(f.realizacion_hora), culmino_fecha: dia(f.culmino_fecha), culmino_hora: hora(f.culmino_hora) } : null;
+        if (suyo && Object.values(suyo).some(Boolean)) salida[f.observacion_id] = suyo;
+      }
+    } catch { /* sin la realización: la página sale igual */ }
+  }
+  return salida;
+}
+
+/** Los cuatro casilleros de un punto, siempre los cuatro (vacíos si no hay). */
+export const realizadoDe = (realizados, id) => ({
+  realizacion_fecha: realizados?.[id]?.realizacion_fecha || "", realizacion_hora: realizados?.[id]?.realizacion_hora || "",
+  culmino_fecha: realizados?.[id]?.culmino_fecha || "", culmino_hora: realizados?.[id]?.culmino_hora || "",
+});
+
 /**
  * El número de cada punto en su lista: en el orden en que se anotó, contando
  * la lista ENTERA. Es la misma cuenta que `numerosDeLaLista` (listaDeEntrega.js).
@@ -90,8 +124,9 @@ export function numerosPorLista(puntos = []) {
  * @param acuerdos       { [observacion_id]: texto }
  * @param numerosDeCada  { [observacion_id]: número }
  * @param horarios       { [observacion_id]: { hora_ingreso, hora_salida } }
+ * @param realizados     { [observacion_id]: { realizacion_fecha, realizacion_hora, culmino_fecha, culmino_hora } }
  */
-export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}, horarios = {}) {
+export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}, horarios = {}, realizados = {}) {
   const deEntrega = new Set((Array.isArray(recorridas) ? recorridas : []).filter(r => r && r.tipo === ENTREGA).map(r => String(r.id)));
   return (Array.isArray(observaciones) ? observaciones : []).map(o => {
     const { fecha_limite: limite, ...resto } = o || {};
@@ -99,6 +134,7 @@ export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos 
     return {
       ...resto, fecha_limite: limite || null, acuerdo: acuerdos[resto.id] || "", numero: numerosDeCada[resto.id] ?? null,
       hora_ingreso: horarios[resto.id]?.hora_ingreso || "", hora_salida: horarios[resto.id]?.hora_salida || "",
+      ...realizadoDe(realizados, resto.id),
     };
   });
 }
@@ -116,6 +152,6 @@ export async function conSusAcuerdos(observaciones = [], recorridas = [], leer =
       if (tanda.length < TANDA) break;
     }
   } catch { puntos = []; }
-  const [acuerdos, horarios] = await Promise.all([acuerdosDe(suyas.map(o => o.id), leer), horariosDe(suyas.map(o => o.id), leer)]);
-  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos), horarios);
+  const [acuerdos, horarios, realizados] = await Promise.all([acuerdosDe(suyas.map(o => o.id), leer), horariosDe(suyas.map(o => o.id), leer), realizadosDe(suyas.map(o => o.id), leer)]);
+  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos), horarios, realizados);
 }

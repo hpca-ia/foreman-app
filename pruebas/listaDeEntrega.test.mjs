@@ -183,6 +183,9 @@ test("las filas del PDF van en el orden de su número, cada una con su primera f
     // El acuerdo con el cliente (migración 520) y el horario (521): vacíos mientras nadie los escriba. Sus reglas están en
     // punchListDesdeUnDocumento.test.mjs y en punchListFotosYHorario.test.mjs.
     acuerdo: "", horario: "",
+    // La realización y cuándo culminó (523): vacíos mientras nadie los escriba y el punto no esté resuelto. Sus reglas están en
+    // punchListRealizacion.test.mjs.
+    realizacion: "", culmino: "",
   });
   assert.deepEqual([filas[2].antes.id, filas[2].despues.id, filas[2].cliente, filas[2].quien, filas[2].color], [4, 5, "Conforme", "Johanna", "#15803D"]);
   assert.deepEqual([filas[1].color, filas[1].anulada, filas[1].falta], ["#6B7280", true, false], "la anulada, en gris");

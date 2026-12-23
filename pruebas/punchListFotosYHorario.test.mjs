@@ -385,7 +385,8 @@ const borrador = leer(`${CARPETA_DE_ENTREGA}DesdeUnDocumento.jsx`);
 const estilos = leer("../src/theme/tokens.css");
 
 test("DEBE SER UNA MATRIZ: una fila por actividad y las columnas con sus palabras, en su orden", () => {
-  assert.match(matriz, /<div className="fija">LO SOLICITADO<\/div><div>FECHA<\/div><div>INGRESO<\/div><div>SALIDA<\/div><div>ASIGNACIÓN<\/div><div>COMENTARIO<\/div><div>CÓMO QUEDÓ<\/div>/);
+  // Las dos de lo que pasó —la realización y cuándo culminó (523)— van antes de «cómo quedó»; sus reglas están en punchListRealizacion.test.mjs.
+  assert.match(matriz, /<div className="fija">LO SOLICITADO<\/div><div>FECHA<\/div><div>INGRESO<\/div><div>SALIDA<\/div><div>ASIGNACIÓN<\/div><div>COMENTARIO<\/div>\s+<div title="[^"]*">REALIZACIÓN<\/div>\s+<div title="[^"]*">CULMINÓ<\/div>\s+<div>CÓMO QUEDÓ<\/div>/);
   // Al punch list se entra a la matriz; las tarjetas quedan como la otra forma de verlo.
   assert.match(modulo, /const \[enTabla, setEnTabla\] = useState\(true\);/);
   assert.match(modulo, /<button onClick=\{\(\) => setEnTabla\(true\)\}[^>]*>Matriz<\/button>\s*<button onClick=\{\(\) => setEnTabla\(false\)\}[^>]*>Tarjetas<\/button>/);
@@ -399,18 +400,20 @@ test("DEBE SER UNA MATRIZ: una fila por actividad y las columnas con sus palabra
 test("Es una matriz en cualquier pantalla: en una angosta se corre de costado y la primera columna queda quieta", () => {
   assert.match(estilos, /\.tabla-para-completar \.matriz \{ overflow-x: auto;/);
   assert.match(estilos, /\.tabla-para-completar \.fila \{\s*display: grid; grid-template-columns: minmax\(200px, 1\.7fr\) 132px 96px 96px /);
-  // Entra entera, sin correrla, en una ventana de 1280 con el menú de la app al costado (quedan 988 px).
-  assert.match(estilos, /border-top: 1px solid var\(--neutral-soft\); min-width: 978px;/);
+  // Con las dos columnas de la realización y de cuándo culminó (132 px cada una) entra entera desde 1262 px; más angosta, se corre de costado.
+  assert.match(estilos, /minmax\(160px, 1\.5fr\) 132px 132px minmax\(104px, 0\.9fr\);/);
+  assert.match(estilos, /border-top: 1px solid var\(--neutral-soft\); min-width: 1262px;/);
   assert.match(estilos, /\.tabla-para-completar \.fila > \.fija \{\s*position: sticky; left: 0;/);
-  // En el teléfono sigue siendo una fila con sus siete columnas: no se apila.
-  assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 140px 130px 96px 96px 130px 190px 112px; min-width: 0; width: max-content; \}/);
+  // En el teléfono sigue siendo una fila con sus nueve columnas: no se apila.
+  assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 140px 130px 96px 96px 130px 190px 130px 130px 112px; min-width: 0; width: max-content; \}/);
 });
 
 test("En el iPad la fecha y la hora no se salen de su columna: van adentro de una caja que tiene el borde y el ancho, y corta lo que se pase", () => {
   // Hernán, 22/12/2026, con una foto de su iPad: «la matriz se ve rara». Safari les daba a esos dos casilleros un ancho
   // propio: cada uno pisaba al de al lado. Es el mismo casillero en la matriz y en la ficha, así que se arregla en los dos.
   const casilleros = leer(`${CARPETA_DE_ENTREGA}Casilleros.jsx`);
-  assert.match(casilleros, /if \(tipo === "fecha" \|\| tipo === "hora"\) \{\s+const \{ style, \.\.\.delCampo \} = comun;/);
+  assert.match(casilleros, /const deTiempo = tipo === "fecha" \|\| tipo === "hora";/);
+  assert.match(casilleros, /if \(deTiempo\) \{\s+const \{ style, \.\.\.delCampo \} = comun;/);
   assert.match(casilleros, /<span className="casillero-de-tiempo" style=\{\{ \.\.\.style, display: "block", padding: 0, overflow: "hidden" \}\}>\s+<input type=\{tipo === "fecha" \? "date" : "time"\} \{\.\.\.delCampo\} \/>\s+<\/span>/);
   // La caja lleva el borde, el ancho de la columna y el rojo de «no se pudo guardar»: son los del casillero de siempre.
   assert.match(casilleros, /style: \{ \.\.\.casillero, \.\.\.\(estilo \|\| \{\}\), \.\.\.\(fallo \? \{ borderColor: colors\.danger, background: colors\.dangerSoft \} : \{\}\) \},/);
@@ -427,9 +430,9 @@ test("En el iPad la fecha y la hora no se salen de su columna: van adentro de un
   assert.doesNotMatch(ficha, /type="(date|time)"/);
 });
 
-test("LA FICHA DE CADA PENDIENTE: tocar un punto la abre, con lo solicitado, la fecha, la asignación, el comentario y cómo quedó, en ese orden", () => {
+test("LA FICHA DE CADA PENDIENTE: tocar un punto la abre, con lo solicitado, la fecha, la asignación, el comentario, la realización y cómo quedó, en ese orden", () => {
   const bloques = [...ficha.matchAll(/<div style=\{titulo\}>([^<]+)<\/div>/g)].map(m => m[1]);
-  assert.deepEqual(bloques, ["LO SOLICITADO", "FECHA Y HORARIO", "ASIGNACIÓN", "COMENTARIO", "CÓMO QUEDÓ"]);
+  assert.deepEqual(bloques, ["LO SOLICITADO", "FECHA Y HORARIO", "ASIGNACIÓN", "COMENTARIO", "REALIZACIÓN", "CÓMO QUEDÓ"]);
   // Se abre desde la matriz y desde las tarjetas; en el punch list el punto ya no se abre adentro de la tarjeta.
   assert.match(modulo, /onAbrir=\{setAbierta\} \/>/);
   assert.match(matriz, /<button className="abrir-la-ficha" onClick=\{\(\) => onAbrir\?\.\(o\.id\)\}/);
@@ -506,5 +509,5 @@ test("Nada de esto entra con la pantalla de Observaciones, ni agrega una funció
   assert.ok(modulo.split("\n").length < 1500, "la pantalla de Observaciones sigue por debajo de las 1.500 líneas");
   // El enlace del cliente sigue pidiendo lo del punch list por su archivo de apoyo: portal.js no cambió.
   assert.doesNotMatch(leer("../api/portal.js"), /hora_ingreso|horariosDe/);
-  assert.match(leer("../api/_acuerdosDeEntrega.js"), /const \[acuerdos, horarios\] = await Promise\.all\(\[acuerdosDe\(suyas\.map\(o => o\.id\), leer\), horariosDe\(suyas\.map\(o => o\.id\), leer\)\]\);/);
+  assert.match(leer("../api/_acuerdosDeEntrega.js"), /const \[acuerdos, horarios, realizados\] = await Promise\.all\(\[acuerdosDe\(suyas\.map\(o => o\.id\), leer\), horariosDe\(suyas\.map\(o => o\.id\), leer\), realizadosDe\(suyas\.map\(o => o\.id\), leer\)\]\);/);
 });

@@ -4,9 +4,10 @@ import { colors } from "../../../theme/colors";
 import { FALTAS, leFaltaCompletar, loQueFaltaCompletar, deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
 import { fotosDice } from "./reglasDeFotos";
 import { horaCorta } from "./horario";
+import { realizacionDe, culminoDe, momentoDice, loQuePusoForemanDice, culminoAntesDeLaRealizacion } from "./realizacion";
 import { quienesLaArreglan } from "./listaDeEntrega";
 import { fechaCorta } from "../planos/marcas";
-import { Casillero, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, pastilla, sello } from "./Casilleros";
+import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, pastilla, sello } from "./Casilleros";
 
 // LA MATRIZ DEL PUNCH LIST (Hernán, 22/12/2026: «cada actividad debe tener
 // hora de ingreso y de salida… Debe ser una matriz»; antes, el mismo día: «que
@@ -14,13 +15,19 @@ import { Casillero, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, 
 //
 // Una fila por actividad y una columna por cada cosa, con sus palabras:
 //
-//   LO SOLICITADO · FECHA · INGRESO · SALIDA · ASIGNACIÓN · COMENTARIO · CÓMO QUEDÓ
+//   LO SOLICITADO · FECHA · INGRESO · SALIDA · ASIGNACIÓN · COMENTARIO · REALIZACIÓN · CULMINÓ · CÓMO QUEDÓ
 //
 // Lo que se llena a mano se llena acá mismo: la fecha, la hora de ingreso y la
 // de salida de quien va a hacer el trabajo, quién lo arregla y el comentario
 // —lo que se quedó con el cliente sobre ese punto; es el «acuerdo» de la
 // migración 520, y el cliente lo ve en su enlace—. Tocar «lo solicitado» abre
 // la FICHA de ese punto, con sus fotos y todo lo demás.
+//
+// LA FECHA, EL INGRESO Y LA SALIDA SON LO PLANIFICADO. LA REALIZACIÓN Y CULMINÓ
+// SON LO QUE PASÓ (Hernán, 22/12/2026: «Hay que poner fecha de realización y
+// hora de realización. TAMBIÉN puede suponer cuándo y hora que se culminó»):
+// la realización se escribe a mano; «culminó» lo pone FOREMAN cuando el punto
+// se marca resuelto, y se corrige acá mismo (realizacion.js, migración 523).
 //
 // ES UNA MATRIZ EN CUALQUIER PANTALLA: en una angosta se corre de costado, y la
 // primera columna —qué punto es— queda quieta.
@@ -36,7 +43,7 @@ const celdaQuieta = { fontSize: 12.5, paddingTop: 5, overflowWrap: "anywhere" };
 /**
  * @param observaciones  los puntos de la lista que se están viendo
  * @param numeros        { [id]: número en la lista }
- * @param puntos         { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, fuentes } } (datosDePuntos)
+ * @param puntos         { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, realizacion_fecha, realizacion_hora, culmino_fecha, culmino_hora, fuentes } } (datosDePuntos)
  * @param responsables   { [observacion_id]: [{ usuario_id, nombre }] }
  * @param documentos     los de la lista, para decir de dónde salió cada punto
  * @param fotos          { [observacion_id]: [{ id, momento }] }
@@ -75,7 +82,10 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
 
       <div className="matriz" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
         <div className="fila encabezado" style={rotulo}>
-          <div className="fija">LO SOLICITADO</div><div>FECHA</div><div>INGRESO</div><div>SALIDA</div><div>ASIGNACIÓN</div><div>COMENTARIO</div><div>CÓMO QUEDÓ</div>
+          <div className="fija">LO SOLICITADO</div><div>FECHA</div><div>INGRESO</div><div>SALIDA</div><div>ASIGNACIÓN</div><div>COMENTARIO</div>
+          <div title="La fecha y la hora en que se hizo el trabajo">REALIZACIÓN</div>
+          <div title="La fecha y la hora en que se terminó. La pone FOREMAN cuando el punto se marca resuelto, y se puede corregir">CULMINÓ</div>
+          <div>CÓMO QUEDÓ</div>
         </div>
         {filas.map(o => {
           const n = numeros[o.id] ?? "";
@@ -83,6 +93,14 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
           const fuentes = deDondeSalio(puntos[o.id]?.fuentes, etiquetas);
           const comentario = puntos[o.id]?.acuerdo || "";
           const entra = horaCorta(puntos[o.id]?.hora_ingreso), sale = horaCorta(puntos[o.id]?.hora_salida);
+          const realizacion = realizacionDe(puntos[o.id]), culmino = culminoDe(puntos[o.id], o);
+          const alReves = culminoAntesDeLaRealizacion(puntos[o.id], o);
+          const quieto = (momento, nota = "") => (
+            <div style={{ ...celdaQuieta, color: momentoDice(momento) ? colors.ink : colors.muted }}>
+              {momentoDice(momento, fechaCorta) || "—"}
+              {nota && <span className="lo-puso-foreman" style={{ display: "block", fontSize: 10.5, color: colors.muted }}>{nota}</span>}
+            </div>
+          );
           const suyas = fotos[o.id] || [];
           const antes = suyas.filter(f => f.momento === "problema"), despues = suyas.filter(f => f.momento === "solucion");
           const miniatura = (f, alt) => (f && enlaces[f.id]
@@ -133,6 +151,17 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
                   ? <Casillero valor={comentario} onGuardar={t => guardar.comentario(o, t)} placeholder="Lo que se quedó con el cliente" dice={`Comentario del punto ${n}`} />
                   : <div style={{ ...celdaQuieta, color: comentario ? colors.ink : colors.muted, whiteSpace: "pre-wrap" }}>{comentario || "—"}</div>}
               </div>
+              <div className="celda realizacion">
+                {editable
+                  ? <Momento momento={realizacion} onGuardar={campos => guardar.realizado(o, "realizacion", campos)} de={`realización del punto ${n}`} />
+                  : quieto(realizacion)}
+              </div>
+              <div className="celda culmino">
+                {editable
+                  ? <Momento momento={culmino} onGuardar={campos => guardar.realizado(o, "culmino", campos)} de={`cuando culminó el punto ${n}`} />
+                  : quieto(culmino, loQuePusoForemanDice(culmino))}
+                {alReves && <div role="note" className="culmino-antes" style={{ fontSize: 10.5, color: colors.danger, lineHeight: 1.3, marginTop: 3 }}>Culminó antes de la realización: revisá las fechas.</div>}
+              </div>
               <div className="celda" style={{ minWidth: 0 }}>
                 <button onClick={() => onAbrir?.(o.id)} title="Abrir la ficha: ahí van las fotos de cómo quedó"
                   style={{ display: "flex", gap: 6, alignItems: "center", background: "none", border: "none", padding: "4px 0 0", cursor: "pointer", fontFamily: colors.font, textAlign: "left" }}>
@@ -160,8 +189,8 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
       </div>
       <div style={{ fontSize: 11, color: colors.muted, marginTop: 6, lineHeight: 1.5 }}>
         {editable
-          ? "Se guarda solo al salir de cada casillero. Tocá lo solicitado para abrir la ficha del punto, con sus fotos. La fecha, el horario y el comentario los ve el cliente en su enlace."
-          : "La completa quien edita el proyecto. Tocá lo solicitado para abrir la ficha del punto. La fecha, el horario y el comentario los ve el cliente en su enlace."}
+          ? "Se guarda solo al salir de cada casillero. Tocá lo solicitado para abrir la ficha del punto, con sus fotos. «Culminó» lo pone FOREMAN cuando el punto se marca resuelto: si no fue a esa hora, corregilo. La fecha, el horario, el comentario, la realización y cuándo culminó los ve el cliente en su enlace."
+          : "La completa quien edita el proyecto. Tocá lo solicitado para abrir la ficha del punto. La fecha, el horario, el comentario, la realización y cuándo culminó los ve el cliente en su enlace."}
       </div>
     </div>
   );

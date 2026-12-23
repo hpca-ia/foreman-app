@@ -26,6 +26,7 @@
 import { jsonTolerante } from "../../../lib/jsonTolerante.js";
 import { conComillasEscapadas } from "../../presupuestos/leerCotizacionEntera.js";
 import { quienesLaArreglan } from "./listaDeEntrega.js";
+import { sinRealizacion } from "./realizacion.js";
 
 export const SIN_520 = "Falta la migración 520 del CDE en esta base.";
 
@@ -391,6 +392,8 @@ export const FALTAS = [
   { id: "sinHorario", dice: "Sin horario" },
   { id: "sinResponsable", dice: "Sin responsable" },
   { id: "sinAcuerdo", dice: "Sin comentario" },
+  // La realización se escribe a mano (realizacion.js). «Culminó» no tiene filtro: lo pone FOREMAN.
+  { id: "sinRealizacion", dice: "Sin realización" },
 ];
 
 const tieneHorario = (o, puntos) => !!(limpio(puntos?.[o.id]?.hora_ingreso) || limpio(puntos?.[o.id]?.hora_salida));
@@ -400,6 +403,7 @@ export function leFaltaCompletar(observacion, falta = "todos", { puntos = {}, re
   if (falta === "sinFecha") return !observacion?.fecha_limite;
   if (falta === "sinHorario") return !tieneHorario(observacion, puntos);
   if (falta === "sinResponsable") return !tieneQuien(observacion, responsables);
+  if (falta === "sinRealizacion") return sinRealizacion(puntos?.[observacion?.id]);
   return true;
 }
 

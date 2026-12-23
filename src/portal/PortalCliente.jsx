@@ -4,6 +4,7 @@ import VisorFotos from "../components/VisorFotos";
 import PresupuestoCompartido from "./PresupuestoCompartido";
 import { esEntrega, avanceParaElCliente } from "../modules/observaciones/entrega/listaDeEntrega";
 import { paraCuandoDice } from "../modules/observaciones/entrega/horario";
+import { loQuePasoDice } from "../modules/observaciones/entrega/realizacion";
 
 // Lo que ve el cliente. Sin login, sin FOREMAN alrededor.
 //
@@ -577,7 +578,7 @@ function Observacion({ o, onContestar, enviando }) {
       </div>
       {o.ubicacion && <div style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>{o.ubicacion}</div>}
       {o.detalle && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 5, lineHeight: 1.5 }}>{o.detalle}</div>}
-      {/* En el punch list: lo que se acordó sobre este punto, para cuándo y a qué hora ingresa y sale quien va a hacer el trabajo. */}
+      {/* En el punch list: lo que se acordó sobre este punto, para cuándo y a qué hora ingresa y sale quien va a hacer el trabajo, y cuándo se hizo y culminó. */}
       {o.acuerdo && (
         <div className="acuerdo-del-punto" style={{ fontSize: 12.5, color: colors.ink, marginTop: 6, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
           <strong>Acuerdo:</strong> {o.acuerdo}
@@ -585,6 +586,10 @@ function Observacion({ o, onContestar, enviando }) {
       )}
       {paraCuandoDice(o.fecha_limite ? dia(o.fecha_limite) : "", o) && (
         <div className="para-cuando" style={{ fontSize: 12, color: colors.inkSoft, marginTop: 3 }}>{paraCuandoDice(o.fecha_limite ? dia(o.fecha_limite) : "", o).replace(/^./, l => l.toUpperCase())}</div>
+      )}
+      {/* Solo en los puntos de un punch list: son los que traen estos casilleros (api/_acuerdosDeEntrega.js). */}
+      {o.culmino_fecha !== undefined && loQuePasoDice(o, o, dia) && (
+        <div className="lo-que-paso" style={{ fontSize: 12, color: colors.inkSoft, marginTop: 3 }}>{loQuePasoDice(o, o, dia)}</div>
       )}
 
       {(antes.length > 0 || despues.length > 0) && (

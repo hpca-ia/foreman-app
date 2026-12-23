@@ -25,6 +25,7 @@ import {
   interpretarLectura, ultimoLugar, hayQueComparar, PEDIDO_DE_COMPARACION, renglonesParaComparar, interpretarComparacion,
 } from "./reglasDeDocumentos.js";
 import { SIN_521 } from "./reglasDeFotos.js";
+import { SIN_523 } from "./realizacion.js";
 
 const BUCKET = "task-files";
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
@@ -36,6 +37,8 @@ const MUCHA_DEMANDA = "NOVA tiene mucha demanda en este momento. Probá de nuevo
 
 /** Lo mismo, para lo que llegó con la migración 521: si falta, se dice cuál. */
 const con521 = r => (r.error === SIN_520 ? { error: SIN_521 } : r);
+/** Y para lo de la 523. */
+const con523 = r => (r.error === SIN_520 ? { error: SIN_523 } : r);
 
 export async function llamar(funcion, datos) {
   const { data, error } = await supabase.rpc(funcion, datos);
@@ -334,6 +337,20 @@ export async function acordar(observacionId, texto, quien = null) {
 export async function ponerHorario(observacionId, { ingreso, salida } = {}, quien = null) {
   const r = con521(await llamar("entrega_horario", {
     p_observacion: observacionId, p_ingreso: ingreso === undefined ? null : String(ingreso ?? ""), p_salida: salida === undefined ? null : String(salida ?? ""), ...firma(quien),
+  }));
+  return r.error ? r : { punto: r.dato };
+}
+
+/**
+ * La realización de un punto o cuándo culminó (migración 523): la fecha y la
+ * hora de ese momento, cada una por separado. La que no viene queda como
+ * estaba, y vacía se borra.
+ * @param cual  "realizacion" o "culmino"
+ * @returns { punto } o { error }
+ */
+export async function ponerRealizado(observacionId, cual, { fecha, hora } = {}, quien = null) {
+  const r = con523(await llamar("entrega_realizado", {
+    p_observacion: observacionId, p_cual: cual, p_fecha: fecha === undefined ? null : String(fecha ?? ""), p_hora: hora === undefined ? null : String(hora ?? ""), ...firma(quien),
   }));
   return r.error ? r : { punto: r.dato };
 }
