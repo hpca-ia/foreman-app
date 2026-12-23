@@ -23,6 +23,7 @@ import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
 import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado } from "./entrega/estadosDelPunto";
 import { seVeEnLoQueFalta, lasCanceladas, canceladasDice } from "./entrega/canceladas";
 import { conSuNombre, enOrdenDeNombre } from "./entrega/nombreDeLaLista";
+import { seBusca, tieneEseNombre, alBuscar, encontradasDice } from "./entrega/buscarActividades";
 import { categoriaDe, categoriasDeLaLista, esDeLaCategoria, categoriaDice } from "./entrega/categorias";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
@@ -173,6 +174,14 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // (Hernán, 22/12/2026: «Debe ser una matriz»), o las tarjetas— y la página de un documento abierta.
   const [desdeDocumento, setDesdeDocumento] = useState(false);
   const [enTabla, setEnTabla] = useState(true);
+  // EL BUSCADOR DE ACTIVIDADES (Hernán, 23/12/2026: «ponme un buscador de las actividades del punch list... por
+  // nombre»). Al empezar a escribir se mira la lista entera —lo buscado puede estar cerrado—; al borrar, lo de antes.
+  const [busca, setBusca] = useState({ texto: "", antes: null });
+  const buscarPorNombre = texto => {
+    const b = alBuscar(busca, texto, queEstado);
+    setBusca({ texto: b.texto, antes: b.antes });
+    if (b.estado !== queEstado) setQueEstado(b.estado);
+  };
   // Mientras suben las fotos elegidas de la galería: «Subiendo 2 de 5…».
   const [subiendo, setSubiendo] = useState("");
   const [paginaVista, setPaginaVista] = useState(null);
@@ -313,7 +322,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     setObservaciones([]); setEnSuPlano([]); setAbierta(null);
     paginaNueva.current += 1; setPuntoNuevo(null); setRecienCreado(null);
     setAparte({ listas: [], puntos: [] }); setCargadoDe(null);
-    setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso(""); setSeBorro(""); setSeDuplico(null);
+    setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso(""); setSeBorro(""); setSeDuplico(null); setBusca({ texto: "", antes: null });
     setConsultasDeTodos(false);
     if (proyecto && String(proyecto.id) !== String(ultimoProyecto.current)) { setRecorridaSel(null); setNueva(null); setNuevaRec(null); setRecorridas([]); }
     if (proyecto) ultimoProyecto.current = proyecto.id;
@@ -588,7 +597,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     ? deCategoriaSel.categoria : null;
   const seVe = o => (enPunchList
     ? (queEstado === "todos" || (queEstado === "faltan" ? leFaltaAlPunto(o) : estadoDe(o) === queEstado)) && (!deQuien || esDe(o, responsables, deQuien))
-      && esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria)
+      && esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria) && tieneEseNombre(o, busca.texto)
     : verCerradas || ABIERTAS_OBS.includes(o.estado));
   const lista = ordenarObservaciones(observaciones)
     .filter(seVe)
@@ -598,7 +607,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // Son las de lo mismo que se mira: esta lista, esa persona, esa categoría.
   const canceladasAlFinal = enPunchList && queEstado === "faltan"
     ? lasCanceladas(ordenarObservaciones(observaciones)).filter(o => (!recorridaSel || o.recorrida_id === recorridaSel)
-      && (!deQuien || esDe(o, responsables, deQuien)) && esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria))
+      && (!deQuien || esDe(o, responsables, deQuien)) && esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria) && tieneEseNombre(o, busca.texto))
     : [];
   // Las que no están acá porque se ven en la lista de su plano: las mismas que esta lista mostraría.
   const sinPinEnPlanos = enSuPlano
@@ -998,6 +1007,20 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         <div className="como-se-ve" role="group" aria-label="Cómo se ve la lista" style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
           <button onClick={() => setEnTabla(true)} aria-pressed={enTabla} style={fichaRec(enTabla, colors.ink)}>Matriz</button>
           <button onClick={() => setEnTabla(false)} aria-pressed={!enTabla} style={fichaRec(!enTabla, colors.ink)}>Tarjetas</button>
+          {/* EL BUSCADOR: una parte del nombre de la actividad, y la lista queda con las que lo tienen. */}
+          <span className="buscar-actividad" style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6, flex: "1 1 230px", maxWidth: 360, minWidth: 0 }}>
+            <input type="text" inputMode="search" enterKeyHint="search" autoComplete="off" aria-label="Buscar una actividad por su nombre" placeholder="Buscar una actividad por su nombre"
+              value={busca.texto} onChange={e => buscarPorNombre(e.target.value)} style={{ ...inputStyle, padding: "6px 10px", fontSize: 13 }} />
+            {seBusca(busca.texto) && (
+              <button type="button" className="borrar-lo-buscado" aria-label="Borrar lo buscado" onClick={() => buscarPorNombre("")}
+                style={{ background: "none", border: "none", padding: "4px 2px", color: colors.brand, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap" }}>Borrar</button>
+            )}
+          </span>
+        </div>
+      )}
+      {enPunchList && entregaSel && seBusca(busca.texto) && (
+        <div role="status" className="lo-encontrado" style={{ fontSize: 12, color: colors.inkSoft, marginBottom: 8 }}>
+          {encontradasDice({ texto: busca.texto, aLaVista: lista.length + canceladasAlFinal.length, conEseNombre: deLaEntrega.filter(o => tieneEseNombre(o, busca.texto)).length })}
         </div>
       )}
 
@@ -1071,7 +1094,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           ) : (
             <>
               <Check size={24} style={{ marginBottom: 6 }} />
-              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : deQuien ? "No tiene ningún punto en ese estado. Arriba, «Ver todos» vuelve a mostrar la lista entera." : deCategoria ? "En esa categoría no hay ningún punto en ese estado. Arriba, «Todas» vuelve a mostrar las demás." : queEstado === "faltan" ? "No falta nada: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
+              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : seBusca(busca.texto) ? "No se ve ninguna actividad con ese nombre." : deQuien ? "No tiene ningún punto en ese estado. Arriba, «Ver todos» vuelve a mostrar la lista entera." : deCategoria ? "En esa categoría no hay ningún punto en ese estado. Arriba, «Todas» vuelve a mostrar las demás." : queEstado === "faltan" ? "No falta nada: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
               {puedeAnotar && !cerradoSel && !deLaEntrega.length && (
                 <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
                   Tocá «Punto» y anotá cada cosa que falta: la foto, qué es y quién lo arregla.

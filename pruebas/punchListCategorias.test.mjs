@@ -210,7 +210,7 @@ test("EN LA MATRIZ cada punto muestra su categoría, y arriba de la lista se eli
   assert.match(modulo, /\? categoriasDeLaLista\(losDe\(observaciones\.filter\(o => o\.recorrida_id === recorridaSel\), responsables, deQuien\), deLosPuntos\.puntos\)/);
   // Vale para la lista donde se eligió; y si esa categoría ya no tiene ningún punto, se vuelven a ver todas.
   assert.match(modulo, /const deCategoria = deCategoriaSel && deCategoriaSel\.lista === recorridaSel && categoriasQueHay\.some\(x => x\.categoria === deCategoriaSel\.categoria\)\s+\? deCategoriaSel\.categoria : null;/);
-  assert.match(modulo, /&& esDeLaCategoria\(deLosPuntos\.puntos\[o\.id\], deCategoria\)\s+: verCerradas/);
+  assert.match(modulo, /&& esDeLaCategoria\(deLosPuntos\.puntos\[o\.id\], deCategoria\) && tieneEseNombre\(o, busca\.texto\)\s+: verCerradas/);
   assert.match(modulo, /const deEsos = losDe\(deLaEntrega, responsables, deQuien\)\.filter\(o => esDeLaCategoria\(deLosPuntos\.puntos\[o\.id\], deCategoria\)\);/);
   // El renglón aparece cuando algún punto de la lista tiene categoría.
   assert.match(modulo, /\{enPunchList && categoriasQueHay\.length > 0 && \(\s+<div className="categorias-de-la-lista" role="group" aria-label="Qué categoría se mira"/);

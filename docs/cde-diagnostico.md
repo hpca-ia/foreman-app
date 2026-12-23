@@ -2057,3 +2057,43 @@ Se le llevó dibujado el 23/12/2026, con la copia como un borrador que solo veí
 - **La función de la base, contra foreman-cde, adentro de una transacción que se deshizo:** 27 comprobaciones bien. La copia queda igual punto por punto; no se copia nada de avisos, documentos, borrador ni subidas; saltan todos los avisos de los nombres; duplicar la copia arma la «Opción C»; al borrar la original y después la copia, los archivos de las fotos salen del depósito recién con la última; y quien no entró no la puede usar.
 - **En el simulador, con datos inventados y los módulos de verdad:** «Duplicar» propone «Opción A» y «Opción B»; con los nombres iguales, o sin uno, avisa y no le pide nada a la base; duplicada, hay dos listas de 12 puntos con sus fotos, la pantalla pasa a la copia y lo dice; cambiar el nombre a uno repetido avisa, y a uno nuevo lo guarda; quitar una foto en la copia no saca el archivo, y quitarla después en la original, sí; una lista cerrada se duplica y la copia nace abierta; sin la 525, el botón dice cuál falta; el cliente ve las dos, «Opción A» primero; el PDF dice «Nombre: Opción B» y su archivo se llama «Lista de entrega - Casa Los Arrayanes - Opcion B - …pdf»; y en el ancho de un teléfono nada se sale.
 - **No se probó** con una lista de verdad de Hernán, ni el correo, ni el enlace de un Externo con dos listas en la pantalla (sí sus reglas, en las pruebas).
+
+## 34. El buscador de actividades del punch list, por nombre (23/12/2026)
+
+Hernán, 23/12/2026, mientras se terminaba la sección 33:
+
+> «ponme un buscador de las actividades del punch list... por nombre»
+
+**Sin migración.**
+
+### Qué hace
+
+- **Un casillero «Buscar una actividad por su nombre»,** en el punch list, al lado de «Matriz · Tarjetas». En el teléfono ocupa su propio renglón.
+- **Se escribe una parte del nombre** —lo solicitado— **y la lista queda con las actividades que lo tienen,** en la matriz y en las tarjetas.
+- **No hace falta escribirlo igual:** no mira las mayúsculas ni las tildes («griferia» encuentra «grifería», «bano» encuentra «baño»). Con varias palabras tienen que estar todas, en cualquier orden.
+- **Busca en la lista entera.** La lista abre mirando «Lo que falta», y lo que se busca puede estar cerrado o cancelado: al empezar a escribir pasa sola a «Todos», y al borrar lo escrito vuelve a lo que se estaba mirando.
+- **Dice cuántas encontró:** «3 actividades con «cocina» en el nombre». Si se ven menos —porque se eligió un estado, un responsable o una categoría—, lo dice: no deja creer que no existen.
+- **«Borrar»,** al lado, saca lo escrito.
+
+### Decidido por Claude, sin confirmar
+
+- **«Por nombre» es lo solicitado** (el título de la actividad). No mira el lugar, el comentario, el responsable ni la categoría.
+- **Al buscar se pasa a «Todos»** y al borrar se vuelve. Si mientras se busca se elige otro estado, ese se respeta.
+- **Lo escrito se conserva al cambiar de lista** del mismo proyecto (sirve para buscar lo mismo en «Opción A» y en «Opción B»), y se borra al entrar a otro proyecto.
+- **«Ver lo suyo» y la categoría elegida siguen valiendo** mientras se busca.
+
+### Lo que NO hace
+
+- **No busca en todos los proyectos ni en todas las listas a la vez:** es de la lista que se mira.
+- **No está en «Observaciones»** ni en los enlaces del cliente y del Externo.
+- **No resalta** la palabra encontrada.
+- **No cambia las cuentas** de arriba («Lo que falta 9», «Faltan 9 de 11»): siguen siendo las de la lista entera.
+- **No se pudo ver en un iPad.** En el simulador, sí, también en el ancho de un teléfono.
+
+### Dónde está
+
+`entrega/buscarActividades.js` (las reglas; no trae nada de otro archivo) y `ModuloObservaciones.jsx` (el casillero y el filtro). Pruebas: `pruebas/punchListBuscador.test.mjs`.
+
+### Probado (23/12/2026)
+
+- **En el simulador, con datos inventados y los módulos de verdad:** «llave» deja 1 actividad y la pantalla pasa a «Todos»; «COCINA griferia», en mayúsculas y sin tilde, encuentra la cancelada; «xyzw» dice que ninguna la tiene; «cocina» encuentra 3 y, eligiendo «Abierta», se ve 1 y dice que hay otras dos; al borrar vuelve «Lo que falta» con sus 10 filas, y si se había elegido un estado, queda ese; «fisura», que está cerrada, aparece buscando desde «Lo que falta»; en tarjetas se ven las mismas; y en el ancho de un teléfono nada se sale.
