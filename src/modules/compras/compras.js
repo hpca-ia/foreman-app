@@ -118,6 +118,8 @@ export async function crearSolicitud(datos, quien) {
     clase: datos.clase || "material",
     obra_actividad_id: datos.obra_actividad_id ? Number(datos.obra_actividad_id) : null,
     obra_rubro_id: datos.obra_rubro_id ? Number(datos.obra_rubro_id) : null,
+    // O una adición de una orden de cambio por aprobar (238), sin rubro hasta que se apruebe.
+    ...(datos.orden_cambio_linea_id ? { orden_cambio_linea_id: Number(datos.orden_cambio_linea_id) } : {}),
     monto_estimado: datos.monto_estimado ? Number(datos.monto_estimado) : null,
     estado: "borrador", solicitante_id: quien?.id ?? null, solicitante_nombre: quien?.name || null,
     // A quién se le anticipa, en una orden que es solo un anticipo (Hernán, 10/12/2026).
@@ -126,6 +128,7 @@ export async function crearSolicitud(datos, quien) {
   let { data, error } = await supabase.from("compras_solicitudes").insert(fila).select().single();
   // Sin la 056 no existen esas tres columnas: la solicitud se crea igual.
   if (error && /column|schema cache/i.test(error.message)) {
+    if (/orden_cambio_linea_id/i.test(error.message)) return { error: "Falta correr la migración 238: esta base todavía no guarda una orden de compra contra una orden de cambio por aprobar." };
     const { capitulo, clase, obra_actividad_id, obra_rubro_id, monto_estimado, destino, ...resto } = fila;
     ({ data, error } = await supabase.from("compras_solicitudes").insert(resto).select().single());
   }
@@ -142,6 +145,8 @@ export async function guardarSolicitud(id, datos) {
     clase: datos.clase || "material",
     obra_actividad_id: datos.obra_actividad_id ? Number(datos.obra_actividad_id) : null,
     obra_rubro_id: datos.obra_rubro_id ? Number(datos.obra_rubro_id) : null,
+    // La adición de una orden de cambio por aprobar (238), si se eligió una.
+    orden_cambio_linea_id: datos.orden_cambio_linea_id ? Number(datos.orden_cambio_linea_id) : null,
     monto_estimado: datos.monto_estimado ? Number(datos.monto_estimado) : null,
     destino: datos.destino?.trim() || null,
     // El proveedor SOLO si se escribió a mano en esta ventana (la orden que es
@@ -168,9 +173,13 @@ export async function guardarSolicitud(id, datos) {
     const falta = c => new RegExp(c, "i").test(error.message);
     const resto = { ...campos };
     const perdidos = [];
-    ["capitulo", "clase", "obra_actividad_id", "obra_rubro_id", "monto_estimado", "destino"]
+    ["capitulo", "clase", "obra_actividad_id", "obra_rubro_id", "monto_estimado", "destino", "orden_cambio_linea_id"]
       .forEach(c => { if (falta(c)) { delete resto[c]; perdidos.push(c); } });
     if (!perdidos.length) return error.message;
+    // Sin la 238, una orden de compra contra una orden de cambio por aprobar no se puede guardar: se dice.
+    if (perdidos.includes("orden_cambio_linea_id") && campos.orden_cambio_linea_id) {
+      return "Falta correr la migración 238: esta base todavía no guarda una orden de compra contra una orden de cambio por aprobar.";
+    }
     ({ data, error } = await supabase.from("compras_solicitudes")
       .update(resto).eq("id", id).select());
     if (!error && data?.length) {
@@ -532,9 +541,26 @@ export async function marcarPapel(adjuntoId, papel) {
   return error ? (falta(error) ? SIN_212 : error.message) : null;
 }
 
-/** Contra qué va la orden: su rubro o su agrupación. */
+/**
+ * Contra qué va la orden: su rubro, su agrupación o —mientras su orden de
+ * cambio espera la aprobación— la adición de esa orden (Hernán, 23/12/2026;
+ * migraciones 236 y 238). Lo que entra al control con la partida queda
+ * aparte, en ámbar, y la base lo pasa al rubro cuando la orden se aprueba.
+ */
 const destinoDe = s => (s?.obra_rubro_id ? { obra_rubro_id: s.obra_rubro_id }
-  : s?.obra_actividad_id ? { obra_actividad_id: s.obra_actividad_id } : null);
+  : s?.obra_actividad_id ? { obra_actividad_id: s.obra_actividad_id }
+    : s?.orden_cambio_linea_id ? { orden_cambio_linea_id: s.orden_cambio_linea_id } : null);
+/** Las columnas de una parte del reparto, con la partida solo si la tiene. */
+const columnasDeLaParte = x => ({
+  obra_rubro_id: x.obra_rubro_id ?? null,
+  obra_actividad_id: x.obra_actividad_id ?? null,
+  ...(x.obra_rubro_id == null && x.obra_actividad_id == null && x.orden_cambio_linea_id != null
+    ? { orden_cambio_linea_id: Number(x.orden_cambio_linea_id) } : {}),
+  monto: Number(x.monto),
+});
+/** La fila es de la misma partida de una orden por aprobar, sin rubro todavía. */
+const mismaPartida = (x, f) => f.obra_rubro_id == null && f.obra_actividad_id == null && f.orden_cambio_linea_id != null
+  && x.obra_rubro_id == null && x.obra_actividad_id == null && Number(x.orden_cambio_linea_id) === Number(f.orden_cambio_linea_id);
 
 /**
  * Cambiar el total de un documento del control, con sus asignaciones: lo que
@@ -547,7 +573,7 @@ async function cambiarElTotalDelDocumento(doc, total, destino, otros = {}) {
   if (error) return { error: error.message };
   if (!hecho?.length) return { error: "la base no dejó tocar ese documento." };
   const { data: asignadas } = await supabase.from("obra_asignaciones")
-    .select("id,obra_rubro_id,obra_actividad_id,monto").eq("factura_id", doc.id);
+    .select("id,obra_rubro_id,obra_actividad_id,orden_cambio_linea_id,monto").eq("factura_id", doc.id);
   const plan = asignacionesAlCambiarElTotal(asignadas || [], total, destino);
   for (const c of plan.cambiar) await supabase.from("obra_asignaciones").update({ monto: c.monto }).eq("id", c.id);
   if (plan.agregar.length) {
@@ -556,7 +582,8 @@ async function cambiarElTotalDelDocumento(doc, total, destino, otros = {}) {
     const filas = await aSusRubros(doc.obra_id, plan.agregar);
     for (const f of filas) {
       const misma = (asignadas || []).find(x => (f.obra_rubro_id != null && Number(x.obra_rubro_id) === Number(f.obra_rubro_id))
-        || (f.obra_rubro_id == null && f.obra_actividad_id != null && Number(x.obra_actividad_id) === Number(f.obra_actividad_id)));
+        || (f.obra_rubro_id == null && f.obra_actividad_id != null && Number(x.obra_actividad_id) === Number(f.obra_actividad_id))
+        || mismaPartida(x, f));
       if (misma) {
         misma.monto = Math.round((Number(misma.monto) + Number(f.monto)) * 100) / 100;
         await supabase.from("obra_asignaciones").update({ monto: misma.monto }).eq("id", misma.id);
@@ -581,9 +608,7 @@ async function cambiarElDocumentoConSuReparto(doc, total, repartos, otros = {}) 
   if (error) return { error: error.message };
   if (!hecho?.length) return { error: "la base no dejó tocar ese documento." };
   const { data: antes } = await supabase.from("obra_asignaciones").select("id").eq("factura_id", doc.id);
-  const filas = await aSusRubros(doc.obra_id, repartos.map(x => ({
-    obra_rubro_id: x.obra_rubro_id ?? null, obra_actividad_id: x.obra_actividad_id ?? null, monto: Number(x.monto),
-  })));
+  const filas = await aSusRubros(doc.obra_id, repartos.map(columnasDeLaParte));
   const { error: e1 } = await supabase.from("obra_asignaciones").insert(filas.map(f => ({ factura_id: doc.id, ...f })));
   if (e1) return { error: "la factura cambió de total, pero sus rubros no se pudieron poner: " + e1.message };
   const viejas = (antes || []).map(x => x.id);
@@ -613,7 +638,8 @@ export async function facturaAlControl(solicitud, datos, quien) {
   if (!(total > 0)) return { error: "¿Por cuánto es la factura?" };
   if (!solicitud.lead_id) return { error: "Un gasto de oficina no entra al control de una obra." };
   // Los renglones a sus rubros, si se repartió. Sin reparto, todo al destino de la orden, como siempre.
-  const repartos = (datos.repartos || []).filter(x => Number(x.monto) > 0 && (x.obra_rubro_id || x.obra_actividad_id));
+  // Una parte puede ir a una adición de una orden de cambio por aprobar (236).
+  const repartos = (datos.repartos || []).filter(x => Number(x.monto) > 0 && (x.obra_rubro_id || x.obra_actividad_id || x.orden_cambio_linea_id));
   const pasado = avisoDeSobra(repartos, total, "la factura");
   if (pasado) return { error: pasado };
 
@@ -800,15 +826,26 @@ export async function decisionesDeLasCompras(solicitudes = []) {
  * un update que no tocó ninguna fila devuelve éxito igual, y entonces la
  * pantalla dice que guardó mientras la asignación sigue vacía.
  */
-export async function guardarImputacion(id, { obra_actividad_id, obra_rubro_id, capitulo, destino }) {
+export async function guardarImputacion(id, { obra_actividad_id, obra_rubro_id, capitulo, destino, orden_cambio_linea_id }) {
   const campos = {
     obra_actividad_id: obra_actividad_id ? Number(obra_actividad_id) : null,
     obra_rubro_id: obra_rubro_id ? Number(obra_rubro_id) : null,
     capitulo: capitulo || null,
     destino: destino?.trim() || null,
+    // O la adición de una orden de cambio por aprobar (Hernán, 23/12/2026,
+    // migración 238): sin rubro ni agrupación hasta que se apruebe. Elegir un
+    // rubro la borra; si es el de una orden ya aprobada, la base la vuelve a
+    // poner, para volver a ella si se deshace la aprobación.
+    orden_cambio_linea_id: orden_cambio_linea_id ? Number(orden_cambio_linea_id) : null,
   };
-  const { data, error } = await supabase.from("compras_solicitudes")
+  let { data, error } = await supabase.from("compras_solicitudes")
     .update(campos).eq("id", id).select();
+  // Sin la 238 en la base: lo demás se guarda como antes; la partida, no se puede.
+  if (error && /orden_cambio_linea_id/i.test(error.message)) {
+    if (campos.orden_cambio_linea_id) return "Falta correr la migración 238: esta base todavía no guarda una orden de compra contra una orden de cambio por aprobar.";
+    const { orden_cambio_linea_id: _sin, ...resto } = campos;
+    ({ data, error } = await supabase.from("compras_solicitudes").update(resto).eq("id", id).select());
+  }
   if (error) {
     return falta(error)
       ? "Falta correr la migración 067: esta base todavía no guarda la agrupación de una compra."
@@ -920,7 +957,7 @@ export async function renglonesConDestino(solicitudIds = []) {
  * @returns { [ordenId]: "todos" | "parte" }  las demás no aparecen
  */
 export async function asignadasPorRenglones(solicitudes = []) {
-  const sinDestino = (solicitudes || []).filter(s => !s.obra_rubro_id && !s.obra_actividad_id && !s.capitulo && !s.factura_id);
+  const sinDestino = (solicitudes || []).filter(s => !s.obra_rubro_id && !s.obra_actividad_id && !s.capitulo && !s.orden_cambio_linea_id && !s.factura_id);
   return loQueDicenSusRenglones(sinDestino, await renglonesConDestino(sinDestino.map(s => s.id)));
 }
 
@@ -1444,7 +1481,7 @@ export async function facturarCompra(solicitud, datos, quien) {
   // del papel —los mil— y el documento que entra al control es por
   // cuatrocientos. Guardar los renglones tal cual deja mil asignados a rubros
   // por un documento de cuatrocientos. Se mira antes de escribir nada.
-  const repartos = (datos.repartos || []).filter(x => Number(x.monto) > 0 && (x.obra_rubro_id || x.obra_actividad_id));
+  const repartos = (datos.repartos || []).filter(x => Number(x.monto) > 0 && (x.obra_rubro_id || x.obra_actividad_id || x.orden_cambio_linea_id));
   const pasado = avisoDeSobra(repartos, total, "el documento");
   if (pasado) return { error: pasado };
 
@@ -1527,17 +1564,12 @@ export async function facturarCompra(solicitud, datos, quien) {
   // agrupación entra repartido entre sus rubros (`aSusRubros`).
   let asignado = false;
   if (repartos.length) {
-    const filas = await aSusRubros(obra.id, repartos.map(x => ({
-      obra_rubro_id: x.obra_rubro_id ?? null,
-      obra_actividad_id: x.obra_actividad_id ?? null,
-      monto: Number(x.monto),
-    })));
+    const filas = await aSusRubros(obra.id, repartos.map(columnasDeLaParte));
     await supabase.from("obra_asignaciones").insert(filas.map(f => ({ factura_id: factura.id, ...f })));
     asignado = true;
   } else {
-    const destino = solicitud.obra_rubro_id
-      ? { obra_rubro_id: solicitud.obra_rubro_id }
-      : solicitud.obra_actividad_id ? { obra_actividad_id: solicitud.obra_actividad_id } : null;
+    // Su rubro, su agrupación o la adición de una orden de cambio por aprobar.
+    const destino = destinoDe(solicitud);
     if (destino) {
       const filas = await aSusRubros(obra.id, [{ ...destino, monto: total }]);
       await supabase.from("obra_asignaciones").insert(filas.map(f => ({ factura_id: factura.id, ...f })));
@@ -1929,9 +1961,12 @@ export async function facturaSobreElPagoACuenta(solicitud, payload, repartos, qu
     clase: payload.clase, proveedor: payload.razon_social, ruc: payload.ruc,
     numero: payload.numero_factura, fecha: payload.fecha, total: payload.total,
     ...(payload.archivo_url ? { archivo_url: payload.archivo_url, archivo_nombre: payload.archivo_nombre } : {}),
+    // Una parte en la adición de una orden de cambio por aprobar va con su
+    // partida (236): sin esto quedaba sin rubro ni partida, y se perdía.
     repartos: conPlata.map(x => ({
       obra_rubro_id: x.tipo === "rubro" ? x.id : null,
       obra_actividad_id: x.tipo === "actividad" ? x.id : null,
+      ...(x.tipo === "linea" ? { orden_cambio_linea_id: x.id } : {}),
       monto: Number(x.monto),
     })),
   }, quien);
@@ -1993,9 +2028,8 @@ export async function engancharFactura(solicitud, factura, quien) {
 
   const { data: yaTiene } = await supabase.from("obra_asignaciones")
     .select("id").eq("factura_id", factura.id).limit(1);
-  const destino = solicitud.obra_rubro_id
-    ? { obra_rubro_id: solicitud.obra_rubro_id }
-    : solicitud.obra_actividad_id ? { obra_actividad_id: solicitud.obra_actividad_id } : null;
+  // Su rubro, su agrupación o la adición de una orden de cambio por aprobar.
+  const destino = destinoDe(solicitud);
   if (!yaTiene?.length && destino) {
     // Contra una agrupación, repartido entre sus rubros: el título no lleva el peso.
     const filas = await aSusRubros(factura.obra_id ?? solicitud.obra_id, [{ ...destino, monto: Number(factura.total) || 0 }]);

@@ -305,8 +305,11 @@ export function asignacionesAlCambiarElTotal(asignaciones = [], total = 0, desti
   if (dif > 0) {
     if (!destino) return { agregar: [], cambiar: [], sinDestino: true };
     // Si ya hay una fila contra ese mismo destino, crece esa: no se parte en dos.
+    // Y la misma partida de una orden de cambio por aprobar, sin rubro todavía (236).
     const misma = filas.find(x => (destino.obra_rubro_id != null && Number(x.obra_rubro_id) === Number(destino.obra_rubro_id))
-      || (destino.obra_actividad_id != null && Number(x.obra_actividad_id) === Number(destino.obra_actividad_id)));
+      || (destino.obra_actividad_id != null && Number(x.obra_actividad_id) === Number(destino.obra_actividad_id))
+      || (destino.obra_rubro_id == null && destino.obra_actividad_id == null && destino.orden_cambio_linea_id != null
+        && x.obra_rubro_id == null && x.obra_actividad_id == null && Number(x.orden_cambio_linea_id) === Number(destino.orden_cambio_linea_id)));
     return misma
       ? { agregar: [], cambiar: [{ id: misma.id, monto: c2(n(misma.monto) + dif) }], sinDestino: false }
       : { agregar: [{ ...destino, monto: dif }], cambiar: [], sinDestino: false };

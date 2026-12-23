@@ -135,7 +135,7 @@ export function presupuestoDelDestino({ destino = {}, solicitud = {}, rubros = [
  */
 export function presupuestoPorPartes({ partes = [], destino = {}, solicitud = {}, rubros = [], actividades = [], ...resto }) {
   const porRubro = new Map(), porAgrupacion = new Map();
-  let sinDestino = 0, delResto = null;
+  let sinDestino = 0, enPartida = 0, delResto = null;
   for (const p of partes || []) {
     const rubroId = p.resto ? destino.obra_rubro_id : p.obra_rubro_id;
     if (rubroId) {
@@ -144,6 +144,10 @@ export function presupuestoPorPartes({ partes = [], destino = {}, solicitud = {}
     } else if (p.resto && destino.obra_actividad_id) {
       porAgrupacion.set(Number(destino.obra_actividad_id), n(porAgrupacion.get(Number(destino.obra_actividad_id))) + n(p.monto));
       delResto = `act:${Number(destino.obra_actividad_id)}`;
+    } else if (p.resto && destino.orden_cambio_linea_id) {
+      // La orden va a una adición de una orden de cambio por aprobar (238):
+      // lo que no tiene rubro va ahí, y no descuenta hasta que se apruebe.
+      enPartida += n(p.monto);
     } else sinDestino += n(p.monto);
   }
   const { delRubro, deLaAgrupacion } = cuentasDelControl({ solicitud, rubros, actividades, ...resto });
@@ -156,6 +160,7 @@ export function presupuestoPorPartes({ partes = [], destino = {}, solicitud = {}
     if (!porAgrupacion.has(Number(a.id))) return;
     filas.push({ ...deLaAgrupacion(a, porAgrupacion.get(Number(a.id))), delResto: true });
   });
+  if (enPartida >= 0.005) filas.push({ tipo: "partida", estePedido: r2(enPartida) });
   if (sinDestino >= 0.005) filas.push({ tipo: "sin-destino", estePedido: r2(sinDestino) });
   return filas;
 }

@@ -165,14 +165,19 @@ export function sinTitulos(repartos = [], rubros = []) {
 }
 
 /** Lo mismo, con las filas como van a `obra_asignaciones`. */
+//
+// Una fila con la partida de una orden de cambio por aprobar (236), sin rubro
+// ni agrupación, pasa como está: no es un título, y no se reparte.
 export function asignacionesSinTitulo(filas = [], rubros = []) {
   const comoReparto = f => (f.obra_rubro_id != null ? { tipo: "rubro", id: f.obra_rubro_id, monto: f.monto }
     : f.obra_actividad_id != null ? { tipo: "actividad", id: f.obra_actividad_id, monto: f.monto }
+    : f.orden_cambio_linea_id != null ? { tipo: "linea", id: Number(f.orden_cambio_linea_id), monto: f.monto }
     : { tipo: "capitulo", id: f.capitulo, monto: f.monto });
   return sinTitulos((filas || []).map(comoReparto), rubros).map(r => ({
     obra_rubro_id: r.tipo === "rubro" ? r.id : null,
     obra_actividad_id: r.tipo === "actividad" ? r.id : null,
     ...(r.tipo === "capitulo" ? { capitulo: r.id } : {}),
+    ...(r.tipo === "linea" ? { orden_cambio_linea_id: r.id } : {}),
     monto: r.monto,
   }));
 }

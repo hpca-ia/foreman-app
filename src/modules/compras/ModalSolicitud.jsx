@@ -47,6 +47,7 @@ import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
 import RepartoEntreRubros from "./RepartoEntreRubros";
 import { desdeLosRenglones, repartosParaElControl, renglonesLeidos, renglonesDeLaCotizacion, cotizacionRepartida, partesDeLaOrden, marcar } from "./repartoDeLaCompra.js";
 import { destinoDe, opcionesDeDestino, columnasDelDestino, plata as plataDelDestino } from "./destinoDelRenglon.js";
+import { ordenesParaGastar, ivaDelControl, laPartida } from "../controlObra/gastosPorAprobar.js";
 import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
 import VisorAdjuntos from "./VisorAdjuntos";
 import { CLASES_PEDIDO, vaABodega } from "./bodega";
@@ -550,7 +551,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       ...[...proformas, ...papelesCierre].map(a => ({ id: a.id, solicitud_id: viva.id, monto: a.monto, proveedor: a.proveedor, tipo: a.tipo })),
     ],
   } : null;
-  const destinoAhora = { obra_rubro_id: form.obra_rubro_id ? Number(form.obra_rubro_id) : null, obra_actividad_id: form.obra_actividad_id ? Number(form.obra_actividad_id) : null };
+  const destinoAhora = { obra_rubro_id: form.obra_rubro_id ? Number(form.obra_rubro_id) : null, obra_actividad_id: form.obra_actividad_id ? Number(form.obra_actividad_id) : null,
+    // O la adición de una orden de cambio por aprobar (238): no tiene presupuesto que mostrar.
+    orden_cambio_linea_id: !form.obra_rubro_id && !form.obra_actividad_id && form.orden_cambio_linea_id ? Number(form.orden_cambio_linea_id) : null };
   // Con el estimado que está escrito ahora, aunque todavía no se haya guardado.
   // Y con lo que está marcado ahora, si se está aprobando una parte: es lo que va a salir del rubro.
   const solicitudAhora = viva ? { ...viva, monto_estimado: form.monto_estimado === "" || form.monto_estimado == null ? null : Number(form.monto_estimado),
@@ -760,6 +763,30 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     });
     return () => { vivo = false; };
   }, [form.lead_id]);
+  // LAS ÓRDENES DE CAMBIO DE LA OBRA (Hernán, 23/12/2026: «Agrega caja chica y
+  // órdenes de compra»; eligió «La orden entera»). La orden de compra puede ir
+  // contra una adición de una orden que todavía no se aprobó: queda ahí, sin
+  // sumar al control, y la base la pasa al rubro cuando se aprueba (238).
+  // Todas, para poder decir también por qué una partida ya no espera nada.
+  const [ocs, setOcs] = useState({ ordenes: [], lineas: [] });
+  useEffect(() => {
+    let vivo = true;
+    if (!obra?.id) { setOcs({ ordenes: [], lineas: [] }); return; }
+    (async () => {
+      const { data: os } = await supabase.from("ordenes_cambio")
+        .select("id,codigo,numero,titulo,estado,anulada,reemplazada_at,revision_de").eq("obra_id", obra.id);
+      const { data: ls } = os?.length
+        ? await supabase.from("orden_cambio_lineas")
+          .select("id,orden_id,tipo,item,descripcion,unidad,cantidad,precio_unitario,orden").in("orden_id", os.map(o => o.id))
+        : { data: [] };
+      if (vivo) setOcs({ ordenes: os || [], lineas: ls || [] });
+    })();
+    return () => { vivo = false; };
+  }, [obra?.id]);
+  const porAprobar = useMemo(() => ordenesParaGastar(ocs.ordenes, ocs.lineas, ivaDelControl(rubros)), [ocs, rubros]);
+  // La partida de esta orden, si va a una: en ámbar si espera; si no, por qué hay que reasignarla.
+  const partidaDeLaOrden = !form.obra_rubro_id && !form.obra_actividad_id && form.orden_cambio_linea_id
+    ? laPartida(form.orden_cambio_linea_id, ocs.ordenes, ocs.lineas) : null;
   // Contra qué se pide: la agrupación, que es cómo se ejecuta la obra. El
   // capítulo —cómo se contrató— sale solo del rubro, cuando se elige uno.
   // Lo que una orden QUITA —su renglón en negativo— no es algo que se compre
@@ -778,6 +805,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     if (act) partes.push(act.codigo ? `${act.codigo} · ${act.nombre}` : act.nombre);
     if (rub) partes.push(`rubro ${rub.numero}, ${rub.descripcion}`);
     if (!partes.length && form.capitulo) partes.push(`el capítulo ${form.capitulo}`);
+    if (!partes.length && partidaDeLaOrden) partes.push(partidaDeLaOrden.espera
+      ? `${partidaDeLaOrden.codigo} por aprobar · ${partidaDeLaOrden.texto}`
+      : `${partidaDeLaOrden.codigo || "una orden de cambio"} (reasignar: ${partidaDeLaOrden.porque.replace(/\.$/, "")})`);
     return partes.join(" — ");
   })();
 
@@ -892,10 +922,13 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     return m;
   })();
   const elegidoEnElPanel = eligiendoEn?.tipo === "destino"
-    ? (form.obra_rubro_id ? `rubro:${form.obra_rubro_id}` : form.obra_actividad_id ? `act:${form.obra_actividad_id}` : null)
+    ? (form.obra_rubro_id ? `rubro:${form.obra_rubro_id}` : form.obra_actividad_id ? `act:${form.obra_actividad_id}`
+      : form.orden_cambio_linea_id ? `ocl:${form.orden_cambio_linea_id}` : null)
     : renglonEligiendo ? destinoDe(renglonEligiendo) : null;
   const textoDelPanel = !eligiendoEn ? (puedeEditarImputacion ? { texto: "Tocá un rubro para que el pedido vaya contra él" } : null)
-    : eligiendoEn.tipo === "destino" ? { texto: "Tocá el rubro contra el que va la orden, o abajo una agrupación entera" }
+    : eligiendoEn.tipo === "destino" ? { texto: porAprobar.length
+      ? "Tocá el rubro contra el que va la orden, o abajo una agrupación entera o una orden de cambio por aprobar"
+      : "Tocá el rubro contra el que va la orden, o abajo una agrupación entera" }
     : eligiendoEn.tipo === "reparto" ? { texto: "Tocá los rubros entre los que se reparte la factura; otro toque lo saca" }
     : renglonEligiendo ? { texto: `¿A qué rubro va «${String(renglonEligiendo.descripcion || "este renglón").slice(0, 60)}»?` } : null;
 
@@ -913,6 +946,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       obra_actividad_id: nuevo.obra_actividad_id ? Number(nuevo.obra_actividad_id) : null,
       obra_rubro_id: nuevo.obra_rubro_id ? Number(nuevo.obra_rubro_id) : null,
       capitulo: nuevo.capitulo || null,
+      orden_cambio_linea_id: nuevo.orden_cambio_linea_id ? Number(nuevo.orden_cambio_linea_id) : null,
     }));
     setAvisoImp("Guardado.");
     onCambio?.();
@@ -945,11 +979,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   };
   const alTocarRubro = rb => {
     if (!eligiendoEn) {
-      if (puedeEditarImputacion) elegirDestino({ obra_actividad_id: String(rb.actividad_id), obra_rubro_id: String(rb.id), capitulo: rb.capitulo || "" });
+      if (puedeEditarImputacion) elegirDestino({ obra_actividad_id: String(rb.actividad_id), obra_rubro_id: String(rb.id), capitulo: rb.capitulo || "", orden_cambio_linea_id: "" });
       return;
     }
     if (eligiendoEn.tipo === "destino") {
-      elegirDestino({ obra_actividad_id: String(rb.actividad_id), obra_rubro_id: String(rb.id), capitulo: rb.capitulo || "" });
+      elegirDestino({ obra_actividad_id: String(rb.actividad_id), obra_rubro_id: String(rb.id), capitulo: rb.capitulo || "", orden_cambio_linea_id: "" });
       return;
     }
     if (eligiendoEn.tipo === "reparto") { setReparto(r => marcar(r, rb.id)); return; }
@@ -1356,8 +1390,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       lead ? proyectos.find(p => p.id === lead)?.nombre : "gasto de oficina");
     setOcupado(false);
     if (err) { setError(err); return; }
-    setForm(f => ({ ...f, lead_id: valor, capitulo: "", obra_rubro_id: "" }));
-    setViva(v => ({ ...v, lead_id: lead, capitulo: null, obra_rubro_id: null }));
+    setForm(f => ({ ...f, lead_id: valor, capitulo: "", obra_rubro_id: "", orden_cambio_linea_id: "" }));
+    setViva(v => ({ ...v, lead_id: lead, capitulo: null, obra_rubro_id: null, orden_cambio_linea_id: null }));
     historialDe(viva.id).then(setHistorial);
     onCambio?.();
   }
@@ -1715,7 +1749,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // línea por línea, y lo que falta va al destino de la orden. Antes lo que
     // faltaba quedaba sin asignar, aunque la pantalla dijera otra cosa.
     const destinoDeLaOrden = viva.obra_rubro_id ? { obra_rubro_id: viva.obra_rubro_id }
-      : viva.obra_actividad_id ? { obra_actividad_id: viva.obra_actividad_id } : null;
+      : viva.obra_actividad_id ? { obra_actividad_id: viva.obra_actividad_id }
+        : viva.orden_cambio_linea_id ? { orden_cambio_linea_id: viva.orden_cambio_linea_id } : null;
     const { repartos } = repartosParaElControl(reparto, total, destinoDeLaOrden);
     // Y NO PUEDEN SUMAR MÁS QUE EL DOCUMENTO. Se mira acá, antes de mover el
     // pedido: si se frenara recién al cargar el documento, el pedido ya
@@ -1980,7 +2015,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const antes = delVisto?.monto ?? null;
     // Cada renglón a su rubro, si se repartió; lo que falta, al destino de la orden.
     const destinoDeLaOrden = viva.obra_rubro_id ? { obra_rubro_id: viva.obra_rubro_id }
-      : viva.obra_actividad_id ? { obra_actividad_id: viva.obra_actividad_id } : null;
+      : viva.obra_actividad_id ? { obra_actividad_id: viva.obra_actividad_id }
+        : viva.orden_cambio_linea_id ? { orden_cambio_linea_id: viva.orden_cambio_linea_id } : null;
     const { repartos } = repartosParaElControl(reparto, total, destinoDeLaOrden);
     const pasado = avisoDeSobra(repartos, total, "la factura");
     if (pasado) return { error: pasado };
@@ -2472,7 +2508,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
           las mismas maneras del control. */}
       {viva?.lead_id && rubros.length > 0 && (
         <RepartoEntreRubros total={total} rubros={rubros}
-          destino={{ obra_actividad_id: viva.obra_actividad_id, obra_rubro_id: viva.obra_rubro_id }}
+          destino={{ obra_actividad_id: viva.obra_actividad_id, obra_rubro_id: viva.obra_rubro_id, orden_cambio_linea_id: viva.orden_cambio_linea_id }}
           imputado={imputado} reparto={reparto} onReparto={setReparto} mini={mini}
           eligiendo={eligiendoEn?.tipo === "reparto"}
           onElegirEnPresupuesto={() => (eligiendoEn?.tipo === "reparto" ? setEligiendoEn(null) : abrirParaElegir({ tipo: "reparto" }))}
@@ -2677,6 +2713,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             borderRadius: 8, padding: "8px 10px" }}>
             {algoConRubro ? "Lo que no tiene rubro va" : "Va"} contra <strong style={{ color: colors.ink }}>{imputado}</strong>.
             <span style={{ color: colors.muted }}> Para repartirla entre varios rubros, hacelo en el control de obra.</span>
+            {partidaDeLaOrden && <div style={{ marginTop: 6 }}>
+              <div className="orden-de-compra-por-aprobar" style={{ fontSize: 11, lineHeight: 1.45, fontWeight: 600, borderRadius: 6, padding: "6px 8px",
+                color: partidaDeLaOrden.espera ? colors.warning : colors.danger,
+                background: partidaDeLaOrden.espera ? colors.warningSoft : colors.dangerSoft }}>
+                {partidaDeLaOrden.espera
+                  ? "Queda en la orden de cambio y no suma al control hasta que se apruebe; ese día pasa sola a su rubro."
+                  : `${partidaDeLaOrden.porque} Elegí otro destino para esta orden.`}
+              </div></div>}
           </div>
         )}
         {obra && paso !== "control" && paso !== "pago" && !todoConRubro && (
@@ -2695,6 +2739,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                 ? <>{algoConRubro ? "Lo que no tiene rubro va" : "Va"} contra <strong>{imputado}</strong>.</>
                 : <>Sin asignar todavía: así, esta compra no va a descontar de ningún capítulo. Elegile la agrupación.</>}
             </div>
+            {partidaDeLaOrden && (
+              <div className="orden-de-compra-por-aprobar" style={{ fontSize: 11, lineHeight: 1.45, fontWeight: 600, borderRadius: 6, padding: "6px 8px",
+                color: partidaDeLaOrden.espera ? colors.warning : colors.danger,
+                background: partidaDeLaOrden.espera ? colors.warningSoft : colors.dangerSoft }}>
+                {partidaDeLaOrden.espera
+                  ? "Queda en la orden de cambio y no suma al control hasta que se apruebe; ese día pasa sola a su rubro."
+                  : `${partidaDeLaOrden.porque} Elegí otro destino para esta orden.`}
+              </div>
+            )}
             {!actividades.length && (
               <div style={{ fontSize: 11, color: colors.warning }}>
                 Esta obra todavía no tiene agrupaciones. Se arman en Control de Obra → Agrupaciones;
@@ -2815,6 +2868,13 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               {porPartes.map(f => f.tipo === "sin-destino" ? (
                 <Fragment key="sin-destino">
                   <span style={{ color: colors.warning }}>Sin rubro y la orden sin destino: no descuenta de ningún lado</span>
+                  <span /><span style={{ textAlign: "right" }}>− {plata(f.estePedido)}</span><span />
+                </Fragment>
+              ) : f.tipo === "partida" ? (
+                <Fragment key="partida">
+                  <span className="resto-en-orden-por-aprobar" style={{ color: colors.warning }}>
+                    Lo que no tiene rubro va a {imputado || "la orden de cambio por aprobar"}: no descuenta hasta que se apruebe
+                  </span>
                   <span /><span style={{ textAlign: "right" }}>− {plata(f.estePedido)}</span><span />
                 </Fragment>
               ) : (
@@ -3285,7 +3345,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             {viva.lead_id ? (
               <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.5 }}>
                 Al guardar, el <strong>total</strong> entra al control de obra contra
-                {reparto.length ? " los rubros del reparto" : viva.obra_rubro_id ? " su rubro" : viva.obra_actividad_id ? " su agrupación" : " la obra (falta elegirle la agrupación)"} y
+                {reparto.length ? " los rubros del reparto" : viva.obra_rubro_id ? " su rubro" : viva.obra_actividad_id ? " su agrupación"
+                  : viva.orden_cambio_linea_id ? " su orden de cambio por aprobar (aparte, en ámbar, hasta que se apruebe)" : " la obra (falta elegirle la agrupación)"} y
                 deja de contar como comprometido. Lo que quede sin pagar aparece en Proveedores
                 {avisaAlPagar ? <>, y <span className="le-avisa-a-quien-paga">a {nombreDeCompras} le llega el aviso para pagar <strong>{enPlata(faltaAlCargar)}</strong></span></> : null}.
               </div>
@@ -3711,7 +3772,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             onElegir={alTocarRubro}
             onElegirCapitulo={eligiendoEn?.tipo === "renglon" || eligiendoEn?.tipo === "factura" ? c => elegirParaElRenglon(`cap:${c}`) : null}
             agrupaciones={agrupacionesDelPanel} debajoDeAgrupacion={debajoDeCadaAgrupacion}
-            onElegirAgrupacion={eligiendoEn?.tipo === "destino" ? a => elegirDestino({ obra_actividad_id: String(a.id), obra_rubro_id: "", capitulo: "" }) : null} />
+            onElegirAgrupacion={eligiendoEn?.tipo === "destino" ? a => elegirDestino({ obra_actividad_id: String(a.id), obra_rubro_id: "", capitulo: "", orden_cambio_linea_id: "" }) : null}
+            porAprobar={eligiendoEn?.tipo === "destino" ? porAprobar : []} ordenEntera={false}
+            onElegirPorAprobar={eligiendoEn?.tipo === "destino"
+              ? (tipo, id) => { if (tipo === "linea") elegirDestino({ obra_actividad_id: "", obra_rubro_id: "", capitulo: "", orden_cambio_linea_id: String(id) }); }
+              : null}
+            marcasPorAprobar={form.orden_cambio_linea_id && !form.obra_rubro_id && !form.obra_actividad_id ? { [form.orden_cambio_linea_id]: { texto: "esta orden" } } : {}} />
         </div>
       )}
       </div>

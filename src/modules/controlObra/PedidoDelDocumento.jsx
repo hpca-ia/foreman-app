@@ -83,7 +83,7 @@ export default function PedidoDelDocumento({ pedidos = [], aCuenta = [], adjunto
               {` · $${plata(x ? x.monto : montoDeSolicitud(p, adjuntos).monto || p.monto)}`}
               {d ? ` · tiene ${elPagoACuenta(d)} de $${plata(d.total)} en el control` : ""}
               {x ? ` · ${porQue(x)}` : ""}
-              {p.obra_rubro_id || p.obra_actividad_id ? "" : " · SIN ASIGNAR"}
+              {p.obra_rubro_id || p.obra_actividad_id ? "" : p.orden_cambio_linea_id ? " · EN UNA ORDEN DE CAMBIO POR APROBAR" : " · SIN ASIGNAR"}
             </option>
           );
         })}

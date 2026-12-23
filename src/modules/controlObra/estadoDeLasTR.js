@@ -117,7 +117,8 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       else if (!s.factura_id && COMPRADA.includes(s.estado)) pone("sin_factura", codigoODC(s.id));
       // Sin factura todavía, lo que la liga al control es el destino de la
       // orden. Con factura, manda lo asignado en el documento.
-      if (!g.facturas.length && !s.obra_rubro_id && !s.obra_actividad_id && !String(s.capitulo || "").trim() && porRenglones[s.id] !== "todos") {
+      // Una orden contra una adición de una orden de cambio por aprobar (238) sí dice contra qué va.
+      if (!g.facturas.length && !s.obra_rubro_id && !s.obra_actividad_id && !s.orden_cambio_linea_id && !String(s.capitulo || "").trim() && porRenglones[s.id] !== "todos") {
         pone("sin_asignar", `${codigoODC(s.id)} ${porRenglones[s.id] ? "tiene renglones sin su rubro" : "no dice contra qué rubro va"}`);
       }
       (pendientes[s.id] || []).forEach(p => pone("pendiente", [p.texto, p.para_nombre ? `lo resuelve ${p.para_nombre}` : ""].filter(Boolean).join(" · ")));

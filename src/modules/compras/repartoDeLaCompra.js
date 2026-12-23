@@ -114,8 +114,10 @@ export function repartosParaElControl(reparto = [], total, destino = null) {
     .map(x => ({ obra_rubro_id: Number(x.id), monto: c2(x.monto) }));
   if (!lineas.length) return { repartos: [], sinAsignar: 0 };
   const { falta } = estadoDelReparto(lineas.map(x => ({ monto: x.monto })), total);
+  // O la adición de una orden de cambio por aprobar, si la orden va ahí (238).
   const alDestino = destino?.obra_rubro_id ? { obra_rubro_id: Number(destino.obra_rubro_id) }
-    : destino?.obra_actividad_id ? { obra_actividad_id: Number(destino.obra_actividad_id) } : null;
+    : destino?.obra_actividad_id ? { obra_actividad_id: Number(destino.obra_actividad_id) }
+      : destino?.orden_cambio_linea_id ? { orden_cambio_linea_id: Number(destino.orden_cambio_linea_id) } : null;
   if (falta >= 0.005 && alDestino) return { repartos: [...lineas, { ...alDestino, monto: falta }], sinAsignar: 0 };
   return { repartos: lineas, sinAsignar: falta >= 0.005 ? falta : 0 };
 }
