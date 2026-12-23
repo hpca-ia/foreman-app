@@ -140,7 +140,7 @@ test("LAS FOTOS: cómo estaba y cómo quedó, UNA AL LADO DE LA OTRA, también e
   assert.match(ficha, /const sola = cuales\.length === 1;/);
   assert.match(ficha, /gridTemplateColumns: sola \? "minmax\(0, 1fr\)" : "repeat\(auto-fill, minmax\(84px, 1fr\)\)"/);
   // Suben al punto abierto, que puede ser el recién creado.
-  assert.equal((modulo.match(/const o = laAbierta;\s+if \(!(archivo|elegidas\.length) \|\| !o\) return;/g) || []).length, 2);
+  assert.equal((modulo.match(/const o = laAbierta;\s+if \(!(archivo|archivos\.length) \|\| !o\) return;/g) || []).length, 2);
   // Se suben y se sacan como siempre: la ficha no toca la base ni los archivos.
   assert.doesNotMatch(ficha, /supabase|subirFotoObs|borrarFotoObs/);
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ban, Camera, Check, ChevronLeft, ChevronRight, Eye, ImagePlus, Plus, RotateCcw, X } from "lucide-react";
+import { Ban, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, Eye, ImagePlus, Plus, RotateCcw, X } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import { deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
@@ -10,6 +10,7 @@ import ElegirCategoria from "./ElegirCategoria";
 import { quienesLaArreglan } from "./listaDeEntrega";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, estaTerminado, queLeFaltaDice, motivoDeLaCancelacion } from "./estadosDelPunto";
 import { cancelarElPunto, volverAAbrirElPunto } from "./datosDeEstados";
+import { LADOS, imagenesDe, imagenesDelPortapapeles, traeArchivos, traeTexto, cuantasDice, sinImagenDice, PEGAR_A_MANO } from "./fotosPegadas";
 import { fechaCorta, hoyLocal } from "../planos/marcas";
 import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, DESHACER, rotulo, enlace, casillero, pastilla, sello } from "./Casilleros";
 
@@ -47,6 +48,13 @@ import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, DESHACE
 //
 // De un punto se pasa al anterior o al siguiente sin volver a la lista.
 //
+// LAS FOTOS ENTRAN DE CUATRO MANERAS (Hernán, 23/12/2026: «aparte de subir o
+// elegir fotos, poder hacer copy paste de una pantalla» y «o arrastrar fotos»):
+// la cámara, la galería, PEGADAS —una captura copiada: el botón «Pegar», ⌘V o
+// Ctrl+V— y ARRASTRADAS desde otra ventana. Lo que llega sobre una mitad va a
+// esa mitad; lo que llega sin decir a cuál se pregunta: nunca se adivina si es
+// de cómo estaba o de cómo quedó (fotosPegadas.js).
+//
 // Subir y sacar fotos, marcar terminada, dar el visto bueno, el plano y las
 // consultas los sigue haciendo la pantalla de Observaciones: acá llegan por
 // `on…` y por `children`. Lo único de acá es cancelar y volver a abrir
@@ -63,7 +71,7 @@ const elPrincipal = { fontSize: 14, padding: "9px 10px", fontWeight: 600 };
 const BORRADOR = { id: null, titulo: "", ubicacion: "", detalle: "", estado: "abierta", prioridad: "media", visible_cliente: true };
 
 /** Las fotos de un momento —cómo estaba o cómo quedó—, con cómo sumar más. Entra en media página: van las dos lado a lado. */
-function Fotos({ cuales, enlaces, de, puedeSubir, puedeQuitar, subiendo, onMirar, onQuitar, onCamara, onGaleria }) {
+function Fotos({ cuales, enlaces, de, puedeSubir, puedeQuitar, subiendo, onMirar, onQuitar, onCamara, onGaleria, onPegar }) {
   // Una sola foto ocupa su mitad entera: así la de cómo estaba y la de cómo quedó se comparan de un vistazo.
   const sola = cuales.length === 1;
   const alto = sola ? 150 : 92;
@@ -74,7 +82,8 @@ function Fotos({ cuales, enlaces, de, puedeSubir, puedeQuitar, subiendo, onMirar
           {cuales.map(f => (
             <div key={f.id} style={{ position: "relative" }}>
               {enlaces[f.id]
-                ? <img src={enlaces[f.id]} alt={f.descripcion || `Foto de ${de}`} title={f.descripcion || undefined} onClick={() => onMirar?.(f)}
+                // No se arrastra: soltarla en la otra mitad la subiría de nuevo, como si fuera una foto que llega de afuera.
+                ? <img src={enlaces[f.id]} alt={f.descripcion || `Foto de ${de}`} title={f.descripcion || undefined} draggable={false} onClick={() => onMirar?.(f)}
                     style={{ width: "100%", height: alto, objectFit: "cover", borderRadius: 7, border: `1px solid ${colors.border}`, display: "block", cursor: "zoom-in" }} />
                 : <div style={{ width: "100%", height: alto, borderRadius: 7, background: colors.neutralSoft }} />}
               {puedeQuitar && (
@@ -91,6 +100,8 @@ function Fotos({ cuales, enlaces, de, puedeSubir, puedeQuitar, subiendo, onMirar
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
           <button disabled={!!subiendo} onClick={onCamara} aria-label={`Sacar una foto de ${de}`} style={{ ...paraFoto, flex: "1 1 118px" }}><Camera size={13} /> Sacar una foto</button>
           <button disabled={!!subiendo} onClick={onGaleria} aria-label={`Elegir fotos de ${de}`} style={{ ...paraFoto, flex: "1 1 118px" }}><ImagePlus size={13} /> Elegir fotos</button>
+          <button className="pegar-una-captura" disabled={!!subiendo} onClick={onPegar} aria-label={`Pegar una captura en ${de}`} title="Pegar una captura de pantalla que copiaste"
+            style={{ ...paraFoto, flex: "1 1 118px" }}><ClipboardPaste size={13} /> Pegar</button>
         </div>
       )}
     </div>
@@ -153,12 +164,13 @@ function AgregarComentario({ onAgregar }) {
  * @param cerrada      la lista está cerrada: el punto ya no se borra
  * @param subiendo     texto mientras suben fotos («Subiendo 2 de 5…»), o nada
  * @param onFoto       (momento, "camara" | "galeria") abrir la cámara o la galería
+ * @param onArchivos   (momento, archivos) subir las imágenes que se pegaron o se arrastraron
  * @param children     lo demás de la tarjeta de siempre: el plano y las consultas
  */
 function LaFicha({
   observacion = null, nuevo = false, clave = null, numero = null, lugar = null, punto = null, puntos = {}, numeros = {}, documentos = [], responsables = {}, users = [],
   fotos = [], enlaces = {}, notas = [], quien = null, puedeAnotar = false, editable = false, esMia = false, cerrada = false, ocupado = false, subiendo = "",
-  onCerrar, onAnterior, onSiguiente, onCambio, onPunto, onVer, onMirar, onFoto, onQuitarFoto, onCrear, onOtro,
+  onCerrar, onAnterior, onSiguiente, onCambio, onPunto, onVer, onMirar, onFoto, onArchivos, onQuitarFoto, onCrear, onOtro,
   onResuelta, onVerificar, onReabrir, onHacer, onVisible, onBorrar, children,
 }) {
   const o = observacion || BORRADOR;
@@ -171,6 +183,15 @@ function LaFicha({
   const [verHistorial, setVerHistorial] = useState(false);
   // Cancelarla se pregunta acá mismo, con el motivo: nada, o lo que se va escribiendo.
   const [cancelando, setCancelando] = useState(null);
+  // PEGAR UNA CAPTURA Y ARRASTRAR FOTOS (fotosPegadas.js).
+  //   · `porUbicar`: imágenes que llegaron sin decir a qué mitad van, y esperan que se elija: { imagenes, pegadas }.
+  //   · `soltandoEn`: la mitad sobre la que se está arrastrando, para pintarla.
+  //   · `sobre`: la mitad sobre la que está el cursor; ⌘V va ahí.
+  const [porUbicar, setPorUbicar] = useState(null);
+  const [soltandoEn, setSoltandoEn] = useState(null);
+  const [avisoDeFotos, setAvisoDeFotos] = useState("");
+  const sobre = useRef(null);
+  const lasFotos = useRef(null);
   // LO DE CADA PÁGINA NO SE MEZCLA CON LO DE OTRA. Lo que se guarda al cerrar una página —o al pasar a otro punto— llega
   // cuando la ficha ya muestra la siguiente: por eso cada página tiene lo suyo, y lo usa lo que se escribió en ella.
   //   · `creando`: el pedido de crear el punto nuevo. ES UNO SOLO: lo que se escriba mientras tanto lo espera.
@@ -184,7 +205,7 @@ function LaFicha({
   if (hilos.current?.de !== o.id) hilos.current = { de: o.id, texto: punto?.acuerdo || "", pendientes: 0, cola: Promise.resolve() };
   else if (!hilos.current.pendientes) hilos.current.texto = punto?.acuerdo || "";
   const hilo = hilos.current;
-  useEffect(() => { setCorrigiendo(false); setCorrigiendoComentarios(false); setVerHistorial(false); setCancelando(null); }, [pagina]);
+  useEffect(() => { setCorrigiendo(false); setCorrigiendoComentarios(false); setVerHistorial(false); setCancelando(null); setPorUbicar(null); setSoltandoEn(null); setAvisoDeFotos(""); }, [pagina]);
 
   // Escape cierra; las flechas pasan de punto, salvo que se esté escribiendo.
   // Desde la ficha se abren cosas que la tapan —una foto, la página del
@@ -237,6 +258,62 @@ function LaFicha({
     if (volvio && (punto?.culmino_fecha || punto?.culmino_hora)) await guardar.realizado(o, "culmino", { fecha: "", hora: "" });
   };
   const sube = puedeAnotar || esMia;
+
+  // ── Pegar y arrastrar ──
+  const ladoDe = donde => LADOS.find(l => donde?.closest?.(`.${l.clase}`))?.momento || null;
+  const recibir = ({ imagenes = [], otros = 0 }, momento, pegadas) => {
+    // Un punto nuevo que todavía no existe: se dice arriba, donde se escribe. Lo de abajo está apagado.
+    if (!existe) { guardar.setAviso("Primero escribí qué falta: la foto necesita un punto donde guardarse."); return; }
+    if (!sube) return;
+    if (!imagenes.length) { setAvisoDeFotos(sinImagenDice({ otros, pegado: pegadas })); return; }
+    if (subiendo || ocupado) { setAvisoDeFotos("Esperá a que termine de subir lo anterior y probá de nuevo."); return; }
+    setAvisoDeFotos("");
+    if (!momento) { setPorUbicar({ imagenes, pegadas }); return; }
+    setPorUbicar(null);
+    onArchivos?.(momento, imagenes);
+  };
+  // ⌘V o Ctrl+V con la ficha abierta. Si hay algo encima —una foto, el plano—, lo pegado es de eso.
+  const alPegar = useRef(null);
+  alPegar.current = ev => {
+    const arriba = document.elementFromPoint?.(window.innerWidth / 2, window.innerHeight / 2);
+    if (arriba && raiz.current && !raiz.current.contains(arriba)) return;
+    const llego = imagenesDe(ev.clipboardData);
+    if (!llego.imagenes.length && !llego.otros) return;
+    // En un casillero de escribir, el texto gana: lo copiado de una planilla trae texto y también su dibujo.
+    if (/^(INPUT|TEXTAREA)$/.test(ev.target?.tagName || "") && traeTexto(ev.clipboardData)) return;
+    ev.preventDefault();
+    recibir(llego, ladoDe(ev.target) || sobre.current, true);
+  };
+  useEffect(() => {
+    const pegar = ev => alPegar.current?.(ev);
+    document.addEventListener("paste", pegar);
+    return () => document.removeEventListener("paste", pegar);
+  }, []);
+  // El botón «Pegar» de una mitad: lee el portapapeles. Donde el navegador no deja, se dice cómo pegar con el teclado.
+  const pegarEn = async momento => {
+    let copiado = null;
+    try { copiado = await navigator.clipboard.read(); } catch { /* no hay cómo leerlo, o no lo dejaron */ }
+    if (!copiado) { setAvisoDeFotos(PEGAR_A_MANO); return; }
+    let imagenes = [];
+    try { imagenes = await imagenesDelPortapapeles(copiado); } catch { /* lo copiado no se pudo abrir */ }
+    recibir({ imagenes }, momento, true);
+  };
+  // Una mitad de «FOTOS» recibe lo que se le suelta encima, y se pinta mientras se arrastra sobre ella.
+  const paraSoltar = momento => ({
+    onDragEnter: ev => { if (traeArchivos(ev.dataTransfer)) { ev.preventDefault(); setSoltandoEn(momento); } },
+    onDragOver: ev => { if (traeArchivos(ev.dataTransfer)) { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; setSoltandoEn(momento); } },
+    onDragLeave: ev => { if (!ev.currentTarget.contains(ev.relatedTarget)) setSoltandoEn(en => (en === momento ? null : en)); },
+    onDrop: ev => {
+      if (!traeArchivos(ev.dataTransfer)) return;
+      ev.preventDefault(); ev.stopPropagation(); setSoltandoEn(null);
+      recibir(imagenesDe(ev.dataTransfer), momento, false);
+    },
+    onMouseEnter: () => { sobre.current = momento; },
+    onMouseLeave: () => { if (sobre.current === momento) sobre.current = null; },
+  });
+  const mitad = momento => ({ minWidth: 0, borderRadius: 8, ...(soltandoEn === momento ? { outline: `2px dashed ${colors.brand}`, outlineOffset: 4, background: colors.brandSoft } : {}) });
+  // Lo que se pregunta o se avisa de las fotos tiene que verse, aunque la página esté corrida hacia abajo.
+  useEffect(() => { if (porUbicar || avisoDeFotos) lasFotos.current?.scrollIntoView?.({ block: "nearest" }); }, [porUbicar, avisoDeFotos]);
   const escribiendo = nuevo || corrigiendo;
   // Quien anota un punto nuevo dice también si es urgente y quién lo arregla, como en el formulario de antes; después, lo completa quien edita el proyecto.
   const completa = editable || nuevo;
@@ -307,6 +384,9 @@ function LaFicha({
   return (
     <div ref={raiz} className="ficha-del-punto" role="dialog" aria-label={existe ? `Ficha del punto ${numero ?? ""}` : "Punto nuevo"} data-nuevo={nuevo ? "si" : undefined}
       // Por debajo del plano (1000), de la página del documento (1200) y de los visores de fotos: todos se abren desde acá.
+      // Una foto soltada fuera de las dos mitades no se pierde ni reemplaza la página: se pregunta dónde va.
+      onDragOver={ev => { if (traeArchivos(ev.dataTransfer)) ev.preventDefault(); }}
+      onDrop={ev => { if (!traeArchivos(ev.dataTransfer)) return; ev.preventDefault(); setSoltandoEn(null); recibir(imagenesDe(ev.dataTransfer), null, false); }}
       style={{ position: "fixed", inset: 0, zIndex: 900, background: colors.bg, display: "flex", flexDirection: "column", fontFamily: colors.font }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", background: colors.surface, borderBottom: `1px solid ${colors.border}`, flexWrap: "wrap" }}>
         {!nuevo && <button onClick={onAnterior} disabled={!onAnterior} aria-label="Punto anterior" title="Punto anterior" style={{ ...flecha, opacity: onAnterior ? 1 : 0.35 }}><ChevronLeft size={15} /></button>}
@@ -374,21 +454,36 @@ function LaFicha({
 
           <div className="lo-demas" {...apagado}>
             {/* 2. LAS FOTOS: cómo estaba y cómo quedó, una al lado de la otra. */}
-            <div className="bloque fotos" style={bloque}>
+            <div ref={lasFotos} className="bloque fotos" style={bloque}>
               <div style={titulo}>FOTOS</div>
               <div className="lado-a-lado" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
-                <div className="como-estaba" style={{ minWidth: 0 }}>
+                <div className="como-estaba" data-soltando={soltandoEn === "problema" ? "si" : undefined} style={mitad("problema")} {...(sube ? paraSoltar("problema") : {})}>
                   <div style={{ ...rotulo, marginBottom: 5 }}>CÓMO ESTABA</div>
                   <Fotos cuales={antes} enlaces={enlaces} de="cómo estaba" puedeSubir={sube} puedeQuitar={editable} subiendo={subiendo}
-                    onMirar={mirar} onQuitar={onQuitarFoto} onCamara={() => onFoto?.("problema", "camara")} onGaleria={() => onFoto?.("problema", "galeria")} />
+                    onMirar={mirar} onQuitar={onQuitarFoto} onCamara={() => onFoto?.("problema", "camara")} onGaleria={() => onFoto?.("problema", "galeria")} onPegar={() => pegarEn("problema")} />
                 </div>
-                <div className="como-quedo" style={{ minWidth: 0 }}>
+                <div className="como-quedo" data-soltando={soltandoEn === "solucion" ? "si" : undefined} style={mitad("solucion")} {...(sube ? paraSoltar("solucion") : {})}>
                   <div style={{ ...rotulo, marginBottom: 5 }}>CÓMO QUEDÓ</div>
                   <Fotos cuales={despues} enlaces={enlaces} de="cómo quedó" puedeSubir={sube} puedeQuitar={editable} subiendo={subiendo}
-                    onMirar={mirar} onQuitar={onQuitarFoto} onCamara={() => onFoto?.("solucion", "camara")} onGaleria={() => onFoto?.("solucion", "galeria")} />
+                    onMirar={mirar} onQuitar={onQuitarFoto} onCamara={() => onFoto?.("solucion", "camara")} onGaleria={() => onFoto?.("solucion", "galeria")} onPegar={() => pegarEn("solucion")} />
                 </div>
               </div>
+              {/* Llegó una imagen sin decir a qué mitad va: se pregunta. */}
+              {porUbicar && (
+                <div className="donde-va" role="group" aria-label="Dónde va lo que llegó"
+                  style={{ display: "flex", gap: "6px 8px", flexWrap: "wrap", alignItems: "center", marginTop: 9, background: colors.brandSoft, borderRadius: 8, padding: "8px 10px", fontSize: 12.5, color: colors.ink }}>
+                  <span style={{ flex: "1 1 160px", fontWeight: 600 }}>
+                    {porUbicar.pegadas ? "Pegaste" : "Soltaste"} {cuantasDice(porUbicar.imagenes.length, porUbicar.pegadas)}. ¿Dónde {porUbicar.imagenes.length === 1 ? "va" : "van"}?
+                  </span>
+                  {LADOS.map(l => (
+                    <Button key={l.momento} variant="primary" size="sm" disabled={!!subiendo || ocupado} onClick={() => recibir({ imagenes: porUbicar.imagenes }, l.momento, porUbicar.pegadas)}>{l.dice}</Button>
+                  ))}
+                  <button onClick={() => setPorUbicar(null)} style={enlace}>No {porUbicar.pegadas ? "pegarla" : "subirla"}{porUbicar.imagenes.length === 1 ? "" : "s"}</button>
+                </div>
+              )}
+              {avisoDeFotos && <div role="alert" className="aviso-de-fotos" style={{ ...chico, color: colors.danger, marginTop: 6 }}>{avisoDeFotos}</div>}
               {subiendo && <div style={{ ...chico, marginTop: 5 }}>{subiendo}</div>}
+              {sube && <div className="como-sumar-fotos" style={{ ...chico, marginTop: 6 }}>También podés arrastrar fotos hasta acá, o copiar una captura de pantalla y pegarla.</div>}
             </div>
 
             {/* 3. EL INGRESO Y LA TERMINACIÓN, cada uno con su fecha y su hora. */}

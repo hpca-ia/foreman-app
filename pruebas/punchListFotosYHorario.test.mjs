@@ -530,9 +530,11 @@ test("Con una foto, una página o el plano abiertos encima, el teclado es de eso
 
 test("SE DEBE PODER PONER MÁS DE UNA FOTO: de la galería entran varias de una vez, y cada punto muestra todas las suyas", () => {
   assert.match(modulo, /<input ref=\{galRef\} type="file" accept="image\/\*" multiple style=\{\{ display: "none" \}\}/);
-  assert.match(modulo, /for \(const archivo of elegidas\) \{\s*n \+= 1;\s*if \(elegidas\.length > 1\) setSubiendo\(`Subiendo la foto \$\{n\} de \$\{elegidas\.length\}…`\);\s*const res = await subirFotoObs\(o, archivo, \{ momento: momentoRef\.current, quien: currentUser \}\);/);
+  // Las elegidas van a la subida de varias fotos, que también usan las pegadas y las arrastradas (23/12/2026).
+  assert.match(modulo, /onChange=\{ev => \{ const elegidas = \[\.\.\.\(ev\.target\.files \|\| \[\]\)\]; ev\.target\.value = ""; subirFotos\(elegidas, momentoRef\.current\); \}\}/);
+  assert.match(modulo, /for \(const archivo of archivos\) \{\s*n \+= 1;[\s\S]{0,200}setSubiendo\(archivos\.length > 1 \? `Subiendo la foto \$\{n\} de \$\{archivos\.length\}…` : "Subiendo la foto…"\);\s*const res = await subirFotoObs\(o, archivo, \{ momento, quien: currentUser \}\);/);
   // Si alguna no subió, se dice cuántas; las demás quedan.
-  assert.match(modulo, /de las \$\{elegidas\.length\} fotos no se pudieron subir/);
+  assert.match(modulo, /de las \$\{archivos\.length\} fotos no se pudieron subir/);
   // En la ficha, las de cómo estaba y las de cómo quedó, cada grupo con su «Sacar una foto» y su «Elegir fotos».
   assert.equal(ficha.split("<Fotos cuales=").length, 3);
   assert.match(ficha, /onCamara=\{\(\) => onFoto\?\.\("problema", "camara"\)\} onGaleria=\{\(\) => onFoto\?\.\("problema", "galeria"\)\}/);

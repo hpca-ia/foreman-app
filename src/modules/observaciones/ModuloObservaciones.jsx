@@ -616,6 +616,26 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const dice = enPunchList
     ? { volver: "Punch list", anotar: "Punto", empezar: "Empezar el punch list", verCerradas: "" }
     : { volver: "Observaciones", anotar: "Observación", empezar: "Empezar una recorrida", verCerradas: "Ver también las cerradas" };
+  // SUBIR VARIAS FOTOS AL PUNTO ABIERTO, de a una. Entran por acá las elegidas de la galería y, en la ficha del punch
+  // list, las capturas pegadas y las fotos arrastradas (Hernán, 23/12/2026; entrega/fotosPegadas.js).
+  async function subirFotos(archivos = [], momento = "problema") {
+    const o = laAbierta;
+    if (!archivos.length || !o) return;
+    setOcupado(true);
+    const fallas = [];
+    let n = 0;
+    for (const archivo of archivos) {
+      n += 1;
+      // También con una sola: lo pegado y lo arrastrado no abren ninguna ventana, y sin esto no se vería que algo está pasando.
+      setSubiendo(archivos.length > 1 ? `Subiendo la foto ${n} de ${archivos.length}…` : "Subiendo la foto…");
+      const res = await subirFotoObs(o, archivo, { momento, quien: currentUser });
+      if (res.error) fallas.push(res.error);
+    }
+    setSubiendo(""); setOcupado(false);
+    if (fallas.length) setAviso(fallas.length === archivos.length ? fallas[0] : `${fallas.length} de las ${archivos.length} fotos no se pudieron subir: ${fallas[0]}`);
+    await cargar();
+  }
+
   const empezarUna = () => { setSolapa("observaciones"); setNuevaRec({ fecha: hoyISO, tipo: enPunchList ? ENTREGA : "interna", participantes: "", nota: "" }); };
 
   return (
@@ -1280,23 +1300,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {/* El mismo destino, elegido de la galería o de Archivos en vez de la cámara. Entran varias de una vez
           (Hernán, 22/12/2026: «se debe poder poner más de una foto por cada observación»). */}
       <input ref={galRef} type="file" accept="image/*" multiple style={{ display: "none" }}
-        onChange={async ev => {
-          const elegidas = [...(ev.target.files || [])]; ev.target.value = "";
-          const o = laAbierta;
-          if (!elegidas.length || !o) return;
-          setOcupado(true);
-          const fallas = [];
-          let n = 0;
-          for (const archivo of elegidas) {
-            n += 1;
-            if (elegidas.length > 1) setSubiendo(`Subiendo la foto ${n} de ${elegidas.length}…`);
-            const res = await subirFotoObs(o, archivo, { momento: momentoRef.current, quien: currentUser });
-            if (res.error) fallas.push(res.error);
-          }
-          setSubiendo(""); setOcupado(false);
-          if (fallas.length) setAviso(fallas.length === elegidas.length ? fallas[0] : `${fallas.length} de las ${elegidas.length} fotos no se pudieron subir: ${fallas[0]}`);
-          await cargar();
-        }} />
+        onChange={ev => { const elegidas = [...(ev.target.files || [])]; ev.target.value = ""; subirFotos(elegidas, momentoRef.current); }} />
 
       </>)}
 
@@ -1319,6 +1323,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             onCambio={cargar} onPunto={deLosPuntos.ponerPunto} onVer={verPagina}
             onMirar={(tira, i) => setMirando({ fotos: tira, i })}
             onFoto={(momento, de) => { momentoRef.current = momento; (de === "camara" ? camRef : galRef).current?.click(); }}
+            onArchivos={(momento, archivos) => subirFotos(archivos, momento)}
             onQuitarFoto={f => hacer(() => borrarFotoObs(f))}
             onHacer={async fn => { const pudo = await hacer(fn); if (pudo) setNotas(await notasDe(fichaDe.id)); return pudo; }}
             onResuelta={() => hacer(() => marcarResuelta(fichaDe, currentUser))}
