@@ -5,6 +5,7 @@ import PresupuestoCompartido from "./PresupuestoCompartido";
 import { esEntrega, avanceParaElCliente } from "../modules/observaciones/entrega/listaDeEntrega";
 import { paraCuandoDice } from "../modules/observaciones/entrega/horario";
 import { loQuePasoDice } from "../modules/observaciones/entrega/realizacion";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, queLeFaltaDice, motivoDeLaCancelacion } from "../modules/observaciones/entrega/estadosDelPunto";
 
 // Lo que ve el cliente. Sin login, sin FOREMAN alrededor.
 //
@@ -251,7 +252,7 @@ export default function PortalCliente({ token }) {
                 {entrega?.frase && <div className="avance-de-la-entrega" style={{ fontSize: 11.5, color: colors.inkSoft }}>{entrega.frase}</div>}
                 {rec.participantes && <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 8 }}>{rec.participantes}</div>}
                 {suyas.map(o => (
-                  <Observacion key={o.id} o={o} enviando={enviando === o.id}
+                  <Observacion key={o.id} o={o} esPunto={!!entrega} enviando={enviando === o.id}
                     onContestar={(conforme, nota) => contestar({ que: "observacion", id: o.id, conforme, nota })} />
                 ))}
               </div>
@@ -564,18 +565,45 @@ function Checklist({ lista, listas, etapas = [], novedades = [], onFoto, porApro
   );
 }
 
-function Observacion({ o, onContestar, enviando }) {
+/**
+ * Una observación de una visita o, con `esPunto`, un punto del punch list. El punto lleva arriba su ESTADO —uno de los
+ * cinco de estadosDelPunto.js, con las mismas palabras que ve el equipo— y, cuando está terminado, se le pide al cliente
+ * su VISTO BUENO: con el suyo y el del equipo, el punto queda cerrado. Un «todavía no» lo puede cambiar por el visto
+ * bueno cuando quiera; y si el punto se terminó de nuevo después de lo que contestó, se le vuelve a preguntar.
+ */
+function Observacion({ o, onContestar, enviando, esPunto = false }) {
   const [nota, setNota] = useState("");
   const [abierto, setAbierto] = useState(false);
   const resuelta = o.estado === "resuelta" || o.estado === "verificada";
+  const estado = esPunto ? estadoDelPunto(o, o) : null;
+  const delPunto = estado ? ESTADOS_DEL_PUNTO[estado] : null;
+  // Lo que él contestó, si todavía vale: "si", "no" o "falta".
+  const suVisto = esPunto ? vistosBuenos(o).cliente : null;
   const antes = (o.fotos || []).filter(f => f.momento !== "solucion" && f.url);
   const despues = (o.fotos || []).filter(f => f.momento === "solucion" && f.url);
 
   return (
     <div style={{ background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 11, padding: 12, marginBottom: 8 }}>
-      <div style={{ fontSize: 14, fontWeight: 600, color: colors.ink, lineHeight: 1.35 }}>
-        {o.numero != null && <span className="numero-del-punto" style={{ color: colors.muted }}>{o.numero}. </span>}{o.titulo}
+      <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, color: colors.ink, lineHeight: 1.35, textDecoration: estado === "cancelada" ? "line-through" : "none" }}>
+          {o.numero != null && <span className="numero-del-punto" style={{ color: colors.muted }}>{o.numero}. </span>}{o.titulo}
+        </div>
+        {delPunto && (
+          <span className="estado-del-punto" data-estado={estado} title={delPunto.pista}
+            style={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, color: "#fff", background: delPunto.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>
+            {delPunto.label.toUpperCase()}
+          </span>
+        )}
       </div>
+      {estado === "cancelada" && (
+        <div className="no-se-hace" style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 3, lineHeight: 1.5, overflowWrap: "anywhere" }}>
+          No se hace.{motivoDeLaCancelacion(o) ? ` Motivo: ${motivoDeLaCancelacion(o)}` : ""}
+        </div>
+      )}
+      {/* Él ya dio el suyo y falta el del equipo. (Su «todavía no» se dice abajo, con lo que escribió.) */}
+      {estado === "terminada" && suVisto === "si" && queLeFaltaDice(o, o, "cliente") && (
+        <div className="que-le-falta" style={{ fontSize: 12, color: colors.inkSoft, marginTop: 2 }}>{queLeFaltaDice(o, o, "cliente")}.</div>
+      )}
       {o.ubicacion && <div style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>{o.ubicacion}</div>}
       {o.detalle && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 5, lineHeight: 1.5 }}>{o.detalle}</div>}
       {/* En el punch list: lo que se acordó sobre este punto, para cuándo y a qué hora ingresa y sale quien va a hacer el trabajo, y cuándo se hizo y culminó. */}
@@ -605,7 +633,7 @@ function Observacion({ o, onContestar, enviando }) {
       {/* La respuesta del cliente solo se pide cuando ya se arregló: pedirle
           que dé por buena una fisura que todavía está ahí es pedirle que
           conteste algo que no puede saber. */}
-      {resuelta && (
+      {resuelta && !esPunto && (
         o.cliente_visto_at ? (
           <div style={{ marginTop: 9, paddingTop: 8, borderTop: `1px solid ${colors.neutralSoft}`, fontSize: 12.5,
             color: o.cliente_conforme ? colors.success : colors.warning, fontWeight: 600 }}>
@@ -628,6 +656,34 @@ function Observacion({ o, onContestar, enviando }) {
             </div>
           </div>
         )
+      )}
+      {/* En un punto del punch list: su visto bueno. Se le pide cuando el punto ya está terminado. */}
+      {resuelta && esPunto && (
+        <div className="su-visto-bueno" data-dado={suVisto} style={{ marginTop: 9, paddingTop: 8, borderTop: `1px solid ${colors.neutralSoft}` }}>
+          {suVisto === "si" && <div style={{ fontSize: 12.5, color: colors.success, fontWeight: 600 }}>Diste tu visto bueno</div>}
+          {suVisto === "no" && (
+            <div style={{ fontSize: 12.5, color: colors.warning, fontWeight: 600, marginBottom: 7 }}>
+              Dijiste que todavía no
+              {o.cliente_nota && <div style={{ color: colors.inkSoft, fontWeight: 400, marginTop: 2, overflowWrap: "anywhere" }}>{o.cliente_nota}</div>}
+            </div>
+          )}
+          {suVisto === "falta" && <div style={{ fontSize: 12, color: colors.muted, marginBottom: 6 }}>Nos dicen que quedó terminado. ¿Le das tu visto bueno?</div>}
+          {suVisto !== "si" && (
+            <>
+              {abierto && (
+                <textarea value={nota} onChange={e => setNota(e.target.value)} rows={2} aria-label="Qué falta"
+                  placeholder="¿Qué falta?" style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${colors.border}`, borderRadius: 8,
+                    padding: "7px 9px", fontSize: 12.5, fontFamily: colors.font, marginBottom: 6, resize: "vertical" }} />
+              )}
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button disabled={enviando} onClick={() => onContestar(true, "")} style={botonSi}>{suVisto === "no" ? "Ahora sí: doy mi visto bueno" : "Sí, doy mi visto bueno"}</button>
+                {suVisto === "falta" && (
+                  <button disabled={enviando} onClick={() => (abierto ? onContestar(false, nota) : setAbierto(true))} style={botonNo}>{abierto ? "Mandar" : "Todavía no"}</button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       )}
     </div>
   );

@@ -4,13 +4,14 @@ import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import { inputStyle } from "../../../components/ui/Input";
 import { PRIORIDADES_OBS, TIPOS_RECORRIDA, cargarRecorridas } from "../observaciones";
+import ElegirExterno from "../entrega/ElegirExterno";
 
 // LA OBSERVACIÓN NUEVA, MARCADA EN EL PLANO.
 //
 // Lo mismo que se anota en la lista de Observaciones: qué se vio, una foto, qué
-// tan urgente es, quiénes lo arreglan —del equipo, o un contratista por su
-// nombre—, para cuándo y de qué recorrida. Dónde está no se escribe: lo dice
-// el pin.
+// tan urgente es, quiénes lo arreglan —del equipo, o un Externo, que se elige
+// de una lista o se escribe (entrega/ElegirExterno.jsx)—, para cuándo y de qué
+// recorrida. Dónde está no se escribe: lo dice el pin.
 //
 // O es GENERAL, sin pin (Hernán, 10/12/2026: «las observaciones escritas no
 // necesariamente son referentes a un pin. Pueden ser referentes a algo general
@@ -108,8 +109,9 @@ export default function ObservacionNueva({ lead, users = [], dice = "Observació
           </div>
         </div>
       )}
-      <input aria-label="Contratista" value={externo} onChange={e => setExterno(e.target.value)} placeholder="…o un contratista que no entra a FOREMAN (opcional)"
-        style={{ ...inputStyle, marginBottom: 8 }} />
+      <div style={{ marginBottom: 8 }}>
+        <ElegirExterno valor={externo} leadId={leadId} estilo={inputStyle} onEscribir={setExterno} placeholder="…o un Externo: elegilo de la lista o escribilo (opcional)" />
+      </div>
 
       <button type="button" onClick={() => fotoRef.current?.click()}
         style={{ width: "100%", background: "#fff", border: `1px dashed ${colors.border}`, borderRadius: 8, padding: 10, color: colors.inkSoft, fontSize: 12.5, cursor: "pointer",

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
 import { colors } from "../../../theme/colors";
-import { guardarObservacion, asignarResponsables, ESTADOS_OBS } from "../observaciones";
+import { guardarObservacion, asignarResponsables } from "../observaciones";
 import { acordar, ponerHorario, ponerRealizado } from "./datosDeDocumentos";
 import { arreglanDe } from "./reglasDeDocumentos";
 import { loQuePusoForemanDice } from "./realizacion";
+import { horaCorta, horasParaElegir } from "./horario";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto } from "./estadosDelPunto";
+import ElegirExterno from "./ElegirExterno";
 
 // LOS CASILLEROS DEL PUNCH LIST, y cómo se guarda lo que se escribe en ellos.
 //
@@ -24,13 +27,17 @@ export const pastilla = puesta => ({
 });
 export const sello = { display: "inline-block", fontSize: 10, fontWeight: 700, color: colors.brand, background: colors.brandSoft, border: "none", borderRadius: 5, padding: "1px 6px", fontFamily: colors.font, whiteSpace: "nowrap", cursor: "pointer" };
 
-const COLOR = { danger: colors.danger, warning: colors.warning, brand: colors.brand, success: colors.success, muted: colors.muted };
-
 /** Cómo va un punto: abierta, en proceso, resuelta, verificada. */
-export function Estado({ estado }) {
-  const e = ESTADOS_OBS[estado] || ESTADOS_OBS.abierta;
+/**
+ * El sello del estado de un punto: uno de los cinco (estadosDelPunto.js), con su color y, al pasar por encima, lo que
+ * quiere decir. Se le pasa la observación y lo del punto: el estado se lee de ahí, no se guarda aparte.
+ */
+export function Estado({ observacion, punto = null }) {
+  const cual = estadoDelPunto(observacion, punto || {});
+  const e = ESTADOS_DEL_PUNTO[cual];
   return (
-    <span title={e.pista} style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: COLOR[e.color] || colors.muted, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>
+    <span className="estado-del-punto" data-estado={cual} title={e.pista}
+      style={{ display: "inline-block", fontSize: 9.5, fontWeight: 700, color: "#fff", background: e.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>
       {e.label.toUpperCase()}
     </span>
   );
@@ -49,9 +56,10 @@ const ALTO_TOPE = 220;
  * marcado en rojo, y se vuelve a intentar al salir de nuevo. Si contesta
  * DESHACER, lo escrito no se guarda y el casillero vuelve a mostrar lo que tenía.
  *
- * @param tipo  "texto" (varios renglones), "renglon", "fecha" u "hora"
+ * @param tipo  "texto" (varios renglones), "renglon", "fecha" u "hora" (una lista de horas marcadas)
+ * @param foco  el cursor arranca acá: es el primer casillero de un punto nuevo
  */
-export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder = "", dice = "", largo = 2000, estilo = null }) {
+export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder = "", dice = "", largo = 2000, estilo = null, foco = false }) {
   const [texto, setTexto] = useState(valor || "");
   const [fallo, setFallo] = useState(false);
   const estado = useRef({ guardado: valor || "", enfocado: false });
@@ -77,12 +85,14 @@ export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder =
     else if (pudo === false) { if (e.guardado === ahora) e.guardado = antes; setFallo(true); } else setFallo(false);
   }, []);
   // Al dejar de escribir un momento se guarda, sin esperar a salir: en un iPad se puede cambiar de aplicación con el casillero abierto.
+  // La hora se elige de una lista: elegida, ya está entera, y se guarda sin esperar.
+  const espera = tipo === "hora" ? 0 : PAUSA_MS;
   const pausa = useRef(null);
   useEffect(() => {
     if (String(texto).trim() === String(estado.current.guardado).trim()) return undefined;
-    pausa.current = setTimeout(guardar, PAUSA_MS);
+    pausa.current = setTimeout(guardar, espera);
     return () => clearTimeout(pausa.current);
-  }, [texto, guardar]);
+  }, [texto, guardar, espera]);
   // Cerrar guarda.
   useEffect(() => () => { guardar(); }, [guardar]);
   // El de varios renglones crece con lo escrito, hasta un tope: en la matriz el comentario se lee entero, sin abrirlo.
@@ -104,22 +114,31 @@ export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder =
   // a estos dos un ancho suyo: en la matriz cada uno se salía de su columna y pisaba al de al lado (Hernán, 22/12/2026,
   // con una foto de su iPad: «la matriz se ve rara»). El borde y el ancho de la columna los tiene la caja, que corta lo
   // que se pase; el casillero de adentro no tiene borde ni ancho propio.
+  //
+  // LA HORA SE ELIGE DE UNA LISTA DE HORAS MARCADAS, de media en media hora (horario.js). Con el reloj del aparato había
+  // que girar los minutos desde la hora del momento (Hernán, 22/12/2026: «arranca en minutos random… No tan exacto como
+  // está»). Una hora ya guardada que no es de las marcadas sigue en la lista, en su lugar.
   if (deTiempo) {
     const { style, ...delCampo } = comun;
     return (
       <span className="casillero-de-tiempo" style={{ ...style, display: "block", padding: 0, overflow: "hidden" }}>
-        <input type={tipo === "fecha" ? "date" : "time"} {...delCampo} />
+        {tipo === "fecha" ? <input type="date" {...delCampo} /> : (
+          <select {...delCampo} value={horaCorta(texto)}>
+            <option value="">—</option>
+            {horasParaElegir(texto).map(h => <option key={h} value={h}>{h}</option>)}
+          </select>
+        )}
       </span>
     );
   }
-  if (tipo === "renglon") return <input type="text" maxLength={largo} placeholder={placeholder} {...comun} />;
+  if (tipo === "renglon") return <input type="text" maxLength={largo} placeholder={placeholder} autoFocus={foco} {...comun} />;
   return <textarea ref={caja} rows={2} maxLength={largo} placeholder={placeholder} {...comun} style={{ ...comun.style, resize: "vertical", minHeight: 38 }} />;
 }
 
 /**
  * UN MOMENTO de lo que pasó con el punto —la realización, o cuándo culminó—: su fecha y su hora, en dos casilleros.
  *
- * En «culminó», lo que supuso FOREMAN (el momento en que el punto se marcó resuelto) se ve en los mismos casilleros
+ * En «culminó», lo que supuso FOREMAN (el momento en que el punto se marcó terminado) se ve en los mismos casilleros
  * y se dice abajo. Cada casillero se guarda por separado: corregir la hora deja la fecha como estaba. Vaciar uno que
  * puso FOREMAN no cambia nada, y vuelve a mostrarlo.
  *
@@ -142,12 +161,16 @@ export function Momento({ momento, onGuardar, de = "", rotulos = null }) {
     <div className="momento" style={{ display: "grid", gap: 4 }}>
       {fecha}
       {hora}
-      {nota && <span className="lo-puso-foreman" title="Es el momento en que el punto se marcó resuelto. Si no fue entonces, corregilo acá." style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.3 }}>{nota}</span>}
+      {nota && <span className="lo-puso-foreman" title="Es el momento en que el punto se marcó terminado. Si no fue entonces, corregilo acá." style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.3 }}>{nota}</span>}
     </div>
   );
 }
 
-/** Quién lo arregla: los del equipo, de a un toque, y un contratista por su nombre. */
+/**
+ * Quién lo arregla: los del equipo, de a un toque, y un Externo, que se elige de una lista —los de este proyecto y
+ * los proveedores de FOREMAN— o se escribe; lo que se escribe nuevo queda guardado para la próxima (Hernán,
+ * 23/12/2026: «se vayan grabando y estén en un dropdown»; ElegirExterno.jsx).
+ */
 export function EligiendoQuien({ observacion, responsables, users, onGente, onExterno, onListo, titulo = "¿QUIÉN LO ARREGLA?" }) {
   const { delEquipo, externo } = arreglanDe(observacion, responsables);
   return (
@@ -164,8 +187,8 @@ export function EligiendoQuien({ observacion, responsables, users, onGente, onEx
           );
         })}
       </div>
-      <div style={{ maxWidth: 340 }}>
-        <Casillero valor={externo} onGuardar={onExterno} placeholder="O un contratista, por su nombre" dice="Contratista" />
+      <div style={{ maxWidth: 420 }}>
+        <ElegirExterno valor={externo} leadId={observacion?.lead_id ?? null} onGuardar={onExterno} />
       </div>
       {onListo && <div><button onClick={onListo} style={enlace}>Listo</button></div>}
     </div>
@@ -207,7 +230,7 @@ export function useGuardarDelPunto({ quien = null, numeros = {}, puntos = {}, on
   /** @param cual  "realizacion" o "culmino"; @param campos  { fecha } o { hora }, o los dos */
   const realizado = async (o, cual, campos) => {
     const r = await ponerRealizado(o.id, cual, campos, quien);
-    if (r.error) { setAviso(`No se pudo guardar ${cual === "culmino" ? "cuándo culminó" : "la realización"} ${de(o)}: ${r.error}`); return false; }
+    if (r.error) { setAviso(`No se pudo guardar ${cual === "culmino" ? "la terminación" : "la realización"} ${de(o)}: ${r.error}`); return false; }
     setAviso("");
     if (r.punto?.observacion_id != null) onPunto?.(r.punto);
     return true;

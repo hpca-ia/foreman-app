@@ -742,7 +742,7 @@ Hernán, 16/12/2026, al ver el punch list: «El punch list llega a todos los res
 ### Lo que NO hace
 
 - **No le avisa al equipo cuando un Externo marca un punto.** Queda en la observación (estado, foto y nota); hay que entrar a verla.
-- **Al anotar una observación, el contratista se sigue escribiendo a mano.** No se elige de una lista: se empareja después, por el nombre.
+- ~~Al anotar una observación, el contratista se sigue escribiendo a mano.~~ Desde el 23/12/2026 el Externo se elige de una lista, y lo que se escribe nuevo queda guardado (§28). El punto sigue siendo suyo por el nombre.
 - **El Externo no ve los planos con los pines ni el PDF**; no borra una foto que subió ni desmarca lo que marcó. De lo que se conversó en un punto ve una sola cosa: por qué se lo devolvieron.
 - **El WhatsApp no lo manda FOREMAN:** abre WhatsApp con el mensaje y el enlace escritos, y lo manda la persona.
 
@@ -1383,7 +1383,9 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 
 ---
 
-## 24. Borrar la lista entera, y la fecha y la hora que se salían de su columna en el iPad (en PRUEBAS CDE desde el 22/12/2026)
+## 24. Borrar la lista entera, y la fecha y la hora que se salían de su columna en el iPad (publicado el 22/12/2026)
+
+**Publicado el 22/12/2026**, junto con el §25 (cómo se publicó está al final del §25). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «solo en foreman-cde», así estaba al escribirlo.
 
 Hernán, 22/12/2026, a la noche, con la matriz ya publicada y una lista de 52 puntos leída de dos PDF en el FOREMAN de verdad. Mandó una foto de su iPad y escribió: «Quiero poder borrar la lista realizada, para empezar de nuevo. La matriz se ve rara. Hay que poner fecha de realización y hora de realización. TAMBIEN puede suponer cuando y hora que se culminó».
 
@@ -1450,7 +1452,9 @@ En su iPad los casilleros de FECHA, INGRESO y SALIDA de la matriz salían unos 1
 
 ---
 
-## 25. La realización de cada punto y cuándo culminó (en PRUEBAS CDE desde el 22/12/2026)
+## 25. La realización de cada punto y cuándo culminó (publicado el 22/12/2026)
+
+**Publicado el 22/12/2026**, junto con el §24 (abajo, «Publicado»). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «solo en foreman-cde», así estaba al escribirlo.
 
 Hernán, 22/12/2026: «Hay que poner fecha de realización y hora de realización. TAMBIEN puede suponer cuando y hora que se culminó». Se le preguntó una sola cosa, con ejemplos (§23), y contestó **«C.»**: dos momentos, y «culminó» lo pone FOREMAN solo cuando el punto se marca resuelto, y se puede corregir.
 
@@ -1511,3 +1515,296 @@ Hernán, 22/12/2026: «Hay que poner fecha de realización y hora de realizació
 - **En el simulador** (datos inventados, ninguna base): en la matriz, guardar la realización, lo que pone FOREMAN, corregir la hora, vaciar lo supuesto, poner otra fecha y el aviso; en la ficha, el bloque, «No quedó bien» y volver a marcar resuelto; sin la 523; quien solo mira; el enlace del cliente; y la página del Externo, con el servidor de verdad sobre una base de mentira.
 - **Pruebas:** 20 nuevas en `punchListRealizacion.test.mjs`, y las de `listaDeEntrega`, `punchListDesdeUnDocumento` y `punchListFotosYHorario` puestas al día (la matriz de nueve columnas, el filtro nuevo, lo que viaja al cliente).
 - **En PRUEBAS CDE,** en la lista de ejemplo de «Diners Aereo GYE»: el punto 1 quedó resuelto (22/12, 19:40) con su realización (14:00), y el 2 con su realización (09:30), para que las dos columnas tengan algo que mostrar.
+
+### Publicado el 22/12/2026 (Hernán: «Arregla y publica» y «Publica»)
+
+**Lo que dijo Hernán.** Por el §24: «Arregla y publica». Por este §25, a la pregunta «¿Publico también la realización y «culminó» en el FOREMAN de verdad, o primero lo mirás en PRUEBAS CDE?» contestó: «Publica».
+
+**Qué se publicó.** El §24 y este §25, enteros. `main` quedó en **45fdd22**: es 91c1efc —el commit de `cde` que se le mostró— más un commit sin cambios, para que Vercel lo arme como producción. Contra el `main` anterior (50e2739) son 24 archivos.
+
+**No se publicó la hora elegida de una lista (§26, eb4c8fa),** que ya estaba en `cde`: su «Publica» fue anterior y vale para lo que se le había mostrado. Por eso el commit de publicación se armó con el contenido exacto de 91c1efc y no con la punta de `cde`; después se trajo a `cde` con `npm run traer-admin` (df71c1d), que quedó igual que estaba.
+
+**Las migraciones fueron primero.** La 522 y la 523 las corrió ADMIN en producción el 22/12/2026, con el «Si» de Hernán en ese chat, y las comprobó (según avisó ADMIN): las dos anotadas; `entrega_borradas` con su regla de solo lectura y vacía; `entrega_puntos` con las diez columnas nuevas y los dos controles de fecha; las dos funciones con sus permisos, y `entrega_lista_borrar` ya en la versión de la 523. Un «Si» escrito en el chat de CDE no sirvió para esto: ADMIN corre en producción solo lo que Hernán le pide allá.
+
+**Cómo se comprobó.** `npm run revisar` sobre 91c1efc: 3.205 pruebas, ninguna falla, y el armado con `CI=true` sin avisos. `main` no se había movido (50e2739). Después: Vercel armó 45fdd22 como Production y, leyendo el programa público, la dirección real sirve 45fdd22 y trae `entrega_lista_borrar` y `entrega_realizado`.
+
+**Sin comprobar.** Nadie usó esto antes de publicarlo, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN. La matriz no se vio en un iPad. Según ADMIN, Hernán estaba usando el punch list en producción esa noche (dos listas, de 52 y 41 puntos).
+
+**PRUEBAS ADMIN siguió a `main`,** como en cada publicación: reemplazó lo que ADMIN tenía en prueba (13785dd), que ADMIN vuelve a mandar. ADMIN lo sabía y avisó «Podés publicar».
+
+---
+
+## 26. La hora se elige de una lista de horas marcadas (en PRUEBAS CDE desde el 22/12/2026)
+
+Hernán, 22/12/2026, casi a medianoche, usando el punch list: «Escoger la hora es difícil pues el contador de horas y minutos arranca en minutos random, debe tener horas marcadas como 14:00 a 15:30. No tan exacto como está».
+
+**Qué pasaba.** La hora era el reloj del aparato: en el iPad abre una rueda que arranca en la hora del momento (las 23:17, por ejemplo) y hay que girar los minutos de a uno.
+
+**Qué hace ahora.** La hora se elige de una lista de **horas marcadas, de media en media hora**: 06:00, 06:30, 07:00… La lista arranca a las 06:00, cuando empieza el día de una obra, y da la vuelta hasta las 05:30, así un trabajo de noche (22:00 a 05:30) se elige sin volver al principio. Primero va «—», sin hora. Elegida, se guarda sin esperar. Es el mismo casillero en la matriz y en la ficha, así que vale para el INGRESO, la SALIDA, la hora de realización y la de cuándo culminó.
+
+**Lo que ya estaba guardado no se pierde.** Una hora que no es de las marcadas —las 19:43 que puso FOREMAN al marcarse resuelto el punto, un 22:10 escrito antes— sigue en la lista de ese casillero, en su lugar, y no se redondea.
+
+**Dónde está.** `entrega/horario.js` (`HORAS_MARCADAS`, `horasParaElegir`), `entrega/Casilleros.jsx` (el casillero de la hora) y el final de `src/theme/tokens.css`. Sin migración. Pruebas: una nueva en `pruebas/punchListFotosYHorario.test.mjs`.
+
+**Decidido por Claude, sin confirmar:** cada 30 minutos; que la lista arranque a las 06:00; que la hora que puso FOREMAN quede exacta.
+
+**Lo que NO hace:** ya no se puede escribir una hora que no sea en punto o y media (un 14:10). La fecha sigue siendo el calendario del aparato. **No se pudo ver en un iPad.**
+
+### Lo demás que dijo en ese mensaje
+
+- **«En punch list hay otras opciones: 1. Iniciado el trabajo, queda en proceso. 2. Sigue abierto pero tiene fecha y hora de solución. 3. No se realiza... por algún motivo.»** Lo que hay hoy: la 1 está (en la ficha, «Cómo quedó» → «La están arreglando» pasa el punto a EN PROCESO); la 2 está (un punto abierto con su fecha y su horario); **la 3 no está**: el estado «anulada» existe en la base y se cuenta bien en todos lados, pero ninguna pantalla deja ponerlo.
+- **«Hay actividades que inician un día y demoran dos días, ahora solo hay la opción de terminarla en el mismo día.»** Lo planificado tiene una sola fecha, con su ingreso y su salida. Lo que pasó (§25) sí admite dos días: la realización y cuándo culminó llevan cada uno su fecha.
+- **«¿El cliente puede comentar?»** Se le contestó: solo en los puntos ya resueltos; ahí dice «Sí, quedó bien» o «Todavía no» y escribe qué falta. Eso no cambia el estado del punto: queda anotado y lo decide el equipo.
+- **«¿Cómo comparto el link al cliente a que vaya verificando?»** Se le contestó: Observaciones → el proyecto → «Para aprobar» → «Enlace del cliente» → «Copiar». Desde «Punch list» hoy no se llega a ese botón (ahí no están las pestañas).
+
+**Se le propuso, y espera su palabra (no programar antes):** el botón «No se realiza», con su motivo; que la SALIDA planificada tenga su propia fecha; y el enlace del cliente también adentro de «Punch list».
+
+## 27. Los cinco estados de un punto, y el PDF como matriz (en PRUEBAS CDE desde el 23/12/2026)
+
+Hernán, 22/12/2026, a medianoche, después de leer lo que había (§26, «Lo demás que dijo»):
+
+> «Diferencia bien. Abierta es que existe, pero aún no está coordinada, no tiene fecha ni hora. Se está ejecutando quiere decir que ya está planificada con su fecha y hora. Cancelada, no se hace. Terminada, se terminó y falta el visto bueno. Cerrada ya está con visto bueno del cliente y Admin nuestro.»
+
+Y enseguida: «El formato pdf de salida, hazlo tipo matriz.. no listado».
+
+### Los cinco estados
+
+**El estado no se guarda: se lee de lo que el punto ya tiene.** Así nunca dice una cosa mientras sus casilleros dicen otra. No hay migración.
+
+| Estado | Cuándo | Color |
+|---|---|---|
+| **Abierta** | No tiene su fecha o no tiene su hora de ingreso. Se dice cuál falta. | rojo |
+| **Se está ejecutando** | Tiene su fecha y su hora de ingreso. Pasa sola. | naranja |
+| **Terminada** | Se marcó terminada y le falta un visto bueno. Se dice cuál: el nuestro, el del cliente o los dos. | azul |
+| **Cerrada** | Tiene nuestro visto bueno y el del cliente. | verde |
+| **Cancelada** | No se hace. Lleva su motivo. | gris |
+
+- **«La están arreglando» ya no está en la ficha.** El punto pasa a «Se está ejecutando» al tener su fecha y su hora; sacarle una de las dos lo devuelve a «Abierta».
+- **Nuestro visto bueno** se da en la ficha: «La fui a ver: doy el visto bueno». Queda quién lo dio y cuándo.
+- **El visto bueno del cliente** lo da él en su enlace, cuando el punto ya está terminado: «Sí, doy mi visto bueno» o «Todavía no» (y escribe qué falta). Un «todavía no» lo puede cambiar después por el visto bueno. Si el punto se devuelve y se termina de nuevo, lo que había contestado antes ya no vale: se le vuelve a preguntar.
+- **Un punto que no se le muestra al cliente** (se le sacó «La ve el cliente») se cierra con nuestro visto bueno solo.
+- **Cancelar:** en la ficha, «No se hace: cancelarla». Pregunta el motivo ahí mismo (no es obligatorio; se puede completar después). El punto queda en la lista, apagado y tachado, y deja de contar en lo que falta. Se puede volver a abrir («Volver a abrirla: sí se hace»). Quién canceló y quién volvió a abrir queda en las notas del punto. El motivo lo ven el cliente y quien lo arregla.
+- **«Falta» es todo lo que no está cerrado ni cancelado**, en todas las cuentas: la del panel, la de la lista de proyectos, la de cada responsable, la del correo y la de la página del Externo.
+- **Arriba de la lista**, en vez de la casilla «Ver también lo ya verificado», se elige qué mirar: «Lo que falta» (así abre), cada uno de los cinco estados con cuántos tiene, o «Todos».
+- **Los mismos nombres y colores en todos lados:** la matriz (el sello va en la primera columna, que queda quieta, y en la última con lo que le falta), las tarjetas, la ficha, el panel (la barra del avance tiene un tramo por estado), el enlace del cliente, la página del Externo, el correo a los responsables y el PDF.
+- **Las flechas de la ficha** siguen andando después de cancelar o cerrar un punto mirando «lo que falta»: van a sus vecinos por número.
+
+**Dónde está.** Las reglas, en `entrega/estadosDelPunto.js` (no trae nada), copiadas igual en `api/_estadosDelPunto.js` para el servidor: si cambia una, cambia la otra (lo comprueba una prueba). Cancelar y volver a abrir, en `entrega/datosDeEstados.js`: usa el estado `anulada` y la nota de cierre que las observaciones tienen desde la migración 062. El motivo le llega al cliente por `api/_acuerdosDeEntrega.js`; en `api/portal.js` no entró código. Pruebas: `pruebas/punchListEstados.test.mjs` (nueva) y las del punch list, puestas al día.
+
+**Decidido por Claude, sin confirmar:**
+
+- Para «Se está ejecutando» cuentan la **fecha** y la **hora de ingreso**; la de salida no.
+- Nuestro visto bueno lo da **cualquiera que pueda editar el proyecto**, no solo quien tiene el cargo de administrador.
+- El visto bueno del cliente **solo lo da él, desde su enlace**: el equipo no lo puede anotar. **Consecuencia: los puntos que ya estaban «verificados» en las listas de verdad pasan a leerse «Terminada · Falta el visto bueno del cliente»** hasta que el cliente lo dé (o se les saque «La ve el cliente»). Se le preguntó si el equipo también lo puede anotar cuando el cliente lo da en persona.
+- El motivo de una cancelación lo ven el cliente y el Externo.
+- Los colores.
+
+**Lo que NO hace:**
+
+- No hay un estado «iniciado» aparte de «Se está ejecutando»: que alguien empezó el trabajo se lee de la realización (§25).
+- La SALIDA no tiene su propia fecha, y el enlace del cliente sigue sin estar adentro de «Punch list»: se le propusieron y no dijo (§26).
+- Quien no tiene la entrada «Punch list» y ve la lista en «Observaciones» la ve como un recorrido más, con los nombres y los botones de Observaciones (ahí, terminado se marca con «Resuelta»; el correo se lo dice).
+- **No se pudo ver en un iPad.**
+
+### El PDF de la lista es una matriz
+
+Antes era un listado: un bloque por punto. Ahora es **una tabla, con la hoja apaisada**, y las mismas columnas que la matriz de la pantalla:
+
+`N° · Lo solicitado · Fecha · Ingreso · Salida · Asignación · Comentario · Realización · Culminó · Estado · Cómo estaba · Cómo quedó`
+
+- El **número** va sobre el color de su estado. En «Estado» va el nombre, en su color, y abajo lo que le falta (o el motivo, si está cancelada). Lo cancelado va en gris.
+- En «Cómo estaba» y «Cómo quedó» va **una foto** de cada momento, la primera.
+- El encabezado de la tabla se repite en cada hoja. Arriba, en la primera, los datos de la lista a la izquierda y la tabla «Por responsable» a la derecha.
+- Al pie de la tabla, qué quiere decir cada color y, si hay alguno, el asterisco de «Culminó» (lo puso FOREMAN).
+- **Después siguen las hojas de los planos** con sus pines, como antes; cada pin lleva el color del estado de su punto.
+
+**Dónde está.** `entrega/filasDeEntrega.js` (las columnas y lo que va en cada celda) y `entrega/pdfDeEntrega.js`. Probado con 12 puntos inventados: 2 hojas de matriz con fotos y 4 de planos.
+
+**Lo que NO hace:** si un punto tiene varias fotos de un mismo momento, en el PDF va la primera (en la pantalla y en los enlaces se ven todas). Con fotos entran unos 4 puntos en la primera hoja y unos 8 en las siguientes: una lista de 52 puntos da unas 7 hojas.
+
+### Lo que también pidió y sigue
+
+«Cuando se incluyan proveedores externos se vayan grabando y estén en un dropdown. TAMBIEN elegido la lista por responsables para poder enviar solo a cada quien sus responsabilidades.» Hecho en la entrega siguiente: §28.
+
+## 28. Los Externos en una lista para elegir, y la lista por responsable (en PRUEBAS CDE desde el 23/12/2026)
+
+Hernán, 23/12/2026:
+
+> «Cuando se incluyan proveedores externos se vayan grabando y estén en un dropdown. TAMBIEN elegido la lista por responsables para poder enviar solo a cada quien sus responsabilidades.»
+
+Sin migración: no hay tabla nueva.
+
+### 1. El Externo se elige de una lista, y lo nuevo queda guardado
+
+Hasta ese día el Externo de un punto se escribía a mano cada vez, y lo escrito no quedaba en ningún lado para la próxima.
+
+- En «¿Quién lo arregla?», el casillero del Externo muestra al que está puesto. **Al tocarlo se abre la lista, debajo:**
+  1. **DE ESTE PROYECTO:** los que ya están escritos en algún punto del proyecto —primero el que más puntos tiene, con «en N puntos»— y sus Externos con enlace (Documentos → Externos; dicen «con enlace» y su empresa). El desactivado no se ofrece.
+  2. **PROVEEDORES:** la lista de proveedores de FOREMAN, la misma de Caja chica y de las órdenes de compra, por orden alfabético.
+- **Elegir uno lo guarda.** Al elegir a un Externo con enlace se escribe su nombre tal como está en su enlace: es lo que hace que el punto sea suyo.
+- **En el renglón de arriba de la lista se escribe para buscar** —todas las palabras, en cualquier orden, sin mirar tildes ni mayúsculas, en el nombre o en la empresa—, **o un nombre nuevo.** Lo que no está se usa igual: con «Usar «…»», con Enter o tocando afuera.
+- **Lo nuevo queda guardado en la lista de proveedores de FOREMAN** —no hay otra lista aparte—, por la misma puerta que Caja chica (`lib/proveedores.js` → `buscarOCrear`), que no repite al que ya está ni al que se le parece. Así, el que se escribe en un proyecto está para elegir en los demás. Dice «quedó guardado en la lista de proveedores» solo cuando de verdad se guardó uno nuevo.
+- **En el punto se sigue guardando el nombre** (`responsable_externo`), como siempre.
+- **Se guarda solo:** al elegir y, si hay algo escrito, al tocar afuera, con Enter y al cerrarse. Con el renglón vacío, cerrar no cambia nada. El que solo estaba buscando tiene «Cerrar sin cambiar nada» (o Escape). Si no se pudo guardar, lo dice ahí mismo, con «Probar de nuevo».
+- **En el iPad se elige sin teclado:** el casillero es un botón, y el teclado sale recién al tocar el renglón de buscar.
+- **Está en:** la matriz y la ficha del punch list, el formulario de un punto nuevo (el mismo de Observaciones) y la observación nueva marcada en un plano.
+
+**Dónde está.** Las reglas, en `entrega/externosParaElegir.js` (solo trae cómo se compara un nombre). Los datos, en `entrega/datosDeExternos.js`: lee los puntos del proyecto, sus Externos —sin la llave del enlace— y `proveedores`; lo leído vale un minuto. El casillero, `entrega/ElegirExterno.jsx`. Pruebas: `pruebas/punchListExternosParaElegir.test.mjs`.
+
+**Decidido por Claude, sin confirmar:**
+
+- Lo nuevo se guarda **en la lista de proveedores de FOREMAN** (la de ADMIN, que el equipo ya puede leer y completar), y no en una lista propia del CDE.
+- A esa lista va **solo lo que se escribe nuevo**: un nombre de tres letras o más que no encuentra a nadie, o lo que se manda con «Usar «…»». Elegir uno de la lista no agrega nada —los nombres viejos de los puntos y los Externos con enlace quedan en su proyecto—, y lo escrito que todavía encuentra nombres (una búsqueda a medias, «vid») queda en el punto pero no va a la lista.
+- **Lo escrito y dejado sin elegir queda puesto tal cual** al tocar afuera, como en el casillero de proveedor de Caja chica.
+- **La lista va debajo del casillero, en el renglón, y no flotando:** adentro de la matriz, que se corre de costado, una flotante se corta. Por eso se cierra con el toque ya hecho (`click`) y no cuando empieza: al cerrarse, lo de abajo sube, y cerrándola antes «Guardar» perdía su toque (pasó al probarlo). Recién abierta, por un instante no toma un toque: un doble toque elegía un nombre sin querer (también pasó).
+- El mismo casillero en los formularios de Observaciones, que comparten el formulario.
+
+**Lo que NO hace:**
+
+- No ofrece los Externos con enlace ni los nombres escritos en **otros** proyectos, salvo que estén en la lista de proveedores.
+- No corrige lo ya escrito de dos maneras: «Gasfitero López» y «gasfitero lopez» se ofrecen como uno solo, pero cada punto conserva lo que tiene.
+- No le da un enlace al Externo que se elige: eso sigue en «Mandar a los responsables».
+- Desde acá no se cambia ni se borra un proveedor.
+- Si la pantalla se cierra sola con un nombre a medio escribir (el iPad, al pasar mucho tiempo en otra aplicación), ese nombre se pierde: lo escrito a medias no se guarda mientras se escribe, para que una búsqueda no termine de Externo.
+- **No se pudo ver en un iPad.** En tamaño de tableta y con dedo simulado, sí: el teclado no sale al abrir la lista. Falta ver, con el teclado de verdad, los últimos puntos de una lista larga.
+
+### 2. La lista por responsable, para mandarle a cada uno lo suyo
+
+En el panel, en «Por responsable», cada persona tiene dos botones:
+
+- **«Ver lo suyo»:** la lista de abajo queda solo con sus puntos. Arriba dice «Solo lo de {nombre} · Ver todos», y las cuentas de los estados pasan a ser las suyas. Se sale con «Ver todos» o tocando «Viendo lo suyo ✕».
+- **«PDF de lo suyo»:** arma el PDF con **solo sus puntos**, con los números de la lista entera, y abre «Mandar lo de {nombre}»: «Compartir» (iPad y teléfono) o «Descargar», y WhatsApp o correo con la lista escrita, también solo con lo suyo.
+- En «Sin responsable»: «Verlos» y «PDF de esos».
+
+**El PDF de una persona** lleva su nombre en el título y en el nombre del archivo, «A cargo de», «Lo suyo» (su avance) y «SUS PUNTOS · n» (con «Solo lo que falta», «LO QUE LE FALTA · n»). De los planos, solo las hojas donde están sus pines. No lleva la tabla «Por responsable» ni la línea de lo que contestó el cliente en toda la lista.
+
+**Dónde está.** `entrega/listaDeEntrega.js` (`esDe`, `losDe`), `entrega/filasDeEntrega.js`, `entrega/pdfDeEntrega.js`, `entrega/PanelDeEntrega.jsx` y `ModuloObservaciones.jsx`. Pruebas: `pruebas/punchListPorResponsable.test.mjs`.
+
+**Decidido por Claude, sin confirmar:**
+
+- Un punto con dos responsables sale en lo de los dos.
+- Un punto cancelado sigue en lo de quien lo tenía, para que vea que no se hace, y no cuenta.
+- «Ver lo suyo» vale para la lista donde se eligió: al pasar a otra lista se ve toda.
+
+**Lo que NO hace:**
+
+- **No cambia lo que ve el Externo en su enlace:** sigue viendo la lista entera, con lo suyo arriba (la «A» que Hernán eligió el 16/12/2026). Se le pregunta si ahí también debe ver solo lo suyo; no programarlo antes.
+- No manda el PDF solo: lo comparte o lo adjunta la persona. El correo de «Mandar a los responsables» sigue igual: ya traía solo los puntos de cada uno, con el enlace a la lista entera.
+- No arma de una vez un PDF por cada responsable: se hace de a uno.
+
+### Probado antes de mandarlo (23/12/2026)
+
+En el simulador, con datos inventados y los módulos de verdad:
+
+- **El casillero:** abrir la lista (los dos grupos, con el puesto resaltado), elegir uno (se guarda en el punto y no agrega proveedores), buscar a medias y tocar afuera (queda en el punto, no va a la lista), «Cerrar sin cambiar nada», un nombre nuevo con Enter (queda en el punto y en `proveedores`, y aparece arriba en la lista), Escape, quitar al Externo, y un guardado que falla (lo dice, sigue valiendo lo anterior, y «Probar de nuevo» lo guarda).
+- **El formulario de punto nuevo:** con el Externo todavía escrito en el renglón de buscar, un solo toque en «Guardar» anota el punto con ese Externo.
+- **Con dedo simulado, en tamaño de tableta:** al abrir la lista el cursor no va al renglón de buscar (no sale el teclado).
+- **Por responsable:** «Ver lo suyo» (el aviso, las cuentas y la matriz con sus 2 puntos), «PDF de lo suyo» (3 hojas: la matriz con sus 2 puntos y sus números de la lista, y los 2 planos con sus pines) y el mensaje escrito para WhatsApp.
+
+## 29. Agregar un punto en una sola página, y la ficha sencilla (en PRUEBAS CDE desde el 23/12/2026)
+
+Hernán, 23/12/2026:
+
+> «Reo que le camino de agregar un item del punch list es muy largo, dos paginas distintas, la primera e=informacion preliminar y posterior otras pagina con mas datos, revisa»
+
+Tenía razón. «+ Punto» abría un formulario corto (qué falta, dónde, prioridad, quién, foto) y, al guardar, se abría sola la ficha, que volvía a pedir la foto y quién lo arregla. Se le llevó dibujada una sola página, con la pregunta «¿La hago así, en una sola página?», y contestó:
+
+> «Si. Hazlo sencillo. Fotos como estaba como quedó side by side. Fecha de ingreso fecha de terminación con hora. Comentarios solo 1 campo. Se pueden adicionar. Estado.»
+
+Y mientras se hacía:
+
+> «Tal vez categorías escritas y guardadas. Baños, accesorios, acabados, pinturas, etc»
+>
+> «Que el PDF resultante sea una matriz»
+
+Sin migración: todo se guarda donde ya se guardaba. Las categorías van aparte, en la sección 30.
+
+### 1. «+ Punto» abre la página directamente
+
+- **Una sola página.** «+ Punto» abre la ficha del punto, vacía, con el cursor en «¿Qué falta?». Ya no hay un formulario antes.
+- **El punto se crea solo** apenas se escribe qué falta: al salir del casillero, con Enter, al dejar de escribir un momento, o al cerrar. No hay botón de guardar ni nada obligatorio. Arriba pasa a decir «Punto 13 ✓ Guardado».
+- **Mientras no existe, lo demás está a la vista y apagado:** todavía no tiene dónde guardarse. Al crearse se habilita, sin perder el cursor ni lo escrito.
+- **Se crea una sola vez.** Lo que se sigue escribiendo mientras se crea espera, y va al punto ya creado. El «¿dónde?» escrito antes que el «¿qué falta?» va con él.
+- **«+ Otro punto»** deja este guardado y abre uno en blanco. **«Listo»** vuelve a la lista. De un punto nuevo no se pasa al de al lado con las flechas.
+- **Cerrar guarda.** Lo escrito y no guardado se guarda al cerrar o al pasar a otro punto. Ese punto no se vuelve a abrir: queda en la lista.
+- **Si no se pudo guardar,** lo dice arriba, en rojo, con lo que se había escrito, y el casillero queda en rojo: al salir de él otra vez, prueba de nuevo. Si la página ya se cerró, lo dice la pantalla de la lista.
+- **Con la señal lenta** la página se abre igual: la ficha está puesta desde que se entra al punch list y no dibuja nada hasta que hay un punto abierto. Por eso, además, el teclado del iPad debería salir solo al tocar «+ Punto».
+- El formulario corto de antes queda para Observaciones, que no tiene ficha, y para una base sin las tablas del punch list.
+
+### 2. La ficha, sencilla: la misma para un punto nuevo y para uno que ya estaba
+
+En este orden, y nada más:
+
+1. **LO SOLICITADO:** qué falta y dónde. Un botón **«Urgente»**, de un toque. En un punto que ya estaba, «corregir el texto» (ahí también está el detalle).
+2. **FOTOS: «cómo estaba» y «cómo quedó», una al lado de la otra,** también en el teléfono. Una sola foto ocupa su mitad entera; varias van en cuadritos.
+3. **INGRESO y TERMINACIÓN,** uno al lado del otro, cada uno con su **fecha** y su **hora** (la hora se elige de la lista de horas marcadas, sección 26).
+4. **ASIGNACIÓN:** quién lo arregla, del equipo o un Externo de la lista (sección 28).
+5. **COMENTARIOS: un solo casillero.** Cada comentario que se agrega —con «Agregar», con Enter, al salir del casillero o al cerrar— queda en la lista, debajo de los anteriores, con el día y quién lo escribió: «23/12 Hernán: el cliente pide silicona blanca». «corregir» muestra el texto entero, para arreglar o sacar uno.
+6. **ESTADO:** el de los cinco estados (sección 27), con sus botones y los dos vistos buenos. No cambió.
+
+Al pie siguen «La ve el cliente» y «Borrar el punto», y lo del plano y las consultas.
+
+**Dónde se guarda cada cosa** (nada nuevo en la base):
+
+| En la ficha | Se guarda en |
+|---|---|
+| Ingreso: fecha | `obra_observaciones.fecha_limite` (lo que la matriz llamaba «Fecha») |
+| Ingreso: hora | `entrega_puntos.hora_ingreso` (521) |
+| Terminación: fecha y hora | `entrega_puntos.culmino_fecha` y `culmino_hora` (523): **es lo que se llamaba «culminó»** |
+| Comentarios | `entrega_puntos.acuerdo` (520), todos juntos, **uno por renglón** |
+| Urgente | `obra_observaciones.prioridad`: `urgente` o `media` |
+
+- **La terminación la sigue suponiendo FOREMAN** si nadie la escribe: es el momento en que el punto se marcó terminado (sección 25). Y se puede escribir antes, para decir cuándo va a terminar.
+- **Si la terminación es anterior al ingreso, se avisa.** No frena nada.
+- **Los comentarios son el mismo texto** que la matriz muestra en «Comentarios» y que el cliente ve en su enlace. Lo que ya estaba escrito sigue ahí: cada renglón es un comentario. Entre todos entran 2.000 letras (lo dice la base); si uno más no entra, se avisa antes de mandarlo.
+- **Dos comentarios agregados seguidos no se pisan,** aunque la señal esté lenta: van de a uno, y cada uno se suma al anterior.
+
+### 3. La matriz y el PDF, con las mismas columnas
+
+- **En la pantalla:** LO SOLICITADO · INGRESO · TERMINACIÓN · ASIGNACIÓN · COMENTARIOS · CÓMO QUEDÓ. Eran nueve columnas y son seis: entra en el iPad sin correrla de costado.
+- **El PDF de la lista es la matriz** (ya lo era desde la sección 27; él lo volvió a pedir): N° · Lo solicitado · Ingreso · Terminación · Asignación · Comentarios · Estado · Cómo estaba · Cómo quedó. La terminación que supuso FOREMAN lleva un asterisco, con su nota al pie.
+- **Los filtros de «lo que falta»:** Sin fecha · Sin hora · Sin responsable · Sin comentario. Se fue «Sin realización».
+- En el enlace del cliente y en el del Externo, lo único que cambió es una palabra: «Culminó:» ahora dice «Terminación:».
+
+### Lo que ya estaba cargado no se borró
+
+**La hora de salida** (521) **y la realización** (523) **ya no se piden.** Lo que un punto tenía ahí sigue en la base y se dice en chico: «Anotado antes: salida 12:30 · realización 26 dic · 22:10» en la ficha, y «Antes: …» en la matriz, debajo de la terminación. En el PDF no sale. En los enlaces del cliente y del Externo, la realización cargada se sigue diciendo, como antes.
+
+Las «notas» de la ficha de antes (`observacion_notas`) ya no tienen casillero: quedan para leer, en «historial (n)».
+
+### Dónde está
+
+`entrega/FichaDelPunto.jsx` (la página), `entrega/comentarios.js` (las reglas de los comentarios; no trae nada), `entrega/realizacion.js` (`ingresoDe`, `terminacionDe`, `terminaAntesDeIngresar`, `anotadoAntesDice`), `entrega/TablaParaCompletar.jsx`, `entrega/filasDeEntrega.js` y `entrega/pdfDeEntrega.js` (las columnas), `entrega/reglasDeDocumentos.js` (los filtros), `ModuloObservaciones.jsx` (`crearElPunto`, `abrirPuntoNuevo`, `cerrarLaFicha`) y `theme/tokens.css` (los anchos de la matriz). Pruebas: `pruebas/punchListUnaSolaPagina.test.mjs` y `pruebas/punchListRealizacion.test.mjs`.
+
+### Decidido por Claude, sin confirmar
+
+- **«Terminación» es lo que se llamaba «culminó»,** con el nombre que él usó. Se guarda en el mismo lugar.
+- **La hora de salida y la realización ya no se piden.** Él pidió dos momentos, ingreso y terminación; cuatro era lo que hacía larga la matriz. No se borró nada.
+- **Cada comentario lleva el día y el primer nombre** de quien lo escribió, y **todos los ve el cliente.**
+- **Un comentario es un renglón:** lo que se pega con saltos de renglón queda en uno solo.
+- **«Urgente» es un solo toque,** en vez de las cuatro prioridades. Lo que tenía «alta» o «baja» lo conserva hasta que se toque.
+- **Quien anota un punto nuevo también dice si es urgente y quién lo arregla,** como dejaba el formulario de antes. El ingreso y la terminación los escribe quien edita el proyecto, como antes.
+- **La asignación se quedó,** aunque no estaba en su lista: sin ella no hay «lo suyo» de cada responsable.
+- **El detalle no está en un punto nuevo.** Se escribe con «corregir el texto», o va como comentario.
+- **La página de un punto nuevo no tiene flechas.**
+
+### Lo que NO hace
+
+- **No tiene categorías todavía:** son la sección 30.
+- No cambia el enlace del Externo ni el del cliente, salvo la palabra «Terminación».
+- No borra ni pasa a otro lado la hora de salida ni la realización ya cargadas.
+- No avisa a nadie cuando se agrega un comentario.
+- No deja editar un comentario de a uno: «corregir» abre el texto entero.
+- **No se pudo ver en un iPad.** En tamaño de tableta y de teléfono, sí. Falta ver con el teclado de verdad si sale solo al tocar «+ Punto»; si no sale, se toca el casillero.
+
+### Probado antes de mandarlo (23/12/2026)
+
+En el simulador, con datos inventados y los módulos de verdad:
+
+- **Un punto nuevo:** «+ Punto» abre la página con el cursor en «¿Qué falta?» y lo demás apagado. Al escribir y esperar, o con Enter enseguida, se crea **un solo** punto, en su lista, con la fecha del recorrido y a la vista del cliente; el cursor y lo escrito no se pierden. Seguir escribiendo y poner el lugar va al mismo punto.
+- **«+ Otro punto» y «Listo»:** escribir y tocar «Listo» enseguida guarda ese punto y cierra, sin repetirlo.
+- **Los comentarios:** con Enter y con «Agregar», uno por renglón, con el día y el nombre. **Con cada pedido tardando 1,2 segundos, tres agregados en menos de medio segundo quedaron los tres, en orden.**
+- **El ingreso** con fecha y hora pasa el punto a «Se está ejecutando». **«Terminada»** llena la terminación con lo que supone FOREMAN, y lo dice.
+- **Un guardado que falla:** con la página abierta, el aviso arriba, el casillero en rojo, lo escrito sigue ahí y no se creó nada. Tocando «Listo» enseguida, el aviso sale en la pantalla de la lista, con lo escrito.
+- **Un punto que ya estaba:** los bloques en orden, las dos fotos lado a lado (también a 390 de ancho), y «Anotado antes: salida 12:30».
+- **La matriz** entra a 1.024 de ancho. **El PDF:** 6 hojas, la matriz con las nueve columnas y sus notas al pie.

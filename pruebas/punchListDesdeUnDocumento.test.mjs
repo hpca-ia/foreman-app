@@ -22,7 +22,7 @@ import {
   fraseDelBorrador, fraseDeRepetidos, porLugar, deDondeSalio, pasarDice, documentoDice, FALTAS, leFaltaCompletar, loQueFaltaCompletar, arreglanDe,
 } from "../src/modules/observaciones/entrega/reglasDeDocumentos.js";
 import { numerosDeLaLista } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
-import { filasDeLaLista, textoDeLaFila } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
+import { filasDeLaLista, celdasDeLaFila, COLUMNAS_DE_LA_MATRIZ } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
 import { TECHO_PEDIDO } from "../src/lib/imagenes.js";
 import { acuerdosDe, numerosPorLista, conLoDelPunchList, conSusAcuerdos } from "../api/_acuerdosDeEntrega.js";
 import { listasQueVe } from "../api/_entregaDelExterno.js";
@@ -318,7 +318,7 @@ test("El botón de pasar dice cuántos pasan, y cada documento dice cómo va", (
 
 // ── La tabla para completar ──
 
-test("En la matriz se ve qué le falta a cada punto: la fecha, el horario, quién lo arregla, el comentario o la realización", () => {
+test("En la matriz se ve qué le falta a cada punto: la fecha, la hora, quién lo arregla o el comentario", () => {
   const observaciones = [
     { id: 1, fecha_limite: "2027-01-15", responsable_externo: "Pinturas del Valle" },
     { id: 2, fecha_limite: null },
@@ -327,14 +327,13 @@ test("En la matriz se ve qué le falta a cada punto: la fecha, el horario, quié
   ];
   const datos = { puntos: { 1: { acuerdo: "Se pinta la pared entera", hora_ingreso: "22:00:00" }, 2: { acuerdo: "   ", hora_salida: "17:00:00" }, 3: { acuerdo: null } }, responsables: { 4: [{ usuario_id: 6, nombre: "Ana Paredes" }] } };
   // En el orden de las columnas. «Sin comentario» es el «Sin acuerdo» de antes: el comentario de la matriz es el acuerdo con el cliente.
-  // La realización (523) se escribe a mano, así que tiene su filtro. «Culminó» no: lo pone FOREMAN al marcar el punto resuelto.
-  assert.deepEqual(FALTAS.map(f => [f.id, f.dice]), [["todos", "Todos"], ["sinFecha", "Sin fecha"], ["sinHorario", "Sin horario"], ["sinResponsable", "Sin responsable"], ["sinAcuerdo", "Sin comentario"], ["sinRealizacion", "Sin realización"]]);
-  // Un acuerdo de puros espacios no es un acuerdo. Con una sola de las dos horas, el punto ya tiene horario.
-  assert.deepEqual(loQueFaltaCompletar(observaciones, datos), { todos: 4, sinAcuerdo: 3, sinFecha: 2, sinHorario: 2, sinResponsable: 1, sinRealizacion: 4 });
-  // Con la fecha o con la hora de realización, ya la tiene. Lo que supone FOREMAN de «culminó» no cuenta como realización.
-  const conRealizacion = { puntos: { 1: { realizacion_hora: "22:10:00" }, 2: { realizacion_fecha: "2027-01-15" }, 3: { culmino_fecha: "2027-01-16" } } };
-  assert.equal(loQueFaltaCompletar(observaciones, conRealizacion).sinRealizacion, 2);
-  assert.equal(leFaltaCompletar({ id: 3, estado: "resuelta", resuelta_at: "2027-01-16T15:00:00Z" }, "sinRealizacion", conRealizacion), true);
+  // LA FICHA SENCILLA (Hernán, 23/12/2026: «Fecha de ingreso, fecha de terminación, con hora»): la fecha y la hora que faltan son las del
+  // INGRESO. La terminación no tiene filtro —si nadie la escribe, la pone FOREMAN al marcar el punto terminado— y la realización ya no se pide.
+  assert.deepEqual(FALTAS.map(f => [f.id, f.dice]), [["todos", "Todos"], ["sinFecha", "Sin fecha"], ["sinHorario", "Sin hora"], ["sinResponsable", "Sin responsable"], ["sinAcuerdo", "Sin comentario"]]);
+  // Un acuerdo de puros espacios no es un acuerdo. La hora de salida ya no se pide: con esa sola, al punto 2 le sigue faltando la hora.
+  assert.deepEqual(loQueFaltaCompletar(observaciones, datos), { todos: 4, sinAcuerdo: 3, sinFecha: 2, sinHorario: 3, sinResponsable: 1 });
+  assert.equal(leFaltaCompletar(observaciones[0], "sinHorario", datos), false);
+  assert.equal(leFaltaCompletar(observaciones[1], "sinHorario", datos), true);
   assert.equal(leFaltaCompletar(observaciones[1], "sinResponsable", datos), true);
   assert.equal(leFaltaCompletar(observaciones[3], "sinResponsable", datos), false);
   assert.equal(leFaltaCompletar(observaciones[0], "todos", datos), true);
@@ -349,15 +348,18 @@ test("Quién lo arregla: los del equipo y el contratista escrito a mano, cada un
 
 // ── El PDF de la lista ──
 
-test("El acuerdo va escrito en el PDF de la lista, después del lugar", () => {
+test("El acuerdo va escrito en el PDF de la lista, en su columna: «Comentarios», como en la matriz de la pantalla", () => {
   const observaciones = [{ id: 7, titulo: "Fisura junto a la ventana", ubicacion: "Sala", estado: "abierta", fecha_limite: "2027-01-15" }, { id: 8, titulo: "Zócalo suelto", estado: "abierta" }];
   const [con, sin] = filasDeLaLista(observaciones, { puntos: { 7: { acuerdo: " Se resana y se pinta toda la pared " } } });
   assert.equal(con.acuerdo, "Se resana y se pinta toda la pared");
   assert.equal(sin.acuerdo, "");
-  const texto = textoDeLaFila(con).split("\n");
-  assert.equal(texto[1], "Dónde: Sala");
-  assert.equal(texto[2], "Acuerdo: Se resana y se pinta toda la pared");
-  assert.doesNotMatch(textoDeLaFila(sin), /Acuerdo/);
+  const columna = nombre => COLUMNAS_DE_LA_MATRIZ.indexOf(nombre);
+  assert.equal(celdasDeLaFila(con)[columna("Lo solicitado")], "Fisura junto a la ventana\nDónde: Sala");
+  assert.equal(celdasDeLaFila(con)[columna("Comentarios")], "Se resana y se pinta toda la pared");
+  assert.equal(celdasDeLaFila(sin)[columna("Comentarios")], "");
+  // Varios comentarios, uno por renglón (comentarios.js), salen todos en su columna.
+  const [varios] = filasDeLaLista(observaciones, { puntos: { 7: { acuerdo: "23/12 Hernán: se resana\n24/12 Ana: ya está pintado" } } });
+  assert.equal(celdasDeLaFila(varios)[columna("Comentarios")], "23/12 Hernán: se resana\n24/12 Ana: ya está pintado");
   // Sin los datos nuevos, el PDF sale como antes.
   assert.equal(filasDeLaLista(observaciones)[0].acuerdo, "");
 });
@@ -413,7 +415,8 @@ test("El enlace del cliente pide los acuerdos solo si hay puntos de un punch lis
   assert.deepEqual(r.map(o => [o.id, o.realizacion_fecha ?? null, o.realizacion_hora ?? null, o.culmino_fecha ?? null]), [[104, "2027-01-15", "22:10", ""], [106, "", "", ""], [10, null, null, null]]);
   assert.match(pedidos[2], /^entrega_puntos\?observacion_id=in\.\(104,106\)&select=observacion_id,hora_ingreso,hora_salida$/);
   assert.deepEqual(r.map(o => [o.id, o.hora_ingreso ?? null, o.hora_salida ?? null]), [[104, "22:00", ""], [106, "", ""], [10, null, null]]);
-  assert.match(pedidos[0], /^obra_observaciones\?recorrida_id=in\.\(3\)&select=id,recorrida_id&order=id/);
+  // De cada punto de la lista, también su estado y su nota de cierre: el motivo de uno cancelado le llega al cliente (punchListEstados.test.mjs).
+  assert.match(pedidos[0], /^obra_observaciones\?recorrida_id=in\.\(3\)&select=id,recorrida_id,estado,cierre_nota&order=id/);
   assert.match(pedidos[1], /^entrega_puntos\?observacion_id=in\.\(104,106\)&acuerdo=not\.is\.null&select=observacion_id,acuerdo$/);
   assert.deepEqual(r.map(o => [o.id, o.numero ?? null, o.acuerdo ?? null]), [[104, 2, "Se sella"], [106, 3, ""], [10, null, null]]);
 });
@@ -556,7 +559,9 @@ test("La matriz y la ficha se guardan solas: al salir del casillero, al dejar de
     assert.match(pantalla, /const guardar = useGuardarDelPunto\(\{ quien, numeros, puntos, onCambio, onPunto \}\);/);
   }
   assert.match(casilleros, /onBlur: \(\) => \{ estado\.current\.enfocado = false; guardar\(\); \}/);
-  assert.match(casilleros, /pausa\.current = setTimeout\(guardar, PAUSA_MS\)/);
+  // Al dejar de escribir un momento; la hora, que se elige de una lista, se guarda sin esperar.
+  assert.match(casilleros, /const espera = tipo === "hora" \? 0 : PAUSA_MS;/);
+  assert.match(casilleros, /pausa\.current = setTimeout\(guardar, espera\)/);
   assert.match(casilleros, /useEffect\(\(\) => \(\) => \{ guardar\(\); \}, \[guardar\]\)/);
   // Lo que no se pudo guardar no se borra del casillero.
   assert.match(casilleros, /if \(pudo === false\) \{ if \(e\.guardado === ahora\) e\.guardado = antes; setFallo\(true\); \}/);
@@ -564,7 +569,7 @@ test("La matriz y la ficha se guardan solas: al salir del casillero, al dejar de
   assert.match(casilleros, /await acordar\(o\.id, texto, quien\)/);
   assert.match(casilleros, /await ponerHorario\(o\.id, \{ \[cual\]: valor \}, quien\)/);
   assert.match(casilleros, /await asignarResponsables\(o\.id, quienes\)/);
-  assert.match(tabla, /guardar\.enLaObservacion\(o, \{ fecha_limite: v \|\| null \}, "la fecha"\)/);
+  assert.match(tabla, /guardar\.enLaObservacion\(o, \{ fecha_limite: v \|\| null \}, "la fecha de ingreso"\)/);
 });
 
 test("En esa carpeta no hay dos archivos que se distingan solo por las mayúsculas: en una Mac serían el mismo", () => {

@@ -8,7 +8,7 @@
 //  · alguien del EQUIPO: la ve en FOREMAN, y se le avisa por correo;
 //  · un EXTERNO del proyecto —alguien con enlace en Documentos → Externos—: la
 //    ve por ese mismo enlace, sin cuenta; ahí sube la foto de cómo quedó y marca
-//    lo suyo como resuelto. Se le manda por correo, o se copia el enlace;
+//    lo suyo como terminado. Se le manda por correo, o se copia el enlace;
 //  · un nombre ESCRITO A MANO («O un contratista, por su nombre») que no es de
 //    ningún externo: todavía no tiene por dónde verla. Se le da un enlace.
 //
@@ -17,8 +17,9 @@
 // tildes, mayúsculas ni signos. La misma regla, copiada, la usa el servidor
 // (api/_entregaDelExterno.js): si cambia una, cambia la otra. Una prueba las compara.
 //
-// Este archivo no trae nada de afuera: lo usan el panel de la lista y la página
-// del externo.
+// Este archivo casi no trae nada de afuera: lo usan el panel de la lista y la
+// página del externo. Solo los cinco estados de un punto (estadosDelPunto.js).
+import { ESTADOS_DEL_PUNTO, leFaltaAlPunto } from "./estadosDelPunto.js";
 
 const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const prolijo = t => String(t || "").replace(/\s+/g, " ").trim();
@@ -82,8 +83,10 @@ export function enlaceDelExternoDice(acceso, hoy) {
   return { vale: true, dice: vence ? `enlace hasta el ${diaConBarras(vence)}` : "enlace sin vencimiento" };
 }
 
+// Lo cancelado no es de nadie; a un punto le falta mientras no esté cerrado (estadosDelPunto.js); y está por
+// arreglar mientras nadie lo marcó terminado.
 const viva = o => !!o && o.estado !== "anulada";
-const leFalta = o => o.estado !== "verificada";
+const leFalta = leFaltaAlPunto;
 const porArreglar = o => o.estado === "abierta" || o.estado === "en_proceso";
 
 /**
@@ -179,10 +182,10 @@ export function porQueNoPorCorreo(fila) {
  */
 export const vaMarcado = fila => !!fila && fila.porArreglar > 0 && !fila.mandadoEl && !porQueNoPorCorreo(fila);
 
-/** «faltan 2 de 3», «falta 1 de 1», «sus 3 están verificados». */
+/** «faltan 2 de 3», «falta 1 de 1», «sus 3 están cerrados». */
 export function cuantoLeFalta(fila) {
   const { puntos = 0, faltan = 0 } = fila || {};
-  if (!faltan) return puntos === 1 ? "el suyo está verificado" : `sus ${puntos} están verificados`;
+  if (!faltan) return puntos === 1 ? "el suyo está cerrado" : `sus ${puntos} están cerrados`;
   return `${faltan === 1 ? "falta 1" : `faltan ${faltan}`} de ${puntos}`;
 }
 
@@ -193,7 +196,7 @@ export const enlaceDe = (acceso, origen) => `${String(origen || "").replace(/\/+
 export function mensajeConElEnlace({ nombre = "", proyecto = "", puntos = 0, enlace = "" } = {}) {
   return [
     `Hola${nombre ? `, ${prolijo(nombre)}` : ""}. Le paso la lista de entrega (punch list)${proyecto ? ` de ${prolijo(proyecto)}` : ""}${puntos ? `: tiene ${puntos} ${puntos === 1 ? "punto" : "puntos"} a su cargo` : ""}.`,
-    "Con este enlace, que es personal, ve la lista completa, sube la foto de cómo quedó cada punto suyo y lo marca resuelto:",
+    "Con este enlace, que es personal, ve la lista completa, sube la foto de cómo quedó cada punto suyo y lo marca terminado:",
     enlace,
   ].join("\n");
 }
@@ -215,20 +218,21 @@ export function nombreParaSubir(nombre, tipo) {
   return extension ? `${n.replace(/\.[^./]*$/, "") || "foto"}${extension}` : n;
 }
 
-/** Los estados de un punto, como los lee quien lo arregla. */
-export const ESTADO_PARA_EL_EXTERNO = {
-  abierta: { dice: "Abierto", tono: "danger" },
-  en_proceso: { dice: "En proceso", tono: "warning" },
-  resuelta: { dice: "Resuelto", tono: "brand" },
-  verificada: { dice: "Verificado", tono: "success" },
-  anulada: { dice: "Anulado", tono: "muted" },
-};
+/**
+ * El estado de un punto, como lo lee quien lo arregla: los mismos cinco, con las mismas palabras, que ve el equipo
+ * (estadosDelPunto.js). El servidor manda cuál es en `estadoDelPunto`.
+ * @returns {{ dice, tinta, pista }}
+ */
+export function estadoParaElExterno(punto) {
+  const e = ESTADOS_DEL_PUNTO[punto?.estadoDelPunto] || ESTADOS_DEL_PUNTO.abierta;
+  return { dice: e.label, tinta: e.tinta, pista: e.pista };
+}
 
 /** «Faltan 8 de 11», de la lista entera que ve. */
 export function cuantoFaltaDeLaLista(lista) {
   const { total = 0, faltan = 0 } = lista || {};
   if (!total) return "";
-  if (!faltan) return total === 1 ? "El único punto está verificado." : `Los ${total} puntos están verificados.`;
+  if (!faltan) return total === 1 ? "El único punto está cerrado." : `Los ${total} puntos están cerrados.`;
   return faltan === 1 ? `Falta 1 de ${total}` : `Faltan ${faltan} de ${total}`;
 }
 
@@ -238,16 +242,24 @@ export function loSuyoDice(lista) {
   if (!mios) return "";
   const tenes = `Tenés ${mios} ${mios === 1 ? "punto" : "puntos"} a tu cargo`;
   if (porHacer) return `${tenes}: ${porHacer} por arreglar.`;
-  if (meFaltan) return `${tenes}: ya ${mios === 1 ? "lo marcaste" : "los marcaste"}, falta que el equipo ${mios === 1 ? "lo" : "los"} verifique.`;
-  return `${tenes}: ${mios === 1 ? "ya está verificado" : "ya están verificados"}.`;
+  if (meFaltan) return `${tenes}: ya ${mios === 1 ? "lo marcaste" : "los marcaste"}, falta el visto bueno.`;
+  return `${tenes}: ${mios === 1 ? "ya está cerrado" : "ya están cerrados"}.`;
 }
 
-/** En qué quedó un punto suyo, en una línea. */
+/** En qué quedó un punto suyo, en una línea. Qué le falta (`queLeFalta`) y por qué se canceló (`motivo`) los manda el servidor. */
 export function enQueQuedo(punto) {
   if (!punto?.mio) return "";
-  if (punto.estado === "anulada") return "Anulado: ya no hace falta.";
-  if (punto.estado === "verificada") return `El equipo lo verificó${punto.verificadaEl ? ` el ${diaCorto(diaDeUnMomento(punto.verificadaEl))}` : ""}: quedó bien.`;
-  if (punto.estado === "resuelta") return `Marcado como resuelto${punto.resueltaEl ? ` el ${diaCorto(diaDeUnMomento(punto.resueltaEl))}` : ""}${punto.resueltaPor ? ` por ${punto.resueltaPor}` : ""}. Falta que el equipo lo verifique.`;
+  const estado = punto.estadoDelPunto;
+  if (estado === "cancelada") return `Cancelada: no se hace.${punto.motivo ? ` Motivo: ${punto.motivo}` : ""}`;
+  if (estado === "cerrada") return "Cerrada: ya tiene el visto bueno.";
+  if (estado === "terminada") {
+    const cuando = punto.resueltaEl ? ` el ${diaCorto(diaDeUnMomento(punto.resueltaEl))}` : "";
+    // El «todavía no» del cliente va en su propio renglón, con lo que escribió: acá se dice solo lo que falta además.
+    const falta = punto.cliente && punto.cliente.conforme === false
+      ? (punto.estado === "verificada" ? "" : "Falta también el visto bueno del equipo")
+      : punto.queLeFalta;
+    return `Terminada${cuando}${punto.resueltaPor ? ` por ${punto.resueltaPor}` : ""}.${falta ? ` ${falta}.` : ""}`;
+  }
   return "";
 }
 
@@ -262,4 +274,4 @@ export function devueltoDice(devuelto) {
 /** Qué le falta para poder marcarlo, dicho al tocar «Ya lo arreglé» sin la foto. Si se lo devolvieron y ya había subido una, hace falta otra. */
 export const faltaLaFotoDice = punto => (punto?.devuelto && punto.despues?.length
   ? "Subí una foto nueva de cómo quedó: la anterior ya la vio el equipo."
-  : "Subí primero la foto de cómo quedó: con la foto, el equipo lo puede verificar.");
+  : "Subí primero la foto de cómo quedó: con la foto, el equipo le da el visto bueno.");

@@ -24,10 +24,13 @@
 // distinto»). En la base sigue siendo lo mismo; lo que cambió es dónde se ve y
 // dónde se empieza: ver, más abajo, «Dónde se ve».
 //
-// ESTE ARCHIVO NO TRAE NADA DE AFUERA, a propósito: lo usan la pantalla de
+// ESTE ARCHIVO CASI NO TRAE NADA DE AFUERA, a propósito: lo usan la pantalla de
 // Observaciones y el enlace del cliente, que se cargan de entrada, y no tiene
 // que arrastrar con él las reglas de los planos. Lo que va escrito en el PDF y
-// en el mensaje —que sí las necesita— está en filasDeEntrega.js.
+// en el mensaje —que sí las necesita— está en filasDeEntrega.js. Lo único que
+// trae son los cinco estados de un punto (estadosDelPunto.js), que tampoco
+// traen nada.
+import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaTerminado, tantosDice } from "./estadosDelPunto.js";
 
 /** El tipo de recorrido que es una lista de entrega. */
 export const ENTREGA = "entrega";
@@ -40,8 +43,6 @@ export const estaCerrada = recorrido => !!recorrido?.cerrada_at;
 export const TIPOS_QUE_VE_EL_CLIENTE = ["cliente", ENTREGA];
 export const laVeElCliente = tipo => TIPOS_QUE_VE_EL_CLIENTE.includes(tipo);
 
-/** Los estados de una observación, como se leen (los mismos de observaciones.js, que acá no se puede traer: lee la base). */
-export const ESTADO_DE_LA_OBSERVACION = { abierta: "Abierta", en_proceso: "En proceso", resuelta: "Resuelta", verificada: "Verificada", anulada: "Anulada" };
 
 const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const llano = t => sinTildes(t).toLowerCase().replace(/\s+/g, " ").trim();
@@ -69,23 +70,44 @@ export function numerosDeLaLista(observaciones = []) {
 }
 
 /**
- * Cuánto falta. Una observación está lista cuando alguien fue a verla y quedó
- * bien (verificada): «resuelta» es que dicen que está. Lo anulado no cuenta.
- * `conformes` y `noConformes` son lo que contestó el cliente por su enlace.
+ * Entre qué puntos está el que se mira en su ficha, para sus flechas de anterior y siguiente: entre los que se están
+ * viendo, en el orden de sus números. Si el punto ya no está entre ellos (se acaba de cerrar o de cancelar y se mira
+ * «lo que falta»), son sus vecinos por número: así se sigue de largo, sin tener que cerrar la ficha y abrir la otra.
+ * @param visibles  los puntos que se están viendo (con el filtro puesto)
+ * @param numeros   { [observacion_id]: número en la lista }
+ * @param id        el del punto abierto
+ * @returns { anterior, siguiente, lugar: { i, total } | null }  `lugar` es null si el punto no está entre los que se ven
  */
-export function avanceDe(observaciones = []) {
-  const a = { total: 0, abiertas: 0, enProceso: 0, porVerificar: 0, verificadas: 0, anuladas: 0, faltan: 0, conformes: 0, noConformes: 0 };
+export function vecinosDeLaFicha(visibles = [], numeros = {}, id = null) {
+  const n = o => numeros?.[o.id] ?? 1e9;
+  const enOrden = [...(visibles || [])].sort((a, b) => n(a) - n(b));
+  if (id == null || !enOrden.length) return { anterior: null, siguiente: null, lugar: null };
+  const esta = enOrden.findIndex(o => o.id === id);
+  if (esta >= 0) return { anterior: enOrden[esta - 1] || null, siguiente: enOrden[esta + 1] || null, lugar: { i: esta + 1, total: enOrden.length } };
+  const antes = enOrden.filter(o => n(o) < (numeros?.[id] ?? 1e9)).length;
+  return { anterior: enOrden[antes - 1] || null, siguiente: enOrden[antes] || null, lugar: null };
+}
+
+/**
+ * Cuánto falta. Un punto está listo cuando está CERRADO: terminado, con nuestro
+ * visto bueno y el del cliente (estadosDelPunto.js). Lo cancelado no cuenta.
+ * `conformes` y `noConformes` son lo que contestó el cliente por su enlace, si
+ * todavía vale.
+ * @param puntos  { [observacion_id]: { hora_ingreso } }: sin ellos no se sabe cuáles están planificados, y se cuentan todos como abiertos
+ */
+export function avanceDe(observaciones = [], puntos = {}) {
+  const a = { total: 0, abiertas: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, conformes: 0, noConformes: 0 };
+  const donde = { abierta: "abiertas", ejecutando: "ejecutando", terminada: "terminadas", cerrada: "cerradas" };
   for (const o of Array.isArray(observaciones) ? observaciones : []) {
     if (!o) continue;
-    if (o.estado === "anulada") { a.anuladas += 1; continue; }
+    const estado = estadoDelPunto(o, (puntos || {})[o.id] || o);
+    if (estado === "cancelada") { a.canceladas += 1; continue; }
     a.total += 1;
-    if (o.estado === "verificada") a.verificadas += 1;
-    else if (o.estado === "resuelta") a.porVerificar += 1;
-    else if (o.estado === "en_proceso") a.enProceso += 1;
-    else a.abiertas += 1;
-    if (o.cliente_visto_at) { if (o.cliente_conforme) a.conformes += 1; else a.noConformes += 1; }
+    a[donde[estado]] += 1;
+    const cliente = vistosBuenos(o).cliente;
+    if (cliente === "si") a.conformes += 1; else if (cliente === "no") a.noConformes += 1;
   }
-  a.faltan = a.total - a.verificadas;
+  a.faltan = a.total - a.cerradas;
   return a;
 }
 
@@ -93,18 +115,16 @@ export function avanceDe(observaciones = []) {
 export function fraseDelAvance(avance) {
   const a = avance || {};
   if (!a.total) return "Todavía no hay nada anotado.";
-  if (!a.faltan) return a.total === 1 ? "La única observación está verificada." : `Las ${a.total} observaciones están verificadas.`;
+  if (!a.faltan) return a.total === 1 ? "La única observación está cerrada." : `Las ${a.total} observaciones están cerradas.`;
   return a.faltan === 1 ? `Falta 1 de ${a.total}` : `Faltan ${a.faltan} de ${a.total}`;
 }
 
-/** «3 abiertas · 2 en proceso · 2 por verificar · 25 verificadas»: solo lo que hay. */
+/** «3 abiertas · 2 se están ejecutando · 2 terminadas · 25 cerradas»: solo lo que hay. */
 export function detalleDelAvance(avance) {
   const a = avance || {};
-  const parte = (n, uno, varios) => (n > 0 ? `${n} ${n === 1 ? uno : varios}` : "");
   return [
-    parte(a.abiertas, "abierta", "abiertas"), parte(a.enProceso, "en proceso", "en proceso"),
-    parte(a.porVerificar, "por verificar", "por verificar"), parte(a.verificadas, "verificada", "verificadas"),
-    parte(a.anuladas, "anulada", "anuladas"),
+    tantosDice("abierta", a.abiertas), tantosDice("ejecutando", a.ejecutando), tantosDice("terminada", a.terminadas),
+    tantosDice("cerrada", a.cerradas), tantosDice("cancelada", a.canceladas),
   ].filter(Boolean).join(" · ");
 }
 
@@ -116,7 +136,7 @@ export function loQueDijoElClienteDeLaLista(avance, { corto = false } = {}) {
   const a = avance || {};
   if (!a.conformes && !a.noConformes) return "";
   const dice = [
-    a.conformes ? `dio por ${a.conformes === 1 ? "buena 1" : `buenas ${a.conformes}`}` : "",
+    a.conformes ? `dio su visto bueno en ${a.conformes}` : "",
     a.noConformes ? `dijo «todavía no» en ${a.noConformes}` : "",
   ].filter(Boolean).join(" y ");
   return corto ? dice.charAt(0).toUpperCase() + dice.slice(1) : `El cliente ${dice}`;
@@ -139,9 +159,9 @@ export function alBorrarLaListaDice(tiene = {}, avance = null) {
   const frases = [!puntos ? "La lista no tiene puntos."
     : puntos === 1 ? "Se borra su único punto, con su fecha, su horario, su asignación, su comentario y sus fotos."
       : `Se borran sus ${puntos} puntos, con sus fechas, horarios, asignación, comentarios y fotos.`];
-  const verificados = cuantos(a.verificadas), resueltos = cuantos(a.porVerificar), hechos = verificados + resueltos;
+  const cerrados = cuantos(a.cerradas), terminados = cuantos(a.terminadas), hechos = cerrados + terminados;
   if (puntos && hechos) {
-    const cuales = [verificados ? `${verificados} ${verificados === 1 ? "verificado" : "verificados"}` : "", resueltos ? `${resueltos} ${resueltos === 1 ? "resuelto" : "resueltos"}` : ""].filter(Boolean).join(" y ");
+    const cuales = [cerrados ? `${cerrados} ${cerrados === 1 ? "cerrado" : "cerrados"}` : "", terminados ? `${terminados} ${terminados === 1 ? "terminado" : "terminados"}` : ""].filter(Boolean).join(" y ");
     frases.push(`Ya hay ${cuales}: ${hechos === 1 ? "se borra" : "se borran"} igual.`);
   }
   const contesto = cuantos(a.conformes) + cuantos(a.noConformes);
@@ -192,25 +212,45 @@ export const SIN_RESPONSABLE = "Sin responsable";
 export function avancePorResponsable(observaciones = [], responsables = {}) {
   const grupos = new Map();
   for (const o of Array.isArray(observaciones) ? observaciones : []) {
-    if (!o || o.estado === "anulada") continue;
+    if (!o || o.estado === "anulada") continue;   // lo cancelado no es de nadie
     const quienes = quienesLaArreglan(o, responsables);
     for (const nombre of quienes.length ? quienes : [SIN_RESPONSABLE]) {
       const clave = llano(nombre);
       if (!grupos.has(clave)) grupos.set(clave, { nombre, total: 0, faltan: 0 });
       const g = grupos.get(clave);
       g.total += 1;
-      if (o.estado !== "verificada") g.faltan += 1;
+      if (leFaltaAlPunto(o)) g.faltan += 1;
     }
   }
   const sinNadie = g => (g.nombre === SIN_RESPONSABLE ? 1 : 0);
   return [...grupos.values()].sort((a, b) => sinNadie(a) - sinNadie(b) || b.faltan - a.faltan || b.total - a.total || a.nombre.localeCompare(b.nombre, "es"));
 }
 
-/** Lo que contestó el cliente de un punto: «Conforme», «Todavía no», o nada si no contestó. */
-export const loQueDijoElCliente = observacion => (observacion?.cliente_visto_at ? (observacion.cliente_conforme ? "Conforme" : "Todavía no") : "");
+/**
+ * ¿Este punto es de esta persona? (Hernán, 23/12/2026: «la lista por responsables para poder enviar solo a cada
+ * quien sus responsabilidades».) El nombre es el de «Por responsable» (avancePorResponsable): alguien del equipo, un
+ * Externo como quedó escrito —sin mirar tildes ni mayúsculas— o SIN_RESPONSABLE, para los que no tienen a nadie. El
+ * punto de dos personas es de las dos. El cancelado sigue siendo de quien era: así ve que ya no se hace.
+ */
+export function esDe(observacion, responsables = {}, nombre = "") {
+  if (!observacion) return false;
+  const quienes = quienesLaArreglan(observacion, responsables);
+  if (nombre === SIN_RESPONSABLE) return !quienes.length;
+  const clave = llano(nombre);
+  return !!clave && quienes.some(q => llano(q) === clave);
+}
 
-/** ¿A esta observación todavía le falta? Todo lo que no está verificado ni anulado. */
-export const leFalta = observacion => !!observacion && observacion.estado !== "verificada" && observacion.estado !== "anulada";
+/** Los puntos de una persona, entre los de la lista. Sin nombre, todos. */
+export function losDe(observaciones = [], responsables = {}, nombre = "") {
+  const todas = (Array.isArray(observaciones) ? observaciones : []).filter(Boolean);
+  return nombre ? todas.filter(o => esDe(o, responsables, nombre)) : todas;
+}
+
+/** Lo que contestó el cliente de un punto: «Dio el visto bueno», «Todavía no», o nada si no contestó (o si lo que contestó ya no vale). */
+export const loQueDijoElCliente = observacion => ({ si: "Dio el visto bueno", no: "Todavía no" }[vistosBuenos(observacion).cliente] || "");
+
+/** ¿A este punto todavía le falta? Todo lo que no está cerrado ni cancelado. */
+export const leFalta = leFaltaAlPunto;
 
 /**
  * Dónde está marcada cada observación, para dibujarla en su hoja: su pin de la
@@ -345,7 +385,7 @@ export function listaQueSeAbre(recorridos = []) {
 export function elPunchListDeAcaDice(puntos = []) {
   const a = avanceDe(puntos);
   if (!a.total) return "Este proyecto tiene punch list, todavía sin puntos.";
-  if (!a.faltan) return a.total === 1 ? "El punch list de este proyecto está completo: su punto está verificado." : `El punch list de este proyecto está completo: sus ${a.total} puntos están verificados.`;
+  if (!a.faltan) return a.total === 1 ? "El punch list de este proyecto está completo: su punto está cerrado." : `El punch list de este proyecto está completo: sus ${a.total} puntos están cerrados.`;
   return `El punch list de este proyecto tiene ${a.total === 1 ? "1 punto" : `${a.total} puntos`}: ${a.faltan === 1 ? "falta 1" : `faltan ${a.faltan}`}.`;
 }
 
@@ -361,7 +401,7 @@ export function enLaListaDeProyectosDice(avance) {
  * El punch list de cada proyecto, para la lista de proyectos de «Punch list»:
  * cuántas listas tiene y cuánto le falta, sumando todas las suyas.
  * @param listas     las de todos los proyectos: [{ id, lead_id }]
- * @param puntos     los de esas listas: [{ recorrida_id, estado }]
+ * @param puntos     los de esas listas: [{ recorrida_id, estado, resuelta_at, visible_cliente, cliente_visto_at, cliente_conforme }]
  * @param sinPuntos  los puntos no se pudieron leer: se dice que tiene lista, sin un número que sería mentira
  * @returns { [lead_id]: { listas, avance, completo, dice } }  un proyecto sin lista no está
  */
@@ -410,13 +450,18 @@ export function repartirLasMias(mias = [], idsDeListas = [], conPunchList = fals
 export function avanceParaElCliente(observaciones = []) {
   const suyas = (Array.isArray(observaciones) ? observaciones : []).filter(o => o && o.estado !== "anulada");
   const total = suyas.length;
-  const arreglados = suyas.filter(o => o.estado === "resuelta" || o.estado === "verificada").length;
-  const conformes = suyas.filter(o => o.cliente_visto_at && o.cliente_conforme).length;
-  if (!total) return { total, arreglados, conformes, frase: "" };
+  const arreglados = suyas.filter(estaTerminado).length;
+  const conformes = suyas.filter(o => estaTerminado(o) && vistosBuenos(o).cliente === "si").length;
+  // Los que esperan su visto bueno: terminados, y todavía no lo dio (o dijo que todavía no).
+  const esperan = suyas.filter(o => estaTerminado(o) && ["falta", "no"].includes(vistosBuenos(o).cliente)).length;
+  const cancelados = (Array.isArray(observaciones) ? observaciones : []).filter(o => o && o.estado === "anulada").length;
+  if (!total) return { total, arreglados, conformes, esperan, cancelados, frase: cancelados ? (cancelados === 1 ? "1 punto cancelado" : `${cancelados} puntos cancelados`) : "" };
   const frase = [
     total === 1 ? "1 punto" : `${total} puntos`,
-    arreglados === total ? (total === 1 ? "ya arreglado" : "todos arreglados") : `${arreglados} ${arreglados === 1 ? "arreglado" : "arreglados"}`,
-    conformes ? `${conformes} ${conformes === 1 ? "que diste por bueno" : "que diste por buenos"}` : "",
+    arreglados === total ? (total === 1 ? "ya terminado" : "todos terminados") : `${arreglados} ${arreglados === 1 ? "terminado" : "terminados"}`,
+    conformes ? `${conformes} con tu visto bueno` : "",
+    esperan ? `${esperan} ${esperan === 1 ? "espera" : "esperan"} tu visto bueno` : "",
+    cancelados ? `${cancelados} ${cancelados === 1 ? "cancelado" : "cancelados"}` : "",
   ].filter(Boolean).join(" · ");
-  return { total, arreglados, conformes, frase };
+  return { total, arreglados, conformes, esperan, cancelados, frase };
 }

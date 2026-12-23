@@ -1,24 +1,45 @@
 // EL PDF DE LA LISTA DE ENTREGA (el punch list), para mandar o imprimir.
 //
-// Primero la lista: de qué proyecto es, cuánto falta —también por responsable—
-// y la tabla de las observaciones, cada una con su número, la foto de cómo
-// estaba y la de cómo quedó, quién la arregla y su estado. Después, cada hoja
-// de plano que tiene pines de la lista, con su número: el mismo de la tabla.
+// ES UNA MATRIZ, NO UN LISTADO (Hernán, 22/12/2026: «El formato pdf de salida,
+// hazlo tipo matriz.. no listado»; 23/12/2026: «Que el PDF resultante sea una
+// matriz»): la hoja va acostada, con una fila por punto y una columna por cada
+// dato, las mismas de la ficha y de la matriz de la pantalla —lo solicitado,
+// ingreso, terminación, asignación, comentarios y estado—, y al final la foto
+// de cómo estaba al lado de la de cómo quedó.
+//
+// Primero, de qué proyecto es y cuánto falta —también por responsable—; después
+// la matriz; y al final cada hoja de plano que tiene pines de la lista, con su
+// número: el mismo de la matriz. El número y el pin llevan el color del estado
+// del punto, uno de los cinco (estadosDelPunto.js).
+//
+// TAMBIÉN SALE EL DE UN SOLO RESPONSABLE (Hernán, 23/12/2026: «la lista por
+// responsables para poder enviar solo a cada quien sus responsabilidades»): con
+// su nombre en el título, solo sus puntos —con los números de la lista entera,
+// que son los que ve todo el mundo—, su avance y las hojas de plano donde están
+// sus pines. De los demás no trae nada.
 //
 // jsPDF y su tabla se cargan recién acá, como en el PDF del plano. Qué va
 // escrito se arma sin pantalla (listaDeEntrega.js, filasDeEntrega.js) y se prueba; el dibujo
 // necesita un lienzo. Lo escrito de cada renglón está en filasDeEntrega.js.
 import { fechaCorta, hoyLocal } from "../planos/marcas.js";
 import { hojaConMarcas, cargarImagen, papel, rgb } from "../planos/exportarPlano.js";
-import { avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, avancePorResponsable, estaCerrada } from "./listaDeEntrega.js";
-import { nombreDelPdfDeLaLista, resumenDeLaLista, textoDeLaFila, estadoDeLaFila } from "./filasDeEntrega.js";
+import { avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, avancePorResponsable, estaCerrada, SIN_RESPONSABLE } from "./listaDeEntrega.js";
+import { nombreDelPdfDeLaLista, resumenDeLaLista, celdasDeLaFila, loSupuestoDice, losColoresDicen, COLUMNAS_DE_LA_MATRIZ, COLUMNA } from "./filasDeEntrega.js";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto } from "./estadosDelPunto.js";
 
 const VERDE = [15, 61, 62];
 /** El lado más largo de una foto en el PDF, en píxeles: se ve bien impresa en su casillero y el archivo no pesa de más. */
 const LADO_DE_LA_FOTO = 640;
-/** El casillero de cada foto en la tabla, en milímetros. */
-const ANCHO_DE_LA_FOTO = 32;
-const ALTO_DE_LA_FOTO = 24;
+/** El casillero de cada foto en la matriz, en milímetros: chico, para que la fila no crezca; la foto grande está en FOREMAN. */
+const ANCHO_DE_LA_FOTO = 18;
+const ALTO_DE_LA_FOTO = 13.5;
+/** La hoja de la matriz: acostada, para que entren todas las columnas. */
+const HOJA_DE_LA_MATRIZ = "landscape";
+/**
+ * El ancho de cada columna de la matriz, en milímetros, en el orden de COLUMNAS_DE_LA_MATRIZ. «Lo solicitado» (la 1) se
+ * queda con lo que sobra: en una A4 acostada, 80 mm.
+ */
+const ANCHOS = { 0: 9, 2: 21, 3: 21, 4: 28, 5: 48, 6: 28, 7: ANCHO_DE_LA_FOTO + 3, 8: ANCHO_DE_LA_FOTO + 3 };
 
 /** Una foto, achicada para el papel: { datos (JPEG), ancho, alto }; o null si no se pudo dibujar. */
 async function fotoParaElPapel(url) {
@@ -45,15 +66,20 @@ async function fotoParaElPapel(url) {
  * Arma el PDF.
  * @param recorrido      el de la lista: { fecha, participantes, cerrada_at }
  * @param observaciones  todas las de la lista: de ahí sale el avance, aunque el PDF traiga solo lo que falta
+ * @param puntos         { [observacion_id]: lo del punto }: su hora de ingreso, para saber en qué estado está
  * @param filas          las que van escritas (filasDeEntrega.js → filasDeLaLista)
  * @param numeros        el número de cada observación en la lista (numerosDeLaLista)
  * @param enlaces        { [foto_id]: url } y `hojas`, las de plano con sus pines (datosDeEntrega.js → loQueLlevaElPdf)
  * @param abrir          (revision) → el plano abierto (dibujoDePlano.js → abrirPlano)
  * @param alAvanzar      (texto) lo que se está haciendo, para mostrarlo
+ * @param deQuien        el PDF DE UN SOLO RESPONSABLE (Hernán, 23/12/2026: «enviar solo a cada quien sus
+ *                       responsabilidades»): su nombre, como está en «Por responsable». Entonces `observaciones` y
+ *                       `filas` son solo las suyas: el avance que se escribe es el suyo, y no va la tabla de los demás
+ *                       ni lo que contestó el cliente de la lista entera. Los números siguen siendo los de la lista.
  * @returns { doc, archivo: File, nombre, paginas, titulo, resumen }
  */
-export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, observaciones = [], filas = [], numeros = {}, responsables = {}, enlaces = {}, hojas = [],
-  abrir, soloLoQueFalta = false, quien = null, hoy = hoyLocal(), alAvanzar = null }) {
+export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, observaciones = [], puntos = {}, filas = [], numeros = {}, responsables = {}, enlaces = {}, hojas = [],
+  abrir, soloLoQueFalta = false, deQuien = "", quien = null, hoy = hoyLocal(), alAvanzar = null }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
 
   // ── Las fotos, de a cuatro ──
@@ -66,99 +92,141 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
 
   // ── La lista ──
   alAvanzar?.("Escribiendo la lista…");
-  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
-  const m = 14;
-  let y = 18;
-  const avance = avanceDe(observaciones);
+  const doc = new jsPDF({ unit: "mm", format: "a4", orientation: HOJA_DE_LA_MATRIZ });
+  const m = 10;
+  const altoDeLaHoja = doc.internal.pageSize.getHeight();
+  let y = 15;
+  const avance = avanceDe(observaciones, puntos);
   const cerrada = estaCerrada(recorrido);
-  const delCliente = loQueDijoElClienteDeLaLista(avance, { corto: true });
+  const delCliente = deQuien ? "" : loQueDijoElClienteDeLaLista(avance, { corto: true });
+  const sinNadie = deQuien === SIN_RESPONSABLE;
   doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
   // De dónde sale: de «Punch list», su entrada del menú (16/12/2026). Antes decía «OBSERVACIONES».
   doc.text("FOREMAN · PUNCH LIST", m, y);
   y += 8;
   doc.setFontSize(15); doc.setTextColor(20, 20, 20);
-  doc.text(soloLoQueFalta ? "Lista de entrega: lo que falta" : "Lista de entrega", m, y);
+  const anchoDeLaHoja = doc.internal.pageSize.getWidth();
+  // La de un solo responsable lleva su nombre en el título: es lo primero que lee quien la recibe.
+  const elTitulo = `${soloLoQueFalta ? "Lista de entrega: lo que falta" : "Lista de entrega"}${deQuien ? ` · ${sinNadie ? "sin responsable" : papel(deQuien)}` : ""}`;
+  doc.text(doc.splitTextToSize(elTitulo, anchoDeLaHoja - m * 2)[0] || "", m, y);
   y += 3;
+  // De qué lista es, a la izquierda; y a su derecha, si entra, cuánto le falta a cada responsable: así la matriz empieza más arriba.
+  const arribaDeLosDatos = y;
+  // En la de un solo responsable no va la tabla de los demás.
+  const porQuien = deQuien ? [] : avancePorResponsable(observaciones, responsables);
+  const alCostado = porQuien.length > 0 && porQuien.length <= 14;
+  const ANCHO_POR_RESPONSABLE = 100;
   autoTable(doc, {
-    startY: y, margin: { left: m, right: m }, theme: "plain",
+    startY: y, margin: { left: m, right: alCostado ? m + ANCHO_POR_RESPONSABLE + 8 : m }, theme: "plain",
     styles: { fontSize: 10, cellPadding: { top: 1.1, bottom: 1.1, left: 0, right: 2 }, textColor: [40, 40, 40] },
     columnStyles: { 0: { cellWidth: 26, fontStyle: "bold", textColor: [110, 110, 110] } },
     body: [
       proyecto ? ["Proyecto", papel(proyecto)] : null,
       ["Recorrido", papel([fechaCorta(recorrido?.fecha), recorrido?.participantes].filter(Boolean).join(" · ")) || "-"],
       ["La lista", cerrada ? `Cerrada el ${fechaCorta(hoyLocal(new Date(recorrido.cerrada_at)))}: ya no recibe observaciones` : "Abierta: todavía recibe observaciones"],
-      ["Avance", papel([fraseDelAvance(avance), detalleDelAvance(avance)].filter(Boolean).join(" · "))],
+      deQuien && !sinNadie ? ["A cargo de", papel(deQuien)] : null,
+      [deQuien ? (sinNadie ? "Sin responsable" : "Lo suyo") : "Avance", papel([fraseDelAvance(avance), detalleDelAvance(avance)].filter(Boolean).join(" · "))],
       delCliente ? ["Cliente", papel(delCliente)] : null,
       ["Exportado", papel(`${fechaCorta(hoy)}${quien?.name ? `, por ${quien.name}` : ""}`)],
     ].filter(Boolean),
   });
   y = doc.lastAutoTable.finalY + 7;
 
-  const estilos = { fontSize: 9, cellPadding: 2, textColor: [30, 30, 30], lineColor: [225, 225, 222], lineWidth: 0.1, overflow: "linebreak" };
-  const cabeza = { fillColor: VERDE, textColor: 255, fontStyle: "bold" };
+  const estilos = { fontSize: 8, cellPadding: 1.5, textColor: [30, 30, 30], lineColor: [205, 205, 200], lineWidth: 0.1, overflow: "linebreak", valign: "top" };
+  const cabeza = { fillColor: VERDE, textColor: 255, fontStyle: "bold", fontSize: 7.5, valign: "middle" };
   const titulo = texto => {
-    if (y > 262) { doc.addPage("a4", "portrait"); y = 18; }
+    if (y > altoDeLaHoja - 35) { doc.addPage("a4", HOJA_DE_LA_MATRIZ); y = 15; }
     doc.setFont("helvetica", "bold"); doc.setFontSize(10.5); doc.setTextColor(60, 60, 60);
     doc.text(texto, m, y);
     y += 2.5;
   };
 
-  const porQuien = avancePorResponsable(observaciones, responsables);
   if (porQuien.length) {
-    titulo("POR RESPONSABLE");
+    const izquierda = alCostado ? anchoDeLaHoja - m - ANCHO_POR_RESPONSABLE : m;
+    if (alCostado) {
+      doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(60, 60, 60);
+      doc.text("POR RESPONSABLE", izquierda, arribaDeLosDatos + 3.5);
+    } else {
+      titulo("POR RESPONSABLE");
+    }
     autoTable(doc, {
-      startY: y, margin: { left: m, right: m }, tableWidth: 120, styles: estilos, headStyles: cabeza, rowPageBreak: "avoid",
+      startY: alCostado ? arribaDeLosDatos + 5.5 : y, margin: { left: izquierda, right: m }, tableWidth: ANCHO_POR_RESPONSABLE, styles: estilos, headStyles: cabeza, rowPageBreak: "avoid",
       head: [["Quién la arregla", "Tiene", "Le faltan"]],
       body: porQuien.map(g => [papel(g.nombre), String(g.total), String(g.faltan)]),
-      columnStyles: { 1: { cellWidth: 20, halign: "center" }, 2: { cellWidth: 24, halign: "center" } },
+      columnStyles: { 1: { cellWidth: 16, halign: "center" }, 2: { cellWidth: 20, halign: "center" } },
     });
-    y = doc.lastAutoTable.finalY + 9;
+    y = Math.max(y, doc.lastAutoTable.finalY + 8);
   }
 
-  titulo(`${soloLoQueFalta ? "LO QUE FALTA" : "LAS OBSERVACIONES"} · ${filas.length}`);
+  titulo(`${deQuien && !sinNadie ? (soloLoQueFalta ? "LO QUE LE FALTA" : "SUS PUNTOS") : soloLoQueFalta ? "LO QUE FALTA" : "LOS PUNTOS"} · ${filas.length}`);
   if (!filas.length) {
     doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(120, 120, 120);
     doc.text(soloLoQueFalta && avance.total ? "No falta nada." : "Todavía no hay nada anotado.", m, y + 4);
     y += 11;
   } else {
-    // La foto de una columna: la de cómo estaba (2) o la de cómo quedó (3).
-    const laDe = (f, columna) => (columna === 2 ? f?.antes : f?.despues) || null;
+    // LA MATRIZ. La foto de una columna: la de cómo estaba o la de cómo quedó.
+    const laDe = (f, columna) => (columna === COLUMNA.antes ? f?.antes : columna === COLUMNA.despues ? f?.despues : null) || null;
+    const esDeFoto = columna => columna === COLUMNA.antes || columna === COLUMNA.despues;
     autoTable(doc, {
-      startY: y, margin: { left: m, right: m, bottom: 14 }, styles: estilos, headStyles: cabeza, rowPageBreak: "avoid",
-      head: [["N°", "Observación", "Cómo estaba", "Cómo quedó", "Estado"]],
-      body: filas.map(f => [f.numero, papel(textoDeLaFila(f)), "", "", papel(estadoDeLaFila(f))]),
-      columnStyles: { 0: { cellWidth: 11 }, 2: { cellWidth: ANCHO_DE_LA_FOTO + 4 }, 3: { cellWidth: ANCHO_DE_LA_FOTO + 4 }, 4: { cellWidth: 27 } },
+      startY: y, margin: { left: m, right: m, top: 12, bottom: 12 }, styles: estilos, headStyles: cabeza, rowPageBreak: "avoid", theme: "grid",
+      head: [COLUMNAS_DE_LA_MATRIZ],
+      body: filas.map(f => celdasDeLaFila(f).map(papel)),
+      columnStyles: Object.fromEntries(Object.entries(ANCHOS).map(([columna, ancho]) => [columna, { cellWidth: ancho }])),
       didParseCell: datos => {
         if (datos.section !== "body") return;
         const f = filas[datos.row.index];
         const columna = datos.column.index;
-        if (columna === 0) {
+        // Lo cancelado va apagado: no se hace.
+        if (f?.cancelada) datos.cell.styles.textColor = [140, 140, 140];
+        if (columna === COLUMNA.numero) {
           // El número va con el color de su estado, como el pin en el plano.
           datos.cell.styles.fillColor = rgb(f?.color); datos.cell.styles.textColor = 255; datos.cell.styles.fontStyle = "bold"; datos.cell.styles.halign = "center";
         }
-        if (columna !== 2 && columna !== 3) return;
+        if (!esDeFoto(columna)) return;
         const foto = laDe(f, columna);
-        if (foto && fotos[foto.id]) { datos.cell.styles.minCellHeight = ALTO_DE_LA_FOTO + 4; return; }
-        datos.cell.text = [foto ? "La foto no se pudo dibujar" : "Sin foto"];
-        datos.cell.styles.textColor = [150, 150, 150]; datos.cell.styles.fontSize = 8;
+        if (foto && fotos[foto.id]) { datos.cell.styles.minCellHeight = ALTO_DE_LA_FOTO + 3; return; }
+        datos.cell.text = [foto ? "No se pudo dibujar" : "Sin foto"];
+        datos.cell.styles.textColor = [165, 165, 165]; datos.cell.styles.fontSize = 6.5;
+      },
+      // El estado se escribe a mano: su nombre con su color, y debajo, más chico, lo que le falta.
+      willDrawCell: datos => {
+        if (datos.section === "body" && datos.column.index === COLUMNA.estado) datos.cell.text = [];
       },
       didDrawCell: datos => {
-        if (datos.section !== "body" || (datos.column.index !== 2 && datos.column.index !== 3)) return;
-        const foto = fotos[laDe(filas[datos.row.index], datos.column.index)?.id];
+        if (datos.section !== "body") return;
+        const f = filas[datos.row.index];
+        const columna = datos.column.index, celda = datos.cell;
+        if (columna === COLUMNA.estado && f) {
+          const x = celda.x + 1.5, ancho = celda.width - 3;
+          let renglon = celda.y + 1.5 + 2.4;
+          doc.setFont("helvetica", "bold"); doc.setFontSize(8); doc.setTextColor(...rgb(f.color));
+          for (const linea of doc.splitTextToSize(papel(f.estado), ancho)) { doc.text(linea, x, renglon); renglon += 3.3; }
+          const resto = celdasDeLaFila(f)[COLUMNA.estado].split("\n").slice(1).join("\n");
+          if (resto) {
+            doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(95, 95, 95);
+            for (const linea of doc.splitTextToSize(papel(resto), ancho)) { doc.text(linea, x, renglon); renglon += 2.9; }
+          }
+          return;
+        }
+        if (!esDeFoto(columna)) return;
+        const foto = fotos[laDe(f, columna)?.id];
         if (!foto) return;
-        const k = Math.min((datos.cell.width - 4) / foto.ancho, (datos.cell.height - 4) / foto.alto);
+        const k = Math.min((celda.width - 3) / foto.ancho, (celda.height - 3) / foto.alto);
         const w = foto.ancho * k, h = foto.alto * k;
-        doc.addImage(foto.datos, "JPEG", datos.cell.x + (datos.cell.width - w) / 2, datos.cell.y + (datos.cell.height - h) / 2, w, h, undefined, "FAST");
+        doc.addImage(foto.datos, "JPEG", celda.x + (celda.width - w) / 2, celda.y + (celda.height - h) / 2, w, h, undefined, "FAST");
       },
     });
-    y = doc.lastAutoTable.finalY + 6;
-    if (y > 280) { doc.addPage("a4", "portrait"); y = 18; }
-    doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(120, 120, 120);
-    doc.text(`El número lleva el color de su estado: rojo, abierta; naranja, en proceso; azul, resuelta (falta verificarla); verde, verificada${filas.some(f => f.anulada) ? "; gris, anulada" : ""}.`, m, y);
+    y = doc.lastAutoTable.finalY + 5;
+    // Al pie de la matriz: qué color es cada estado y qué quiere decir la marca de la terminación.
+    const alPieDeLaMatriz = [losColoresDicen(filas), loSupuestoDice(filas)].filter(Boolean);
+    if (alPieDeLaMatriz.length && y > altoDeLaHoja - 12 - alPieDeLaMatriz.length * 3.6) { doc.addPage("a4", HOJA_DE_LA_MATRIZ); y = 15; }
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(120, 120, 120);
+    for (const linea of alPieDeLaMatriz) { doc.text(papel(linea), m, y); y += 3.6; }
   }
 
   // ── Las hojas de plano, con los pines de la lista ──
-  const estadoDe = Object.fromEntries(observaciones.filter(Boolean).map(o => [o.id, o.estado]));
+  // El pin se pinta con el color del estado del punto: el mismo de su número en la matriz.
+  const estadoDe = Object.fromEntries(observaciones.filter(Boolean).map(o => [o.id, ESTADOS_DEL_PUNTO[estadoDelPunto(o, (puntos || {})[o.id] || {})].como]));
   const margen = 8;
   const abiertos = new Map();
   try {
@@ -204,8 +272,8 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
     doc.text(`Página ${p} de ${paginas}`, anchoHoja - margen, altoHoja - 4, { align: "right" });
   }
 
-  const nombre = nombreDelPdfDeLaLista({ proyecto, hoy });
-  const resumen = resumenDeLaLista({ proyecto, fecha: recorrido?.fecha, cerrada, avance, filas, soloLoQueFalta });
+  const nombre = nombreDelPdfDeLaLista({ proyecto, hoy, deQuien });
+  const resumen = resumenDeLaLista({ proyecto, fecha: recorrido?.fecha, cerrada, avance, filas, soloLoQueFalta, deQuien });
   const archivo = new File([doc.output("blob")], nombre, { type: "application/pdf" });
-  return { doc, archivo, nombre, paginas, titulo: `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}`, resumen };
+  return { doc, archivo, nombre, paginas, titulo: `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}${deQuien ? ` · ${sinNadie ? "sin responsable" : deQuien}` : ""}`, resumen };
 }

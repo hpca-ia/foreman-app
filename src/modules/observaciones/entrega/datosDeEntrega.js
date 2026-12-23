@@ -85,7 +85,7 @@ async function marcasDeLaLista(ids = []) {
  */
 export async function loQueLlevaElPdf({ leadId, filas = [], verAnteriores = true }) {
   const [marcas, d, enlaces] = await Promise.all([
-    marcasDeLaLista(filas.filter(f => !f.anulada).map(f => f.id)),
+    marcasDeLaLista(filas.filter(f => !f.cancelada).map(f => f.id)),
     cargarDocumentos(leadId),
     enlacesDeFotosObs(filas.flatMap(f => [f.antes, f.despues]).filter(Boolean)),
   ]);

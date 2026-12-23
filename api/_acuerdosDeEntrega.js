@@ -125,8 +125,9 @@ export function numerosPorLista(puntos = []) {
  * @param numerosDeCada  { [observacion_id]: número }
  * @param horarios       { [observacion_id]: { hora_ingreso, hora_salida } }
  * @param realizados     { [observacion_id]: { realizacion_fecha, realizacion_hora, culmino_fecha, culmino_hora } }
+ * @param motivos        { [observacion_id]: texto }: por qué no se hace un punto CANCELADO. Solo de esos: en uno terminado, esa nota es de quien lo arregló y no es para el cliente
  */
-export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}, horarios = {}, realizados = {}) {
+export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}, horarios = {}, realizados = {}, motivos = {}) {
   const deEntrega = new Set((Array.isArray(recorridas) ? recorridas : []).filter(r => r && r.tipo === ENTREGA).map(r => String(r.id)));
   return (Array.isArray(observaciones) ? observaciones : []).map(o => {
     const { fecha_limite: limite, ...resto } = o || {};
@@ -135,8 +136,15 @@ export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos 
       ...resto, fecha_limite: limite || null, acuerdo: acuerdos[resto.id] || "", numero: numerosDeCada[resto.id] ?? null,
       hora_ingreso: horarios[resto.id]?.hora_ingreso || "", hora_salida: horarios[resto.id]?.hora_salida || "",
       ...realizadoDe(realizados, resto.id),
+      ...(resto.estado === "anulada" ? { cierre_nota: motivos[resto.id] || "" } : {}),
     };
   });
+}
+
+/** Por qué no se hace cada punto cancelado: { [observacion_id]: texto }. De los demás, nada. */
+export function motivosDe(puntos = []) {
+  return Object.fromEntries((Array.isArray(puntos) ? puntos : []).filter(p => p && p.estado === "anulada" && String(p.cierre_nota || "").trim())
+    .map(p => [p.id, String(p.cierre_nota).trim()]));
 }
 
 /** Lo mismo, leyendo de la base lo que hace falta. Si no hay ninguna lista de entrega, no lee nada. */
@@ -147,11 +155,11 @@ export async function conSusAcuerdos(observaciones = [], recorridas = [], leer =
   let puntos = [];
   try {
     for (let desde = 0; desde < 20 * TANDA; desde += TANDA) {
-      const tanda = await filasDe(await leer(`obra_observaciones?recorrida_id=in.(${listas.join(",")})&select=id,recorrida_id&order=id&limit=${TANDA}&offset=${desde}`));
+      const tanda = await filasDe(await leer(`obra_observaciones?recorrida_id=in.(${listas.join(",")})&select=id,recorrida_id,estado,cierre_nota&order=id&limit=${TANDA}&offset=${desde}`));
       puntos.push(...tanda);
       if (tanda.length < TANDA) break;
     }
   } catch { puntos = []; }
   const [acuerdos, horarios, realizados] = await Promise.all([acuerdosDe(suyas.map(o => o.id), leer), horariosDe(suyas.map(o => o.id), leer), realizadosDe(suyas.map(o => o.id), leer)]);
-  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos), horarios, realizados);
+  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos), horarios, realizados, motivosDe(puntos));
 }

@@ -23,8 +23,8 @@ import {
   SIN_521, FOTO_MINIMA, TOPE_DE_FOTOS_POR_PAGINA, PAGINAS_POR_PEDIDO_DE_FOTOS, cajasDeLasImagenes, fotosDeLaPagina, enOrdenDeLectura, PEDIDO_DE_FOTOS, puntosParaEsasPaginas,
   numerarFotos, pedidoDeFotos, interpretarFotos, rutaDeLaFoto, paginasSinBuscar, faltanSusFotos, fotosDice, fraseDeLasFotos,
 } from "../src/modules/observaciones/entrega/reglasDeFotos.js";
-import { horaCorta, horarioDice, paraCuandoDice } from "../src/modules/observaciones/entrega/horario.js";
-import { filasDeLaLista, textoDeLaFila } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
+import { horaCorta, horarioDice, paraCuandoDice, HORAS_MARCADAS, MINUTOS_ENTRE_HORAS, horasParaElegir } from "../src/modules/observaciones/entrega/horario.js";
+import { filasDeLaLista, celdasDeLaFila, COLUMNAS_DE_LA_MATRIZ } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
 import { horariosDe, conLoDelPunchList } from "../api/_acuerdosDeEntrega.js";
 import { listasQueVe } from "../api/_entregaDelExterno.js";
 
@@ -364,15 +364,24 @@ test("Quien lo arregla ve a qué hora ingresa y sale, por su enlace", () => {
   assert.deepEqual([punto.hora_ingreso, punto.hora_salida], ["22:00", "05:30"]);
 });
 
-test("En el PDF y en el mensaje, cada punto dice su horario debajo de la fecha", () => {
+test("En el PDF, que es una matriz, el ingreso va en su columna, con la fecha arriba y la hora abajo. La hora de salida ya no se pide ni sale", () => {
   const [fila, sinNada] = filasDeLaLista([
     { id: 10, estado: "abierta", titulo: "Fisura en la losa", fecha_limite: "2026-12-27", responsable_externo: "Albañil Ruiz" },
     { id: 11, estado: "abierta", titulo: "Zócalo suelto" },
   ], { puntos: { 10: { acuerdo: "Se inyecta", hora_ingreso: "22:00:00", hora_salida: "05:30:00" } } });
-  assert.equal(fila.horario, "22:00 a 05:30");
-  assert.equal(textoDeLaFila(fila), "Fisura en la losa\nAcuerdo: Se inyecta\nLa arregla: Albañil Ruiz\nPara el 27/12/2026\nHorario: 22:00 a 05:30");
-  assert.equal(sinNada.horario, "");
-  assert.doesNotMatch(textoDeLaFila(sinNada), /Horario/);
+  // Hernán, 23/12/2026: «Fecha de ingreso, fecha de terminación, con hora». El ingreso es un solo dato, con su fecha y su hora.
+  assert.equal(fila.ingreso, "27/12/2026\n22:00");
+  const columna = nombre => COLUMNAS_DE_LA_MATRIZ.indexOf(nombre);
+  const celdas = celdasDeLaFila(fila);
+  assert.equal(celdas[columna("Ingreso")], "27/12/2026\n22:00");
+  assert.deepEqual([columna("Fecha"), columna("Salida")], [-1, -1], "ya no hay una columna para la fecha sola ni para la salida");
+  assert.ok(!celdas.some(c => c.includes("05:30")), "la hora de salida que estaba cargada no sale en el PDF");
+  assert.deepEqual([celdas[columna("Lo solicitado")], celdas[columna("Asignación")], celdas[columna("Comentarios")]], ["Fisura en la losa", "Albañil Ruiz", "Se inyecta"]);
+  assert.equal(sinNada.ingreso, "");
+  assert.equal(celdasDeLaFila(sinNada)[columna("Ingreso")], "");
+  // Con la fecha sola, o con la hora sola, va lo que hay.
+  const [soloFecha, soloHora] = filasDeLaLista([{ id: 1, estado: "abierta", titulo: "A", fecha_limite: "2026-12-27" }, { id: 2, estado: "abierta", titulo: "B" }], { puntos: { 2: { hora_ingreso: "08:30:00" } } });
+  assert.deepEqual([soloFecha.ingreso, soloHora.ingreso], ["27/12/2026", "08:30"]);
 });
 
 // ── La matriz y la ficha: cómo están conectadas ──
@@ -385,27 +394,66 @@ const borrador = leer(`${CARPETA_DE_ENTREGA}DesdeUnDocumento.jsx`);
 const estilos = leer("../src/theme/tokens.css");
 
 test("DEBE SER UNA MATRIZ: una fila por actividad y las columnas con sus palabras, en su orden", () => {
-  // Las dos de lo que pasó —la realización y cuándo culminó (523)— van antes de «cómo quedó»; sus reglas están en punchListRealizacion.test.mjs.
-  assert.match(matriz, /<div className="fija">LO SOLICITADO<\/div><div>FECHA<\/div><div>INGRESO<\/div><div>SALIDA<\/div><div>ASIGNACIÓN<\/div><div>COMENTARIO<\/div>\s+<div title="[^"]*">REALIZACIÓN<\/div>\s+<div title="[^"]*">CULMINÓ<\/div>\s+<div>CÓMO QUEDÓ<\/div>/);
+  // Son las de la ficha sencilla (Hernán, 23/12/2026: «Hazlo sencillo… Fecha de ingreso, fecha de terminación, con hora»): el ingreso y la
+  // terminación, cada uno con su fecha y su hora. Sus reglas están en punchListRealizacion.test.mjs y en punchListUnaSolaPagina.test.mjs.
+  assert.match(matriz, /<div className="fija">LO SOLICITADO<\/div>\s+<div title="[^"]*">INGRESO<\/div>\s+<div title="[^"]*">TERMINACIÓN<\/div>\s+<div>ASIGNACIÓN<\/div><div>COMENTARIOS<\/div><div>CÓMO QUEDÓ<\/div>/);
   // Al punch list se entra a la matriz; las tarjetas quedan como la otra forma de verlo.
   assert.match(modulo, /const \[enTabla, setEnTabla\] = useState\(true\);/);
   assert.match(modulo, /<button onClick=\{\(\) => setEnTabla\(true\)\}[^>]*>Matriz<\/button>\s*<button onClick=\{\(\) => setEnTabla\(false\)\}[^>]*>Tarjetas<\/button>/);
-  // La hora de ingreso y la de salida se llenan ahí mismo, cada una en su casillero.
-  assert.match(matriz, /<Casillero tipo="hora" valor=\{entra\} onGuardar=\{v => guardar\.horario\(o, "ingreso", v\)\}/);
-  assert.match(matriz, /<Casillero tipo="hora" valor=\{sale\} onGuardar=\{v => guardar\.horario\(o, "salida", v\)\}/);
+  // La fecha y la hora de ingreso se llenan ahí mismo, cada una en su casillero. La hora de salida ya no se pide.
+  assert.match(matriz, /<Casillero tipo="fecha" valor=\{ingreso\.fecha\} onGuardar=\{v => guardar\.enLaObservacion\(o, \{ fecha_limite: v \|\| null \}, "la fecha de ingreso"\)\}/);
+  assert.match(matriz, /<Casillero tipo="hora" valor=\{ingreso\.hora\} onGuardar=\{v => guardar\.horario\(o, "ingreso", v\)\}/);
+  assert.doesNotMatch(matriz, /guardar\.horario\(o, "salida"/);
   // La completa quien edita el proyecto.
   assert.match(modulo, /<TablaParaCompletar [^>]*editable=\{editable\}/s);
 });
 
 test("Es una matriz en cualquier pantalla: en una angosta se corre de costado y la primera columna queda quieta", () => {
   assert.match(estilos, /\.tabla-para-completar \.matriz \{ overflow-x: auto;/);
-  assert.match(estilos, /\.tabla-para-completar \.fila \{\s*display: grid; grid-template-columns: minmax\(200px, 1\.7fr\) 132px 96px 96px /);
-  // Con las dos columnas de la realización y de cuándo culminó (132 px cada una) entra entera desde 1262 px; más angosta, se corre de costado.
-  assert.match(estilos, /minmax\(160px, 1\.5fr\) 132px 132px minmax\(104px, 0\.9fr\);/);
-  assert.match(estilos, /border-top: 1px solid var\(--neutral-soft\); min-width: 1262px;/);
+  assert.match(estilos, /\.tabla-para-completar \.fila \{\s*display: grid; grid-template-columns: minmax\(190px, 1\.7fr\) 132px 132px /);
+  // Son seis columnas: con el ingreso y la terminación (132 px cada una) y lugar en la última para el sello más largo,
+  // «SE ESTÁ EJECUTANDO», entra entera desde 916 px —un iPad acostado—; más angosta, se corre de costado.
+  assert.match(estilos, /minmax\(150px, 1\.6fr\) minmax\(132px, 0\.9fr\);/);
+  assert.match(estilos, /border-top: 1px solid var\(--neutral-soft\); min-width: 916px;/);
   assert.match(estilos, /\.tabla-para-completar \.fila > \.fija \{\s*position: sticky; left: 0;/);
-  // En el teléfono sigue siendo una fila con sus nueve columnas: no se apila.
-  assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 140px 130px 96px 96px 130px 190px 130px 130px 112px; min-width: 0; width: max-content; \}/);
+  // En el teléfono sigue siendo una fila con sus seis columnas: no se apila.
+  assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 150px 130px 130px 130px 190px 134px; min-width: 0; width: max-content; \}/);
+});
+
+test("LO QUE PIDIÓ: la hora se elige de una lista de horas marcadas, de media en media hora, y no del reloj del aparato", () => {
+  // Hernán, 22/12/2026: «Escoger la hora es difícil pues el contador de horas y minutos arranca en minutos random, debe
+  // tener horas marcadas como 14:00 a 15:30. No tan exacto como está».
+  assert.equal(MINUTOS_ENTRE_HORAS, 30);
+  assert.equal(HORAS_MARCADAS.length, 48);
+  assert.ok(HORAS_MARCADAS.every(h => /^([01]\d|2[0-3]):(00|30)$/.test(h)), "todas en punto o y media");
+  assert.equal(new Set(HORAS_MARCADAS).size, 48, "ninguna repetida: están las 48 del día");
+  for (const h of ["14:00", "15:30", "22:00", "05:30", "00:00"]) assert.ok(HORAS_MARCADAS.includes(h), `falta ${h}`);
+  // Arranca a las 6, cuando empieza el día de una obra, y da la vuelta: un trabajo de noche se elige sin volver arriba.
+  assert.deepEqual(HORAS_MARCADAS.slice(0, 3), ["06:00", "06:30", "07:00"]);
+  assert.deepEqual(HORAS_MARCADAS.slice(-2), ["05:00", "05:30"]);
+  assert.ok(HORAS_MARCADAS.indexOf("23:30") + 1 === HORAS_MARCADAS.indexOf("00:00"), "después de las 23:30 siguen las 00:00");
+
+  // Una hora ya guardada que no es de las marcadas no se pierde ni se redondea: sigue en la lista, en su lugar.
+  assert.equal(horasParaElegir(""), HORAS_MARCADAS);
+  assert.equal(horasParaElegir("14:00"), HORAS_MARCADAS);
+  assert.equal(horasParaElegir("14:00:00"), HORAS_MARCADAS);
+  assert.equal(horasParaElegir("no es una hora"), HORAS_MARCADAS);
+  const conLaDeForeman = horasParaElegir("19:43");
+  assert.equal(conLaDeForeman.length, 49);
+  assert.deepEqual(conLaDeForeman.slice(conLaDeForeman.indexOf("19:30"), conLaDeForeman.indexOf("19:30") + 3), ["19:30", "19:43", "20:00"]);
+  const deMadrugada = horasParaElegir("02:10:00");
+  assert.deepEqual(deMadrugada.slice(deMadrugada.indexOf("02:00"), deMadrugada.indexOf("02:00") + 3), ["02:00", "02:10", "02:30"]);
+  assert.deepEqual(horasParaElegir("05:45").slice(-2), ["05:30", "05:45"]);
+  assert.equal(HORAS_MARCADAS.length, 48, "armar la lista de un casillero no toca la de todos");
+
+  // La pantalla: una lista con «sin hora» primero; es el mismo casillero de la matriz y de la ficha, así que vale para
+  // el ingreso, la salida, la realización y cuándo culminó.
+  const casilleros = leer(`${CARPETA_DE_ENTREGA}Casilleros.jsx`);
+  assert.match(casilleros, /import \{ horaCorta, horasParaElegir \} from "\.\/horario";/);
+  assert.match(casilleros, /<select \{\.\.\.delCampo\} value=\{horaCorta\(texto\)\}>\s+<option value="">—<\/option>\s+\{horasParaElegir\(texto\)\.map\(h => <option key=\{h\} value=\{h\}>\{h\}<\/option>\)\}\s+<\/select>/);
+  assert.doesNotMatch(casilleros, /type="time"|"time"/, "ya no hay un reloj del aparato");
+  // Elegida, se guarda sin esperar.
+  assert.match(casilleros, /const espera = tipo === "hora" \? 0 : PAUSA_MS;/);
 });
 
 test("En el iPad la fecha y la hora no se salen de su columna: van adentro de una caja que tiene el borde y el ancho, y corta lo que se pase", () => {
@@ -414,7 +462,7 @@ test("En el iPad la fecha y la hora no se salen de su columna: van adentro de un
   const casilleros = leer(`${CARPETA_DE_ENTREGA}Casilleros.jsx`);
   assert.match(casilleros, /const deTiempo = tipo === "fecha" \|\| tipo === "hora";/);
   assert.match(casilleros, /if \(deTiempo\) \{\s+const \{ style, \.\.\.delCampo \} = comun;/);
-  assert.match(casilleros, /<span className="casillero-de-tiempo" style=\{\{ \.\.\.style, display: "block", padding: 0, overflow: "hidden" \}\}>\s+<input type=\{tipo === "fecha" \? "date" : "time"\} \{\.\.\.delCampo\} \/>\s+<\/span>/);
+  assert.match(casilleros, /<span className="casillero-de-tiempo" style=\{\{ \.\.\.style, display: "block", padding: 0, overflow: "hidden" \}\}>\s+\{tipo === "fecha" \? <input type="date" \{\.\.\.delCampo\} \/> : \(\s+<select \{\.\.\.delCampo\} value=\{horaCorta\(texto\)\}>/);
   // La caja lleva el borde, el ancho de la columna y el rojo de «no se pudo guardar»: son los del casillero de siempre.
   assert.match(casilleros, /style: \{ \.\.\.casillero, \.\.\.\(estilo \|\| \{\}\), \.\.\.\(fallo \? \{ borderColor: colors\.danger, background: colors\.dangerSoft \} : \{\}\) \},/);
   assert.match(casilleros, /export const casillero = \{ border: `1px solid \$\{colors\.border\}`, borderRadius: 8, padding: "6px 8px", fontSize: 12\.5, fontFamily: colors\.font, color: colors\.ink, width: "100%", boxSizing: "border-box", background: "#fff" \};/);
@@ -425,14 +473,21 @@ test("En el iPad la fecha y la hora no se salen de su columna: van adentro de un
   }
   // El borde de «acá estoy» lo dibuja la caja: el del casillero de adentro quedaría cortado.
   assert.match(estilos, /\.casillero-de-tiempo:focus-within \{ outline: /);
+  // La lista de la hora va en la misma caja, igual de quieta.
+  const lista = (estilos.match(/\.casillero-de-tiempo > select \{([^}]*)\}/) || [])[1] || "";
+  for (const parte of ["-webkit-appearance: none;", "appearance: none;", "box-sizing: border-box;", "width: 100%;", "min-width: 0;", "max-width: 100%;", "height: 29px;", "border: 0;", "outline: none;", "font: inherit;"]) {
+    assert.ok(lista.includes(parte), `a la lista de la hora le falta «${parte}»`);
+  }
   // La matriz y la ficha no tienen una fecha ni una hora por fuera de ese casillero.
   assert.doesNotMatch(matriz, /type="(date|time)"/);
   assert.doesNotMatch(ficha, /type="(date|time)"/);
 });
 
-test("LA FICHA DE CADA PENDIENTE: tocar un punto la abre, con lo solicitado, la fecha, la asignación, el comentario, la realización y cómo quedó, en ese orden", () => {
+test("LA FICHA DE CADA PENDIENTE: tocar un punto la abre, con lo solicitado, las fotos, el ingreso y la terminación, la asignación, los comentarios y el estado, en ese orden", () => {
+  // Hernán, 23/12/2026: «Hazlo sencillo. Fotos como estaba como quedó side by side. Fecha de ingreso fecha de terminación con hora.
+  // Comentarios solo 1 campo. Se pueden adicionar. Estado.»
   const bloques = [...ficha.matchAll(/<div style=\{titulo\}>([^<]+)<\/div>/g)].map(m => m[1]);
-  assert.deepEqual(bloques, ["LO SOLICITADO", "FECHA Y HORARIO", "ASIGNACIÓN", "COMENTARIO", "REALIZACIÓN", "CÓMO QUEDÓ"]);
+  assert.deepEqual(bloques, ["LO SOLICITADO", "FOTOS", "INGRESO", "TERMINACIÓN", "ASIGNACIÓN", "COMENTARIOS", "ESTADO"]);
   // Se abre desde la matriz y desde las tarjetas; en el punch list el punto ya no se abre adentro de la tarjeta.
   assert.match(modulo, /onAbrir=\{setAbierta\} \/>/);
   assert.match(matriz, /<button className="abrir-la-ficha" onClick=\{\(\) => onAbrir\?\.\(o\.id\)\}/);
@@ -440,12 +495,13 @@ test("LA FICHA DE CADA PENDIENTE: tocar un punto la abre, con lo solicitado, la 
   assert.match(modulo, /const conFicha = enPunchList && !deLosPuntos\.sinTablas;/);
   assert.match(modulo, /const FichaDelPunto = lazy\(\(\) => import\("\.\/entrega\/FichaDelPunto"\)\)/);
   // De un punto se pasa al anterior o al siguiente sin volver a la lista.
-  assert.match(modulo, /onAnterior=\{anteriorDeLaFicha \? \(\) => setAbierta\(anteriorDeLaFicha\.id\) : undefined\}/);
-  assert.match(modulo, /onSiguiente=\{siguienteDeLaFicha \? \(\) => setAbierta\(siguienteDeLaFicha\.id\) : undefined\}/);
+  assert.match(modulo, /onAnterior=\{!fichaNueva && anteriorDeLaFicha \? \(\) => setAbierta\(anteriorDeLaFicha\.id\) : undefined\}/);
+  assert.match(modulo, /onSiguiente=\{!fichaNueva && siguienteDeLaFicha \? \(\) => setAbierta\(siguienteDeLaFicha\.id\) : undefined\}/);
   // No tiene botón de guardar ni nada obligatorio: cada casillero se guarda solo, también al pasar de punto.
   assert.doesNotMatch(ficha, />\s*Guardar\s*</);
   assert.doesNotMatch(ficha, /\brequired\b/);
-  assert.match(ficha, /<div key=\{o\.id\} style=\{\{ flex: 1, overflow: "auto"/);
+  assert.match(ficha, /const pagina = clave \|\| o\.id;/);
+  assert.match(ficha, /<div key=\{pagina\} style=\{\{ flex: 1, overflow: "auto"/);
 });
 
 test("La ficha no hace de nuevo lo que la tarjeta ya hacía: las fotos, las notas y los pasos son los de siempre", () => {
@@ -457,7 +513,7 @@ test("La ficha no hace de nuevo lo que la tarjeta ya hacía: las fotos, las nota
   }
   // Los permisos son los de la tarjeta: completa quien edita; sube fotos y anota quien entra o a quien le toca arreglarlo.
   assert.match(ficha, /const sube = puedeAnotar \|\| esMia;/);
-  assert.match(modulo, /puedeAnotar=\{puedeAnotar\} editable=\{editable\} esMia=\{esMiObservacion\(fichaDe\)\} cerrada=\{enListaCerrada\(fichaDe\)\}/);
+  assert.match(modulo, /puedeAnotar=\{puedeAnotar\} editable=\{editable\} esMia=\{!!fichaDe && esMiObservacion\(fichaDe\)\} cerrada=\{!!fichaDe && enListaCerrada\(fichaDe\)\}/);
   // Queda por debajo del plano y de los visores, que se abren desde ella.
   assert.match(ficha, /zIndex: 900,/);
 });

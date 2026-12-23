@@ -5,7 +5,7 @@ import { colors } from "../../../theme/colors";
 import { comprimirImagen } from "../../../lib/imagenes";
 import { paraCuandoDice } from "./horario";
 import { loQuePasoDice } from "./realizacion";
-import { ESTADO_PARA_EL_EXTERNO, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, devueltoDice, faltaLaFotoDice, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
+import { estadoParaElExterno, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, devueltoDice, faltaLaFotoDice, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
 
 // LA LISTA DE ENTREGA (EL PUNCH LIST), EN LA PÁGINA DE UN EXTERNO.
 //
@@ -18,8 +18,8 @@ import { ESTADO_PARA_EL_EXTERNO, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, d
 // llave (api/_entregaDelExterno.js), y es el servidor el que decide qué puntos
 // son suyos: esta página no puede marcar el de otro aunque quisiera.
 //
-// En lo suyo sube la foto de cómo quedó y lo marca «resuelto». «Ya lo arreglé»
-// sin foto es una promesa; con foto es algo que el equipo puede ir a verificar.
+// En lo suyo sube la foto de cómo quedó y lo marca «terminado». «Ya lo arreglé»
+// sin foto es una promesa; con foto es algo a lo que el equipo le da el visto bueno.
 // Por eso primero va la foto, y el botón dice qué falta en vez de apagarse.
 // Si el equipo le devolvió un punto, lo ve ahí mismo, con el motivo, y para
 // volver a marcarlo hace falta una foto nueva.
@@ -29,6 +29,10 @@ const rotulo = { fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpa
 const boton = { background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "8px 12px", fontSize: 13, fontWeight: 600, color: colors.ink, cursor: "pointer", fontFamily: colors.font, display: "inline-flex", alignItems: "center", gap: 6 };
 const principal = { ...boton, background: colors.brand, color: "#fff", border: `1px solid ${colors.brand}` };
 
+/** El sello del estado de un punto: el mismo, con el mismo color, que ve el equipo. */
+const sello = estado => (
+  <span className="estado-del-punto" title={estado.pista} style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.3, color: "#fff", background: estado.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>{estado.dice.toUpperCase()}</span>
+);
 const chip = (dice, tono) => (
   <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.3, color: TONO[tono] || colors.inkSoft, border: `1px solid ${TONO[tono] || colors.border}`, borderRadius: 20, padding: "2px 7px", whiteSpace: "nowrap" }}>{dice.toUpperCase()}</span>
 );
@@ -118,7 +122,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
 
   // Un punto suyo: entero, con lo que puede hacer.
   const elMio = p => {
-    const estado = ESTADO_PARA_EL_EXTERNO[p.estado] || ESTADO_PARA_EL_EXTERNO.abierta;
+    const estado = estadoParaElExterno(p);
     const quedo = enQueQuedo(p);
     const preguntando = marcando?.id === p.id;
     return (
@@ -136,7 +140,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             {p.acuerdo && <div className="acuerdo-del-punto" style={{ fontSize: 12.5, color: colors.ink, marginTop: 4, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><strong>Acuerdo con el cliente:</strong> {p.acuerdo}</div>}
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
-            {chip(estado.dice, estado.tono)}
+            {sello(estado)}
             {p.urgente && chip("Urgente", "danger")}
             {p.vencido && chip("Vencido", "warning")}
           </div>
@@ -154,10 +158,10 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             {devueltoDice(p.devuelto)}
           </div>
         )}
-        {quedo && <div className="en-que-quedo" style={{ fontSize: 12, color: p.estado === "verificada" ? colors.success : colors.inkSoft, marginTop: 8, lineHeight: 1.5 }}>{quedo}</div>}
+        {quedo && <div className="en-que-quedo" style={{ fontSize: 12, color: p.estadoDelPunto === "cerrada" ? colors.success : colors.inkSoft, marginTop: 8, lineHeight: 1.5 }}>{quedo}</div>}
         {p.cliente && (
           <div className="lo-que-dijo-el-cliente" style={{ fontSize: 12, color: p.cliente.conforme ? colors.success : colors.warning, marginTop: 4, lineHeight: 1.5 }}>
-            {p.cliente.conforme ? "El cliente lo dio por bueno." : `El cliente dijo que todavía no${p.cliente.nota ? `: «${p.cliente.nota}»` : "."}`}
+            {p.cliente.conforme ? "El cliente dio su visto bueno." : `El cliente dijo que todavía no${p.cliente.nota ? `: «${p.cliente.nota}»` : "."}`}
           </div>
         )}
 
@@ -183,10 +187,10 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
               placeholder="¿Algo que decirle al equipo? (opcional)"
               style={{ width: "100%", boxSizing: "border-box", border: `1px solid ${colors.border}`, borderRadius: 8, padding: "8px 10px", fontSize: 13, fontFamily: colors.font, resize: "vertical", background: "#fff", color: colors.ink }} />
             <div style={{ display: "flex", gap: 6, marginTop: 7, flexWrap: "wrap" }}>
-              <button style={principal} disabled={!!ocupado} onClick={() => marcar(p)}><Check size={14} /> {enEste(p, "marcar") ? "Marcando…" : "Marcar como resuelto"}</button>
+              <button style={principal} disabled={!!ocupado} onClick={() => marcar(p)}><Check size={14} /> {enEste(p, "marcar") ? "Marcando…" : "Marcar como terminado"}</button>
               <button style={boton} disabled={!!ocupado} onClick={() => setMarcando(null)}>Cancelar</button>
             </div>
-            <div style={{ fontSize: 11, color: colors.muted, marginTop: 6, lineHeight: 1.5 }}>Después el equipo lo va a ver a la obra y lo verifica.</div>
+            <div style={{ fontSize: 11, color: colors.muted, marginTop: 6, lineHeight: 1.5 }}>Después el equipo lo va a ver a la obra y le da el visto bueno.</div>
           </div>
         )}
 
@@ -197,7 +201,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
 
   // Un punto de otro: lo mismo que se anotó en el recorrido, sin nada para tocar.
   const elDeOtro = p => {
-    const estado = ESTADO_PARA_EL_EXTERNO[p.estado] || ESTADO_PARA_EL_EXTERNO.abierta;
+    const estado = estadoParaElExterno(p);
     return (
       <div key={p.id} className="punto-de-otro" data-punto={p.id} style={{ padding: "9px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
         <div style={{ display: "flex", gap: 9, alignItems: "flex-start" }}>
@@ -211,7 +215,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             {loQuePasoDice(p, p, diaCorto) && <div className="lo-que-paso" style={{ fontSize: 11, color: colors.muted, marginTop: 1 }}>{loQuePasoDice(p, p, diaCorto)}</div>}
             {p.acuerdo && <div className="acuerdo-del-punto" style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 2, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Acuerdo con el cliente: {p.acuerdo}</div>}
           </div>
-          {chip(estado.dice, estado.tono)}
+          {sello(estado)}
         </div>
         {p.detalle && <div style={{ fontSize: 12, color: colors.inkSoft, marginTop: 4, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{p.detalle}</div>}
         {(p.antes.length > 0 || p.despues.length > 0) && (
@@ -259,8 +263,8 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             )}
 
             <div style={{ fontSize: 11, color: colors.muted, marginTop: 12, lineHeight: 1.55 }}>
-              Es la misma lista para todos los que tienen puntos a cargo. Falta lo que el equipo todavía no verificó en obra.
-              En tus puntos, subí la foto de cómo quedó y marcalo resuelto.
+              Es la misma lista para todos los que tienen puntos a cargo. Falta lo que todavía no está cerrado: un punto se cierra con el visto bueno del equipo y el del cliente.
+              En tus puntos, subí la foto de cómo quedó y marcalo terminado.
             </div>
           </div>
         );
