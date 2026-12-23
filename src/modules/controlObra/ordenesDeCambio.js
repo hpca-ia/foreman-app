@@ -1,6 +1,7 @@
 import { supabase } from "../../lib/supabase";
 import { rubrosDeLaOrden } from "./rubrosDeLaOrden.js";
 import { agruparOrdenesAprobadas } from "./agruparOrdenes.js";
+import { frenoPorGastos } from "./gastosPorAprobar.js";
 import { codigoDeLaRevision } from "./revisionesDeOrden.js";
 import { siguienteNumero, numeroDeModificacion, numeroPrincipal, huecosQueSeCierran, codigoPrincipal } from "./numeracionDeOrdenes.js";
 import { armarDirectorio } from "./directorioDelProyecto.js";
@@ -283,6 +284,10 @@ export async function guardarOrden(id, campos) {
  * Los soportes también: son archivos de una orden que ya no existe.
  */
 export async function borrarOrden(id) {
+  // CON GASTOS ASIGNADOS NO SE BORRA (236): se perderían. Se reasignan antes.
+  const { data: suyas } = await supabase.from("orden_cambio_lineas").select("id").eq("orden_id", id);
+  const freno = await frenoDeLasPartidas((suyas || []).map(l => l.id), "esta orden");
+  if (freno) return freno;
   const { data: laOrden } = await supabase.from("ordenes_cambio").select("obra_id").eq("id", id).maybeSingle();
   await supabase.from("obra_rubros").delete().eq("orden_cambio_id", id);
   // Lo que la orden prometía de beneficio se va con ella. Lo ya comprado se
@@ -418,7 +423,21 @@ export async function guardarLinea(id, campos) {
   return error ? { error: error.message } : {};
 }
 
+/**
+ * Los gastos asignados a estas partidas (migración 236). Sin la 236 la
+ * columna no existe y no hay nada que frenar.
+ */
+async function frenoDeLasPartidas(ids = [], que = "esta partida") {
+  if (!ids.length) return "";
+  const { data, error } = await supabase.from("obra_asignaciones")
+    .select("orden_cambio_linea_id,monto").in("orden_cambio_linea_id", ids);
+  if (error) return falta(error) ? "" : error.message;
+  return frenoPorGastos(ids, data || [], que);
+}
+
 export async function borrarLinea(id) {
+  const freno = await frenoDeLasPartidas([id]);
+  if (freno) return freno;
   const { error } = await supabase.from("orden_cambio_lineas").delete().eq("id", id);
   return error ? error.message : null;
 }
@@ -479,10 +498,15 @@ export async function aprobarOrden(orden, lineas, quien, { aprobada_por, observa
 
   if (filas.length) {
     let { error } = await supabase.from("obra_rubros").insert(filas);
-    // Sin las columnas de la Fase 2 entra igual, sin poder distinguirse.
+    // Sin la 236 entra igual, sin la partida: los gastos que esperaban en ella
+    // quedan para reasignar. Y sin las columnas de la Fase 2, sin distinguirse.
     if (error && /column|schema cache/i.test(error.message)) {
-      const limpias = filas.map(({ origen, orden_cambio_id, ...resto }) => resto);
-      ({ error } = await supabase.from("obra_rubros").insert(limpias));
+      const sinPartida = filas.map(({ orden_cambio_linea_id, ...resto }) => resto);
+      ({ error } = await supabase.from("obra_rubros").insert(sinPartida));
+      if (error && /column|schema cache/i.test(error.message)) {
+        const limpias = sinPartida.map(({ origen, orden_cambio_id, ...resto }) => resto);
+        ({ error } = await supabase.from("obra_rubros").insert(limpias));
+      }
     }
     if (error) return error.message;
   }

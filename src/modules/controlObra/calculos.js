@@ -178,6 +178,8 @@ export function calcularControl({ rubros = [], facturas = [], asignaciones = [],
   const porActividad = {};
   // Lo cargado a un capítulo entero. No cuelga de ningún rubro a propósito.
   const porCapitulo = {};
+  // Lo gastado en partidas de órdenes de cambio que esperan su aprobación (236).
+  const porLinea = {};
 
   // LA PLATA QUE NO ENTRA A NINGÚN TOTAL.
   //
@@ -206,6 +208,17 @@ export function calcularControl({ rubros = [], facturas = [], asignaciones = [],
     // Lo que esta asignación puso de verdad en la obra, y lo que todavía debe.
     const monto = puesto(a);
     porPagar += n(a.monto) - monto;
+
+    // EN UNA ORDEN DE CAMBIO QUE TODAVÍA NO SE APROBÓ (migración 236): tiene
+    // su partida y no tiene rubro. Va aparte, al bloque ámbar del control, y no
+    // suma a ningún rubro, ni al total, ni a la utilidad hasta que se apruebe.
+    // Ese día la base le pone su rubro y entra por el camino de siempre.
+    if (a.obra_rubro_id == null && a.obra_actividad_id == null && a.orden_cambio_linea_id != null) {
+      const k = Number(a.orden_cambio_linea_id);
+      if (!porLinea[k]) porLinea[k] = { anterior: 0, periodo: 0 };
+      porLinea[k][campo] += monto;
+      return;
+    }
 
     if (a.obra_rubro_id != null) {
       const acc = porRubro[a.obra_rubro_id];
@@ -258,6 +271,7 @@ export function calcularControl({ rubros = [], facturas = [], asignaciones = [],
   porRubro._porCapitulo = porCapitulo;
   porRubro._sinRepartir = sinRepartir;
   porRubro._porActividad = porActividad;
+  porRubro._porLineaDeOrden = porLinea;
   porRubro._fueraDePlanilla = fueraDePlanilla;
   porRubro._facturasFueraDePlanilla = facturasFueraDePlanilla.size;
   // Lo anticipado a proveedores que todavía espera su factura. Ya está contado

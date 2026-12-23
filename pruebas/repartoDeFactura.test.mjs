@@ -199,13 +199,15 @@ test("Control de Obra: el guardado de la factura se frena antes de escribir nada
   const guardar = modal.slice(modal.indexOf("async function guardar()"));
   const freno = guardar.indexOf("avisoDeSobra(finales, form.total)");
   assert.ok(freno > 0, "el guardado consulta la regla");
-  assert.ok(guardar.indexOf("const finales = sinTitulos(repartos, rubros)") < freno, "sobre el reparto ya sin títulos");
+  // Sin títulos, y sin «toda la orden» de una orden por aprobar (236): va a sus partidas.
+  const finales = guardar.indexOf("const finales = sinOrdenesEnteras(sinTitulos(repartos, rubros), porAprobar)");
+  assert.ok(finales > 0 && finales < freno, "sobre el reparto ya sin títulos");
   assert.ok(freno < guardar.indexOf("subirArchivo("), "antes de subir el archivo");
   assert.ok(freno < guardar.indexOf('from("obra_facturas")'), "antes de tocar la factura");
   assert.ok(freno < guardar.indexOf('from("obra_asignaciones")'), "antes de tocar las asignaciones");
   // Y el botón de prorrata usa el reparto que descuenta lo cargado entero.
   assert.match(modal, /setRepartos\(rs => prorratearEntreRubros\(rs, rubros, form\.total\)\)/);
-  assert.match(modal, /setRepartos\(sinTitulos\(repartoDeRenglones\(items, form\.total\), rubros\)\)/);
+  assert.match(modal, /setRepartos\(sinOrdenesEnteras\(sinTitulos\(repartoDeRenglones\(items, form\.total\), rubros\), porAprobar\)\)/);
 });
 
 test("Compras: el documento no entra al control con renglones que suman más que él", () => {
@@ -379,7 +381,7 @@ test("Caja chica: un solo rubro va solo; con varios, no se guarda hasta elegir",
 test("las tres puertas aplican la regla antes de escribir", () => {
   const modal = leer("../src/modules/controlObra/ModalFactura.jsx");
   assert.match(modal, /useState\(\(\) => sinTitulos\(/, "la factura se abre ya repartida");
-  assert.match(modal, /setRepartos\(sinTitulos\(\[\.\.\.repartos, \{ tipo, id, monto: restante \}\], rubros\)\)/, "al agregar un título");
+  assert.match(modal, /setRepartos\(sinOrdenesEnteras\(sinTitulos\(\[\.\.\.repartos, \{ tipo, id, monto: restante \}\], rubros\), porAprobar\)\)/, "al agregar un título");
   const guardar = modal.slice(modal.indexOf("async function guardar()"));
   // Salvo con una orden con pago a cuenta: sus rubros se ponen al convertirlo (Hernán, 15/12/2026).
   assert.ok(guardar.indexOf("const filas = (aCuentaElegido ? [] : finales).filter(") > 0, "lo que se guarda es el reparto sin títulos");

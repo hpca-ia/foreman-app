@@ -150,5 +150,7 @@ export function rubroDeHonorarios(orden, cuenta, { capitulo = "HONORARIOS", conI
     iva_pct: iva,
     origen: "orden_cambio",
     orden_cambio_id: orden.id,
+    // El honorario no sale de una partida; va igual, vacía: el servidor inserta todas las filas juntas y tienen que llevar las mismas columnas.
+    orden_cambio_linea_id: null,
   };
 }
