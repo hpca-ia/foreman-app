@@ -193,6 +193,8 @@ test("las filas del PDF van en el orden de su número, cada una con su primera f
   assert.deepEqual(filas.map(f => [f.numero, f.que, f.estado]), [["1", "Fisura en la losa", "Abierta"], ["2", "Estaba repetida", "Cancelada"], ["3", "Zócalo suelto", "Cerrada"]]);
   assert.deepEqual(filas[0], {
     id: 10, numero: "1", falta: true, cancelada: false, que: "Fisura en la losa", detalle: "Sobre el eje 3", donde: "En el plano P2DC-ARQ-101 rev B · hoja 2", quien: "Albañil Ruiz",
+    // Su categoría (migración 524): vacía mientras nadie se la ponga. Sus reglas están en punchListCategorias.test.mjs.
+    categoria: "",
     cliente: "", notaDelCliente: "", antes: { id: 1, momento: "problema" }, despues: null,
     // Su estado es uno de los cinco, con el color con que se pinta su pin en el plano; tiene fecha y le falta la hora: sigue abierta.
     estado: "Abierta", cualEstado: "abierta", color: "#C0392B", leFalta: "Falta la hora de ingreso", motivo: "",

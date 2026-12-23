@@ -126,7 +126,8 @@ test("la lista de abajo se ve de una sola persona, con las cuentas de cada estad
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
   assert.match(modulo, /const deQuien = enPunchList && deQuienSel && deQuienSel\.lista === recorridaSel \? deQuienSel\.nombre : null;/, "al pasar a otra lista se vuelve a ver toda");
   assert.match(modulo, /&& \(!deQuien \|\| esDe\(o, responsables, deQuien\)\)/);
-  assert.match(modulo, /const deEsos = losDe\(deLaEntrega, responsables, deQuien\);\s+const cuantos = cuantosPorEstado\(deEsos, deLosPuntos\.puntos\);/);
+  // (Y, si además se mira una sola categoría, las de esa: punchListCategorias.test.mjs.)
+  assert.match(modulo, /const deEsos = losDe\(deLaEntrega, responsables, deQuien\)\.filter\(o => esDeLaCategoria\(deLosPuntos\.puntos\[o\.id\], deCategoria\)\);\s+const cuantos = cuantosPorEstado\(deEsos, deLosPuntos\.puntos\);/);
   assert.match(modulo, /deQuien=\{enPunchList \? deQuien : null\} onDeQuien=\{enPunchList \? nombre => setDeQuienSel\(nombre \? \{ lista: entregaSel\.id, nombre \} : null\) : null\}/);
   // Arriba de la lista se dice de quién se está viendo, con cómo volver a verla entera.
   assert.match(modulo, /className="viendo-lo-de" role="status"/);

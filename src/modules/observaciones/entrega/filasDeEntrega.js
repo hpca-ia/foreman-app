@@ -16,6 +16,7 @@ import { COLOR_DEL_ESTADO, fechaCorta, hoyLocal } from "../planos/marcas.js";
 import { numerosDeLaLista, quienesLaArreglan, loQueDijoElCliente, leFalta, fraseDelAvance, SIN_RESPONSABLE } from "./listaDeEntrega.js";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto, queLeFaltaDice, motivoDeLaCancelacion, vistosBuenos } from "./estadosDelPunto.js";
 import { ingresoDe, terminacionDe } from "./realizacion.js";
+import { categoriaDe } from "./categorias.js";
 
 const GRIS = "#6B7280";
 /** La marca de lo que supuso FOREMAN en la terminación; al pie de la matriz se dice qué quiere decir. */
@@ -30,7 +31,7 @@ const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]
  * canceladas; cada una conserva su número.
  * @param fotos   { [observacion_id]: [{ id, momento }] }: de cada una, la primera de cómo estaba y la primera de cómo quedó
  * @param puntos  { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, realizacion_fecha, … } }: lo que se quedó con el cliente sobre cada punto (migración 520), su horario (521) y su realización (523)
- * @returns [{ id, numero, falta, cancelada, que, detalle, donde, acuerdo, quien, ingreso, terminacion, terminacionSupuesta,
+ * @returns [{ id, numero, falta, cancelada, que, detalle, donde, categoria, acuerdo, quien, ingreso, terminacion, terminacionSupuesta,
  *             estado, cualEstado, color, leFalta, motivo, cliente, notaDelCliente, antes, despues }]
  *          `estado` es uno de los cinco, escrito («Se está ejecutando»); `cualEstado`, su clave; `leFalta`, lo que le
  *          falta para pasar al que sigue; `ingreso` y `terminacion`, los dos momentos del punto, cada uno con la fecha
@@ -45,7 +46,7 @@ export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = 
     const cual = estadoDelPunto(o, punto), terminacion = terminacionDe(punto, o);
     return {
       id: o.id, numero: n[o.id] != null ? String(n[o.id]) : "-", falta: leFalta(o), cancelada: cual === "cancelada",
-      que: o.titulo || "-", detalle: o.detalle || "", donde: o.ubicacion || "",
+      que: o.titulo || "-", detalle: o.detalle || "", donde: o.ubicacion || "", categoria: categoriaDe(punto),
       acuerdo: String(punto.acuerdo || "").trim(),
       quien: quienesLaArreglan(o, responsables).join(", "),
       // Los dos momentos del punto: el ingreso, y la terminación (lo escrito a mano o, si no hay, el momento en que se marcó terminado: eso se marca).
@@ -114,7 +115,7 @@ export const estadoDeLaFila = f => [
  */
 export const celdasDeLaFila = f => [
   f.numero,
-  [f.que, f.detalle, f.donde ? `Dónde: ${f.donde}` : ""].filter(Boolean).join("\n"),
+  [f.que, f.detalle, f.donde ? `Dónde: ${f.donde}` : "", f.categoria ? `Categoría: ${f.categoria}` : ""].filter(Boolean).join("\n"),
   f.ingreso || "",
   f.terminacion ? `${f.terminacion}${f.terminacionSupuesta ? ` ${MARCA_DE_LO_SUPUESTO}` : ""}` : "",
   f.quien || (f.falta ? "Sin responsable" : ""),

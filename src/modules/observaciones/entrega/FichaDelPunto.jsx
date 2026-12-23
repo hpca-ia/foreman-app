@@ -5,6 +5,8 @@ import Button from "../../../components/ui/Button";
 import { deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
 import { ingresoDe, terminacionDe, deDondeSalioCulminoDice, terminaAntesDeIngresar, anotadoAntesDice, momentoDice, enEcuador } from "./realizacion";
 import { comentariosDe, sumarComentario, entraOtroComentario, LARGO_DE_UN_COMENTARIO } from "./comentarios";
+import { categoriaDe } from "./categorias";
+import ElegirCategoria from "./ElegirCategoria";
 import { quienesLaArreglan } from "./listaDeEntrega";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, estaTerminado, queLeFaltaDice, motivoDeLaCancelacion } from "./estadosDelPunto";
 import { cancelarElPunto, volverAAbrirElPunto } from "./datosDeEstados";
@@ -366,6 +368,8 @@ function LaFicha({
                 {editable && !escribiendo && <button onClick={() => setCorrigiendo(true)} style={{ ...enlace, fontWeight: 500 }}>corregir el texto</button>}
               </div>
             )}
+            {/* LA CATEGORÍA (Baños, Acabados…): escrita una vez, queda guardada para elegirla de un toque. */}
+            {existe && <ElegirCategoria valor={categoriaDe(punto)} puede={completa} corrige={editable} quien={quien} onElegir={nombre => guardar.categoria(o, nombre)} />}
           </div>
 
           <div className="lo-demas" {...apagado}>

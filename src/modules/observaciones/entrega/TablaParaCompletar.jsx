@@ -5,6 +5,7 @@ import { FALTAS, leFaltaCompletar, loQueFaltaCompletar, deDondeSalio, etiquetasD
 import { fotosDice } from "./reglasDeFotos";
 import { ingresoDe, terminacionDe, momentoDice, loQuePusoForemanDice, terminaAntesDeIngresar, anotadoAntesDice } from "./realizacion";
 import { quienesLaArreglan } from "./listaDeEntrega";
+import { categoriaDe } from "./categorias";
 import { estadoDelPunto, queLeFaltaDice, motivoDeLaCancelacion } from "./estadosDelPunto";
 import { fechaCorta } from "../planos/marcas";
 import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, pastilla, sello } from "./Casilleros";
@@ -131,7 +132,10 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
                     <span style={{ display: "block", fontSize: 11, color: colors.muted }}>
                       {[o.ubicacion, antes.length ? fotosDice(antes.length) : "sin foto"].filter(Boolean).join(" · ")}
                     </span>
-                    <span style={{ display: "block", marginTop: 3 }}><Estado observacion={o} punto={puntos[o.id]} /></span>
+                    <span style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginTop: 3 }}>
+                      <Estado observacion={o} punto={puntos[o.id]} />
+                      {categoriaDe(puntos[o.id]) && <span className="categoria" title="Categoría" style={{ ...sello, cursor: "inherit", background: "var(--neutral-soft)", color: colors.inkSoft }}>{categoriaDe(puntos[o.id])}</span>}
+                    </span>
                   </span>
                 </button>
                 {fuentes.length > 0 && (
