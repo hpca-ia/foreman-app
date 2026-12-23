@@ -1,9 +1,10 @@
 import { useState, lazy, Suspense } from "react";
-import { Copy, FileText, Lock, LockOpen, Send, Trash2 } from "lucide-react";
+import { Copy, FileText, Link2, Lock, LockOpen, Send, Trash2 } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import { inputStyle } from "../../../components/ui/Input";
 import CompartirPlano from "../planos/CompartirPlano";
+import EnlaceDelCliente from "../EnlaceDelCliente";
 import { abrirPlano } from "../planos/dibujoDePlano";
 import { fechaCorta, hoyLocal } from "../planos/marcas";
 import {
@@ -15,6 +16,7 @@ import { filasDeLaLista } from "./filasDeEntrega";
 import { cerrarLaLista, abrirLaLista, loQueLlevaElPdf, loQueTieneLaLista, borrarLaLista, duplicarLaLista, nombrarLaLista } from "./datosDeEntrega";
 import { LARGO_DEL_NOMBRE, nombreDeLaLista, nombresDeLasOtras, hayOtraLista, nombresParaDuplicar, porQueNoEsNombre, porQueNoSeDuplica, seDuplicoDice } from "./nombreDeLaLista";
 import { armarPdfDeLaEntrega } from "./pdfDeEntrega";
+import { VER_EL_PUNCH_LIST } from "./punchListDelCliente";
 
 // A quién se le manda la lista, y por dónde: se carga recién al abrirlo.
 const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
@@ -62,6 +64,14 @@ const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
 // cliente y los Externos. La que no se elige se borra con «Borrar la lista».
 // El nombre va arriba, al lado de la fecha, y se puede cambiar (migración 525;
 // nombreDeLaLista.js).
+//
+// EL ENLACE DEL CLIENTE, TAMBIÉN ACÁ (Hernán, 23/12/2026: «cmo comparto el link
+// de punch list al cliente, para que vean los avances y fotos grandes.. ahora
+// solo puedo cpmpratir el pdf»). Al lado del PDF, «Enlace del cliente» abre el
+// mismo cuadro de Observaciones → «Para aprobar»: es el enlace del proyecto, uno
+// solo. El que se copia desde acá lleva una marca para que la página del cliente
+// le abra en su punch list (punchListDelCliente.js). Lo ve quien edita el
+// proyecto, igual que allá.
 
 const chico = { fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 };
 const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 };
@@ -95,6 +105,8 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
   // Duplicarla: nada, o los dos nombres que se están escribiendo { nombre, copia }. Y cambiarle el nombre: nada, o el texto.
   const [duplicando, setDuplicando] = useState(null);
   const [nombrando, setNombrando] = useState(null);
+  // El cuadro del enlace del cliente, abierto o no.
+  const [conElEnlace, setConElEnlace] = useState(false);
   const comoSeLlama = nombreDeLaLista(recorrido);
   const lasOtras = nombresDeLasOtras(listas, recorrido);
 
@@ -275,6 +287,10 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
         <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: colors.inkSoft, cursor: "pointer" }}>
           <input type="checkbox" checked={soloLoQueFalta} onChange={e => setSoloLoQueFalta(e.target.checked)} /> Solo lo que falta
         </label>
+        {/* EL ENLACE DEL CLIENTE: lo otro que se le manda, además del PDF. */}
+        {editable && (
+          <Button variant="outline" size="sm" className="enlace-del-cliente-boton" aria-expanded={conElEnlace} onClick={() => setConElEnlace(v => !v)}><Link2 size={12} /> Enlace del cliente</Button>
+        )}
         {editable && !aLosResponsables && (
           <Button variant="outline" size="sm" disabled={!observaciones.length} onClick={() => setALosResponsables(true)}><Send size={12} /> Mandar a los responsables</Button>
         )}
@@ -294,6 +310,17 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
           <Button variant="danger" size="sm" className="borrar-la-lista" style={preguntando ? { marginLeft: "auto" } : undefined} disabled={ocupado} onClick={preguntarSiSeBorra}><Trash2 size={12} /> Borrar la lista</Button>
         )}
       </div>
+
+      {editable && conElEnlace && (
+        <div className="enlace-del-cliente-en-punch-list" style={{ marginTop: 9 }}>
+          <EnlaceDelCliente lead={lead} ver={VER_EL_PUNCH_LIST} />
+          <div style={{ ...chico, marginTop: -5 }}>
+            Copiado desde acá, al cliente le abre en su punch list: ve cada punto con su estado y sus fotos —cómo estaba y cómo quedó—, y da su visto bueno.
+            Es el enlace del proyecto: con él ve también lo demás que se le muestra, como las fotos de avance y lo que tiene para aprobar.
+            Un punto con «La ve el cliente» apagado no le aparece.
+          </div>
+        </div>
+      )}
 
       {preguntando && (
         <div role="alertdialog" aria-label="Cerrar la lista de entrega"

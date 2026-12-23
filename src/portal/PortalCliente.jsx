@@ -1,9 +1,11 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { colors } from "../theme/colors";
 import VisorFotos from "../components/VisorFotos";
 import PresupuestoCompartido from "./PresupuestoCompartido";
+import FotosDelPunto from "./FotosDelPunto";
 import { esEntrega, avanceParaElCliente } from "../modules/observaciones/entrega/listaDeEntrega";
 import { nombreDeLaLista, enOrdenDeNombre } from "../modules/observaciones/entrega/nombreDeLaLista";
+import { pideElPunchList } from "../modules/observaciones/entrega/punchListDelCliente";
 import { paraCuandoDice } from "../modules/observaciones/entrega/horario";
 import { loQuePasoDice } from "../modules/observaciones/entrega/realizacion";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, queLeFaltaDice, motivoDeLaCancelacion } from "../modules/observaciones/entrega/estadosDelPunto";
@@ -61,6 +63,17 @@ export default function PortalCliente({ token }) {
   }, [token]);
   useEffect(() => { cargar(); }, [cargar]);
 
+  // EL ENLACE COPIADO DESDE «PUNCH LIST» ABRE EN EL PUNCH LIST (punchListDelCliente.js). La pestaña la elige
+  // `porDefecto`, más abajo; esto lo deja parado en su lista si arriba de ella hay visitas. Una sola vez, al
+  // llegar: después de contestar algo la página se vuelve a leer, y ahí no se lo mueve de donde estaba.
+  const llevado = useRef(false);
+  useEffect(() => {
+    if (llevado.current || !info || !pideElPunchList(window.location.search)) return;
+    llevado.current = true;
+    const lista = document.querySelector('.de-una-recorrida[data-entrega="si"]');
+    if (lista && lista !== document.querySelector(".de-una-recorrida")) lista.scrollIntoView({ block: "start" });
+  }, [info]);
+
   async function contestar(cuerpo) {
     setEnviando(cuerpo.id);
     try {
@@ -115,8 +128,11 @@ export default function PortalCliente({ token }) {
     ...(decisiones.length ? [["decisiones", "Decisiones", decisiones.length]] : []),
   ];
   // La obra arranca en el avance, que es lo que se viene a mirar; sin obra,
-  // en la lista.
-  const porDefecto = enObra ? "avance" : lista.length ? "lista" : archivos.length ? "archivos" : "aprobar";
+  // en la lista. Quien llega con el enlace copiado desde «Punch list» arranca en
+  // su punch list, que está con las visitas —si tiene alguno con algo para ver—.
+  const alPunchList = pideElPunchList(window.location.search)
+    && recorridas.some(r => esEntrega(r) && observaciones.some(o => o.recorrida_id === r.id));
+  const porDefecto = alPunchList ? "recorridas" : enObra ? "avance" : lista.length ? "lista" : archivos.length ? "archivos" : "aprobar";
   const solapa = solapas.some(([id]) => id === elegida) ? elegida : porDefecto;
 
   return (
@@ -248,12 +264,13 @@ export default function PortalCliente({ token }) {
             // La lista de entrega (el punch list) se dice como tal, con cuánto va de lo que él ve.
             const entrega = esEntrega(rec) ? avanceParaElCliente(suyas) : null;
             return (
-              <div key={rec.id} style={{ marginBottom: 22 }}>
+              <div key={rec.id} className="de-una-recorrida" data-entrega={entrega ? "si" : undefined} style={{ marginBottom: 22, scrollMarginTop: 10 }}>
                 <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink }}>{entrega ? "Lista de entrega" : "Visita"} del {dia(rec.fecha)}{nombreDeLaLista(rec) ? <span className="nombre-de-la-lista"> · {nombreDeLaLista(rec)}</span> : null}</div>
                 {entrega?.frase && <div className="avance-de-la-entrega" style={{ fontSize: 11.5, color: colors.inkSoft }}>{entrega.frase}</div>}
                 {rec.participantes && <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 8 }}>{rec.participantes}</div>}
                 {suyas.map(o => (
                   <Observacion key={o.id} o={o} esPunto={!!entrega} enviando={enviando === o.id}
+                    onFoto={(fotos, indice) => setGaleria({ fotos, indice })}
                     onContestar={(conforme, nota) => contestar({ que: "observacion", id: o.id, conforme, nota })} />
                 ))}
               </div>
@@ -572,7 +589,7 @@ function Checklist({ lista, listas, etapas = [], novedades = [], onFoto, porApro
  * su VISTO BUENO: con el suyo y el del equipo, el punto queda cerrado. Un «todavía no» lo puede cambiar por el visto
  * bueno cuando quiera; y si el punto se terminó de nuevo después de lo que contestó, se le vuelve a preguntar.
  */
-function Observacion({ o, onContestar, enviando, esPunto = false }) {
+function Observacion({ o, onContestar, enviando, esPunto = false, onFoto }) {
   const [nota, setNota] = useState("");
   const [abierto, setAbierto] = useState(false);
   const resuelta = o.estado === "resuelta" || o.estado === "verificada";
@@ -621,7 +638,10 @@ function Observacion({ o, onContestar, enviando, esPunto = false }) {
         <div className="lo-que-paso" style={{ fontSize: 12, color: colors.inkSoft, marginTop: 3 }}>{loQuePasoDice(o, o, dia)}</div>
       )}
 
-      {(antes.length > 0 || despues.length > 0) && (
+      {/* LAS FOTOS. En un punto del punch list, grandes y lado a lado: cómo estaba y cómo quedó (FotosDelPunto.jsx).
+          En una observación de una visita, las miniaturas de siempre. */}
+      {esPunto && <FotosDelPunto fotos={o.fotos} estado={estado} punto={`${o.numero != null ? `${o.numero}. ` : ""}${o.titulo || ""}`} onFoto={onFoto} />}
+      {!esPunto && (antes.length > 0 || despues.length > 0) && (
         <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
           {[...antes, ...despues].map(f => (
             <a key={f.id} href={f.url} target="_blank" rel="noreferrer">

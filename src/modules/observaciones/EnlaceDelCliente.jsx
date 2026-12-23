@@ -3,6 +3,7 @@ import { Link2, Copy, Check, Power, Eye } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
+import { enlaceDelCliente } from "./entrega/punchListDelCliente";
 
 // El enlace que se le manda al cliente.
 //
@@ -27,9 +28,13 @@ function nuevaLlave() {
   return btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, c => ({ "+": "-", "/": "_", "=": "" }[c]));
 }
 
-export default function EnlaceDelCliente({ lead, onCambio }) {
-  // Se usa en Observaciones y en la lista de tareas del proyecto: la llave es
-  // del proyecto, así que en los dos lados es el mismo enlace.
+/**
+ * @param ver  dónde abre el enlace que se copia desde acá. Vacío, donde siempre. En «Punch list» va la marca del
+ *             punch list (punchListDelCliente.js): la llave es la misma, y la página del cliente abre en su lista.
+ */
+export default function EnlaceDelCliente({ lead, onCambio, ver = "" }) {
+  // Se usa en Observaciones, en la lista de tareas del proyecto y en «Punch list»: la llave es
+  // del proyecto, así que en todos lados es el mismo enlace.
   const [token, setToken] = useState(lead?.portal_token || null);
   const [activo, setActivo] = useState(!!lead?.portal_activo);
   const [leido, setLeido] = useState(false);
@@ -58,7 +63,7 @@ export default function EnlaceDelCliente({ lead, onCambio }) {
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState("");
 
-  const url = token ? `${window.location.origin}/?cliente=${token}` : "";
+  const url = enlaceDelCliente(window.location.origin, token, ver);
 
   async function guardar(campos) {
     setOcupado(true); setError("");

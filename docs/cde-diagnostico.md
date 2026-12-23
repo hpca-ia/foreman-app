@@ -2120,3 +2120,58 @@ Hernán, 23/12/2026, mientras se terminaba la sección 33:
 **Sin comprobar.** Nadie usó ninguna de las tres cosas antes de publicarlas, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN, y Hernán eligió «Publicá» y no «Primero las miro». No se vieron en un iPad. «Duplicar» no se usó nunca contra la base de producción.
 
 **La base foreman-cde y lo de ADMIN.** Al traer f8e9382 se miró (sin correr nada) qué le falta a foreman-cde: las migraciones de ADMIN de la 214 a la 238. Es así a propósito: `cde-en-pruebas` corre solo de la 500 en adelante y las de ADMIN llegan con el refresco. En PRUEBAS CDE, las pantallas de ADMIN cambiadas después del 9/12 (Compras y Caja chica leen `orden_cambio_linea_id`) pueden dar error; las del CDE no leen esas tablas.
+
+## 35. El enlace del cliente en «Punch list», y sus fotos grandes (23/12/2026)
+
+Hernán, 23/12/2026, al publicarse los §32 a §34:
+
+> «cmo comparto el link de punch list al cliente, para que vean los avances y fotos grandes.. ahora solo puedo cpmpratir el pdf»
+
+**Lo que había.** El cliente ya tenía su enlace: uno por proyecto (`/?cliente=<llave>`), que se copia en Observaciones → el proyecto → pestaña «Para aprobar» → cuadro «ENLACE DEL CLIENTE» (`EnlaceDelCliente.jsx`). Pero «Punch list» es otra entrada del menú y ahí no salen las pestañas: en esa pantalla solo estaba el PDF. Además, a quien abría el enlace le aparecían las fotos de avance —su punch list está en la pestaña «Recorridas»—, y las fotos de cada punto eran miniaturas de 72 puntos, las de antes y las de después juntas y sin decir cuál era cuál, que se abrían en otra pestaña.
+
+Se le contestó eso y se le propuso: un botón «Enlace del cliente» en la pantalla de Punch list, al lado del PDF, y en lo que ve el cliente las fotos grandes, «cómo estaba» al lado de «cómo quedó». Contestó **«Sí, hacelo»**.
+
+### Lo que hace
+
+- **En «Punch list», al lado de «PDF de la lista», el botón «Enlace del cliente».** Abre ahí mismo el cuadro de siempre: el enlace, «Copiar», «Ver como el cliente», «Crear el enlace del cliente» si todavía no tiene, y cerrar o cambiar el acceso. Lo tiene quien edita el proyecto, igual que en Observaciones.
+- **El enlace copiado desde ahí abre en el punch list.** Es la misma llave del proyecto, con una marca al final (`&ver=punchlist`): con ella la página del cliente arranca en «Recorridas» y, si arriba de la lista hay visitas, queda parada en la lista. Solo al llegar: después de contestar algo no se lo mueve.
+- **Las fotos de cada punto, grandes y lado a lado:** a la izquierda CÓMO ESTABA y a la derecha CÓMO QUEDÓ, con las mismas palabras de la ficha del equipo. La primera foto de cada lado va al ancho de su columna; las demás, chicas debajo.
+- **Tocar una foto la abre en grande en la misma página**, y se pasa de una a otra: primero cómo estaba, después cómo quedó, cada una con su nombre y el punto del que es.
+- **El lado sin foto lo dice:** «Todavía sin foto» en «Cómo quedó» de un punto que no se terminó; «Sin foto» en los demás casos. Un punto sin ninguna foto no dibuja el cuadro.
+- Debajo del cuadro, en «Punch list», se dice qué ve el cliente con ese enlace.
+
+### Decisiones de Claude, dichas a Hernán y sin confirmar
+
+- **Que el enlace abra en el punch list.** No estaba en lo que se le propuso con esas palabras: sin eso, el cliente llegaba a las fotos de avance y tenía que encontrar su lista en «Recorridas».
+- **Lado a lado también en el teléfono.** En 375 puntos cada foto queda de unos 155 (antes, 72). Apilarlas las haría más grandes, pero ya no estarían una al lado de la otra.
+- **La foto se recorta para llenar su cuadro (4 a 3).** Entera se ve al tocarla. Es como las recorta la ficha del equipo.
+- **Solo en los puntos del punch list.** Las observaciones de una visita siguen con sus miniaturas.
+- **El botón, solo para quien edita el proyecto.**
+
+### Lo que no hace
+
+- **No es un enlace solo del punch list.** Es el del proyecto: el cliente ve también lo demás que se le muestra, como las fotos de avance y lo que tiene para aprobar.
+- **No manda nada.** El enlace se copia y se manda a mano, por correo o WhatsApp.
+- **No cambia los nombres que ve el cliente:** la pestaña se sigue llamando «Recorridas» y la lista, «Lista de entrega».
+- **El enlace que ya se mandó sigue abriendo donde abría:** en las fotos de avance.
+- No cambia el enlace de los Externos, ni el PDF, ni las fotos de las visitas.
+- Un punto con «La ve el cliente» apagado sigue sin aparecerle.
+
+### Dónde
+
+Sin migración y sin tocar `api/portal.js`: lo que le llega al cliente es lo mismo de antes.
+
+- `entrega/punchListDelCliente.js`, nuevo: las reglas (el enlace con su marca, si se pidió el punch list, las dos mitades de las fotos, el orden para verlas en grande y qué dice el lado vacío). Solo trae `LADOS`, de `fotosPegadas.js`.
+- `portal/FotosDelPunto.jsx`, nuevo: las fotos del punto, como las ve el cliente.
+- `portal/PortalCliente.jsx`: usa ese cuadro en los puntos del punch list, abre en «Recorridas» cuando viene la marca y deja al cliente parado en su lista una sola vez.
+- `observaciones/EnlaceDelCliente.jsx`: recibe `ver` y arma el enlace con la regla. Sin `ver`, el enlace es el de siempre, letra por letra.
+- `entrega/PanelDeEntrega.jsx`: el botón y el cuadro.
+- Pruebas: `pruebas/punchListEnlaceDelCliente.test.mjs` (21).
+
+### Probado (23/12/2026)
+
+- **En el simulador, con datos inventados y los módulos de verdad.** En «Punch list» el botón está entre «Solo lo que falta» y «Mandar a los responsables»; abre el cuadro con el enlace terminado en `&ver=punchlist`, y «Ver como el cliente» apunta al mismo. «Cerrar el acceso» y «Volver a abrirle el acceso» andan ahí, y la llave no cambia.
+- **La página del cliente con la marca** abre en «Recorridas», con la lista primero; con una visita más nueva arriba, baja hasta la lista. **Sin la marca** abre en «Avance», como antes.
+- **Las fotos:** dos columnas iguales, de 323 puntos cada una en pantalla ancha y 155 en un teléfono de 375, donde nada se sale de la pantalla. Tocar «Cómo estaba» abre «1 de 2»; la flecha pasa a «Cómo quedó · 2 de 2»; Esc cierra. Ninguna foto del punch list abre otra pestaña.
+- **Dar el visto bueno** en el punto 11, bien abajo, no mueve la página.
+- **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), en un iPad ni en un teléfono de verdad, y con fotos reales —las del simulador son dibujos—. En foreman-cde la lista de «Diners Aereo GYE» no tiene fotos: para verlas hay que subirle una a alguna actividad.
