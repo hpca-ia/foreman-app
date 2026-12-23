@@ -1975,7 +1975,7 @@ Hernán, 23/12/2026, mientras se subía lo de la sección 31:
 
 > «mostrar las actividades canceladas tambien en el listado»
 
-**Sin migración.** Va directo a `main`, como la sección 31 («no pases or pruebas solo sube al main»): Claude entendió que ese pedido vale para lo que fue pidiendo ese día sobre el punch list, y se lo dijo.
+**Sin migración.** Claude entendió que el «no pases or pruebas solo sube al main» de la sección 31 valía también para este pedido, y no era así: ese permiso fue para lo de pegar y arrastrar. **Quedó en PRUEBAS CDE (cde 45d38f7) y espera el sí de Hernán para subir a `main`.**
 
 ### Qué hace
 
@@ -2005,3 +2005,55 @@ Hernán, 23/12/2026, mientras se subía lo de la sección 31:
 ### Probado antes de subirlo (23/12/2026)
 
 - **En el simulador, con datos inventados y los módulos de verdad:** mirando «Lo que falta» salen los 9 que faltan y, después del renglón «1 CANCELADA · no se hace», la cancelada, tachada y con su motivo; las cuentas de arriba no cambiaron («Lo que falta 9», «Todos 9», «Sin fecha 6»); con «Sin fecha» la cancelada no aparece; mirando «Todos» va una sola vez, en el lugar de su número; mirando «Cancelada» o «Cerrada», lo de siempre; y en tarjetas va al final, con el título tachado.
+
+## 33. Duplicar un punch list, para proponer dos opciones (23/12/2026)
+
+Hernán, 22/12/2026:
+
+> «Importante poder duplicar un punch list por si quieres proponer dos opciones de gestión... me explico?»
+
+Se le llevó dibujado el 23/12/2026, con la copia como un borrador que solo veía el equipo, y con la pregunta de si prefería que el cliente viera las dos. Contestó:
+
+> «ver el cliente las dos op»
+
+**Con la migración 525**, corrida solo en foreman-cde el 23/12/2026. **Para publicarlo, la 525 tiene que correr antes en producción,** desde ADMIN y con el pedido de Hernán allá: sin ella, el botón avisa «Falta la migración 525 del CDE en esta base».
+
+### Qué hace
+
+- **«Duplicar», en el panel de cada lista,** para quien edita el proyecto. Pide dos nombres —«Esta se llama» y «La copia se llama»— y propone «Opción A» y «Opción B».
+- **La copia es otra lista de verdad, del mismo día.** Lleva los mismos puntos, en el mismo orden y con el mismo número, cada uno como está: el estado, las fechas y las horas, los vistos buenos, lo que dijo el cliente, el comentario, la categoría, las fotos, los responsables y las notas.
+- **Desde ahí cada una se cambia por su lado.** Lo que se toca en una no pasa a la otra.
+- **Las dos las ven el equipo, el cliente y los Externos.** El cliente, en su enlace, una debajo de la otra; el Externo, en el suyo.
+- **Cada lista dice su nombre en todos los lugares donde se la nombra:** su botón («Lista del 21 dic · Opción A»), arriba del panel, el PDF (el encabezado, el nombre del archivo y el mensaje que lo acompaña), el enlace del cliente, el del Externo, el correo a los responsables, «De qué recorrida» al anotar desde un plano y el aviso de «se borró la lista».
+- **«Opción A» va antes que «Opción B»,** aunque la copia sea la más nueva.
+- **El nombre se puede cambiar o sacar** («cambiar el nombre», al lado de la fecha). Y a cualquier lista se le puede poner uno cuando el proyecto tiene más de una.
+- **Elegir una es borrar la otra,** con «Borrar la lista», que ya estaba.
+- **Una lista cerrada también se duplica:** la copia nace abierta.
+- **Una copia se puede volver a duplicar:** la siguiente se propone como «Opción C».
+
+### Decidido por Claude, sin confirmar
+
+- **El nombre va en la nota del recorrido** (`obra_recorridas.nota`). Un punch list nunca la usó, así que no hizo falta una columna nueva, y el enlace del cliente ya la recibía.
+- **Los dos nombres hacen falta,** distintos entre sí y de los de las otras listas del proyecto, de 40 letras como mucho. La pantalla lo avisa antes de pedirlo y la base lo vuelve a mirar.
+- **Al duplicar, la pantalla pasa a la copia** y dice cuál es.
+- **Las fotos no se copian en el depósito:** las dos listas apuntan al mismo archivo. Por eso «quitar una foto» ahora saca el archivo solo si ningún otro punto lo usa (`observaciones.js` → `borrarFotoObs`). «Borrar la lista» ya lo cuidaba desde la 524.
+- **La copia NO lleva:** los documentos que leyó NOVA ni su borrador (un archivo del proyecto es de una sola lista), los pines sobre los planos (el PDF de la copia sale sin las hojas de plano), a quién se le mandó la lista, ni lo que anota el permiso de subir de un Externo. La foto que subió el Externo sí va: ya es una foto del punto.
+- **La copia nace abierta y la firma quien duplica.** Cada punto conserva quién lo anotó y cuándo.
+
+### Lo que NO hace
+
+- **No hay un botón «usar esta».** Se borra la que no va.
+- **No compara las dos listas** ni dice en qué se diferencian.
+- **No le avisa a nadie:** ni al cliente ni a los responsables. La copia no se le mandó a nadie.
+- **Mientras estén las dos, todo se cuenta dos veces.** Cada responsable ve sus puntos en las dos —en FOREMAN y en su enlace—, y la lista de proyectos de «Punch list» suma las dos. El cliente puede dar su visto bueno en una y no en la otra: cada una lleva los suyos.
+- **No se pudo ver en un iPad.** En el simulador, sí, también en el ancho de un teléfono.
+
+### Dónde está
+
+`supabase/migrations/525_punch_list_duplicar.sql` (la función `entrega_lista_duplicar`), `entrega/nombreDeLaLista.js` (las reglas de los nombres; no trae nada de otro archivo), `entrega/datosDeEntrega.js` (`duplicarLaLista`, `nombrarLaLista`), `entrega/PanelDeEntrega.jsx` (el botón, los dos nombres y cambiar el nombre), `ModuloObservaciones.jsx` (el nombre en los botones, el orden y pasar a la copia), `entrega/pdfDeEntrega.js` y `entrega/filasDeEntrega.js` (el PDF), `src/portal/PortalCliente.jsx` (el cliente), `api/_entregaDelExterno.js` y `entrega/ListaDelExterno.jsx` (el Externo), `api/_avisoDeEntrega.js` (el correo), `planos/ObservacionNueva.jsx` y `observaciones.js` (quitar una foto). `api/portal.js` no se tocó. Pruebas: `pruebas/punchListDuplicar.test.mjs`.
+
+### Probado (23/12/2026)
+
+- **La función de la base, contra foreman-cde, adentro de una transacción que se deshizo:** 27 comprobaciones bien. La copia queda igual punto por punto; no se copia nada de avisos, documentos, borrador ni subidas; saltan todos los avisos de los nombres; duplicar la copia arma la «Opción C»; al borrar la original y después la copia, los archivos de las fotos salen del depósito recién con la última; y quien no entró no la puede usar.
+- **En el simulador, con datos inventados y los módulos de verdad:** «Duplicar» propone «Opción A» y «Opción B»; con los nombres iguales, o sin uno, avisa y no le pide nada a la base; duplicada, hay dos listas de 12 puntos con sus fotos, la pantalla pasa a la copia y lo dice; cambiar el nombre a uno repetido avisa, y a uno nuevo lo guarda; quitar una foto en la copia no saca el archivo, y quitarla después en la original, sí; una lista cerrada se duplica y la copia nace abierta; sin la 525, el botón dice cuál falta; el cliente ve las dos, «Opción A» primero; el PDF dice «Nombre: Opción B» y su archivo se llama «Lista de entrega - Casa Los Arrayanes - Opcion B - …pdf»; y en el ancho de un teléfono nada se sale.
+- **No se probó** con una lista de verdad de Hernán, ni el correo, ni el enlace de un Externo con dos listas en la pantalla (sí sus reglas, en las pruebas).

@@ -208,6 +208,8 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
     const porNumero = (a, b) => numeros[a.id] - numeros[b.id];
     return {
       id: r.id, fecha: r.fecha, cerrada: !!r.cerrada_at,
+      // Cómo se llama la lista («Opción A»): con una lista y su copia, las dos son del mismo día (migración 525).
+      nombre: String(r.nota || "").replace(/\s+/g, " ").trim(),
       total: vivos.length, faltan: vivos.filter(leFalta).length,
       mios: misVivos.length, meFaltan: misVivos.filter(leFalta).length, porHacer: misVivos.filter(puedeMarcar).length,
       puntos: [
@@ -336,7 +338,7 @@ const sacarDelDeposito = ruta => alDeposito(`object/${DEPOSITO}/${porPartes(ruta
 /** Las listas de entrega del proyecto de este enlace y sus observaciones. Si no figura en ninguna, nada. */
 async function cargar(acceso) {
   const vacio = { recorridos: [], observaciones: [] };
-  const recorridos = await todas(`obra_recorridas?lead_id=eq.${acceso.lead_id}&tipo=eq.${ENTREGA}&select=id,fecha,tipo,cerrada_at&order=id`);
+  const recorridos = await todas(`obra_recorridas?lead_id=eq.${acceso.lead_id}&tipo=eq.${ENTREGA}&select=id,fecha,tipo,nota,cerrada_at&order=id`);
   if (!recorridos.length) return vacio;
   const observaciones = await porIds(recorridos.map(r => r.id), lista => `obra_observaciones?lead_id=eq.${acceso.lead_id}&recorrida_id=${lista}`
     + "&select=id,recorrida_id,titulo,detalle,ubicacion,estado,prioridad,fecha_limite,responsable_nombre,responsable_externo,visible_cliente,"

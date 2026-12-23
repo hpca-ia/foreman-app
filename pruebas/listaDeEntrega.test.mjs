@@ -517,7 +517,8 @@ test("qué va en cada entrada: en «Punch list», las listas de entrega con todo
   const modulo = leer(MODULO);
   assert.match(modulo, /const va = loQueVaEnCadaPantalla\(r\.observaciones, rec\.recorridas, \{ punchList: enPunchList, conPunchList, sinPin \}\);/);
   assert.match(modulo, /const susFotos = Object\.fromEntries\(deAca\.filter\(o => r\.fotos\[o\.id\]\?\.length\)\.map\(o => \[o\.id, r\.fotos\[o\.id\]\]\)\);/);
-  assert.match(modulo, /setRecorridas\(va\.recorridos\);/);
+  // Las listas van como las reparte esa regla; una y su copia, del mismo día, por su nombre (migración 525).
+  assert.match(modulo, /const enOrden = enOrdenDeNombre\(va\.recorridos\);\s+setRecorridas\(enOrden\);/);
 });
 
 test("al empezar un recorrido en Observaciones ya no se ofrece «Entrega»: es interno o con el cliente; el punch list se empieza desde su entrada", () => {
@@ -546,10 +547,10 @@ test("en «Punch list» siempre hay una lista elegida —la más nueva que sigue
   assert.equal(listaQueSeAbre(null), null);
   const modulo = leer(MODULO);
   // Al cargar: la que se estaba mirando, si sigue estando; si no, la que toca.
-  assert.match(modulo, /if \(enPunchList\) setRecorridaSel\(sel => \(va\.recorridos\.some\(x => x\.id === sel\) \? sel : listaQueSeAbre\(va\.recorridos\)\?\.id \?\? null\)\);/);
+  assert.match(modulo, /if \(enPunchList\) setRecorridaSel\(sel => \(enOrden\.some\(x => x\.id === sel\) \? sel : listaQueSeAbre\(enOrden\)\?\.id \?\? null\)\);/);
   // Cuánto falta, el PDF, mandarla y cerrarla son de UNA lista: no hay «Todas», y tocar la elegida no la suelta.
   assert.match(modulo, /\{!enPunchList && \(\s+<button onClick=\{\(\) => setRecorridaSel\(null\)\}/);
-  assert.match(modulo, /onClick=\{\(\) => setRecorridaSel\(recorridaSel === rec\.id && !enPunchList \? null : rec\.id\)\}/);
+  assert.match(modulo, /setRecorridaSel\(recorridaSel === rec\.id && !enPunchList \? null : rec\.id\); \}\}/);
   // Otra visita es otra lista: se empieza desde ahí mismo. Y su formulario se abre ARRIBA del panel de la lista
   // elegida: debajo no se veía, y el botón parecía no hacer nada.
   assert.match(modulo, /\{enPunchList && puedeAnotar && !nuevaRec && \(\s+<button onClick=\{empezarUna\} className="otra-lista"/);
@@ -750,9 +751,9 @@ test("con solo el punch list se ve su entrada y nada más del CDE: ni Documentos
 test("quien tiene solo el punch list ve en cada punto el plano donde está marcado, y su panel no le nombra la pestaña «Planos»", () => {
   const modulo = leer(MODULO);
   assert.match(modulo, /\{\(conPlanos \|\| enPunchList\) && \(\s+<Suspense fallback=\{null\}>\s+<EnElPlano observacion=\{o\}/);
-  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} puntos=\{deLosPuntos\.puntos\} onCambio=\{cargar\} onBorrada=\{setSeBorro\}\s/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
+  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} puntos=\{deLosPuntos\.puntos\} onCambio=/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
   const panel = leer("../src/modules/observaciones/entrega/PanelDeEntrega.jsx");
-  assert.match(panel, /verAnteriores = true, conPlanos = true,\s+deQuien = null, onDeQuien = null, onCambio, onBorrada \}\) \{/);
+  assert.match(panel, /verAnteriores = true, conPlanos = true,\s+deQuien = null, onDeQuien = null, onCambio, onBorrada, listas = \[\], onDuplicada \}\) \{/);
   assert.match(panel, /`Cada cosa que se anote acá es un punto de la lista\.\$\{conPlanos \? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»\." : ""\}`/);
   // Una revisión reemplazada la sigue viendo solo quien tiene «Documentos: revisiones anteriores».
   assert.match(modulo, /const verAnteriores = currentUser\?\.role === "owner" \|\| !!puede\?\.\("cde\.anteriores"\);/);

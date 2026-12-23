@@ -22,6 +22,7 @@ import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, vecinosDeLaFicha, es
 import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
 import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado } from "./entrega/estadosDelPunto";
 import { seVeEnLoQueFalta, lasCanceladas, canceladasDice } from "./entrega/canceladas";
+import { conSuNombre, enOrdenDeNombre } from "./entrega/nombreDeLaLista";
 import { categoriaDe, categoriasDeLaLista, esDeLaCategoria, categoriaDice } from "./entrega/categorias";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
@@ -158,6 +159,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const [aviso, setAviso] = useState("");
   // «Se borró la lista del 21 dic…»: lo dice la pantalla, porque el panel de esa lista ya no está.
   const [seBorro, setSeBorro] = useState("");
+  // Se acaba de duplicar una lista (migración 525): { lista: la copia, frase }. Se dice mientras se mira la copia.
+  const [seDuplico, setSeDuplico] = useState(null);
   const [nota, setNota] = useState("");
   // Las consultas al diseñador. Lo que se le pide a su lista —abrir una, o armar una nueva—;
   // si se está mirando la de todos los proyectos; y las que salieron de cada observación.
@@ -262,10 +265,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     setSinTablas(r.sinTablas);
     setObservaciones(deAca);
     setFotos(susFotos);
-    setRecorridas(va.recorridos);
+    // Una lista y su copia son del mismo día: van por su nombre, «Opción A» antes que «Opción B».
+    const enOrden = enOrdenDeNombre(va.recorridos);
+    setRecorridas(enOrden);
     // En «Punch list» siempre hay una lista elegida —cuánto falta, el PDF y cerrarla son de UNA—: la que
     // se estaba mirando, o la más nueva que sigue abierta.
-    if (enPunchList) setRecorridaSel(sel => (va.recorridos.some(x => x.id === sel) ? sel : listaQueSeAbre(va.recorridos)?.id ?? null));
+    if (enPunchList) setRecorridaSel(sel => (enOrden.some(x => x.id === sel) ? sel : listaQueSeAbre(enOrden)?.id ?? null));
     setCargadoDe(lead.id);
     const susEnlaces = await enlacesDeFotosObs(Object.values(susFotos).flat());
     if (!sigue()) return;
@@ -308,7 +313,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     setObservaciones([]); setEnSuPlano([]); setAbierta(null);
     paginaNueva.current += 1; setPuntoNuevo(null); setRecienCreado(null);
     setAparte({ listas: [], puntos: [] }); setCargadoDe(null);
-    setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso(""); setSeBorro("");
+    setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso(""); setSeBorro(""); setSeDuplico(null);
     setConsultasDeTodos(false);
     if (proyecto && String(proyecto.id) !== String(ultimoProyecto.current)) { setRecorridaSel(null); setNueva(null); setNuevaRec(null); setRecorridas([]); }
     if (proyecto) ultimoProyecto.current = proyecto.id;
@@ -717,6 +722,9 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
 
       {aviso && <div style={{ fontSize: 12, color: colors.danger, marginBottom: 8 }}>{aviso}</div>}
       {seBorro && <div role="status" className="se-borro-la-lista" style={{ fontSize: 12, color: colors.inkSoft, marginBottom: 8 }}>{seBorro}</div>}
+      {seDuplico && seDuplico.lista === recorridaSel && (
+        <div role="status" className="se-duplico-la-lista" style={{ fontSize: 12, color: colors.ink, background: colors.brandSoft, borderRadius: 8, padding: "7px 10px", marginBottom: 8, lineHeight: 1.5 }}>{seDuplico.frase}</div>
+      )}
 
       {/* Una observación nueva: lo mínimo para anotarla parada frente al
           problema. El resto se completa después, sentado. */}
@@ -868,11 +876,11 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           const color = COLOR[t.color] || colors.inkSoft;
           const cuantas = observaciones.filter(o => o.recorrida_id === rec.id).length;
           return (
-            <button key={rec.id} onClick={() => setRecorridaSel(recorridaSel === rec.id && !enPunchList ? null : rec.id)}
+            <button key={rec.id} onClick={() => { if (rec.id !== recorridaSel) setSeDuplico(null); setRecorridaSel(recorridaSel === rec.id && !enPunchList ? null : rec.id); }}
               aria-current={enPunchList && recorridaSel === rec.id ? "true" : undefined}
               title={`${t.label} · ${t.pista}${estaCerrada(rec) ? " · Cerrado" : ""}`} style={fichaRec(recorridaSel === rec.id, color)}>
               {estaCerrada(rec) && <Lock size={10} aria-label="Cerrado" style={{ marginRight: 4, verticalAlign: "-1px" }} />}
-              {enPunchList ? `Lista del ${dia(rec.fecha)}` : `${dia(rec.fecha)} · ${t.label}`} <span style={{ opacity: 0.7, fontWeight: 400 }}>{cuantas}</span>
+              {conSuNombre(enPunchList ? `Lista del ${dia(rec.fecha)}` : `${dia(rec.fecha)} · ${t.label}`, rec)} <span style={{ opacity: 0.7, fontWeight: 400 }}>{cuantas}</span>
             </button>
           );
         })}
@@ -944,7 +952,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
               const res = await crearRecorrida(lead, enPunchList ? { ...nuevaRec, tipo: ENTREGA } : nuevaRec, currentUser);
               setOcupado(false);
               if (res.error) { setAviso(res.error); return; }
-              setNuevaRec(null); setSeBorro(""); setRecorridaSel(res.recorrida.id); await cargar();
+              setNuevaRec(null); setSeBorro(""); setSeDuplico(null); setRecorridaSel(res.recorrida.id); await cargar();
             }}>{enPunchList ? "Empezar la lista" : "Empezar la recorrida"}</Button>
             <Button variant="secondary" size="sm" onClick={() => setNuevaRec(null)}>Cancelar</Button>
           </div>
@@ -965,7 +973,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {entregaSel && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
           <PanelDeEntrega key={entregaSel.id} lead={lead} recorrido={entregaSel} observaciones={deLaEntrega} fotos={fotos} responsables={responsables}
-            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} puntos={deLosPuntos.puntos} onCambio={cargar} onBorrada={setSeBorro}
+            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} puntos={deLosPuntos.puntos} onCambio={() => { setSeDuplico(null); return cargar(); }} onBorrada={frase => { setSeDuplico(null); setSeBorro(frase); }}
+            listas={recorridas} onDuplicada={async ({ recorrida, frase }) => { setSeBorro(""); setSeDuplico({ lista: recorrida, frase }); await cargar(); setRecorridaSel(recorrida); }}
             deQuien={enPunchList ? deQuien : null} onDeQuien={enPunchList ? nombre => setDeQuienSel(nombre ? { lista: entregaSel.id, nombre } : null) : null} />
         </Suspense>
       )}

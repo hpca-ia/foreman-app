@@ -175,11 +175,11 @@ export function alBorrarLaListaDice(tiene = {}, avance = null) {
   return frases;
 }
 
-/** Lo que se dice cuando ya se borró: «Se borró la lista del 21 dic, con sus 52 puntos y sus 2 documentos.» */
-export function seBorroLaListaDice(fecha, borrado = {}) {
+/** Lo que se dice cuando ya se borró: «Se borró la lista del 21 dic («Opción B»), con sus 52 puntos y sus 2 documentos.» */
+export function seBorroLaListaDice(fecha, borrado = {}, nombre = "") {
   const puntos = Number(borrado?.puntos) || 0, documentos = Number(borrado?.documentos) || 0;
   const con = [puntos === 1 ? "su punto" : puntos ? `sus ${puntos} puntos` : "", documentos === 1 ? "su documento" : documentos ? `sus ${documentos} documentos` : ""].filter(Boolean).join(" y ");
-  return `Se borró la lista${fecha ? ` del ${fecha}` : ""}${con ? `, con ${con}` : ""}.`;
+  return `Se borró la lista${fecha ? ` del ${fecha}` : ""}${nombre ? ` («${nombre}»)` : ""}${con ? `, con ${con}` : ""}.`;
 }
 
 /**

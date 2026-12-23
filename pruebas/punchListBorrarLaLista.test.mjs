@@ -90,7 +90,7 @@ test("El botón que borra no se prende hasta que quien la borra marca que sabe q
   assert.match(panel, /<Button variant="danger" size="sm" disabled=\{!entendido \|\| ocupado\} onClick=\{borrarla\}>/);
   assert.match(panel, /if \(ocupado \|\| !porBorrar \|\| porBorrar\.leyendo \|\| !entendido\) return;/);
   // Cada vez que se pregunta, la marca empieza sin poner.
-  assert.match(panel, /setAviso\(""\); setPreguntando\(false\); setEntendido\(false\); setPorBorrar\(\{ leyendo: true \}\);/);
+  assert.match(panel, /setPreguntando\(false\); setDuplicando\(null\); setEntendido\(false\); setPorBorrar\(\{ leyendo: true \}\);/);
 });
 
 test("El número que se le dice es el que la lista tiene en la base en ese momento, y si la lista cambió mientras tanto no se borra", () => {
@@ -109,14 +109,15 @@ test("El número que se le dice es el que la lista tiene en la base en ese momen
 });
 
 test("Borrada, la pantalla lo dice y pasa a otra lista o a empezar una: el panel se fue con la lista", () => {
-  assert.match(panel, /onBorrada\?\.\(seBorroLaListaDice\(fechaCorta\(recorrido\.fecha\), r\)\);/);
-  assert.match(modulo, /<PanelDeEntrega key=\{entregaSel\.id\}[^>]*onCambio=\{cargar\} onBorrada=\{setSeBorro\}\s/);
+  // Con su nombre, si lo tiene: de una lista y su copia, se dice cuál se borró (migración 525).
+  assert.match(panel, /onBorrada\?\.\(seBorroLaListaDice\(fechaCorta\(recorrido\.fecha\), r, comoSeLlama\)\);/);
+  assert.match(modulo, /<PanelDeEntrega key=\{entregaSel\.id\}[\s\S]*?onBorrada=\{frase => \{ setSeDuplico\(null\); setSeBorro\(frase\); \}\}\s/);
   assert.match(modulo, /\{seBorro && <div role="status" className="se-borro-la-lista"/);
   // El aviso no queda pegado: se va al entrar a otro proyecto y al empezar la lista nueva.
   assert.match(modulo, /setBuscada\(null\); setAviso\(""\); setSeBorro\(""\);/);
-  assert.match(modulo, /setNuevaRec\(null\); setSeBorro\(""\); setRecorridaSel\(res\.recorrida\.id\); await cargar\(\);/);
+  assert.match(modulo, /setNuevaRec\(null\); setSeBorro\(""\); setSeDuplico\(null\); setRecorridaSel\(res\.recorrida\.id\); await cargar\(\);/);
   // Sin la lista, se elige la que queda; y si no queda ninguna, se ofrece empezar el punch list.
-  assert.match(modulo, /if \(enPunchList\) setRecorridaSel\(sel => \(va\.recorridos\.some\(x => x\.id === sel\) \? sel : listaQueSeAbre\(va\.recorridos\)\?\.id \?\? null\)\);/);
+  assert.match(modulo, /if \(enPunchList\) setRecorridaSel\(sel => \(enOrden\.some\(x => x\.id === sel\) \? sel : listaQueSeAbre\(enOrden\)\?\.id \?\? null\)\);/);
 });
 
 test("Una lista cerrada no se borra: cerrarla es decir que esa visita terminó, y para borrarla primero se vuelve a abrir", () => {

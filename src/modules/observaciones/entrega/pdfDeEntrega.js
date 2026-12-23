@@ -26,6 +26,7 @@ import { hojaConMarcas, cargarImagen, papel, rgb } from "../planos/exportarPlano
 import { avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, avancePorResponsable, estaCerrada, SIN_RESPONSABLE } from "./listaDeEntrega.js";
 import { nombreDelPdfDeLaLista, resumenDeLaLista, celdasDeLaFila, loSupuestoDice, losColoresDicen, COLUMNAS_DE_LA_MATRIZ, COLUMNA } from "./filasDeEntrega.js";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto } from "./estadosDelPunto.js";
+import { nombreDeLaLista } from "./nombreDeLaLista.js";
 
 const VERDE = [15, 61, 62];
 /** El lado más largo de una foto en el PDF, en píxeles: se ve bien impresa en su casillero y el archivo no pesa de más. */
@@ -98,6 +99,8 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
   let y = 15;
   const avance = avanceDe(observaciones, puntos);
   const cerrada = estaCerrada(recorrido);
+  // Cómo se llama la lista («Opción A»), si tiene nombre: con una lista y su copia, el PDF dice de cuál es.
+  const comoSeLlama = nombreDeLaLista(recorrido);
   const delCliente = deQuien ? "" : loQueDijoElClienteDeLaLista(avance, { corto: true });
   const sinNadie = deQuien === SIN_RESPONSABLE;
   doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
@@ -122,6 +125,7 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
     columnStyles: { 0: { cellWidth: 26, fontStyle: "bold", textColor: [110, 110, 110] } },
     body: [
       proyecto ? ["Proyecto", papel(proyecto)] : null,
+      comoSeLlama ? ["Nombre", papel(comoSeLlama)] : null,
       ["Recorrido", papel([fechaCorta(recorrido?.fecha), recorrido?.participantes].filter(Boolean).join(" · ")) || "-"],
       ["La lista", cerrada ? `Cerrada el ${fechaCorta(hoyLocal(new Date(recorrido.cerrada_at)))}: ya no recibe observaciones` : "Abierta: todavía recibe observaciones"],
       deQuien && !sinNadie ? ["A cargo de", papel(deQuien)] : null,
@@ -272,8 +276,8 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
     doc.text(`Página ${p} de ${paginas}`, anchoHoja - margen, altoHoja - 4, { align: "right" });
   }
 
-  const nombre = nombreDelPdfDeLaLista({ proyecto, hoy, deQuien });
-  const resumen = resumenDeLaLista({ proyecto, fecha: recorrido?.fecha, cerrada, avance, filas, soloLoQueFalta, deQuien });
+  const nombre = nombreDelPdfDeLaLista({ proyecto, hoy, deQuien, nombre: comoSeLlama });
+  const resumen = resumenDeLaLista({ proyecto, fecha: recorrido?.fecha, cerrada, avance, filas, soloLoQueFalta, deQuien, nombre: comoSeLlama });
   const archivo = new File([doc.output("blob")], nombre, { type: "application/pdf" });
-  return { doc, archivo, nombre, paginas, titulo: `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}${deQuien ? ` · ${sinNadie ? "sin responsable" : deQuien}` : ""}`, resumen };
+  return { doc, archivo, nombre, paginas, titulo: `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}${comoSeLlama ? ` · ${comoSeLlama}` : ""}${deQuien ? ` · ${sinNadie ? "sin responsable" : deQuien}` : ""}`, resumen };
 }

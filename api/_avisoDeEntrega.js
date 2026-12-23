@@ -158,7 +158,7 @@ async function tieneElPunchListEnLaBase(usuario) {
  * Al externo se le habla de usted y lleva su enlace; al del equipo, la puerta de FOREMAN.
  * @param puntos  los suyos: [{ numero, titulo, ubicacion, fecha_limite, estado, hora_ingreso, y lo que dijo el cliente }]
  */
-export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha = "", puntos = [], total = 0, faltan = 0, enlace = "", venceEl = null, manda = "", app = APP }) {
+export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha = "", lista = "", puntos = [], total = 0, faltan = 0, enlace = "", venceEl = null, manda = "", app = APP }) {
   const n = puntos.length;
   const filas = puntos.map(p => `
     <tr>
@@ -166,7 +166,7 @@ export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha
       <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top"><strong>${esc(p.titulo || "")}</strong>${p.ubicacion ? `<br><span style="color:#6B7280;font-size:12.5px">${esc(p.ubicacion)}</span>` : ""}${p.fecha_limite ? `<br><span style="color:#6B7280;font-size:12.5px">Para el ${esc(fechaCorta(p.fecha_limite))}</span>` : ""}</td>
       <td style="padding:7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap;font-size:12.5px">${esc(estadoEnElCorreo(p))}</td>
     </tr>`).join("");
-  const deQue = `la lista de entrega (punch list)${proyecto ? ` de <strong>${esc(proyecto)}</strong>` : ""}${fecha ? `, del recorrido del ${esc(fechaLarga(fecha))}` : ""}`;
+  const deQue = `la lista de entrega (punch list)${proyecto ? ` de <strong>${esc(proyecto)}</strong>` : ""}${fecha ? `, del recorrido del ${esc(fechaLarga(fecha))}` : ""}${lista ? ` («${esc(lista)}»)` : ""}`;
   const saludo = deAfuera
     ? `${esc(nombre || "")}: ${manda ? `<strong>${esc(manda)}</strong> le envía` : "se le envía"} ${deQue}.`
     : `${esc(nombre || "")}: ${manda ? `<strong>${esc(manda)}</strong> te manda` : "te mandan"} ${deQue}.`;
@@ -209,7 +209,7 @@ export default async function handler(req, res) {
   if (!usuarioIds.length && !accesoIds.length) return res.status(400).json({ error: "Elegí a quién mandársela." });
   if (usuarioIds.length + accesoIds.length > TOPE_DE_PERSONAS) return res.status(400).json({ error: `Son muchas personas de una vez: mandala de a ${TOPE_DE_PERSONAS}.` });
 
-  const [recorrido] = await json(await rest(`obra_recorridas?id=eq.${recorridaId}&select=id,lead_id,fecha,tipo`));
+  const [recorrido] = await json(await rest(`obra_recorridas?id=eq.${recorridaId}&select=id,lead_id,fecha,tipo,nota`));
   if (!recorrido) return res.status(404).json({ error: "No se encontró la lista." });
   if (recorrido.tipo !== ENTREGA) return res.status(400).json({ error: "Ese recorrido no es una lista de entrega." });
 
@@ -246,7 +246,7 @@ export default async function handler(req, res) {
     if (yaSeLeMando.some(a => empezo - Date.parse(a.created_at) < ESPERA_SEGUNDOS * 1000)) return dice(false, "Se le acaba de mandar.");
     if (yaSeLeMando.length >= VECES_AL_DIA) return dice(false, `Hoy ya se le mandó ${VECES_AL_DIA} veces.`);
     if (Date.now() - empezo > TIEMPO_MS) return dice(false, "No se llegó a mandar: volvé a tocar «Mandar».");
-    const { asunto, cuerpo } = correoDeLaLista({ nombre, deAfuera, proyecto, fecha: recorrido.fecha, puntos: conNumero(puntos), total, faltan, enlace, venceEl, manda });
+    const { asunto, cuerpo } = correoDeLaLista({ nombre, deAfuera, proyecto, fecha: recorrido.fecha, lista: String(recorrido.nota || "").replace(/\s+/g, " ").trim(), puntos: conNumero(puntos), total, faltan, enlace, venceEl, manda });
     const enviar = () => enviarCorreo({ to: [para], subject: asunto, html: plantilla({ titulo: "Lista de entrega · punch list", subtitulo: proyecto, cuerpo, ...(deAfuera ? { pie: "Correo automático de FOREMAN · HCA Studio." } : {}) }) });
     if (salioAlguno) await pausa(PAUSA_MS);
     let r = await enviar();

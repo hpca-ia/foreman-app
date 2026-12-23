@@ -64,11 +64,13 @@ export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = 
 }
 
 /** El nombre del archivo: «Lista de entrega - Casa Pérez - 2026-12-16.pdf». Sin signos que un teléfono o Windows no acepten. */
-export function nombreDelPdfDeLaLista({ proyecto = "", hoy = hoyLocal(), deQuien = "" } = {}) {
+export function nombreDelPdfDeLaLista({ proyecto = "", hoy = hoyLocal(), deQuien = "", nombre = "" } = {}) {
   const limpio = t => sinTildes(t).replace(/[^A-Za-z0-9._ -]+/g, "-").replace(/\s+/g, " ").trim();
   // El de un solo responsable lleva su nombre: mandados varios el mismo día, no se pisan ni se confunden.
   const suyo = limpio(deQuien).slice(0, 40);
-  return `Lista de entrega - ${limpio(proyecto).slice(0, 60) || "proyecto"}${suyo ? ` - ${suyo}` : ""} - ${hoy}.pdf`;
+  // Con dos listas del mismo día (una y su copia), el nombre de la lista va en el del archivo: si no, se pisan.
+  const deCual = limpio(nombre).slice(0, 40);
+  return `Lista de entrega - ${limpio(proyecto).slice(0, 60) || "proyecto"}${deCual ? ` - ${deCual}` : ""}${suyo ? ` - ${suyo}` : ""} - ${hoy}.pdf`;
 }
 
 /**
@@ -77,9 +79,9 @@ export function nombreDelPdfDeLaLista({ proyecto = "", hoy = hoyLocal(), deQuien
  * dice que sigue en el PDF: un enlace no aguanta cualquier largo.
  * @param filas  las de filasDeLaLista
  */
-export function resumenDeLaLista({ proyecto = "", fecha = "", cerrada = false, avance = null, filas = [], soloLoQueFalta = false, deQuien = "", tope = 1400 } = {}) {
+export function resumenDeLaLista({ proyecto = "", fecha = "", cerrada = false, avance = null, filas = [], soloLoQueFalta = false, deQuien = "", nombre = "", tope = 1400 } = {}) {
   const lineas = [
-    `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}`,
+    `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}${nombre ? ` · ${nombre}` : ""}`,
     // La de un solo responsable lo dice arriba: lo que sigue —el avance y los puntos— es solo lo suyo.
     deQuien ? (deQuien === SIN_RESPONSABLE ? "Los puntos sin responsable" : `Los puntos a cargo de ${deQuien}`) : "",
     [fecha ? `Recorrido del ${fechaCorta(fecha)}` : "", cerrada ? "lista cerrada" : "", soloLoQueFalta ? "solo lo que falta" : ""].filter(Boolean).join(" · "),

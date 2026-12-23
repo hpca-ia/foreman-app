@@ -3,6 +3,7 @@ import { colors } from "../theme/colors";
 import VisorFotos from "../components/VisorFotos";
 import PresupuestoCompartido from "./PresupuestoCompartido";
 import { esEntrega, avanceParaElCliente } from "../modules/observaciones/entrega/listaDeEntrega";
+import { nombreDeLaLista, enOrdenDeNombre } from "../modules/observaciones/entrega/nombreDeLaLista";
 import { paraCuandoDice } from "../modules/observaciones/entrega/horario";
 import { loQuePasoDice } from "../modules/observaciones/entrega/realizacion";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, queLeFaltaDice, motivoDeLaCancelacion } from "../modules/observaciones/entrega/estadosDelPunto";
@@ -239,7 +240,7 @@ export default function PortalCliente({ token }) {
       {solapa === "recorridas" && (
         !observaciones.length
           ? <Vacio>Todavía no hay observaciones de las visitas.</Vacio>
-          : recorridas.map(rec => {
+          : enOrdenDeNombre(recorridas).map(rec => {
             const suyas = observaciones.filter(o => o.recorrida_id === rec.id);
             if (!suyas.length) return null;
             // Los puntos de una lista de entrega van en el orden de su número, que es el de la lista y el del PDF.
@@ -248,7 +249,7 @@ export default function PortalCliente({ token }) {
             const entrega = esEntrega(rec) ? avanceParaElCliente(suyas) : null;
             return (
               <div key={rec.id} style={{ marginBottom: 22 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink }}>{entrega ? "Lista de entrega" : "Visita"} del {dia(rec.fecha)}</div>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: colors.ink }}>{entrega ? "Lista de entrega" : "Visita"} del {dia(rec.fecha)}{nombreDeLaLista(rec) ? <span className="nombre-de-la-lista"> · {nombreDeLaLista(rec)}</span> : null}</div>
                 {entrega?.frase && <div className="avance-de-la-entrega" style={{ fontSize: 11.5, color: colors.inkSoft }}>{entrega.frase}</div>}
                 {rec.participantes && <div style={{ fontSize: 11.5, color: colors.muted, marginBottom: 8 }}>{rec.participantes}</div>}
                 {suyas.map(o => (

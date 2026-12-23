@@ -1,7 +1,8 @@
 import { useState, lazy, Suspense } from "react";
-import { FileText, Lock, LockOpen, Send, Trash2 } from "lucide-react";
+import { Copy, FileText, Lock, LockOpen, Send, Trash2 } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
+import { inputStyle } from "../../../components/ui/Input";
 import CompartirPlano from "../planos/CompartirPlano";
 import { abrirPlano } from "../planos/dibujoDePlano";
 import { fechaCorta, hoyLocal } from "../planos/marcas";
@@ -11,7 +12,8 @@ import {
 } from "./listaDeEntrega";
 import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, tantosDice } from "./estadosDelPunto";
 import { filasDeLaLista } from "./filasDeEntrega";
-import { cerrarLaLista, abrirLaLista, loQueLlevaElPdf, loQueTieneLaLista, borrarLaLista } from "./datosDeEntrega";
+import { cerrarLaLista, abrirLaLista, loQueLlevaElPdf, loQueTieneLaLista, borrarLaLista, duplicarLaLista, nombrarLaLista } from "./datosDeEntrega";
+import { LARGO_DEL_NOMBRE, nombreDeLaLista, nombresDeLasOtras, hayOtraLista, nombresParaDuplicar, porQueNoEsNombre, porQueNoSeDuplica, seDuplicoDice } from "./nombreDeLaLista";
 import { armarPdfDeLaEntrega } from "./pdfDeEntrega";
 
 // A quién se le manda la lista, y por dónde: se carga recién al abrirlo.
@@ -51,6 +53,15 @@ const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
 // ese momento, y el botón no se prende hasta que quien la borra lo marca. La
 // borra quien edita el proyecto, y solo si está abierta: una cerrada primero se
 // vuelve a abrir (migración 522).
+//
+// DUPLICARLA, PARA PROPONER DOS OPCIONES (Hernán, 22/12/2026: «poder duplicar un
+// punch list por si quieres proponer dos opciones de gestión»; y 23/12: «ver el
+// cliente las dos op»). Arma otra lista igual —puntos, fotos, responsables y
+// comentarios— y le pone un NOMBRE a cada una, para no confundirlas: las dos
+// son del mismo día. Las dos son listas de verdad: las ven el equipo, el
+// cliente y los Externos. La que no se elige se borra con «Borrar la lista».
+// El nombre va arriba, al lado de la fecha, y se puede cambiar (migración 525;
+// nombreDeLaLista.js).
 
 const chico = { fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 };
 const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 };
@@ -62,6 +73,8 @@ const enlaceChico = { background: "none", border: "none", padding: "2px 0", colo
  * @param fotos          { [observacion_id]: [foto] } y `responsables`, { [observacion_id]: [{ nombre }] }: los de la pantalla de Observaciones
  * @param editable       edita el proyecto: puede cerrarla, volver a abrirla, mandársela a los responsables y borrarla entera
  * @param onBorrada      (frase) cuando la lista se borró: la dice la pantalla, porque este panel se va con la lista
+ * @param listas         las listas de entrega del proyecto, para que dos no se llamen igual
+ * @param onDuplicada    ({ recorrida, frase }) cuando se duplicó: la pantalla pasa a la copia y dice la frase
  * @param users          los del equipo, como los tiene la app: [{ id, name, email }]
  * @param conPlanos      esta persona tiene la pestaña «Planos» de Observaciones («Gestión técnica (CDE)»): a quien tiene
  *                       solo el punch list no se le nombra un lugar al que no entra
@@ -69,7 +82,7 @@ const enlaceChico = { background: "none", border: "none", padding: "2px 0", colo
  * @param onDeQuien      (nombre | null) elegir de quién se ve
  */
 export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, puntos = {}, users = [], editable = false, quien = null, verAnteriores = true, conPlanos = true,
-  deQuien = null, onDeQuien = null, onCambio, onBorrada }) {
+  deQuien = null, onDeQuien = null, onCambio, onBorrada, listas = [], onDuplicada }) {
   const [soloLoQueFalta, setSoloLoQueFalta] = useState(false);
   const [mandando, setMandando] = useState(null);
   const [aLosResponsables, setALosResponsables] = useState(false);
@@ -79,6 +92,11 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
   // Borrarla: nada, { leyendo } mientras se mira qué tiene, o { puntos, documentos, sinPasar }.
   const [porBorrar, setPorBorrar] = useState(null);
   const [entendido, setEntendido] = useState(false);
+  // Duplicarla: nada, o los dos nombres que se están escribiendo { nombre, copia }. Y cambiarle el nombre: nada, o el texto.
+  const [duplicando, setDuplicando] = useState(null);
+  const [nombrando, setNombrando] = useState(null);
+  const comoSeLlama = nombreDeLaLista(recorrido);
+  const lasOtras = nombresDeLasOtras(listas, recorrido);
 
   const avance = avanceDe(observaciones, puntos);
   const porQuien = avancePorResponsable(observaciones, responsables);
@@ -123,7 +141,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
   // Antes de preguntar se lee de la base qué tiene la lista: el número que se dice es el que se va a borrar.
   async function preguntarSiSeBorra() {
     if (ocupado || porBorrar) return;
-    setAviso(""); setPreguntando(false); setEntendido(false); setPorBorrar({ leyendo: true });
+    setAviso(""); setPreguntando(false); setDuplicando(null); setEntendido(false); setPorBorrar({ leyendo: true });
     const tiene = await loQueTieneLaLista(recorrido);
     if (tiene.error) { setPorBorrar(null); setAviso(`No se pudo: ${tiene.error}`); return; }
     setPorBorrar(tiene);
@@ -139,10 +157,34 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
       await onCambio?.();
       return;
     }
-    onBorrada?.(seBorroLaListaDice(fechaCorta(recorrido.fecha), r));
+    onBorrada?.(seBorroLaListaDice(fechaCorta(recorrido.fecha), r, comoSeLlama));
     // La lista ya no está: al volver a leer, la pantalla pasa a otra lista o a empezar una. Hasta entonces, nada se toca.
     await onCambio?.();
     setOcupado(false); setPorBorrar(null);
+  }
+
+  async function duplicarla() {
+    if (ocupado || !duplicando) return;
+    const noSePuede = porQueNoSeDuplica({ ...duplicando, puntos: observaciones.length }, lasOtras);
+    if (noSePuede) { setAviso(noSePuede); return; }
+    setOcupado(true); setAviso("");
+    const r = await duplicarLaLista(recorrido, { ...duplicando, quien });
+    if (r.error) { setOcupado(false); setAviso(`No se duplicó: ${r.error}`); return; }
+    // La pantalla pasa a la copia: este panel se queda con la original solo hasta que se vuelva a leer.
+    await onDuplicada?.({ recorrida: r.recorrida, frase: seDuplicoDice(r) });
+    setOcupado(false); setDuplicando(null);
+  }
+
+  async function ponerleNombre() {
+    if (ocupado || nombrando == null) return;
+    const noSirve = porQueNoEsNombre(nombrando, lasOtras);
+    if (noSirve) { setAviso(noSirve); return; }
+    setOcupado(true); setAviso("");
+    const error = await nombrarLaLista(recorrido, nombrando);
+    setOcupado(false);
+    if (error) { setAviso(`No se pudo cambiar el nombre: ${error}`); return; }
+    setNombrando(null);
+    await onCambio?.();
   }
 
   return (
@@ -152,6 +194,22 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
         <span style={{ fontSize: 11.5, color: colors.muted }}>
           {fechaCorta(recorrido.fecha)}{recorrido.participantes ? ` · con ${recorrido.participantes}` : ""}
         </span>
+        {/* CÓMO SE LLAMA ESTA LISTA. Hace falta cuando hay dos del mismo día: una y su copia. */}
+        {comoSeLlama && nombrando == null && <strong className="nombre-de-la-lista" style={{ fontSize: 12.5, color: colors.ink, overflowWrap: "anywhere" }}>«{comoSeLlama}»</strong>}
+        {editable && nombrando == null && (comoSeLlama || hayOtraLista(listas, recorrido)) && (
+          <button type="button" className="cambiar-el-nombre" disabled={ocupado} onClick={() => { setAviso(""); setNombrando(comoSeLlama); }} style={{ ...enlaceChico, fontWeight: 500 }}>
+            {comoSeLlama ? "cambiar el nombre" : "ponerle un nombre"}
+          </button>
+        )}
+        {nombrando != null && (
+          <span className="nombrando-la-lista" style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <input autoFocus aria-label="Nombre de la lista" value={nombrando} maxLength={LARGO_DEL_NOMBRE} placeholder="Opción A"
+              onChange={e => setNombrando(e.target.value)} onKeyDown={e => { if (e.key === "Enter") ponerleNombre(); if (e.key === "Escape") { e.stopPropagation(); setNombrando(null); } }}
+              style={{ ...inputStyle, width: 170, padding: "4px 8px", fontSize: 12.5 }} />
+            <Button variant="primary" size="sm" disabled={ocupado} onClick={ponerleNombre}>{ocupado ? "Guardando…" : "Guardar"}</Button>
+            <button type="button" disabled={ocupado} onClick={() => setNombrando(null)} style={{ ...enlaceChico, fontWeight: 500 }}>No</button>
+          </span>
+        )}
         {cerrada && (
           <span className="lista-cerrada" style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700, color: colors.inkSoft, whiteSpace: "nowrap" }}>
             <Lock size={11} /> Cerrada el {fechaCorta(hoyLocal(new Date(recorrido.cerrada_at)))}
@@ -220,8 +278,13 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
         {editable && !aLosResponsables && (
           <Button variant="outline" size="sm" disabled={!observaciones.length} onClick={() => setALosResponsables(true)}><Send size={12} /> Mandar a los responsables</Button>
         )}
+        {/* DUPLICARLA: otra lista igual, para proponer dos opciones. También una cerrada: la copia nace abierta. */}
+        {editable && !duplicando && (
+          <Button variant="outline" size="sm" className="duplicar-la-lista" disabled={!observaciones.length || ocupado}
+            onClick={() => { setAviso(""); setPreguntando(false); setPorBorrar(null); setDuplicando(nombresParaDuplicar(recorrido, listas)); }}><Copy size={12} /> Duplicar</Button>
+        )}
         {editable && !cerrada && !preguntando && (
-          <Button variant="secondary" size="sm" style={{ marginLeft: "auto" }} disabled={ocupado} onClick={() => { setPorBorrar(null); setPreguntando(true); }}><Lock size={12} /> Cerrar la lista</Button>
+          <Button variant="secondary" size="sm" style={{ marginLeft: "auto" }} disabled={ocupado} onClick={() => { setPorBorrar(null); setDuplicando(null); setPreguntando(true); }}><Lock size={12} /> Cerrar la lista</Button>
         )}
         {editable && cerrada && (
           <Button variant="secondary" size="sm" style={{ marginLeft: "auto" }} disabled={ocupado} onClick={() => cambiar(abrirLaLista)}><LockOpen size={12} /> Volver a abrirla</Button>
@@ -241,6 +304,33 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
           <div style={{ display: "flex", gap: 6 }}>
             <Button variant="primary" size="sm" disabled={ocupado} onClick={() => cambiar(cerrarLaLista)}>{ocupado ? "Cerrando…" : "Sí, cerrarla"}</Button>
             <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => setPreguntando(false)}>No</Button>
+          </div>
+        </div>
+      )}
+
+      {duplicando && (
+        <div role="group" aria-label="Duplicar la lista" className="duplicar-la-lista-pregunta"
+          style={{ marginTop: 9, background: colors.brandSoft, border: `1px solid ${colors.border}`, borderRadius: 8, padding: "10px 12px" }}>
+          <div style={{ fontSize: 13.5, fontWeight: 700, color: colors.ink, marginBottom: 4 }}>Duplicar esta lista, para proponer dos opciones</div>
+          <div style={{ fontSize: 12.5, color: colors.ink, lineHeight: 1.5 }}>
+            Se arma otra lista igual: {observaciones.length === 1 ? "su punto" : `sus ${observaciones.length} puntos`}, con las fotos, los responsables, las fechas y los comentarios.
+            Desde ahí, cada una se cambia por su lado. Las dos las ven el equipo, el cliente y los Externos. La que no se elija se borra con «Borrar la lista».
+          </div>
+          <div style={{ display: "flex", gap: "8px 12px", flexWrap: "wrap", margin: "9px 0 4px" }}>
+            <label style={{ display: "grid", gap: 3, flex: "1 1 170px", minWidth: 0 }}><span style={rotulo}>ESTA SE LLAMA</span>
+              <input aria-label="Nombre de esta lista" value={duplicando.nombre} maxLength={LARGO_DEL_NOMBRE} disabled={ocupado}
+                onChange={e => setDuplicando(d => ({ ...d, nombre: e.target.value }))} style={{ ...inputStyle, padding: "6px 9px", fontSize: 13 }} /></label>
+            <label style={{ display: "grid", gap: 3, flex: "1 1 170px", minWidth: 0 }}><span style={rotulo}>LA COPIA SE LLAMA</span>
+              <input aria-label="Nombre de la copia" value={duplicando.copia} maxLength={LARGO_DEL_NOMBRE} disabled={ocupado}
+                onChange={e => setDuplicando(d => ({ ...d, copia: e.target.value }))} onKeyDown={e => { if (e.key === "Enter") duplicarla(); }}
+                style={{ ...inputStyle, padding: "6px 9px", fontSize: 13 }} /></label>
+          </div>
+          <div style={{ ...chico, marginBottom: 8 }}>
+            La copia no lleva los documentos que leyó NOVA ni los pines de los planos, y no se le mandó a nadie. Cada responsable va a ver sus puntos en las dos.
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <Button variant="primary" size="sm" disabled={ocupado} onClick={duplicarla}><Copy size={12} /> {ocupado ? "Duplicando…" : "Duplicar"}</Button>
+            <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => { setDuplicando(null); setAviso(""); }}>No</Button>
           </div>
         </div>
       )}

@@ -275,8 +275,13 @@ export async function subirFotoObs(obs, archivo, { momento = "problema", descrip
   return e2 ? { error: e2.message } : { foto: data };
 }
 
+// EL ARCHIVO SE SACA DEL DEPÓSITO SOLO SI NINGÚN OTRO PUNTO LO USA. Al duplicar un punch list (migración 525) la
+// copia no copia los archivos: sus fotos apuntan a los mismos. Si no se puede saber si otro lo usa, el archivo queda:
+// uno suelto no molesta a nadie, y una foto rota en la otra lista sí.
 export async function borrarFotoObs(foto) {
-  await supabase.storage.from("task-files").remove([foto.storage_path]);
+  const otras = await supabase.from("observacion_fotos").select("id", { count: "exact", head: true })
+    .eq("storage_path", foto.storage_path).neq("id", foto.id);
+  if (!otras.error && otras.count === 0) await supabase.storage.from("task-files").remove([foto.storage_path]);
   const { error } = await supabase.from("observacion_fotos").delete().eq("id", foto.id);
   return error ? error.message : null;
 }

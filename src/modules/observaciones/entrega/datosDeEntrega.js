@@ -11,6 +11,7 @@ import { enTandas } from "../../documentos/reglas";
 import { todasLasFilas } from "../planos/datosDePlanos";
 import { archivoParaDibujar } from "../planos/dibujoDePlano";
 import { pinesDeLaLista, hojasDeLaLista } from "./listaDeEntrega";
+import { SIN_525 } from "./nombreDeLaLista";
 
 /** Cerrar la lista: ya no recibe observaciones. @returns null o el error */
 export const cerrarLaLista = recorrido => guardarRecorrida(recorrido.id, { cerrada_at: new Date().toISOString() });
@@ -58,6 +59,28 @@ export async function borrarLaLista(recorrido, { puntos, quien = null } = {}) {
   }
   return { puntos: data?.puntos || 0, documentos: data?.documentos || 0 };
 }
+
+// ── Duplicar la lista, y el nombre de cada una (migración 525) ──
+
+/**
+ * DUPLICAR LA LISTA: otra igual, con sus puntos, fotos, responsables y notas, y
+ * un nombre para cada una. La base lo hace de una vez o nada, y firma con la
+ * persona de la sesión. Las fotos no se copian en el depósito: las dos listas
+ * apuntan al mismo archivo. No lleva los documentos que leyó NOVA, ni los pines
+ * de los planos, ni a quién se le mandó.
+ * @returns { recorrida, puntos, fotos, nombre, copia } o { error }
+ */
+export async function duplicarLaLista(recorrido, { nombre = "", copia = "", quien = null } = {}) {
+  const { data, error } = await supabase.rpc("entrega_lista_duplicar", {
+    p_recorrida: recorrido.id, p_nombre: nombre, p_nombre_copia: copia, p_autor_id: quien?.id ?? null, p_autor_nombre: quien?.name || null,
+  });
+  if (error) return { error: noEsta(error) ? SIN_525 : error.message || "No se pudo duplicar. Probá de nuevo." };
+  if (data?.recorrida == null) return { error: "No se pudo duplicar. Probá de nuevo." };
+  return { recorrida: data.recorrida, puntos: data.puntos || 0, fotos: data.fotos || 0, nombre: data.nombre || "", copia: data.nombre_copia || "" };
+}
+
+/** Ponerle, cambiarle o sacarle el nombre a una lista. Va en la nota del recorrido. @returns null o el error */
+export const nombrarLaLista = (recorrido, nombre) => guardarRecorrida(recorrido.id, { nota: String(nombre ?? "").replace(/\s+/g, " ").trim() || null });
 
 /**
  * Las marcas de esas observaciones en los planos, con si su revisión de

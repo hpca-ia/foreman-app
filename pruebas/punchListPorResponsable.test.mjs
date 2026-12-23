@@ -102,8 +102,8 @@ test("el PDF de una persona no trae nada de los demás: ni la tabla por responsa
   assert.match(pdf, /deQuien && !sinNadie \? \["A cargo de", papel\(deQuien\)\] : null,/);
   // El avance que se escribe es el suyo: el panel le pasa solo sus puntos.
   assert.match(pdf, /\[deQuien \? \(sinNadie \? "Sin responsable" : "Lo suyo"\) : "Avance",/);
-  assert.match(pdf, /nombreDelPdfDeLaLista\(\{ proyecto, hoy, deQuien \}\)/);
-  assert.match(pdf, /resumenDeLaLista\(\{ proyecto, fecha: recorrido\?\.fecha, cerrada, avance, filas, soloLoQueFalta, deQuien \}\)/);
+  assert.match(pdf, /nombreDelPdfDeLaLista\(\{ proyecto, hoy, deQuien, nombre: comoSeLlama \}\)/);
+  assert.match(pdf, /resumenDeLaLista\(\{ proyecto, fecha: recorrido\?\.fecha, cerrada, avance, filas, soloLoQueFalta, deQuien, nombre: comoSeLlama \}\)/);
 });
 
 test("en «Por responsable» cada persona tiene «Ver lo suyo» y «PDF de lo suyo»; el PDF se arma con sus puntos y los números de la lista entera", () => {

@@ -5,6 +5,7 @@ import Button from "../../../components/ui/Button";
 import { inputStyle } from "../../../components/ui/Input";
 import { PRIORIDADES_OBS, TIPOS_RECORRIDA, cargarRecorridas } from "../observaciones";
 import ElegirExterno from "../entrega/ElegirExterno";
+import { conSuNombre } from "../entrega/nombreDeLaLista";
 
 // LA OBSERVACIÓN NUEVA, MARCADA EN EL PLANO.
 //
@@ -89,7 +90,7 @@ export default function ObservacionNueva({ lead, users = [], dice = "Observació
           <label style={{ flex: 1, minWidth: 180 }}><span style={etiqueta}>De qué recorrida</span>
             <select aria-label="Recorrida" value={recorridaId} onChange={e => setRecorridaId(e.target.value)} style={inputStyle}>
               <option value="">Ninguna</option>
-              {recorridas.map(r => <option key={r.id} value={r.id}>{r.fecha} · {TIPOS_RECORRIDA[r.tipo]?.label || r.tipo}</option>)}
+              {recorridas.map(r => <option key={r.id} value={r.id}>{conSuNombre(`${r.fecha} · ${TIPOS_RECORRIDA[r.tipo]?.label || r.tipo}`, r)}</option>)}
             </select></label>
         )}
       </div>

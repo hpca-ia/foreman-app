@@ -5,6 +5,7 @@ import { colors } from "../../../theme/colors";
 import { comprimirImagen } from "../../../lib/imagenes";
 import { paraCuandoDice } from "./horario";
 import { loQuePasoDice } from "./realizacion";
+import { enOrdenDeNombre } from "./nombreDeLaLista";
 import { estadoParaElExterno, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, devueltoDice, faltaLaFotoDice, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
 
 // LA LISTA DE ENTREGA (EL PUNCH LIST), EN LA PÁGINA DE UN EXTERNO.
@@ -230,7 +231,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
 
   return (
     <div className="listas-de-entrega-del-externo">
-      {listas.map(l => {
+      {enOrdenDeNombre(listas, l => l.nombre).map(l => {
         const mios = l.puntos.filter(p => p.mio);
         const otros = l.puntos.filter(p => !p.mio);
         const hecho = l.total ? Math.round(((l.total - l.faltan) / l.total) * 100) : 0;
@@ -238,7 +239,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
           <div key={l.id} className="lista-de-entrega-del-externo" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: "2px 8px", flexWrap: "wrap", marginBottom: 3 }}>
               <span style={{ ...rotulo, color: colors.brand }}>LISTA DE ENTREGA · PUNCH LIST</span>
-              <span style={{ fontSize: 11.5, color: colors.muted }}>Recorrido del {diaLargo(l.fecha)}</span>
+              <span style={{ fontSize: 11.5, color: colors.muted }}>{l.nombre ? <strong className="nombre-de-la-lista" style={{ color: colors.ink }}>{l.nombre} · </strong> : null}Recorrido del {diaLargo(l.fecha)}</span>
               {l.cerrada && (
                 <span className="lista-cerrada" style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700, color: colors.inkSoft, whiteSpace: "nowrap" }}>
                   <Lock size={11} /> Cerrada: no se le agregan puntos
