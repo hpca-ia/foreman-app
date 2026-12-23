@@ -17,7 +17,7 @@ import {
   SIN_523, diaLimpio, enEcuador, realizacionDe, seMarcoResuelto, culminoDe, loQuePusoForemanDice, deDondeSalioCulminoDice,
   culminoAntesDeLaRealizacion, sinRealizacion, momentoDice, loQuePasoDice,
 } from "../src/modules/observaciones/entrega/realizacion.js";
-import { filasDeLaLista, textoDeLaFila } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
+import { filasDeLaLista, celdasDeLaFila, loSupuestoDice, COLUMNAS_DE_LA_MATRIZ } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
 import { realizadosDe, realizadoDe, conLoDelPunchList } from "../api/_acuerdosDeEntrega.js";
 import { listasQueVe } from "../api/_entregaDelExterno.js";
 
@@ -58,7 +58,7 @@ test("El momento en que se marcó resuelto se lee en la fecha y la hora de Ecuad
   for (const nada of [null, undefined, "", "mañana"]) assert.equal(enEcuador(nada), null);
 });
 
-test("CULMINÓ lo pone FOREMAN cuando el punto se marca resuelto: es ese momento, y vale también una vez verificado", () => {
+test("CULMINÓ lo pone FOREMAN cuando el punto se marca terminado: es ese momento, y vale también una vez que tiene el visto bueno", () => {
   const supuesto = { fecha: "2026-12-27", hora: "09:00", aMano: { fecha: false, hora: false }, loPusoForeman: { fecha: true, hora: true } };
   assert.deepEqual(culminoDe(null, RESUELTO), supuesto);
   assert.deepEqual(culminoDe({}, { ...RESUELTO, estado: "verificada", verificada_at: "2026-12-28T15:00:00Z" }), supuesto);
@@ -138,20 +138,20 @@ test("Cómo se dice: a quien lo lee de afuera, con las palabras de Hernán", () 
 
 test("En la ficha se dice de dónde salió «culminó»: lo puso FOREMAN, lo escribió alguien, o todavía no hay nada", () => {
   assert.equal(deDondeSalioCulminoDice(culminoDe({}, RESUELTO), { quienLoMarco: "Johanna" }),
-    "La fecha y la hora las puso FOREMAN: es cuando Johanna lo marcó resuelto. Si no fue entonces, corregilo acá.");
+    "La fecha y la hora las puso FOREMAN: es cuando Johanna lo marcó terminado. Si no fue entonces, corregilo acá.");
   assert.equal(deDondeSalioCulminoDice(culminoDe({ culmino_hora: "01:40" }, RESUELTO), {}),
-    "La fecha la puso FOREMAN: es cuando alguien lo marcó resuelto. Si no fue entonces, corregilo acá.");
+    "La fecha la puso FOREMAN: es cuando alguien lo marcó terminado. Si no fue entonces, corregilo acá.");
   assert.equal(deDondeSalioCulminoDice(culminoDe({ culmino_fecha: "2026-12-27" }, RESUELTO), { quienLoMarco: "Johanna" }),
-    "La hora la puso FOREMAN: es cuando Johanna lo marcó resuelto. Si no fue entonces, corregilo acá.");
+    "La hora la puso FOREMAN: es cuando Johanna lo marcó terminado. Si no fue entonces, corregilo acá.");
   assert.equal(deDondeSalioCulminoDice(culminoDe({ culmino_fecha: "2026-12-27", culmino_hora: "01:40" }, RESUELTO), { quienLoMarco: "Johanna", quienLoEscribio: "Hernán", cuando: "28/12/2026" }),
     "Lo escribió Hernán el 28/12/2026.");
   assert.equal(deDondeSalioCulminoDice(culminoDe({ culmino_fecha: "2026-12-27", culmino_hora: "01:40" }, RESUELTO), {}), "");
-  assert.equal(deDondeSalioCulminoDice(culminoDe({}, { estado: "abierta" })), "Cuando el punto se marque resuelto, FOREMAN pone acá esa fecha y esa hora, y se puede corregir.");
+  assert.equal(deDondeSalioCulminoDice(culminoDe({}, { estado: "abierta" })), "Cuando el punto se marque terminado, FOREMAN pone acá esa fecha y esa hora, y se puede corregir.");
   // El día en que lo escribió va en la fecha de Ecuador: de noche, la de Londres ya es la de mañana.
   assert.match(ficha, /deDondeSalioCulminoDice\(culmino, \{ quienLoMarco: o\.resuelta_nombre, quienLoEscribio: punto\?\.culmino_nombre, cuando: punto\?\.culmino_at \? fechaCorta\(enEcuador\(punto\.culmino_at\)\?\.fecha\) : "", corrige: editable \}\)/);
   // A quien no edita el proyecto no se le dice que lo corrija.
-  assert.equal(deDondeSalioCulminoDice(culminoDe({}, RESUELTO), { quienLoMarco: "Johanna", corrige: false }), "La fecha y la hora las puso FOREMAN: es cuando Johanna lo marcó resuelto.");
-  assert.equal(deDondeSalioCulminoDice(culminoDe({}, { estado: "abierta" }), { corrige: false }), "Cuando el punto se marque resuelto, FOREMAN pone acá esa fecha y esa hora.");
+  assert.equal(deDondeSalioCulminoDice(culminoDe({}, RESUELTO), { quienLoMarco: "Johanna", corrige: false }), "La fecha y la hora las puso FOREMAN: es cuando Johanna lo marcó terminado.");
+  assert.equal(deDondeSalioCulminoDice(culminoDe({}, { estado: "abierta" }), { corrige: false }), "Cuando el punto se marque terminado, FOREMAN pone acá esa fecha y esa hora.");
 });
 
 // ── La matriz y la ficha ──
@@ -174,7 +174,7 @@ test("EN LA MATRIZ van dos columnas más, antes de «cómo quedó»: REALIZACIÓ
   assert.match(matriz, /: quieto\(realizacion\)\}/);
   assert.match(matriz, /: quieto\(culmino, loQuePusoForemanDice\(culmino\)\)\}/);
   // Al pie se dice de dónde sale «culminó» y que el cliente lo ve.
-  assert.match(matriz, /«Culminó» lo pone FOREMAN cuando el punto se marca resuelto: si no fue a esa hora, corregilo\./);
+  assert.match(matriz, /«Culminó» lo pone FOREMAN cuando el punto se marca terminado: si no fue a esa hora, corregilo\./);
   assert.equal((matriz.match(/la realización y cuándo culminó los ve el cliente en su enlace\./g) || []).length, 2);
 });
 
@@ -182,7 +182,7 @@ test("Lo que puso FOREMAN se ve en el mismo casillero y se dice abajo; vaciarlo 
   assert.match(casilleros, /const supuso = momento\?\.loPusoForeman \|\| \{\};/);
   // Cada casillero guarda lo suyo y nada más: corregir la hora no toca la fecha.
   assert.match(casilleros, /const guardar = cual => valor => \(supuso\[cual\] && !String\(valor \?\? ""\)\.trim\(\) \? DESHACER : onGuardar\(\{ \[cual\]: valor \}\)\);/);
-  assert.match(casilleros, /\{nota && <span className="lo-puso-foreman" title="Es el momento en que el punto se marcó resuelto\. Si no fue entonces, corregilo acá\."/);
+  assert.match(casilleros, /\{nota && <span className="lo-puso-foreman" title="Es el momento en que el punto se marcó terminado\. Si no fue entonces, corregilo acá\."/);
   assert.match(casilleros, /const nota = loQuePusoForemanDice\(momento\);/);
   // DESHACER: lo escrito no se guarda y el casillero vuelve a lo que tenía, sin marcarse en rojo.
   assert.match(casilleros, /export const DESHACER = "deshacer";/);
@@ -337,18 +337,31 @@ test("Si la 523 no está en esa base, los enlaces salen igual: sin la realizaci�
   assert.match(leer(`${CARPETA_DE_ENTREGA}datosDePuntos.js`), /supabase\.from\("entrega_puntos"\)\.select\("\*"\)/);
 });
 
-test("En el PDF cada punto dice su realización y cuándo culminó, debajo del horario", () => {
+test("En el PDF, que es una matriz, la realización y «culminó» van cada una en su columna, con la fecha arriba y la hora abajo", () => {
   const observaciones = [
     { id: 1, titulo: "Sello de la ventana", estado: "resuelta", resuelta_at: RESUELTO.resuelta_at, fecha_limite: "2026-12-26" },
     { id: 2, titulo: "Pintura manchada", estado: "abierta" },
+    { id: 3, titulo: "Zócalo", estado: "resuelta", resuelta_at: RESUELTO.resuelta_at },
   ];
-  const puntos = { 1: { hora_ingreso: "22:00:00", hora_salida: "05:30:00", realizacion_fecha: "2026-12-26", realizacion_hora: "22:10:00" } };
-  const [conTodo, sinNada] = filasDeLaLista(observaciones, { puntos });
-  assert.deepEqual([conTodo.realizacion, conTodo.culmino], ["26/12/2026 · 22:10", "27/12/2026 · 09:00"]);
+  const puntos = {
+    1: { hora_ingreso: "22:00:00", hora_salida: "05:30:00", realizacion_fecha: "2026-12-26", realizacion_hora: "22:10:00" },
+    3: { culmino_fecha: "2026-12-27", culmino_hora: "08:15:00" },
+  };
+  const [conTodo, sinNada, aMano] = filasDeLaLista(observaciones, { puntos });
+  assert.deepEqual([conTodo.realizacion, conTodo.culmino], ["26/12/2026\n22:10", "27/12/2026\n09:00"]);
   assert.deepEqual([sinNada.realizacion, sinNada.culmino], ["", ""]);
-  const texto = textoDeLaFila(conTodo).split("\n");
-  assert.deepEqual(texto.slice(-3), ["Horario: 22:00 a 05:30", "Realización: 26/12/2026 · 22:10", "Culminó: 27/12/2026 · 09:00"]);
-  assert.doesNotMatch(textoDeLaFila(sinNada), /Realización|Culminó/);
+  const columna = nombre => COLUMNAS_DE_LA_MATRIZ.indexOf(nombre);
+  const celdas = celdasDeLaFila(conTodo);
+  assert.equal(celdas[columna("Realización")], "26/12/2026\n22:10");
+  // LO QUE SUPUSO FOREMAN SE MARCA: nadie escribió esa fecha ni esa hora.
+  assert.equal(conTodo.culminoSupuesto, true);
+  assert.equal(celdas[columna("Culminó")], "27/12/2026\n09:00 *");
+  assert.match(loSupuestoDice([conTodo, sinNada]), /^\* En «Culminó», lo puso FOREMAN: es el momento en que el punto se marcó terminado\.$/);
+  // Lo escrito a mano va sin marca, y si en esas filas no hay nada supuesto, no se explica ninguna marca.
+  assert.equal(aMano.culminoSupuesto, false);
+  assert.equal(celdasDeLaFila(aMano)[columna("Culminó")], "27/12/2026\n08:15");
+  assert.equal(loSupuestoDice([aMano, sinNada]), "");
+  assert.deepEqual([celdasDeLaFila(sinNada)[columna("Realización")], celdasDeLaFila(sinNada)[columna("Culminó")]], ["", ""]);
 });
 
 test("Nada de esto agrega una función al servidor, ni código a los archivos grandes, ni entra con la pantalla de Observaciones", () => {

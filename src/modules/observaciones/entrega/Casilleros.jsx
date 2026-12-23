@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react";
 import { colors } from "../../../theme/colors";
-import { guardarObservacion, asignarResponsables, ESTADOS_OBS } from "../observaciones";
+import { guardarObservacion, asignarResponsables } from "../observaciones";
 import { acordar, ponerHorario, ponerRealizado } from "./datosDeDocumentos";
 import { arreglanDe } from "./reglasDeDocumentos";
 import { loQuePusoForemanDice } from "./realizacion";
 import { horaCorta, horasParaElegir } from "./horario";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto } from "./estadosDelPunto";
 
 // LOS CASILLEROS DEL PUNCH LIST, y cómo se guarda lo que se escribe en ellos.
 //
@@ -25,13 +26,17 @@ export const pastilla = puesta => ({
 });
 export const sello = { display: "inline-block", fontSize: 10, fontWeight: 700, color: colors.brand, background: colors.brandSoft, border: "none", borderRadius: 5, padding: "1px 6px", fontFamily: colors.font, whiteSpace: "nowrap", cursor: "pointer" };
 
-const COLOR = { danger: colors.danger, warning: colors.warning, brand: colors.brand, success: colors.success, muted: colors.muted };
-
 /** Cómo va un punto: abierta, en proceso, resuelta, verificada. */
-export function Estado({ estado }) {
-  const e = ESTADOS_OBS[estado] || ESTADOS_OBS.abierta;
+/**
+ * El sello del estado de un punto: uno de los cinco (estadosDelPunto.js), con su color y, al pasar por encima, lo que
+ * quiere decir. Se le pasa la observación y lo del punto: el estado se lee de ahí, no se guarda aparte.
+ */
+export function Estado({ observacion, punto = null }) {
+  const cual = estadoDelPunto(observacion, punto || {});
+  const e = ESTADOS_DEL_PUNTO[cual];
   return (
-    <span title={e.pista} style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: COLOR[e.color] || colors.muted, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>
+    <span className="estado-del-punto" data-estado={cual} title={e.pista}
+      style={{ display: "inline-block", fontSize: 9.5, fontWeight: 700, color: "#fff", background: e.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>
       {e.label.toUpperCase()}
     </span>
   );
@@ -131,7 +136,7 @@ export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder =
 /**
  * UN MOMENTO de lo que pasó con el punto —la realización, o cuándo culminó—: su fecha y su hora, en dos casilleros.
  *
- * En «culminó», lo que supuso FOREMAN (el momento en que el punto se marcó resuelto) se ve en los mismos casilleros
+ * En «culminó», lo que supuso FOREMAN (el momento en que el punto se marcó terminado) se ve en los mismos casilleros
  * y se dice abajo. Cada casillero se guarda por separado: corregir la hora deja la fecha como estaba. Vaciar uno que
  * puso FOREMAN no cambia nada, y vuelve a mostrarlo.
  *
@@ -154,7 +159,7 @@ export function Momento({ momento, onGuardar, de = "", rotulos = null }) {
     <div className="momento" style={{ display: "grid", gap: 4 }}>
       {fecha}
       {hora}
-      {nota && <span className="lo-puso-foreman" title="Es el momento en que el punto se marcó resuelto. Si no fue entonces, corregilo acá." style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.3 }}>{nota}</span>}
+      {nota && <span className="lo-puso-foreman" title="Es el momento en que el punto se marcó terminado. Si no fue entonces, corregilo acá." style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.3 }}>{nota}</span>}
     </div>
   );
 }

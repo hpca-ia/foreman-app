@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, Check, ChevronLeft, ChevronRight, Eye, ImagePlus, RotateCcw, X } from "lucide-react";
+import { Ban, Camera, Check, ChevronLeft, ChevronRight, Eye, ImagePlus, RotateCcw, X } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import { deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
 import { horaCorta } from "./horario";
 import { realizacionDe, culminoDe, deDondeSalioCulminoDice, culminoAntesDeLaRealizacion, enEcuador } from "./realizacion";
 import { quienesLaArreglan } from "./listaDeEntrega";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, estaTerminado, queLeFaltaDice, motivoDeLaCancelacion } from "./estadosDelPunto";
+import { cancelarElPunto, volverAAbrirElPunto } from "./datosDeEstados";
 import { fechaCorta } from "../planos/marcas";
 import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, casillero, sello } from "./Casilleros";
 
@@ -30,8 +32,15 @@ import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo,
 //                      culminó («Hay que poner fecha de realización y hora de
 //                      realización. TAMBIÉN puede suponer cuándo y hora que se
 //                      culminó»). «Culminó» lo pone FOREMAN cuando el punto se
-//                      marca resuelto, y se corrige acá (realizacion.js).
-//   6. CÓMO QUEDÓ      las fotos del después, y los pasos para cerrarlo.
+//                      marca terminado, y se corrige acá (realizacion.js).
+//   6. CÓMO QUEDÓ      las fotos del después, su ESTADO —uno de los cinco de
+//                      estadosDelPunto.js— con lo que le falta para pasar al
+//                      que sigue, y los pasos: terminada, los dos vistos buenos
+//                      (el nuestro se da acá; el del cliente, en su enlace),
+//                      «No quedó bien», y cancelarla con su motivo («Cancelada,
+//                      no se hace»). El estado no se elige: se lee de lo que el
+//                      punto tiene. Con su fecha y su hora pasa sola de
+//                      «Abierta» a «Se está ejecutando».
 //
 // SE GUARDA SOLO: cada casillero al salir de él, al dejar de escribir un
 // momento y al cerrar la ficha o pasar a otro punto (Casilleros.jsx). No hay
@@ -39,10 +48,11 @@ import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo,
 //
 // De un punto se pasa al anterior o al siguiente sin volver a la lista.
 //
-// Lo que ya hacía la tarjeta —subir y sacar fotos, anotar, marcar resuelta,
-// verificar, el plano, las consultas— lo sigue haciendo la pantalla de
+// Lo que ya hacía la tarjeta —subir y sacar fotos, anotar, marcar terminada,
+// dar el visto bueno, el plano, las consultas— lo sigue haciendo la pantalla de
 // Observaciones: acá llega por `on…` y por `children`. Nada de eso se hizo de
-// nuevo.
+// nuevo. Lo único de acá es cancelar y volver a abrir (datosDeEstados.js), que
+// se guarda con `onHacer`, el mismo de los demás pasos.
 
 const bloque = { background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "12px 13px", marginBottom: 10 };
 const titulo = { ...rotulo, fontSize: 10.5, color: colors.brand, marginBottom: 8 };
@@ -93,8 +103,9 @@ function Fotos({ cuales, enlaces, dice, puedeSubir, puedeQuitar, subiendo, onMir
  * @param fotos        las de este punto: [{ id, momento, descripcion }]
  * @param notas        lo que se fue conversando: [{ id, texto, autor_nombre, de_cliente }]
  * @param puedeAnotar  entra al proyecto: sube fotos y anota
- * @param editable     edita el proyecto: completa, verifica, borra
- * @param esMia        le toca arreglarlo: sube sus fotos y lo marca resuelto
+ * @param editable     edita el proyecto: completa, da el visto bueno, cancela, borra
+ * @param esMia        le toca arreglarlo: sube sus fotos y lo marca terminado
+ * @param onHacer      (fn) guarda un paso: avisa si falla y vuelve a cargar; devuelve si se pudo
  * @param cerrada      la lista está cerrada: el punto ya no se borra
  * @param subiendo     texto mientras suben fotos («Subiendo 2 de 5…»), o nada
  * @param onFoto       (momento, "camara" | "galeria") abrir la cámara o la galería
@@ -104,12 +115,14 @@ export default function FichaDelPunto({
   observacion: o, numero = null, lugar = null, punto = null, puntos = {}, numeros = {}, documentos = [], responsables = {}, users = [],
   fotos = [], enlaces = {}, notas = [], quien = null, puedeAnotar = false, editable = false, esMia = false, cerrada = false, ocupado = false, subiendo = "",
   onCerrar, onAnterior, onSiguiente, onCambio, onPunto, onVer, onMirar, onFoto, onQuitarFoto, onAnotar,
-  onEnProceso, onResuelta, onVerificar, onReabrir, onVisible, onBorrar, children,
+  onResuelta, onVerificar, onReabrir, onHacer, onVisible, onBorrar, children,
 }) {
   const guardar = useGuardarDelPunto({ quien, numeros, puntos, onCambio, onPunto });
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [nota, setNota] = useState("");
-  useEffect(() => { setCorrigiendo(false); setNota(""); }, [o?.id]);
+  // Cancelarla se pregunta acá mismo, con el motivo: nada, o lo que se va escribiendo.
+  const [cancelando, setCancelando] = useState(null);
+  useEffect(() => { setCorrigiendo(false); setNota(""); setCancelando(null); }, [o?.id]);
 
   // Escape cierra; las flechas pasan de punto, salvo que se esté escribiendo.
   // Desde la ficha se abren cosas que la tapan —una foto, la página del
@@ -150,7 +163,12 @@ export default function FichaDelPunto({
   const comentario = punto?.acuerdo || "";
   const entra = horaCorta(punto?.hora_ingreso), sale = horaCorta(punto?.hora_salida);
   const realizacion = realizacionDe(punto), culmino = culminoDe(punto, o);
-  // «No quedó bien»: el punto vuelve a «en proceso» y ya no culminó. Lo que supuso FOREMAN se va solo; lo escrito a mano se vacía.
+  // El estado se lee de lo que el punto tiene (estadosDelPunto.js): no se guarda aparte.
+  const estado = estadoDelPunto(o, punto || {}), vistos = vistosBuenos(o);
+  const leFalta = queLeFaltaDice(o, punto || {}), motivo = motivoDeLaCancelacion(o);
+  const elDia = cuando => fechaCorta(enEcuador(cuando)?.fecha);
+  const cancelar = async () => { if (await onHacer?.(() => cancelarElPunto(o, quien, cancelando))) setCancelando(null); };
+  // «No quedó bien»: el punto vuelve a estar sin terminar y ya no culminó. Lo que supuso FOREMAN se va solo; lo escrito a mano se vacía.
   const devolver = async motivo => {
     const volvio = await onReabrir?.(motivo);
     if (volvio && (punto?.culmino_fecha || punto?.culmino_hora)) await guardar.realizado(o, "culmino", { fecha: "", hora: "" });
@@ -176,7 +194,7 @@ export default function FichaDelPunto({
           <div style={{ fontSize: 13.5, fontWeight: 700, color: colors.ink }}>Punto {numero ?? "—"}</div>
           {lugar && <div style={{ fontSize: 11, color: colors.muted }}>{lugar.i} de {lugar.total}</div>}
         </div>
-        <Estado estado={o.estado} />
+        <Estado observacion={o} punto={punto} />
         <Button variant="secondary" size="sm" onClick={onCerrar}><X size={13} /> Cerrar</Button>
       </div>
 
@@ -294,29 +312,96 @@ export default function FichaDelPunto({
             </div>
           </div>
 
-          {/* 6. CÓMO QUEDÓ */}
+          {/* 6. CÓMO QUEDÓ: las fotos del después, el estado con lo que le falta, y los pasos. */}
           <div className="bloque como-quedo" style={bloque}>
             <div style={titulo}>CÓMO QUEDÓ</div>
             <Fotos cuales={despues} enlaces={enlaces} dice="Foto de cómo quedó" puedeSubir={sube} puedeQuitar={editable} subiendo={subiendo}
               onMirar={mirar} onQuitar={onQuitarFoto} onCamara={() => onFoto?.("solucion", "camara")} onGaleria={() => onFoto?.("solucion", "galeria")} />
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-              {(editable || esMia) && o.estado === "abierta" && <Button variant="outline" size="sm" disabled={ocupado} onClick={onEnProceso}>La están arreglando</Button>}
-              {(editable || esMia) && ["abierta", "en_proceso"].includes(o.estado) && (
-                <Button variant="primary" size="sm" disabled={ocupado}
-                  onClick={() => { if (!despues.length && !window.confirm("No hay foto de cómo quedó. ¿Marcarla resuelta igual?")) return; onResuelta?.(); }}>
-                  <Check size={12} /> Resuelta
-                </Button>
-              )}
-              {editable && o.estado === "resuelta" && (
-                <>
-                  <Button variant="primary" size="sm" disabled={ocupado} onClick={onVerificar}><Eye size={12} /> La fui a ver: quedó bien</Button>
-                  <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => { const m = window.prompt("¿Qué sigue mal?", ""); if (m !== null) devolver(m); }}>
-                    <RotateCcw size={12} /> No quedó bien
-                  </Button>
-                </>
-              )}
+
+            <div className="el-estado" style={{ display: "flex", gap: "4px 8px", alignItems: "baseline", flexWrap: "wrap", marginTop: 12 }}>
+              <Estado observacion={o} punto={punto} />
+              <span style={{ fontSize: 12, color: colors.inkSoft }}>{ESTADOS_DEL_PUNTO[estado].pista}</span>
             </div>
-            {o.verificada_at && <div style={{ fontSize: 11.5, color: colors.success, marginTop: 7 }}>Verificada por {o.verificada_nombre || "—"} el {fechaCorta(o.verificada_at)}.</div>}
+            {leFalta && <div className="que-le-falta" style={{ fontSize: 12, fontWeight: 600, color: vistos.cliente === "no" && estado === "terminada" ? colors.warning : colors.ink, marginTop: 4 }}>{leFalta}.</div>}
+            {estado === "abierta" && <div style={{ ...chico, marginTop: 2 }}>Con su fecha y su hora de ingreso pasa sola a «Se está ejecutando».</div>}
+
+            {/* Sin terminar: se marca terminada, o se cancela. */}
+            {!estaTerminado(o) && estado !== "cancelada" && cancelando === null && (editable || esMia) && (
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
+                <Button variant="primary" size="sm" disabled={ocupado}
+                  onClick={() => { if (!despues.length && !window.confirm("No hay foto de cómo quedó. ¿Marcarla terminada igual?")) return; onResuelta?.(); }}>
+                  <Check size={12} /> Terminada
+                </Button>
+                {editable && <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => setCancelando("")}><Ban size={12} /> No se hace: cancelarla</Button>}
+              </div>
+            )}
+            {cancelando !== null && (
+              <div className="cancelar-el-punto" style={{ background: colors.bg, borderRadius: 8, padding: 10, marginTop: 10 }}>
+                <div style={{ ...rotulo, marginBottom: 4 }}>¿POR QUÉ NO SE HACE?</div>
+                <textarea aria-label="Por qué no se hace" rows={2} value={cancelando} maxLength={1000} autoFocus onChange={ev => setCancelando(ev.target.value)}
+                  placeholder="El motivo. Lo ven el cliente y quien lo arregla." style={{ ...casillero, resize: "vertical" }} />
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 7 }}>
+                  <Button variant="primary" size="sm" disabled={ocupado} onClick={cancelar}><Ban size={12} /> Cancelarla: no se hace</Button>
+                  <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => setCancelando(null)}>No cancelar</Button>
+                </div>
+                <div style={{ ...chico, marginTop: 6 }}>Deja de contar en lo que falta y queda en la lista, marcada como cancelada. Se puede volver a abrir.</div>
+              </div>
+            )}
+
+            {/* Terminada o cerrada: los dos vistos buenos. */}
+            {estaTerminado(o) && (
+              <div className="vistos-buenos" style={{ display: "grid", gap: 10, marginTop: 12 }}>
+                <div className="visto-bueno nuestro" data-dado={vistos.nuestro ? "si" : "no"}>
+                  <div style={{ ...rotulo, marginBottom: 2 }}>NUESTRO VISTO BUENO</div>
+                  {vistos.nuestro
+                    ? <div style={{ fontSize: 12.5, color: colors.success }}>Lo dio {o.verificada_nombre || "—"}{o.verificada_at ? ` el ${elDia(o.verificada_at)}` : ""}.</div>
+                    : <div style={{ fontSize: 12.5, color: colors.inkSoft }}>Falta.{editable ? "" : " Lo da quien edita el proyecto."}</div>}
+                  {editable && !vistos.nuestro && (
+                    <div style={{ marginTop: 6 }}>
+                      <Button variant="primary" size="sm" disabled={ocupado} onClick={onVerificar}><Eye size={12} /> La fui a ver: doy el visto bueno</Button>
+                    </div>
+                  )}
+                </div>
+                <div className="visto-bueno del-cliente" data-dado={vistos.cliente}>
+                  <div style={{ ...rotulo, marginBottom: 2 }}>VISTO BUENO DEL CLIENTE</div>
+                  {vistos.cliente === "si" && <div style={{ fontSize: 12.5, color: colors.success }}>Lo dio el {elDia(o.cliente_visto_at)}, desde su enlace.</div>}
+                  {vistos.cliente === "no" && (
+                    <div style={{ fontSize: 12.5, color: colors.warning, overflowWrap: "anywhere" }}>
+                      Dijo que todavía no, el {elDia(o.cliente_visto_at)}{o.cliente_nota ? `: «${o.cliente_nota}»` : "."}
+                    </div>
+                  )}
+                  {vistos.cliente === "falta" && (
+                    <div style={{ fontSize: 12.5, color: colors.inkSoft }}>
+                      Falta. Lo da él desde su enlace.{o.cliente_visto_at ? " Lo que contestó antes fue de la vez anterior: se le vuelve a preguntar." : ""}
+                    </div>
+                  )}
+                  {vistos.cliente === "no_lo_ve" && <div style={{ fontSize: 12.5, color: colors.inkSoft }}>No hace falta: este punto no se le muestra al cliente.</div>}
+                </div>
+                {editable && estado === "terminada" && (
+                  <div>
+                    <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => { const m = window.prompt("¿Qué sigue mal?", ""); if (m !== null) devolver(m); }}>
+                      <RotateCcw size={12} /> No quedó bien
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Cancelada: por qué, y volver a abrirla. */}
+            {estado === "cancelada" && (
+              <div className="cancelada" style={{ marginTop: 10 }}>
+                <div style={{ ...rotulo, marginBottom: 3 }}>POR QUÉ NO SE HACE</div>
+                {editable
+                  ? <Casillero valor={motivo} dice="Por qué no se hace" placeholder="El motivo. Lo ven el cliente y quien lo arregla." estilo={{ minHeight: 44, fontSize: 13 }}
+                    onGuardar={t => guardar.enLaObservacion(o, { cierre_nota: String(t).replace(/\s+/g, " ").trim() || null }, "el motivo")} />
+                  : quieto(motivo, "Sin motivo")}
+                {editable && (
+                  <div style={{ marginTop: 8 }}>
+                    <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => onHacer?.(() => volverAAbrirElPunto(o, quien))}><RotateCcw size={12} /> Volver a abrirla: sí se hace</Button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Lo demás de la tarjeta de siempre: el plano y las consultas. */}

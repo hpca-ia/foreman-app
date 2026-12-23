@@ -45,11 +45,13 @@ test("Lo ya arreglado y lo que contestó el cliente se nombran aparte: es lo que
   ];
   const dice = alBorrarLaListaDice({ puntos: 8 }, avanceDe(lista));
   assert.equal(dice[0], "Se borran sus 8 puntos, con sus fechas, horarios, asignación, comentarios y fotos.");
-  assert.equal(dice[1], "Ya hay 3 verificados y 2 resueltos: se borran igual.");
+  // Cerrado es con los dos vistos buenos: de los tres que tienen el nuestro, solo uno tiene también el del cliente.
+  assert.equal(dice[1], "Ya hay 1 cerrado y 4 terminados: se borran igual.");
   assert.equal(dice[2], "El cliente ya contestó 2 puntos: eso también se borra.");
   assert.equal(dice.length, 4);
   // De a uno, en singular.
-  assert.equal(alBorrarLaListaDice({ puntos: 2 }, avanceDe([{ estado: "resuelta" }, { estado: "abierta" }]))[1], "Ya hay 1 resuelto: se borra igual.");
+  assert.equal(alBorrarLaListaDice({ puntos: 2 }, avanceDe([{ estado: "resuelta" }, { estado: "abierta" }]))[1], "Ya hay 1 terminado: se borra igual.");
+  assert.equal(alBorrarLaListaDice({ puntos: 2 }, avanceDe([{ estado: "verificada", visible_cliente: false }, { estado: "abierta" }]))[1], "Ya hay 1 cerrado: se borra igual.");
   assert.equal(alBorrarLaListaDice({ puntos: 2 }, avanceDe([{ estado: "verificada", cliente_visto_at: "x", cliente_conforme: true }, { estado: "abierta" }]))[2], "El cliente ya contestó 1 punto: eso también se borra.");
   // Si nada está arreglado ni contestado, no se dice.
   assert.equal(alBorrarLaListaDice({ puntos: 2 }, avanceDe([{ estado: "abierta" }, { estado: "en_proceso" }])).length, 2);

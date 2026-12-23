@@ -24,7 +24,7 @@ import {
   numerarFotos, pedidoDeFotos, interpretarFotos, rutaDeLaFoto, paginasSinBuscar, faltanSusFotos, fotosDice, fraseDeLasFotos,
 } from "../src/modules/observaciones/entrega/reglasDeFotos.js";
 import { horaCorta, horarioDice, paraCuandoDice, HORAS_MARCADAS, MINUTOS_ENTRE_HORAS, horasParaElegir } from "../src/modules/observaciones/entrega/horario.js";
-import { filasDeLaLista, textoDeLaFila } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
+import { filasDeLaLista, celdasDeLaFila, COLUMNAS_DE_LA_MATRIZ } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
 import { horariosDe, conLoDelPunchList } from "../api/_acuerdosDeEntrega.js";
 import { listasQueVe } from "../api/_entregaDelExterno.js";
 
@@ -364,15 +364,19 @@ test("Quien lo arregla ve a qué hora ingresa y sale, por su enlace", () => {
   assert.deepEqual([punto.hora_ingreso, punto.hora_salida], ["22:00", "05:30"]);
 });
 
-test("En el PDF y en el mensaje, cada punto dice su horario debajo de la fecha", () => {
+test("En el PDF, que es una matriz, la hora de ingreso y la de salida van cada una en su columna, al lado de la fecha", () => {
   const [fila, sinNada] = filasDeLaLista([
     { id: 10, estado: "abierta", titulo: "Fisura en la losa", fecha_limite: "2026-12-27", responsable_externo: "Albañil Ruiz" },
     { id: 11, estado: "abierta", titulo: "Zócalo suelto" },
   ], { puntos: { 10: { acuerdo: "Se inyecta", hora_ingreso: "22:00:00", hora_salida: "05:30:00" } } });
-  assert.equal(fila.horario, "22:00 a 05:30");
-  assert.equal(textoDeLaFila(fila), "Fisura en la losa\nAcuerdo: Se inyecta\nLa arregla: Albañil Ruiz\nPara el 27/12/2026\nHorario: 22:00 a 05:30");
-  assert.equal(sinNada.horario, "");
-  assert.doesNotMatch(textoDeLaFila(sinNada), /Horario/);
+  assert.deepEqual([fila.ingreso, fila.salida], ["22:00", "05:30"]);
+  const columna = nombre => COLUMNAS_DE_LA_MATRIZ.indexOf(nombre);
+  const celdas = celdasDeLaFila(fila);
+  assert.deepEqual([celdas[columna("Fecha")], celdas[columna("Ingreso")], celdas[columna("Salida")]], ["27/12/2026", "22:00", "05:30"]);
+  assert.deepEqual([celdas[columna("Lo solicitado")], celdas[columna("Asignación")], celdas[columna("Comentario")]], ["Fisura en la losa", "Albañil Ruiz", "Se inyecta"]);
+  assert.deepEqual([sinNada.ingreso, sinNada.salida], ["", ""]);
+  const vacias = celdasDeLaFila(sinNada);
+  assert.deepEqual([vacias[columna("Fecha")], vacias[columna("Ingreso")], vacias[columna("Salida")]], ["", "", ""]);
 });
 
 // ── La matriz y la ficha: cómo están conectadas ──
@@ -400,12 +404,13 @@ test("DEBE SER UNA MATRIZ: una fila por actividad y las columnas con sus palabra
 test("Es una matriz en cualquier pantalla: en una angosta se corre de costado y la primera columna queda quieta", () => {
   assert.match(estilos, /\.tabla-para-completar \.matriz \{ overflow-x: auto;/);
   assert.match(estilos, /\.tabla-para-completar \.fila \{\s*display: grid; grid-template-columns: minmax\(200px, 1\.7fr\) 132px 96px 96px /);
-  // Con las dos columnas de la realización y de cuándo culminó (132 px cada una) entra entera desde 1262 px; más angosta, se corre de costado.
-  assert.match(estilos, /minmax\(160px, 1\.5fr\) 132px 132px minmax\(104px, 0\.9fr\);/);
-  assert.match(estilos, /border-top: 1px solid var\(--neutral-soft\); min-width: 1262px;/);
+  // Con las dos columnas de la realización y de cuándo culminó (132 px cada una) y lugar en la última para el sello más
+  // largo, «SE ESTÁ EJECUTANDO», entra entera desde 1290 px; más angosta, se corre de costado.
+  assert.match(estilos, /minmax\(160px, 1\.5fr\) 132px 132px minmax\(132px, 0\.9fr\);/);
+  assert.match(estilos, /border-top: 1px solid var\(--neutral-soft\); min-width: 1290px;/);
   assert.match(estilos, /\.tabla-para-completar \.fila > \.fija \{\s*position: sticky; left: 0;/);
   // En el teléfono sigue siendo una fila con sus nueve columnas: no se apila.
-  assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 140px 130px 96px 96px 130px 190px 130px 130px 112px; min-width: 0; width: max-content; \}/);
+  assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 150px 130px 96px 96px 130px 190px 130px 130px 134px; min-width: 0; width: max-content; \}/);
 });
 
 test("LO QUE PIDIÓ: la hora se elige de una lista de horas marcadas, de media en media hora, y no del reloj del aparato", () => {

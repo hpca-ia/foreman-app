@@ -282,7 +282,7 @@ export default function MandarALosResponsables({ lead, recorrido, observaciones 
       </div>
       <div style={{ ...chico, margin: "4px 0 6px" }}>
         Cada uno ve la lista entera, con lo suyo arriba. Los del equipo la ven en FOREMAN. Los externos, con su enlace y sin cuenta:
-        ahí suben la foto de cómo quedó y marcan lo suyo como resuelto; después el equipo lo verifica.
+        ahí suben la foto de cómo quedó y marcan lo suyo como terminado; después el equipo le da el visto bueno.
       </div>
 
       {!datos && <div style={{ ...chico, padding: "8px 0" }}>Cargando…</div>}

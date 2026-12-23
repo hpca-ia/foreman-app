@@ -6,6 +6,7 @@ import { fotosDice } from "./reglasDeFotos";
 import { horaCorta } from "./horario";
 import { realizacionDe, culminoDe, momentoDice, loQuePusoForemanDice, culminoAntesDeLaRealizacion } from "./realizacion";
 import { quienesLaArreglan } from "./listaDeEntrega";
+import { estadoDelPunto, queLeFaltaDice, motivoDeLaCancelacion } from "./estadosDelPunto";
 import { fechaCorta } from "../planos/marcas";
 import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, pastilla, sello } from "./Casilleros";
 
@@ -27,7 +28,14 @@ import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo,
 // SON LO QUE PASÓ (Hernán, 22/12/2026: «Hay que poner fecha de realización y
 // hora de realización. TAMBIÉN puede suponer cuándo y hora que se culminó»):
 // la realización se escribe a mano; «culminó» lo pone FOREMAN cuando el punto
-// se marca resuelto, y se corrige acá mismo (realizacion.js, migración 523).
+// se marca terminado, y se corrige acá mismo (realizacion.js, migración 523).
+//
+// EL ESTADO DE CADA PUNTO —Abierta, Se está ejecutando, Terminada, Cerrada o
+// Cancelada (Hernán, 22/12/2026: «Diferencia bien»; estadosDelPunto.js)— va en
+// la primera columna, la que queda quieta, para que se vea sin correr la
+// matriz; y en la última, con lo que le falta para pasar al que sigue. No se
+// elige: se lee de lo que la fila tiene. Con su fecha y su hora de ingreso, una
+// «Abierta» pasa sola a «Se está ejecutando».
 //
 // ES UNA MATRIZ EN CUALQUIER PANTALLA: en una angosta se corre de costado, y la
 // primera columna —qué punto es— queda quieta.
@@ -84,7 +92,7 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
         <div className="fila encabezado" style={rotulo}>
           <div className="fija">LO SOLICITADO</div><div>FECHA</div><div>INGRESO</div><div>SALIDA</div><div>ASIGNACIÓN</div><div>COMENTARIO</div>
           <div title="La fecha y la hora en que se hizo el trabajo">REALIZACIÓN</div>
-          <div title="La fecha y la hora en que se terminó. La pone FOREMAN cuando el punto se marca resuelto, y se puede corregir">CULMINÓ</div>
+          <div title="La fecha y la hora en que se terminó. La pone FOREMAN cuando el punto se marca terminado, y se puede corregir">CULMINÓ</div>
           <div>CÓMO QUEDÓ</div>
         </div>
         {filas.map(o => {
@@ -95,6 +103,9 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
           const entra = horaCorta(puntos[o.id]?.hora_ingreso), sale = horaCorta(puntos[o.id]?.hora_salida);
           const realizacion = realizacionDe(puntos[o.id]), culmino = culminoDe(puntos[o.id], o);
           const alReves = culminoAntesDeLaRealizacion(puntos[o.id], o);
+          // El estado, y lo que le falta para pasar al que sigue (o por qué no se hace).
+          const estado = estadoDelPunto(o, puntos[o.id] || {});
+          const leFalta = estado === "cancelada" ? motivoDeLaCancelacion(o) : queLeFaltaDice(o, puntos[o.id] || {});
           const quieto = (momento, nota = "") => (
             <div style={{ ...celdaQuieta, color: momentoDice(momento) ? colors.ink : colors.muted }}>
               {momentoDice(momento, fechaCorta) || "—"}
@@ -107,7 +118,7 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
             ? <img src={enlaces[f.id]} alt="" title={alt} style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 6, flexShrink: 0, background: "var(--neutral-soft)", overflow: "hidden" }} />
             : null);
           return (
-            <div key={o.id} className="fila" data-punto={o.id}>
+            <div key={o.id} className="fila" data-punto={o.id} data-estado={estado}>
               <div className="fija celda" style={{ minWidth: 0 }}>
                 <button className="abrir-la-ficha" onClick={() => onAbrir?.(o.id)} title="Abrir la ficha de este punto"
                   style={{ display: "flex", gap: 8, alignItems: "flex-start", width: "100%", background: "none", border: "none", padding: "4px 0 0", cursor: "pointer", fontFamily: colors.font, textAlign: "left" }}>
@@ -119,6 +130,7 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
                     <span style={{ display: "block", fontSize: 11, color: colors.muted }}>
                       {[o.ubicacion, antes.length ? fotosDice(antes.length) : "sin foto"].filter(Boolean).join(" · ")}
                     </span>
+                    <span style={{ display: "block", marginTop: 3 }}><Estado observacion={o} punto={puntos[o.id]} /></span>
                   </span>
                 </button>
                 {fuentes.length > 0 && (
@@ -164,10 +176,11 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
               </div>
               <div className="celda" style={{ minWidth: 0 }}>
                 <button onClick={() => onAbrir?.(o.id)} title="Abrir la ficha: ahí van las fotos de cómo quedó"
-                  style={{ display: "flex", gap: 6, alignItems: "center", background: "none", border: "none", padding: "4px 0 0", cursor: "pointer", fontFamily: colors.font, textAlign: "left" }}>
+                  style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", background: "none", border: "none", padding: "4px 0 0", cursor: "pointer", fontFamily: colors.font, textAlign: "left" }}>
                   {miniatura(despues[0], "Cómo quedó")}
                   <span style={{ display: "grid", gap: 3, justifyItems: "start" }}>
-                    <Estado estado={o.estado} />
+                    <Estado observacion={o} punto={puntos[o.id]} />
+                    {leFalta && <span className="que-le-falta" style={{ fontSize: 10.5, color: colors.inkSoft, lineHeight: 1.3, overflowWrap: "anywhere" }}>{leFalta}</span>}
                     <span style={{ fontSize: 11, color: colors.muted, display: "inline-flex", alignItems: "center", gap: 3 }}>
                       {despues.length ? fotosDice(despues.length) : <><Camera size={10} /> sin foto</>}
                     </span>
@@ -189,7 +202,7 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
       </div>
       <div style={{ fontSize: 11, color: colors.muted, marginTop: 6, lineHeight: 1.5 }}>
         {editable
-          ? "Se guarda solo al salir de cada casillero. Tocá lo solicitado para abrir la ficha del punto, con sus fotos. «Culminó» lo pone FOREMAN cuando el punto se marca resuelto: si no fue a esa hora, corregilo. La fecha, el horario, el comentario, la realización y cuándo culminó los ve el cliente en su enlace."
+          ? "Se guarda solo al salir de cada casillero. Tocá lo solicitado para abrir la ficha del punto, con sus fotos. El estado no se elige: con su fecha y su hora de ingreso, una «Abierta» pasa a «Se está ejecutando»; terminarla, darle el visto bueno o cancelarla se hace en la ficha. «Culminó» lo pone FOREMAN cuando el punto se marca terminado: si no fue a esa hora, corregilo. La fecha, el horario, el comentario, la realización y cuándo culminó los ve el cliente en su enlace."
           : "La completa quien edita el proyecto. Tocá lo solicitado para abrir la ficha del punto. La fecha, el horario, el comentario, la realización y cuándo culminó los ve el cliente en su enlace."}
       </div>
     </div>

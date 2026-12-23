@@ -9,6 +9,7 @@ import {
   avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, avancePorResponsable, numerosDeLaLista, estaCerrada, SIN_RESPONSABLE,
   alBorrarLaListaDice, seBorroLaListaDice,
 } from "./listaDeEntrega";
+import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, tantosDice } from "./estadosDelPunto";
 import { filasDeLaLista } from "./filasDeEntrega";
 import { cerrarLaLista, abrirLaLista, loQueLlevaElPdf, loQueTieneLaLista, borrarLaLista } from "./datosDeEntrega";
 import { armarPdfDeLaEntrega } from "./pdfDeEntrega";
@@ -22,11 +23,13 @@ const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
 // la lista sola no dice: cuánto falta —«faltan 7 de 32»—, a quién le falta, y
 // deja sacarla en PDF, mandarla y cerrarla.
 //
-// FALTA lo que todavía no está verificado: «resuelta» es que dicen que está, y
-// en una entrega lo que vale es que alguien fue a verlo.
+// FALTA lo que todavía no está CERRADO: «terminada» es que dicen que está, y en
+// una entrega lo que vale es el visto bueno, el nuestro y el del cliente
+// (estadosDelPunto.js). La barra y su leyenda van en los colores de los cinco
+// estados.
 //
-// CERRARLA es terminar la visita: ya no recibe observaciones, y las que tiene
-// se siguen resolviendo y verificando. La cierra y la vuelve a abrir quien
+// CERRAR LA LISTA es otra cosa: es terminar la visita. Ya no recibe
+// observaciones, y las que tiene se siguen terminando y cerrando. La cierra y la vuelve a abrir quien
 // edita el proyecto. No se pregunta con la ventana del navegador: en el iPad
 // tapa la pantalla, y acá se ve qué pasa al cerrarla.
 //
@@ -66,11 +69,13 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
   const [porBorrar, setPorBorrar] = useState(null);
   const [entendido, setEntendido] = useState(false);
 
-  const avance = avanceDe(observaciones);
+  const avance = avanceDe(observaciones, puntos);
   const porQuien = avancePorResponsable(observaciones, responsables);
   const cerrada = estaCerrada(recorrido);
   const delCliente = loQueDijoElClienteDeLaLista(avance);
-  const hecho = avance.total ? Math.round((avance.verificadas / avance.total) * 100) : 0;
+  const hecho = avance.total ? Math.round((avance.cerradas / avance.total) * 100) : 0;
+  // Cuántos hay en cada uno de los cinco estados, para la barra y su leyenda.
+  const porEstado = { abierta: avance.abiertas, ejecutando: avance.ejecutando, terminada: avance.terminadas, cerrada: avance.cerradas, cancelada: avance.canceladas };
   const lista = avance.total > 0 && !avance.faltan;
 
   // El PDF de la lista: toda, o solo lo que falta.
@@ -82,7 +87,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
       const filas = filasDeLaLista(observaciones, { responsables, fotos, puntos, numeros, soloLoQueFalta });
       const { enlaces, hojas } = await loQueLlevaElPdf({ leadId: lead.id, filas, verAnteriores });
       const pdf = await armarPdfDeLaEntrega({
-        proyecto: lead?.nombre || "", recorrido, observaciones, filas, numeros, responsables, enlaces, hojas, abrir: abrirPlano, soloLoQueFalta, quien,
+        proyecto: lead?.nombre || "", recorrido, observaciones, puntos, filas, numeros, responsables, enlaces, hojas, abrir: abrirPlano, soloLoQueFalta, quien,
         alAvanzar: armando => setMandando(m => (m && !m.pdf ? { armando } : m)),
       });
       // Si se cerró mientras se armaba, no se abre solo.
@@ -144,11 +149,21 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
       <div className="cuanto-falta" style={{ fontSize: 19, fontWeight: 700, color: lista ? colors.success : colors.ink, lineHeight: 1.25 }}>{fraseDelAvance(avance)}</div>
       {avance.total > 0 && (
         <>
+          {/* La barra, en los colores de los estados: primero lo cerrado, después lo terminado, lo que se está ejecutando y lo abierto. */}
           <div role="progressbar" aria-label="Avance de la lista" aria-valuemin={0} aria-valuemax={100} aria-valuenow={hecho}
-            style={{ height: 7, background: colors.neutralSoft, borderRadius: 4, overflow: "hidden", margin: "7px 0 5px" }}>
-            <div style={{ width: `${hecho}%`, height: "100%", background: colors.success }} />
+            style={{ display: "flex", height: 7, background: colors.neutralSoft, borderRadius: 4, overflow: "hidden", margin: "7px 0 5px" }}>
+            {["cerrada", "terminada", "ejecutando", "abierta"].map(e => (porEstado[e] > 0
+              ? <div key={e} data-estado={e} style={{ width: `${(porEstado[e] / avance.total) * 100}%`, height: "100%", background: ESTADOS_DEL_PUNTO[e].tinta }} />
+              : null))}
           </div>
-          <div style={chico}>{detalleDelAvance(avance)}</div>
+          <div className="por-estado" aria-label={detalleDelAvance(avance)} style={{ ...chico, display: "flex", gap: "3px 12px", flexWrap: "wrap" }}>
+            {ORDEN_DE_LOS_ESTADOS.map(e => (porEstado[e] > 0 ? (
+              <span key={e} data-estado={e} title={ESTADOS_DEL_PUNTO[e].pista} style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
+                <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: ESTADOS_DEL_PUNTO[e].tinta, flexShrink: 0 }} />
+                {tantosDice(e, porEstado[e])}
+              </span>
+            ) : null))}
+          </div>
         </>
       )}
       {delCliente && <div style={chico}>{delCliente}.</div>}
@@ -160,7 +175,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
             <div key={g.nombre} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12.5, padding: "4px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
               <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflowWrap: "anywhere", color: g.nombre === SIN_RESPONSABLE ? colors.warning : colors.ink }}>{g.nombre}</span>
               <span style={{ whiteSpace: "nowrap", color: g.faltan ? colors.inkSoft : colors.success }}>
-                {g.faltan ? `${g.faltan === 1 ? "falta 1" : `faltan ${g.faltan}`} de ${g.total}` : g.total === 1 ? "la suya está verificada" : `sus ${g.total} están verificadas`}
+                {g.faltan ? `${g.faltan === 1 ? "falta 1" : `faltan ${g.faltan}`} de ${g.total}` : g.total === 1 ? "la suya está cerrada" : `sus ${g.total} están cerradas`}
               </span>
             </div>
           ))}
@@ -191,7 +206,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
         <div role="alertdialog" aria-label="Cerrar la lista de entrega"
           style={{ marginTop: 9, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "9px 11px" }}>
           <div style={{ fontSize: 12.5, color: colors.ink, lineHeight: 1.45, marginBottom: 7 }}>
-            Al cerrarla, la lista ya no recibe observaciones. Las que tiene se siguen resolviendo y verificando. Se puede volver a abrir.
+            Al cerrarla, la lista ya no recibe puntos nuevos. Los que tiene se siguen terminando, y cerrando con sus vistos buenos. Se puede volver a abrir.
           </div>
           <div style={{ display: "flex", gap: 6 }}>
             <Button variant="primary" size="sm" disabled={ocupado} onClick={() => cambiar(cerrarLaLista)}>{ocupado ? "Cerrando…" : "Sí, cerrarla"}</Button>
@@ -233,9 +248,9 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
 
       <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 9, lineHeight: 1.5 }}>
         {cerrada
-          ? "Está cerrada: ya no recibe observaciones. Las que tiene se siguen resolviendo y verificando."
+          ? "La lista está cerrada: ya no recibe observaciones. Las que tiene se siguen terminando y cerrando."
           : `Cada cosa que se anote acá es un punto de la lista.${conPlanos ? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»." : ""}`}
-        {" "}Falta lo que todavía no está verificado. El cliente la ve por su enlace y da por bueno cada punto ya arreglado.
+        {" "}Falta lo que todavía no está cerrado: un punto se cierra con nuestro visto bueno y el del cliente, que lo da en su enlace cuando el punto ya está terminado.
         {" "}Cada responsable la ve entera: el equipo, en FOREMAN; un externo, por su enlace.
       </div>
 

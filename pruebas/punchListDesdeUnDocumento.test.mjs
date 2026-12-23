@@ -22,7 +22,7 @@ import {
   fraseDelBorrador, fraseDeRepetidos, porLugar, deDondeSalio, pasarDice, documentoDice, FALTAS, leFaltaCompletar, loQueFaltaCompletar, arreglanDe,
 } from "../src/modules/observaciones/entrega/reglasDeDocumentos.js";
 import { numerosDeLaLista } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
-import { filasDeLaLista, textoDeLaFila } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
+import { filasDeLaLista, celdasDeLaFila, COLUMNAS_DE_LA_MATRIZ } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
 import { TECHO_PEDIDO } from "../src/lib/imagenes.js";
 import { acuerdosDe, numerosPorLista, conLoDelPunchList, conSusAcuerdos } from "../api/_acuerdosDeEntrega.js";
 import { listasQueVe } from "../api/_entregaDelExterno.js";
@@ -349,15 +349,15 @@ test("Quién lo arregla: los del equipo y el contratista escrito a mano, cada un
 
 // ── El PDF de la lista ──
 
-test("El acuerdo va escrito en el PDF de la lista, después del lugar", () => {
+test("El acuerdo va escrito en el PDF de la lista, en su columna: «Comentario», como en la matriz de la pantalla", () => {
   const observaciones = [{ id: 7, titulo: "Fisura junto a la ventana", ubicacion: "Sala", estado: "abierta", fecha_limite: "2027-01-15" }, { id: 8, titulo: "Zócalo suelto", estado: "abierta" }];
   const [con, sin] = filasDeLaLista(observaciones, { puntos: { 7: { acuerdo: " Se resana y se pinta toda la pared " } } });
   assert.equal(con.acuerdo, "Se resana y se pinta toda la pared");
   assert.equal(sin.acuerdo, "");
-  const texto = textoDeLaFila(con).split("\n");
-  assert.equal(texto[1], "Dónde: Sala");
-  assert.equal(texto[2], "Acuerdo: Se resana y se pinta toda la pared");
-  assert.doesNotMatch(textoDeLaFila(sin), /Acuerdo/);
+  const columna = nombre => COLUMNAS_DE_LA_MATRIZ.indexOf(nombre);
+  assert.equal(celdasDeLaFila(con)[columna("Lo solicitado")], "Fisura junto a la ventana\nDónde: Sala");
+  assert.equal(celdasDeLaFila(con)[columna("Comentario")], "Se resana y se pinta toda la pared");
+  assert.equal(celdasDeLaFila(sin)[columna("Comentario")], "");
   // Sin los datos nuevos, el PDF sale como antes.
   assert.equal(filasDeLaLista(observaciones)[0].acuerdo, "");
 });
@@ -413,7 +413,8 @@ test("El enlace del cliente pide los acuerdos solo si hay puntos de un punch lis
   assert.deepEqual(r.map(o => [o.id, o.realizacion_fecha ?? null, o.realizacion_hora ?? null, o.culmino_fecha ?? null]), [[104, "2027-01-15", "22:10", ""], [106, "", "", ""], [10, null, null, null]]);
   assert.match(pedidos[2], /^entrega_puntos\?observacion_id=in\.\(104,106\)&select=observacion_id,hora_ingreso,hora_salida$/);
   assert.deepEqual(r.map(o => [o.id, o.hora_ingreso ?? null, o.hora_salida ?? null]), [[104, "22:00", ""], [106, "", ""], [10, null, null]]);
-  assert.match(pedidos[0], /^obra_observaciones\?recorrida_id=in\.\(3\)&select=id,recorrida_id&order=id/);
+  // De cada punto de la lista, también su estado y su nota de cierre: el motivo de uno cancelado le llega al cliente (punchListEstados.test.mjs).
+  assert.match(pedidos[0], /^obra_observaciones\?recorrida_id=in\.\(3\)&select=id,recorrida_id,estado,cierre_nota&order=id/);
   assert.match(pedidos[1], /^entrega_puntos\?observacion_id=in\.\(104,106\)&acuerdo=not\.is\.null&select=observacion_id,acuerdo$/);
   assert.deepEqual(r.map(o => [o.id, o.numero ?? null, o.acuerdo ?? null]), [[104, 2, "Se sella"], [106, 3, ""], [10, null, null]]);
 });

@@ -1558,3 +1558,70 @@ Hernán, 22/12/2026, casi a medianoche, usando el punch list: «Escoger la hora 
 - **«¿Cómo comparto el link al cliente a que vaya verificando?»** Se le contestó: Observaciones → el proyecto → «Para aprobar» → «Enlace del cliente» → «Copiar». Desde «Punch list» hoy no se llega a ese botón (ahí no están las pestañas).
 
 **Se le propuso, y espera su palabra (no programar antes):** el botón «No se realiza», con su motivo; que la SALIDA planificada tenga su propia fecha; y el enlace del cliente también adentro de «Punch list».
+
+## 27. Los cinco estados de un punto, y el PDF como matriz (en PRUEBAS CDE desde el 23/12/2026)
+
+Hernán, 22/12/2026, a medianoche, después de leer lo que había (§26, «Lo demás que dijo»):
+
+> «Diferencia bien. Abierta es que existe, pero aún no está coordinada, no tiene fecha ni hora. Se está ejecutando quiere decir que ya está planificada con su fecha y hora. Cancelada, no se hace. Terminada, se terminó y falta el visto bueno. Cerrada ya está con visto bueno del cliente y Admin nuestro.»
+
+Y enseguida: «El formato pdf de salida, hazlo tipo matriz.. no listado».
+
+### Los cinco estados
+
+**El estado no se guarda: se lee de lo que el punto ya tiene.** Así nunca dice una cosa mientras sus casilleros dicen otra. No hay migración.
+
+| Estado | Cuándo | Color |
+|---|---|---|
+| **Abierta** | No tiene su fecha o no tiene su hora de ingreso. Se dice cuál falta. | rojo |
+| **Se está ejecutando** | Tiene su fecha y su hora de ingreso. Pasa sola. | naranja |
+| **Terminada** | Se marcó terminada y le falta un visto bueno. Se dice cuál: el nuestro, el del cliente o los dos. | azul |
+| **Cerrada** | Tiene nuestro visto bueno y el del cliente. | verde |
+| **Cancelada** | No se hace. Lleva su motivo. | gris |
+
+- **«La están arreglando» ya no está en la ficha.** El punto pasa a «Se está ejecutando» al tener su fecha y su hora; sacarle una de las dos lo devuelve a «Abierta».
+- **Nuestro visto bueno** se da en la ficha: «La fui a ver: doy el visto bueno». Queda quién lo dio y cuándo.
+- **El visto bueno del cliente** lo da él en su enlace, cuando el punto ya está terminado: «Sí, doy mi visto bueno» o «Todavía no» (y escribe qué falta). Un «todavía no» lo puede cambiar después por el visto bueno. Si el punto se devuelve y se termina de nuevo, lo que había contestado antes ya no vale: se le vuelve a preguntar.
+- **Un punto que no se le muestra al cliente** (se le sacó «La ve el cliente») se cierra con nuestro visto bueno solo.
+- **Cancelar:** en la ficha, «No se hace: cancelarla». Pregunta el motivo ahí mismo (no es obligatorio; se puede completar después). El punto queda en la lista, apagado y tachado, y deja de contar en lo que falta. Se puede volver a abrir («Volver a abrirla: sí se hace»). Quién canceló y quién volvió a abrir queda en las notas del punto. El motivo lo ven el cliente y quien lo arregla.
+- **«Falta» es todo lo que no está cerrado ni cancelado**, en todas las cuentas: la del panel, la de la lista de proyectos, la de cada responsable, la del correo y la de la página del Externo.
+- **Arriba de la lista**, en vez de la casilla «Ver también lo ya verificado», se elige qué mirar: «Lo que falta» (así abre), cada uno de los cinco estados con cuántos tiene, o «Todos».
+- **Los mismos nombres y colores en todos lados:** la matriz (el sello va en la primera columna, que queda quieta, y en la última con lo que le falta), las tarjetas, la ficha, el panel (la barra del avance tiene un tramo por estado), el enlace del cliente, la página del Externo, el correo a los responsables y el PDF.
+- **Las flechas de la ficha** siguen andando después de cancelar o cerrar un punto mirando «lo que falta»: van a sus vecinos por número.
+
+**Dónde está.** Las reglas, en `entrega/estadosDelPunto.js` (no trae nada), copiadas igual en `api/_estadosDelPunto.js` para el servidor: si cambia una, cambia la otra (lo comprueba una prueba). Cancelar y volver a abrir, en `entrega/datosDeEstados.js`: usa el estado `anulada` y la nota de cierre que las observaciones tienen desde la migración 062. El motivo le llega al cliente por `api/_acuerdosDeEntrega.js`; en `api/portal.js` no entró código. Pruebas: `pruebas/punchListEstados.test.mjs` (nueva) y las del punch list, puestas al día.
+
+**Decidido por Claude, sin confirmar:**
+
+- Para «Se está ejecutando» cuentan la **fecha** y la **hora de ingreso**; la de salida no.
+- Nuestro visto bueno lo da **cualquiera que pueda editar el proyecto**, no solo quien tiene el cargo de administrador.
+- El visto bueno del cliente **solo lo da él, desde su enlace**: el equipo no lo puede anotar. **Consecuencia: los puntos que ya estaban «verificados» en las listas de verdad pasan a leerse «Terminada · Falta el visto bueno del cliente»** hasta que el cliente lo dé (o se les saque «La ve el cliente»). Se le preguntó si el equipo también lo puede anotar cuando el cliente lo da en persona.
+- El motivo de una cancelación lo ven el cliente y el Externo.
+- Los colores.
+
+**Lo que NO hace:**
+
+- No hay un estado «iniciado» aparte de «Se está ejecutando»: que alguien empezó el trabajo se lee de la realización (§25).
+- La SALIDA no tiene su propia fecha, y el enlace del cliente sigue sin estar adentro de «Punch list»: se le propusieron y no dijo (§26).
+- Quien no tiene la entrada «Punch list» y ve la lista en «Observaciones» la ve como un recorrido más, con los nombres y los botones de Observaciones (ahí, terminado se marca con «Resuelta»; el correo se lo dice).
+- **No se pudo ver en un iPad.**
+
+### El PDF de la lista es una matriz
+
+Antes era un listado: un bloque por punto. Ahora es **una tabla, con la hoja apaisada**, y las mismas columnas que la matriz de la pantalla:
+
+`N° · Lo solicitado · Fecha · Ingreso · Salida · Asignación · Comentario · Realización · Culminó · Estado · Cómo estaba · Cómo quedó`
+
+- El **número** va sobre el color de su estado. En «Estado» va el nombre, en su color, y abajo lo que le falta (o el motivo, si está cancelada). Lo cancelado va en gris.
+- En «Cómo estaba» y «Cómo quedó» va **una foto** de cada momento, la primera.
+- El encabezado de la tabla se repite en cada hoja. Arriba, en la primera, los datos de la lista a la izquierda y la tabla «Por responsable» a la derecha.
+- Al pie de la tabla, qué quiere decir cada color y, si hay alguno, el asterisco de «Culminó» (lo puso FOREMAN).
+- **Después siguen las hojas de los planos** con sus pines, como antes; cada pin lleva el color del estado de su punto.
+
+**Dónde está.** `entrega/filasDeEntrega.js` (las columnas y lo que va en cada celda) y `entrega/pdfDeEntrega.js`. Probado con 12 puntos inventados: 2 hojas de matriz con fotos y 4 de planos.
+
+**Lo que NO hace:** si un punto tiene varias fotos de un mismo momento, en el PDF va la primera (en la pantalla y en los enlaces se ven todas). Con fotos entran unos 4 puntos en la primera hoja y unos 8 en las siguientes: una lista de 52 puntos da unas 7 hojas.
+
+### Lo que también pidió y sigue
+
+«Cuando se incluyan proveedores externos se vayan grabando y estén en un dropdown. TAMBIEN elegido la lista por responsables para poder enviar solo a cada quien sus responsabilidades.» Va después de esto, en otra entrega.

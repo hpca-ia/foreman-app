@@ -2,7 +2,7 @@
 // 22/12/2026: «Hay que poner fecha de realización y hora de realización.
 // TAMBIÉN puede suponer cuándo y hora que se culminó». Se le preguntó con tres
 // ejemplos y eligió la C: dos momentos, y «culminó» lo pone FOREMAN solo
-// cuando el punto se marca resuelto, y se puede corregir).
+// cuando el punto se marca terminado, y se puede corregir).
 //
 // La fecha y el horario de siempre (horario.js) son lo PLANIFICADO. Esto es lo
 // que PASÓ, con sus palabras:
@@ -10,14 +10,14 @@
 //   · LA REALIZACIÓN: la fecha y la hora en que se hizo el trabajo. Se escribe
 //     a mano.
 //   · CULMINÓ: la fecha y la hora en que se terminó. Si nadie la escribió,
-//     FOREMAN SUPONE que fue cuando el punto se marcó resuelto: ese momento ya
+//     FOREMAN SUPONE que fue cuando el punto se marcó terminado: ese momento ya
 //     está en la observación (`resuelta_at`) y se lee de ahí, en hora de
 //     Ecuador. No se copia a ningún lado: si el punto vuelve a «en proceso»,
 //     lo supuesto se va solo.
 //
 // LO ESCRITO A MANO MANDA, casillero por casillero: se puede corregir solo la
 // hora y dejar la fecha que puso FOREMAN. La hora supuesta vale mientras la
-// fecha sea la del día en que se marcó resuelto: con otra fecha a mano, esa
+// fecha sea la del día en que se marcó terminado: con otra fecha a mano, esa
 // hora ya no dice nada y el casillero queda vacío.
 //
 // Acá, solo las reglas y cómo se dice. Lo usan la matriz, la ficha, el PDF, el
@@ -52,7 +52,7 @@ export function realizacionDe(punto) {
   return { fecha: diaLimpio(punto?.realizacion_fecha), hora: horaCorta(punto?.realizacion_hora) };
 }
 
-/** El momento en que el punto se marcó resuelto, si hoy está resuelto o ya verificado; si no, null. */
+/** El momento en que el punto se marcó terminado, si hoy está terminado o ya cerrado (en la base, `resuelta` o `verificada`); si no, null. */
 export function seMarcoResuelto(observacion) {
   return ["resuelta", "verificada"].includes(observacion?.estado) ? enEcuador(observacion?.resuelta_at) : null;
 }
@@ -91,7 +91,7 @@ export function loQuePusoForemanDice(culmino) {
 /**
  * En la ficha, de dónde salió lo que dice «culminó»: lo supuso FOREMAN, lo
  * escribió alguien, o todavía no hay nada.
- * @param quienLoMarco     quién marcó el punto resuelto
+ * @param quienLoMarco     quién marcó el punto terminado
  * @param quienLoEscribio  quién escribió «culminó» a mano, y `cuando` (ya escrito)
  * @param corrige          quien lo lee puede corregirlo (edita el proyecto)
  */
@@ -99,10 +99,10 @@ export function deDondeSalioCulminoDice(culmino, { quienLoMarco = "", quienLoEsc
   const f = !!culmino?.loPusoForeman?.fecha, h = !!culmino?.loPusoForeman?.hora;
   if (f || h) {
     const que = f && h ? "La fecha y la hora las puso FOREMAN" : f ? "La fecha la puso FOREMAN" : "La hora la puso FOREMAN";
-    return `${que}: es cuando ${limpio(quienLoMarco) || "alguien"} lo marcó resuelto.${corrige ? " Si no fue entonces, corregilo acá." : ""}`;
+    return `${que}: es cuando ${limpio(quienLoMarco) || "alguien"} lo marcó terminado.${corrige ? " Si no fue entonces, corregilo acá." : ""}`;
   }
   if (culmino?.aMano?.fecha || culmino?.aMano?.hora) return limpio(quienLoEscribio) ? `Lo escribió ${limpio(quienLoEscribio)}${cuando ? ` el ${cuando}` : ""}.` : "";
-  return `Cuando el punto se marque resuelto, FOREMAN pone acá esa fecha y esa hora${corrige ? ", y se puede corregir" : ""}.`;
+  return `Cuando el punto se marque terminado, FOREMAN pone acá esa fecha y esa hora${corrige ? ", y se puede corregir" : ""}.`;
 }
 
 /**

@@ -36,6 +36,8 @@ import { rest, configurado, usuarioDeToken } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
 import { ENTREGA, nombraA, numerosDe, puntosQueSalen } from "./_entregaDelExterno.js";
 import { esLlave } from "./_externo.js";
+import { horariosDe } from "./_acuerdosDeEntrega.js";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto, leFaltaAlPunto } from "./_estadosDelPunto.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const APP = process.env.APP_URL || "https://foreman-app-ebon.vercel.app";
@@ -62,9 +64,15 @@ const fechaCorta = fecha => {
   return a && m && d ? `${d} de ${MESES[m - 1]}` : "";
 };
 
-// Adentro se habla de «observaciones»; al externo, en su página y en su correo, de «puntos».
-const ESTADO = { abierta: "Abierta", en_proceso: "En proceso", resuelta: "Resuelta: falta verificarla", verificada: "Verificada" };
-const ESTADO_DE_AFUERA = { abierta: "Abierto", en_proceso: "En proceso", resuelta: "Resuelto: falta verificarlo", verificada: "Verificado" };
+// EL ESTADO DE CADA PUNTO es uno de los cinco de _estadosDelPunto.js, con las mismas palabras que en la pantalla y en
+// el enlace: Abierta, Se está ejecutando, Terminada, Cerrada. Lo cancelado no se manda: no se hace.
+// `horarios` trae la hora de ingreso de cada punto: con su fecha y su hora, «Abierta» pasa a «Se está ejecutando».
+const estadoDe = (o, horarios = {}) => estadoDelPunto(o, { hora_ingreso: horarios?.[o?.id]?.hora_ingreso || o?.hora_ingreso || "" });
+/** Cómo se lee el estado de un punto en el correo. */
+export const estadoEnElCorreo = (o, horarios = {}) => {
+  const e = estadoDe(o, horarios);
+  return e === "terminada" ? "Terminada: falta el visto bueno" : ESTADOS_DEL_PUNTO[e].label;
+};
 const viva = o => !!o && o.estado !== "anulada";
 const porArreglar = o => o.estado === "abierta" || o.estado === "en_proceso";
 
@@ -89,7 +97,8 @@ export const puntosDelExterno = (acceso, observaciones = []) => observaciones.fi
  */
 export function cuentaDeLaLista(observaciones = [], acceso = null) {
   const vivas = (acceso ? puntosQueSalen(acceso, observaciones).salen : observaciones).filter(viva);
-  return { total: vivas.length, faltan: vivas.filter(o => o.estado !== "verificada").length };
+  // Falta lo que no está cerrado: la misma cuenta que la pantalla y que su enlace.
+  return { total: vivas.length, faltan: vivas.filter(leFaltaAlPunto).length };
 }
 
 /** Por qué el enlace de un externo no sirve para mandárselo, o "" si sirve. */
@@ -103,11 +112,11 @@ export function porQueNoSirveSuEnlace(acceso, hoy) {
 
 /** Cómo sigue «Tiene N puntos a su cargo…»: lo que queda por arreglar o, si no queda nada, en qué están. */
 export function comoVanSusPuntos(puntos = []) {
-  const n = puntos.length, quedan = puntos.filter(porArreglar).length, resueltos = puntos.filter(p => p.estado === "resuelta").length;
+  const n = puntos.length, quedan = puntos.filter(porArreglar).length, terminados = puntos.filter(p => estadoDelPunto(p) === "terminada").length;
   if (quedan) return `; por arreglar, <strong>${quedan}</strong>`;
-  if (!resueltos) return n === 1 ? ": ya está verificado" : ": ya están todos verificados";
-  if (resueltos === n) return n === 1 ? ": ya está resuelto, falta que el equipo lo verifique" : ": ya están resueltos, falta que el equipo los verifique";
-  return `: no queda ninguno por arreglar; falta que el equipo verifique <strong>${resueltos}</strong>`;
+  if (!terminados) return n === 1 ? ": ya está cerrado" : ": ya están todos cerrados";
+  if (terminados === n) return n === 1 ? ": ya está terminado, falta el visto bueno" : ": ya están terminados, falta el visto bueno";
+  return `: no queda ninguno por arreglar; falta el visto bueno de <strong>${terminados}</strong>`;
 }
 
 // Los dos interruptores que abren el punch list: el del CDE entero y el suyo (src/lib/permisos.js;
@@ -147,7 +156,7 @@ async function tieneElPunchListEnLaBase(usuario) {
 /**
  * Lo que dice el correo. Todo lo que escribió una persona va escapado.
  * Al externo se le habla de usted y lleva su enlace; al del equipo, la puerta de FOREMAN.
- * @param puntos  los suyos: [{ numero, titulo, ubicacion, fecha_limite, estado }]
+ * @param puntos  los suyos: [{ numero, titulo, ubicacion, fecha_limite, estado, hora_ingreso, y lo que dijo el cliente }]
  */
 export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha = "", puntos = [], total = 0, faltan = 0, enlace = "", venceEl = null, manda = "", app = APP }) {
   const n = puntos.length;
@@ -155,7 +164,7 @@ export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha
     <tr>
       <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap;color:#6B7280"><strong>${esc(p.numero ?? "")}</strong></td>
       <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top"><strong>${esc(p.titulo || "")}</strong>${p.ubicacion ? `<br><span style="color:#6B7280;font-size:12.5px">${esc(p.ubicacion)}</span>` : ""}${p.fecha_limite ? `<br><span style="color:#6B7280;font-size:12.5px">Para el ${esc(fechaCorta(p.fecha_limite))}</span>` : ""}</td>
-      <td style="padding:7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap;font-size:12.5px">${esc((deAfuera ? ESTADO_DE_AFUERA : ESTADO)[p.estado] || p.estado || "")}</td>
+      <td style="padding:7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap;font-size:12.5px">${esc(estadoEnElCorreo(p))}</td>
     </tr>`).join("");
   const deQue = `la lista de entrega (punch list)${proyecto ? ` de <strong>${esc(proyecto)}</strong>` : ""}${fecha ? `, del recorrido del ${esc(fechaLarga(fecha))}` : ""}`;
   const saludo = deAfuera
@@ -164,18 +173,18 @@ export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha
   const cuenta = `${deAfuera ? "Tiene" : "Tenés"} <strong>${n} ${n === 1 ? "punto" : "puntos"}</strong> a ${deAfuera ? "su" : "tu"} cargo${comoVanSusPuntos(puntos)}.`;
   const puerta = deAfuera
     ? `${enlace ? `<p style="margin:16px 0 0"><a href="${esc(enlace)}" style="background:#0F3D3E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;display:inline-block">Abrir la lista</a></p>` : ""}
-      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">En el enlace ve la lista completa, con las fotos. En cada punto suyo puede subir la foto de cómo quedó y marcarlo resuelto; el equipo lo verifica en obra.</p>
+      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">En el enlace ve la lista completa, con las fotos. En cada punto suyo puede subir la foto de cómo quedó y marcarlo terminado; después el equipo le da el visto bueno en obra.</p>
       <p style="margin:8px 0 0;color:#6B7280;font-size:12.5px">El enlace es personal: no lo reenvíe.${venceEl ? ` Vale hasta el ${esc(fechaLarga(venceEl))}.` : ""}</p>`
     : `<p style="margin:16px 0 0"><a href="${esc(app)}" style="background:#0F3D3E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;display:inline-block">Abrir FOREMAN</a></p>
-      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista completa está en el menú, en «Punch list»${proyecto ? `, adentro de ${esc(proyecto)}` : ""}. Ahí se sube la foto de cómo quedó cada punto y se marca resuelto.</p>
-      <p style="margin:8px 0 0;color:#6B7280;font-size:12.5px">Si en tu menú no está «Punch list», buscala en «Observaciones», en el mismo proyecto: es el recorrido «Punch list»${fecha ? ` del ${esc(fechaLarga(fecha))}` : ""}.</p>`;
+      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista completa está en el menú, en «Punch list»${proyecto ? `, adentro de ${esc(proyecto)}` : ""}. Ahí se sube la foto de cómo quedó cada punto y se marca terminado.</p>
+      <p style="margin:8px 0 0;color:#6B7280;font-size:12.5px">Si en tu menú no está «Punch list», buscala en «Observaciones», en el mismo proyecto: es el recorrido «Punch list»${fecha ? ` del ${esc(fechaLarga(fecha))}` : ""}. Ahí, terminado se marca con el botón «Resuelta».</p>`;
   return {
     asunto: `${proyecto ? `${proyecto} · ` : ""}Lista de entrega: ${n} ${n === 1 ? "punto" : "puntos"} a ${deAfuera ? "su" : "tu"} cargo`,
     cuerpo: `
       <p style="margin:0 0 10px">${saludo}</p>
       <p style="margin:0 0 12px">${cuenta}</p>
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:13.5px">${filas}</table>
-      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista tiene ${total} ${total === 1 ? "punto" : "puntos"} en total${faltan ? `; ${faltan === 1 ? "falta 1" : `faltan ${faltan}`}` : ": están todos verificados"}.</p>
+      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista tiene ${total} ${total === 1 ? "punto" : "puntos"} en total${faltan ? `; ${faltan === 1 ? "falta 1" : `faltan ${faltan}`}` : ": están todos cerrados"}.</p>
       ${puerta}`,
   };
 }
@@ -208,7 +217,7 @@ export default async function handler(req, res) {
   const desdeAyer = new Date(empezo - 24 * 3600 * 1000).toISOString();
   const [leads, observaciones, usuarios, accesos, deHoy] = await Promise.all([
     json(await rest(`leads?id=eq.${recorrido.lead_id}&select=nombre`)),
-    json(await rest(`obra_observaciones?recorrida_id=eq.${recorridaId}&lead_id=eq.${recorrido.lead_id}&select=id,titulo,ubicacion,estado,fecha_limite,responsable_id,responsable_externo,visible_cliente&order=id`)),
+    json(await rest(`obra_observaciones?recorrida_id=eq.${recorridaId}&lead_id=eq.${recorrido.lead_id}&select=id,titulo,ubicacion,estado,fecha_limite,responsable_id,responsable_externo,visible_cliente,resuelta_at,cliente_visto_at,cliente_conforme&order=id`)),
     usuarioIds.length ? json(await rest(`usuarios?id=${enLista(usuarioIds)}&select=id,nombre,email,activo`)) : [],
     // El enlace tiene que ser de ESE proyecto: el de otro no recibe esta lista.
     accesoIds.length ? json(await rest(`documento_accesos?id=${enLista(accesoIds)}&lead_id=eq.${recorrido.lead_id}&select=id,nombre,empresa,email,token,vence_el,cortado_at`)) : [],
@@ -220,7 +229,9 @@ export default async function handler(req, res) {
   const manda = quien.nombre || "";
   const numeros = numerosDe(observaciones);
   const hoy = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
-  const conNumero = puntos => puntos.map(o => ({ ...o, numero: numeros[o.id] }));
+  // La hora de ingreso de cada punto: con su fecha y su hora, el punto «se está ejecutando».
+  const horarios = await horariosDe(observaciones.map(o => o.id));
+  const conNumero = puntos => puntos.map(o => ({ ...o, numero: numeros[o.id], hora_ingreso: horarios[o.id]?.hora_ingreso || "" }));
 
   const resultados = [];
   let enPruebas = false;
@@ -246,7 +257,7 @@ export default async function handler(req, res) {
     // La constancia. Si no se puede anotar, el correo igual salió: se dice, para que la pantalla no lo deje listo para mandar otra vez.
     const anotado = await rest("entrega_avisos", { method: "POST", headers: { Prefer: "return=minimal" },
       body: JSON.stringify({ lead_id: recorrido.lead_id, recorrida_id: recorridaId, usuario_id: deAfuera ? null : id, acceso_id: deAfuera ? id : null, para_nombre: nombre || para, para_email: para,
-        puntos: puntos.length, faltaban: puntos.filter(o => o.estado !== "verificada").length, enviado_por: yo, enviado_nombre: manda || null }) }).then(x => !!x?.ok, () => false);
+        puntos: puntos.length, faltaban: puntos.filter(leFaltaAlPunto).length, enviado_por: yo, enviado_nombre: manda || null }) }).then(x => !!x?.ok, () => false);
     return dice(true, "", { anotado });
   }
 

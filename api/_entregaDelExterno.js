@@ -41,6 +41,7 @@
 
 import { rest, deposito, SUPABASE_URL, llaveSecreta } from "./_supabase.js";
 import { acuerdosDe, horariosDe, realizadosDe, realizadoDe } from "./_acuerdosDeEntrega.js";
+import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, queLeFaltaDice, motivoDeLaCancelacion } from "./_estadosDelPunto.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const DEPOSITO = "task-files";
@@ -87,10 +88,11 @@ export function numerosDe(observaciones = []) {
   return Object.fromEntries(enOrden.map((o, i) => [o.id, i + 1]));
 }
 
-const leFalta = o => o.estado !== "verificada" && o.estado !== "anulada";
-/** Mientras no esté verificado ni anulado, puede sumarle fotos de cómo quedó. */
+// A un punto le falta mientras no esté cerrado ni cancelado: los cinco estados son los de _estadosDelPunto.js.
+const leFalta = leFaltaAlPunto;
+/** Mientras no tenga el visto bueno del equipo ni esté cancelado, puede sumarle fotos de cómo quedó. */
 export const puedeSubirFoto = o => !!o && ["abierta", "en_proceso", "resuelta"].includes(o.estado);
-/** Lo marca resuelto una vez: después lo verifica —o lo devuelve— el equipo. */
+/** Lo marca terminado una vez: después el equipo le da el visto bueno, o se lo devuelve. */
 export const puedeMarcar = o => !!o && ["abierta", "en_proceso"].includes(o.estado);
 
 /**
@@ -145,7 +147,7 @@ export function puntosQueSalen(acceso, deLaLista = []) {
   return { suyos, salen: deLaLista.filter(o => ids.has(o.id) || (o.visible_cliente === true && o.estado !== "anulada")) };
 }
 
-// En qué orden van los suyos: primero lo que tiene que hacer, al final lo anulado.
+// En qué orden van los suyos: primero lo que tiene que hacer, al final lo cancelado.
 const ORDEN_DE_LO_SUYO = { abierta: 0, en_proceso: 0, resuelta: 1, verificada: 2, anulada: 3 };
 
 /**
@@ -182,8 +184,10 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
         id: o.id, numero: numeros[o.id], mio, titulo: o.titulo || "", detalle: o.detalle || "", ubicacion: o.ubicacion || "",
         acuerdo: acuerdos[o.id] || "",
         hora_ingreso: horarios[o.id]?.hora_ingreso || "", hora_salida: horarios[o.id]?.hora_salida || "",
-        // Cuándo se hizo y cuándo culminó: lo escrito a mano y, para lo que FOREMAN supone, el momento en que se marcó resuelto.
+        // Cuándo se hizo y cuándo culminó: lo escrito a mano y, para lo que FOREMAN supone, el momento en que se marcó terminado.
         ...realizadoDe(realizados, o.id), resuelta_at: o.resuelta_at || null,
+        // Cuál de los cinco estados es (abierta, ejecutando, terminada, cerrada, cancelada): el mismo que ve el equipo.
+        estadoDelPunto: estadoDelPunto(o, horarios[o.id] || {}),
         estado: o.estado, urgente: o.prioridad === "urgente" && leFalta(o), limite: o.fecha_limite || null,
         vencido: !!o.fecha_limite && !!hoy && String(o.fecha_limite).slice(0, 10) < hoy && ["abierta", "en_proceso"].includes(o.estado),
         quienes: quienesLoArreglan(o, responsables), antes: fotosDe(o, "problema"), despues,
@@ -192,7 +196,10 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
           puedeSubir: puedeSubirFoto(o), puedeMarcar: puedeMarcar(o), faltaLaFoto: puedeMarcar(o) && !tieneFotoQueSirve(o, fotos, devuelto),
           ...(devuelto ? { devuelto: { el: devuelto.el, motivo: devuelto.motivo } } : {}),
           resueltaEl: o.resuelta_at || null, resueltaPor: o.resuelta_nombre || "", verificadaEl: o.verificada_at || null,
-          cliente: o.cliente_visto_at ? { conforme: !!o.cliente_conforme, nota: o.cliente_nota || "" } : null,
+          // Qué visto bueno le falta, o por qué se canceló.
+          queLeFalta: queLeFaltaDice(o, horarios[o.id] || {}, "externo"), motivo: motivoDeLaCancelacion(o),
+          // Lo que contestó el cliente, si todavía vale: lo de antes de que el punto se terminara de nuevo no cuenta.
+          cliente: ["si", "no"].includes(vistosBuenos(o).cliente) ? { conforme: !!o.cliente_conforme, nota: o.cliente_nota || "" } : null,
         } : {}),
       };
     };
@@ -333,7 +340,7 @@ async function cargar(acceso) {
   if (!recorridos.length) return vacio;
   const observaciones = await porIds(recorridos.map(r => r.id), lista => `obra_observaciones?lead_id=eq.${acceso.lead_id}&recorrida_id=${lista}`
     + "&select=id,recorrida_id,titulo,detalle,ubicacion,estado,prioridad,fecha_limite,responsable_nombre,responsable_externo,visible_cliente,"
-    + "resuelta_at,resuelta_nombre,verificada_at,cliente_visto_at,cliente_conforme,cliente_nota&order=id");
+    + "resuelta_at,resuelta_nombre,verificada_at,cierre_nota,cliente_visto_at,cliente_conforme,cliente_nota&order=id");
   return observaciones.some(o => nombraA(o.responsable_externo, acceso)) ? { recorridos, observaciones } : vacio;
 }
 
@@ -377,7 +384,7 @@ export default async function entregaDelExterno(req, res, acceso) {
   const firma = firmaDe(acceso);
 
   if (que === "punto-foto-permiso" || que === "punto-foto-lista") {
-    if (!puedeSubirFoto(punto)) return res.status(409).json({ error: punto.estado === "verificada" ? "Ese punto ya está verificado: no hace falta otra foto." : "Ese punto ya no recibe fotos." });
+    if (!puedeSubirFoto(punto)) return res.status(409).json({ error: punto.estado === "verificada" ? "Ese punto ya tiene el visto bueno: no hace falta otra foto." : "Ese punto ya no recibe fotos." });
 
     if (que === "punto-foto-permiso") {
       const nombre = String(req.body?.nombre || "").trim().slice(0, 200);
@@ -440,8 +447,8 @@ export default async function entregaDelExterno(req, res, acceso) {
   }
 
   if (que === "punto-resuelto") {
-    if (!puedeMarcar(punto)) return res.status(409).json({ error: punto.estado === "resuelta" ? "Ese punto ya está marcado como resuelto: falta que el equipo lo verifique." : "Ese punto ya no se puede marcar." });
-    // «Ya lo arreglé» sin foto es una promesa: con foto es un hecho que el equipo va a verificar.
+    if (!puedeMarcar(punto)) return res.status(409).json({ error: punto.estado === "resuelta" ? "Ese punto ya está marcado como terminado: falta el visto bueno." : "Ese punto ya no se puede marcar." });
+    // «Ya lo arreglé» sin foto es una promesa: con foto es un hecho al que el equipo le da el visto bueno.
     // Y si el equipo se lo devolvió, la foto tiene que ser de después: la de antes ya la vieron.
     const [fotos, notas] = await Promise.all([
       json(await rest(`observacion_fotos?observacion_id=eq.${punto.id}&momento=eq.solucion&select=observacion_id,momento,created_at&order=id`)),
@@ -459,7 +466,7 @@ export default async function entregaDelExterno(req, res, acceso) {
     if (!(await json(r)).length) return res.status(409).json({ error: "Ese punto cambió mientras tanto. Volvé a abrir la lista." });
     // Queda en lo que se conversa de la observación: el equipo ve quién lo marcó y qué dijo.
     await rest("observacion_notas", { method: "POST", headers: { Prefer: "return=minimal" },
-      body: JSON.stringify({ observacion_id: punto.id, texto: `Lo marcó resuelto desde su enlace.${nota ? ` «${nota}»` : ""} Falta verificarlo.`, autor_id: null, autor_nombre: firma, de_cliente: false }) });
+      body: JSON.stringify({ observacion_id: punto.id, texto: `Lo marcó terminado desde su enlace.${nota ? ` «${nota}»` : ""} Falta el visto bueno.`, autor_id: null, autor_nombre: firma, de_cliente: false }) });
     return res.status(200).json({ ok: true });
   }
 

@@ -18,8 +18,9 @@ import PanelAvance from "./PanelAvance";
 import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
 import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
-import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
+import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, vecinosDeLaFicha, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
 import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
+import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado } from "./entrega/estadosDelPunto";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
 // Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
@@ -123,6 +124,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // porque se miran en la misma visita.
   const [solapa, setSolapa] = useState("observaciones");
   const [verCerradas, setVerCerradas] = useState(false);
+  // En «Punch list» no hay casilla: se elige qué estados mirar. De entrada, lo que falta (todo lo que no está cerrado ni cancelado).
+  const [queEstado, setQueEstado] = useState("faltan");
   // Con el CDE, las observaciones sin pin de un plano se ven solo en la lista de su plano
   // (Hernán, 10/12/2026: «que se vean en el listado lateral, no afuera»). Acá se dice cuántas son.
   const [enSuPlano, setEnSuPlano] = useState([]);
@@ -321,7 +324,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       else if (enPunchList && cargado) setBuscada(null);
       return;
     }
-    if (!ABIERTAS_OBS.includes(o.estado)) setVerCerradas(true);
+    if (enPunchList) setQueEstado(antes => (antes === "faltan" && leFaltaAlPunto(o) ? antes : "todos"));
+    else if (!ABIERTAS_OBS.includes(o.estado)) setVerCerradas(true);
     // En «Punch list» se va a la lista del punto; en Observaciones, a «Todas».
     setRecorridaSel(enPunchList ? o.recorrida_id : null); setSolapa("observaciones"); setAbierta(o.id); setBuscada(null);
     setTimeout(() => document.querySelector(`[data-observacion="${o.id}"]`)?.scrollIntoView({ block: "center" }), 80);
@@ -396,7 +400,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   }
 
   const chip = (texto, color, titulo) => (
-    <span title={titulo} style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: COLOR[color] || colors.muted,
+    <span title={titulo} style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: COLOR[color] || (/^#/.test(color || "") ? color : colors.muted),
       borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>{texto}</span>
   );
 
@@ -522,12 +526,18 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     );
   }
 
+  // EN «PUNCH LIST» CADA PUNTO ESTÁ EN UNO DE CINCO ESTADOS (Hernán, 22/12/2026: «Diferencia bien»; entrega/estadosDelPunto.js),
+  // y arriba de la lista se elige cuáles mirar. En Observaciones sigue la casilla de siempre.
+  const estadoDe = o => estadoDelPunto(o, deLosPuntos.puntos[o.id] || {});
+  const seVe = o => (enPunchList
+    ? queEstado === "todos" || (queEstado === "faltan" ? leFaltaAlPunto(o) : estadoDe(o) === queEstado)
+    : verCerradas || ABIERTAS_OBS.includes(o.estado));
   const lista = ordenarObservaciones(observaciones)
-    .filter(o => verCerradas || ABIERTAS_OBS.includes(o.estado))
+    .filter(seVe)
     .filter(o => !recorridaSel || o.recorrida_id === recorridaSel);
   // Las que no están acá porque se ven en la lista de su plano: las mismas que esta lista mostraría.
   const sinPinEnPlanos = enSuPlano
-    .filter(o => verCerradas || ABIERTAS_OBS.includes(o.estado))
+    .filter(seVe)
     .filter(o => !recorridaSel || o.recorrida_id === recorridaSel).length;
   const hoyISO = new Date().toISOString().split("T")[0];
   // El recorrido que se mira. Si es una lista de entrega, cada observación lleva su número en la lista; y si
@@ -542,18 +552,15 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // list (una base sin la 520) queda la tarjeta de siempre.
   const conFicha = enPunchList && !deLosPuntos.sinTablas;
   const fichaDe = conFicha && abierta != null ? observaciones.find(x => x.id === abierta) || null : null;
-  // El anterior y el siguiente, entre los que se están viendo y en el orden de sus números.
-  const enOrdenDeNumero = fichaDe ? [...lista].sort((a, b) => (numeroEnLaLista[a.id] ?? 1e9) - (numeroEnLaLista[b.id] ?? 1e9)) : [];
-  const dondeEsta = fichaDe ? enOrdenDeNumero.findIndex(x => x.id === fichaDe.id) : -1;
-  const anteriorDeLaFicha = dondeEsta > 0 ? enOrdenDeNumero[dondeEsta - 1] : null;
-  const siguienteDeLaFicha = dondeEsta >= 0 && dondeEsta < enOrdenDeNumero.length - 1 ? enOrdenDeNumero[dondeEsta + 1] : null;
-  const lugarDeLaFicha = dondeEsta >= 0 ? { i: dondeEsta + 1, total: enOrdenDeNumero.length } : null;
+  // El anterior y el siguiente, entre los que se están viendo y en el orden de sus números. Si el punto abierto ya no
+  // está entre ellos (se acaba de cerrar o de cancelar), son sus vecinos por número: se sigue de largo sin cerrar la ficha.
+  const { anterior: anteriorDeLaFicha, siguiente: siguienteDeLaFicha, lugar: lugarDeLaFicha } = vecinosDeLaFicha(fichaDe ? lista : [], numeroEnLaLista, fichaDe?.id);
   // Las cuentas de arriba. En «Punch list» son las de la lista que se mira: las de otra lista del mismo
   // proyecto no tienen por qué avisar acá.
   const r = resumenObservaciones(enPunchList ? deLaEntrega : observaciones);
   // Cómo se llama cada cosa en cada entrada del menú.
   const dice = enPunchList
-    ? { volver: "Punch list", anotar: "Punto", empezar: "Empezar el punch list", verCerradas: "Ver también lo ya verificado" }
+    ? { volver: "Punch list", anotar: "Punto", empezar: "Empezar el punch list", verCerradas: "" }
     : { volver: "Observaciones", anotar: "Observación", empezar: "Empezar una recorrida", verCerradas: "Ver también las cerradas" };
   const empezarUna = () => { setSolapa("observaciones"); setNuevaRec({ fecha: hoyISO, tipo: enPunchList ? ENTREGA : "interna", participantes: "", nota: "" }); };
 
@@ -895,11 +902,31 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         </div>
       )}
 
-      {(!enPunchList || deLaEntrega.length > 0) && (
+      {!enPunchList && (
         <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: colors.inkSoft, cursor: "pointer", marginBottom: 8 }}>
           <input type="checkbox" checked={verCerradas} onChange={e => setVerCerradas(e.target.checked)} /> {dice.verCerradas}
         </label>
       )}
+      {/* QUÉ ESTADOS SE MIRAN. Cada uno con cuántos puntos tiene y, al pasar por encima, lo que quiere decir. */}
+      {enPunchList && deLaEntrega.length > 0 && (() => {
+        const cuantos = cuantosPorEstado(deLaEntrega, deLosPuntos.puntos);
+        const opciones = [
+          { id: "faltan", dice: "Lo que falta", n: deLaEntrega.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado." },
+          ...ORDEN_DE_LOS_ESTADOS.map(e => ({ id: e, dice: ESTADOS_DEL_PUNTO[e].label, n: cuantos[e], pista: ESTADOS_DEL_PUNTO[e].pista, color: ESTADOS_DEL_PUNTO[e].tinta })),
+          { id: "todos", dice: "Todos", n: deLaEntrega.length, pista: "Todos los puntos de la lista, también los cerrados y los cancelados." },
+        ];
+        return (
+          <div className="estados-de-la-lista" role="group" aria-label="Qué estados se miran" style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+            {opciones.map(x => (
+              <button key={x.id} type="button" data-estado={x.id} title={x.pista} aria-pressed={queEstado === x.id} onClick={() => setQueEstado(x.id)}
+                style={{ ...fichaRec(queEstado === x.id, x.color || colors.ink), display: "inline-flex", alignItems: "center", gap: 5 }}>
+                {x.color && <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: queEstado === x.id ? "#fff" : x.color, flexShrink: 0 }} />}
+                {x.dice} <span style={{ opacity: 0.75, fontWeight: 400 }}>{x.n}</span>
+              </button>
+            ))}
+          </div>
+        );
+      })()}
 
       {/* EN «PUNCH LIST», SIN NADA QUE MOSTRAR, SE DICE POR QUÉ Y QUÉ TOCAR (Hernán, 16/12/2026: «no veo nada
           nuevo»; no había ninguna lista, y nada decía cómo empezarla). Mientras carga no se ofrece empezar. */}
@@ -924,7 +951,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           ) : (
             <>
               <Check size={24} style={{ marginBottom: 6 }} />
-              <div>{deLaEntrega.length ? "No queda ningún punto por verificar." : "Esta lista todavía no tiene puntos."}</div>
+              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : queEstado === "faltan" ? "No falta nada: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
               {puedeAnotar && !cerradoSel && !deLaEntrega.length && (
                 <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
                   Tocá «Punto» y anotá cada cosa que falta: la foto, qué es y quién lo arregla.
@@ -962,7 +989,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {!(enPunchList && enTabla) && lista.map(o => {
         // En «Punch list» el punto no se abre acá: se abre su ficha (más abajo).
         const esta = abierta === o.id && !conFicha;
-        const e = ESTADOS_OBS[o.estado] || ESTADOS_OBS.abierta;
+        // En «Punch list», uno de sus cinco estados; en Observaciones, los de siempre.
+        const e = enPunchList ? ESTADOS_DEL_PUNTO[estadoDe(o)] : ESTADOS_OBS[o.estado] || ESTADOS_OBS.abierta;
         const vencida = o.fecha_limite && o.fecha_limite < hoyISO && ABIERTAS_OBS.includes(o.estado);
         const suyas = fotos[o.id] || [];
         const delProblema = suyas.filter(f => f.momento === "problema");
@@ -992,7 +1020,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
-                {chip(e.label.toUpperCase(), e.color, e.pista)}
+                {chip(e.label.toUpperCase(), e.tinta || e.color, e.pista)}
                 {o.prioridad === "urgente" && chip("URGENTE", "danger")}
                 {vencida && chip(`VENCIÓ ${dia(o.fecha_limite)}`, "warning")}
                 {consultada && chip(consultada.dice.toUpperCase(), consultada.tono === "respondida" ? "brand" : "inkSoft", consultada.pista)}
@@ -1206,7 +1234,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             onFoto={(momento, de) => { momentoRef.current = momento; (de === "camara" ? camRef : galRef).current?.click(); }}
             onQuitarFoto={f => hacer(() => borrarFotoObs(f))}
             onAnotar={async texto => { await anotar(fichaDe.id, texto, currentUser); setNotas(await notasDe(fichaDe.id)); }}
-            onEnProceso={() => hacer(() => guardarObservacion(fichaDe.id, { estado: "en_proceso" }))}
+            onHacer={async fn => { const pudo = await hacer(fn); if (pudo) setNotas(await notasDe(fichaDe.id)); return pudo; }}
             onResuelta={() => hacer(() => marcarResuelta(fichaDe, currentUser))}
             onVerificar={() => hacer(() => verificar(fichaDe, currentUser))}
             onReabrir={motivo => hacer(() => reabrir(fichaDe, currentUser, motivo))}
