@@ -742,7 +742,7 @@ Hernán, 16/12/2026, al ver el punch list: «El punch list llega a todos los res
 ### Lo que NO hace
 
 - **No le avisa al equipo cuando un Externo marca un punto.** Queda en la observación (estado, foto y nota); hay que entrar a verla.
-- **Al anotar una observación, el contratista se sigue escribiendo a mano.** No se elige de una lista: se empareja después, por el nombre.
+- ~~Al anotar una observación, el contratista se sigue escribiendo a mano.~~ Desde el 23/12/2026 el Externo se elige de una lista, y lo que se escribe nuevo queda guardado (§28). El punto sigue siendo suyo por el nombre.
 - **El Externo no ve los planos con los pines ni el PDF**; no borra una foto que subió ni desmarca lo que marcó. De lo que se conversó en un punto ve una sola cosa: por qué se lo devolvieron.
 - **El WhatsApp no lo manda FOREMAN:** abre WhatsApp con el mensaje y el enlace escritos, y lo manda la persona.
 
@@ -1624,4 +1624,79 @@ Antes era un listado: un bloque por punto. Ahora es **una tabla, con la hoja apa
 
 ### Lo que también pidió y sigue
 
-«Cuando se incluyan proveedores externos se vayan grabando y estén en un dropdown. TAMBIEN elegido la lista por responsables para poder enviar solo a cada quien sus responsabilidades.» Va después de esto, en otra entrega.
+«Cuando se incluyan proveedores externos se vayan grabando y estén en un dropdown. TAMBIEN elegido la lista por responsables para poder enviar solo a cada quien sus responsabilidades.» Hecho en la entrega siguiente: §28.
+
+## 28. Los Externos en una lista para elegir, y la lista por responsable (en PRUEBAS CDE desde el 23/12/2026)
+
+Hernán, 23/12/2026:
+
+> «Cuando se incluyan proveedores externos se vayan grabando y estén en un dropdown. TAMBIEN elegido la lista por responsables para poder enviar solo a cada quien sus responsabilidades.»
+
+Sin migración: no hay tabla nueva.
+
+### 1. El Externo se elige de una lista, y lo nuevo queda guardado
+
+Hasta ese día el Externo de un punto se escribía a mano cada vez, y lo escrito no quedaba en ningún lado para la próxima.
+
+- En «¿Quién lo arregla?», el casillero del Externo muestra al que está puesto. **Al tocarlo se abre la lista, debajo:**
+  1. **DE ESTE PROYECTO:** los que ya están escritos en algún punto del proyecto —primero el que más puntos tiene, con «en N puntos»— y sus Externos con enlace (Documentos → Externos; dicen «con enlace» y su empresa). El desactivado no se ofrece.
+  2. **PROVEEDORES:** la lista de proveedores de FOREMAN, la misma de Caja chica y de las órdenes de compra, por orden alfabético.
+- **Elegir uno lo guarda.** Al elegir a un Externo con enlace se escribe su nombre tal como está en su enlace: es lo que hace que el punto sea suyo.
+- **En el renglón de arriba de la lista se escribe para buscar** —todas las palabras, en cualquier orden, sin mirar tildes ni mayúsculas, en el nombre o en la empresa—, **o un nombre nuevo.** Lo que no está se usa igual: con «Usar «…»», con Enter o tocando afuera.
+- **Lo nuevo queda guardado en la lista de proveedores de FOREMAN** —no hay otra lista aparte—, por la misma puerta que Caja chica (`lib/proveedores.js` → `buscarOCrear`), que no repite al que ya está ni al que se le parece. Así, el que se escribe en un proyecto está para elegir en los demás. Dice «quedó guardado en la lista de proveedores» solo cuando de verdad se guardó uno nuevo.
+- **En el punto se sigue guardando el nombre** (`responsable_externo`), como siempre.
+- **Se guarda solo:** al elegir y, si hay algo escrito, al tocar afuera, con Enter y al cerrarse. Con el renglón vacío, cerrar no cambia nada. El que solo estaba buscando tiene «Cerrar sin cambiar nada» (o Escape). Si no se pudo guardar, lo dice ahí mismo, con «Probar de nuevo».
+- **En el iPad se elige sin teclado:** el casillero es un botón, y el teclado sale recién al tocar el renglón de buscar.
+- **Está en:** la matriz y la ficha del punch list, el formulario de un punto nuevo (el mismo de Observaciones) y la observación nueva marcada en un plano.
+
+**Dónde está.** Las reglas, en `entrega/externosParaElegir.js` (solo trae cómo se compara un nombre). Los datos, en `entrega/datosDeExternos.js`: lee los puntos del proyecto, sus Externos —sin la llave del enlace— y `proveedores`; lo leído vale un minuto. El casillero, `entrega/ElegirExterno.jsx`. Pruebas: `pruebas/punchListExternosParaElegir.test.mjs`.
+
+**Decidido por Claude, sin confirmar:**
+
+- Lo nuevo se guarda **en la lista de proveedores de FOREMAN** (la de ADMIN, que el equipo ya puede leer y completar), y no en una lista propia del CDE.
+- A esa lista va **solo lo que se escribe nuevo**: un nombre de tres letras o más que no encuentra a nadie, o lo que se manda con «Usar «…»». Elegir uno de la lista no agrega nada —los nombres viejos de los puntos y los Externos con enlace quedan en su proyecto—, y lo escrito que todavía encuentra nombres (una búsqueda a medias, «vid») queda en el punto pero no va a la lista.
+- **Lo escrito y dejado sin elegir queda puesto tal cual** al tocar afuera, como en el casillero de proveedor de Caja chica.
+- **La lista va debajo del casillero, en el renglón, y no flotando:** adentro de la matriz, que se corre de costado, una flotante se corta. Por eso se cierra con el toque ya hecho (`click`) y no cuando empieza: al cerrarse, lo de abajo sube, y cerrándola antes «Guardar» perdía su toque (pasó al probarlo). Recién abierta, por un instante no toma un toque: un doble toque elegía un nombre sin querer (también pasó).
+- El mismo casillero en los formularios de Observaciones, que comparten el formulario.
+
+**Lo que NO hace:**
+
+- No ofrece los Externos con enlace ni los nombres escritos en **otros** proyectos, salvo que estén en la lista de proveedores.
+- No corrige lo ya escrito de dos maneras: «Gasfitero López» y «gasfitero lopez» se ofrecen como uno solo, pero cada punto conserva lo que tiene.
+- No le da un enlace al Externo que se elige: eso sigue en «Mandar a los responsables».
+- Desde acá no se cambia ni se borra un proveedor.
+- Si la pantalla se cierra sola con un nombre a medio escribir (el iPad, al pasar mucho tiempo en otra aplicación), ese nombre se pierde: lo escrito a medias no se guarda mientras se escribe, para que una búsqueda no termine de Externo.
+- **No se pudo ver en un iPad.** En tamaño de tableta y con dedo simulado, sí: el teclado no sale al abrir la lista. Falta ver, con el teclado de verdad, los últimos puntos de una lista larga.
+
+### 2. La lista por responsable, para mandarle a cada uno lo suyo
+
+En el panel, en «Por responsable», cada persona tiene dos botones:
+
+- **«Ver lo suyo»:** la lista de abajo queda solo con sus puntos. Arriba dice «Solo lo de {nombre} · Ver todos», y las cuentas de los estados pasan a ser las suyas. Se sale con «Ver todos» o tocando «Viendo lo suyo ✕».
+- **«PDF de lo suyo»:** arma el PDF con **solo sus puntos**, con los números de la lista entera, y abre «Mandar lo de {nombre}»: «Compartir» (iPad y teléfono) o «Descargar», y WhatsApp o correo con la lista escrita, también solo con lo suyo.
+- En «Sin responsable»: «Verlos» y «PDF de esos».
+
+**El PDF de una persona** lleva su nombre en el título y en el nombre del archivo, «A cargo de», «Lo suyo» (su avance) y «SUS PUNTOS · n» (con «Solo lo que falta», «LO QUE LE FALTA · n»). De los planos, solo las hojas donde están sus pines. No lleva la tabla «Por responsable» ni la línea de lo que contestó el cliente en toda la lista.
+
+**Dónde está.** `entrega/listaDeEntrega.js` (`esDe`, `losDe`), `entrega/filasDeEntrega.js`, `entrega/pdfDeEntrega.js`, `entrega/PanelDeEntrega.jsx` y `ModuloObservaciones.jsx`. Pruebas: `pruebas/punchListPorResponsable.test.mjs`.
+
+**Decidido por Claude, sin confirmar:**
+
+- Un punto con dos responsables sale en lo de los dos.
+- Un punto cancelado sigue en lo de quien lo tenía, para que vea que no se hace, y no cuenta.
+- «Ver lo suyo» vale para la lista donde se eligió: al pasar a otra lista se ve toda.
+
+**Lo que NO hace:**
+
+- **No cambia lo que ve el Externo en su enlace:** sigue viendo la lista entera, con lo suyo arriba (la «A» que Hernán eligió el 16/12/2026). Se le pregunta si ahí también debe ver solo lo suyo; no programarlo antes.
+- No manda el PDF solo: lo comparte o lo adjunta la persona. El correo de «Mandar a los responsables» sigue igual: ya traía solo los puntos de cada uno, con el enlace a la lista entera.
+- No arma de una vez un PDF por cada responsable: se hace de a uno.
+
+### Probado antes de mandarlo (23/12/2026)
+
+En el simulador, con datos inventados y los módulos de verdad:
+
+- **El casillero:** abrir la lista (los dos grupos, con el puesto resaltado), elegir uno (se guarda en el punto y no agrega proveedores), buscar a medias y tocar afuera (queda en el punto, no va a la lista), «Cerrar sin cambiar nada», un nombre nuevo con Enter (queda en el punto y en `proveedores`, y aparece arriba en la lista), Escape, quitar al Externo, y un guardado que falla (lo dice, sigue valiendo lo anterior, y «Probar de nuevo» lo guarda).
+- **El formulario de punto nuevo:** con el Externo todavía escrito en el renglón de buscar, un solo toque en «Guardar» anota el punto con ese Externo.
+- **Con dedo simulado, en tamaño de tableta:** al abrir la lista el cursor no va al renglón de buscar (no sale el teclado).
+- **Por responsable:** «Ver lo suyo» (el aviso, las cuentas y la matriz con sus 2 puntos), «PDF de lo suyo» (3 hojas: la matriz con sus 2 puntos y sus números de la lista, y los 2 planos con sus pines) y el mensaje escrito para WhatsApp.

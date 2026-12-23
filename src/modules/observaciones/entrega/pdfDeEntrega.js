@@ -11,12 +11,18 @@
 // número: el mismo de la matriz. El número y el pin llevan el color del estado
 // del punto, uno de los cinco (estadosDelPunto.js).
 //
+// TAMBIÉN SALE EL DE UN SOLO RESPONSABLE (Hernán, 23/12/2026: «la lista por
+// responsables para poder enviar solo a cada quien sus responsabilidades»): con
+// su nombre en el título, solo sus puntos —con los números de la lista entera,
+// que son los que ve todo el mundo—, su avance y las hojas de plano donde están
+// sus pines. De los demás no trae nada.
+//
 // jsPDF y su tabla se cargan recién acá, como en el PDF del plano. Qué va
 // escrito se arma sin pantalla (listaDeEntrega.js, filasDeEntrega.js) y se prueba; el dibujo
 // necesita un lienzo. Lo escrito de cada renglón está en filasDeEntrega.js.
 import { fechaCorta, hoyLocal } from "../planos/marcas.js";
 import { hojaConMarcas, cargarImagen, papel, rgb } from "../planos/exportarPlano.js";
-import { avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, avancePorResponsable, estaCerrada } from "./listaDeEntrega.js";
+import { avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, avancePorResponsable, estaCerrada, SIN_RESPONSABLE } from "./listaDeEntrega.js";
 import { nombreDelPdfDeLaLista, resumenDeLaLista, celdasDeLaFila, loSupuestoDice, losColoresDicen, COLUMNAS_DE_LA_MATRIZ, COLUMNA } from "./filasDeEntrega.js";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto } from "./estadosDelPunto.js";
 
@@ -65,10 +71,14 @@ async function fotoParaElPapel(url) {
  * @param enlaces        { [foto_id]: url } y `hojas`, las de plano con sus pines (datosDeEntrega.js → loQueLlevaElPdf)
  * @param abrir          (revision) → el plano abierto (dibujoDePlano.js → abrirPlano)
  * @param alAvanzar      (texto) lo que se está haciendo, para mostrarlo
+ * @param deQuien        el PDF DE UN SOLO RESPONSABLE (Hernán, 23/12/2026: «enviar solo a cada quien sus
+ *                       responsabilidades»): su nombre, como está en «Por responsable». Entonces `observaciones` y
+ *                       `filas` son solo las suyas: el avance que se escribe es el suyo, y no va la tabla de los demás
+ *                       ni lo que contestó el cliente de la lista entera. Los números siguen siendo los de la lista.
  * @returns { doc, archivo: File, nombre, paginas, titulo, resumen }
  */
 export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, observaciones = [], puntos = {}, filas = [], numeros = {}, responsables = {}, enlaces = {}, hojas = [],
-  abrir, soloLoQueFalta = false, quien = null, hoy = hoyLocal(), alAvanzar = null }) {
+  abrir, soloLoQueFalta = false, deQuien = "", quien = null, hoy = hoyLocal(), alAvanzar = null }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
 
   // ── Las fotos, de a cuatro ──
@@ -87,18 +97,22 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
   let y = 15;
   const avance = avanceDe(observaciones, puntos);
   const cerrada = estaCerrada(recorrido);
-  const delCliente = loQueDijoElClienteDeLaLista(avance, { corto: true });
+  const delCliente = deQuien ? "" : loQueDijoElClienteDeLaLista(avance, { corto: true });
+  const sinNadie = deQuien === SIN_RESPONSABLE;
   doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...VERDE);
   // De dónde sale: de «Punch list», su entrada del menú (16/12/2026). Antes decía «OBSERVACIONES».
   doc.text("FOREMAN · PUNCH LIST", m, y);
   y += 8;
   doc.setFontSize(15); doc.setTextColor(20, 20, 20);
-  doc.text(soloLoQueFalta ? "Lista de entrega: lo que falta" : "Lista de entrega", m, y);
+  const anchoDeLaHoja = doc.internal.pageSize.getWidth();
+  // La de un solo responsable lleva su nombre en el título: es lo primero que lee quien la recibe.
+  const elTitulo = `${soloLoQueFalta ? "Lista de entrega: lo que falta" : "Lista de entrega"}${deQuien ? ` · ${sinNadie ? "sin responsable" : papel(deQuien)}` : ""}`;
+  doc.text(doc.splitTextToSize(elTitulo, anchoDeLaHoja - m * 2)[0] || "", m, y);
   y += 3;
   // De qué lista es, a la izquierda; y a su derecha, si entra, cuánto le falta a cada responsable: así la matriz empieza más arriba.
   const arribaDeLosDatos = y;
-  const anchoDeLaHoja = doc.internal.pageSize.getWidth();
-  const porQuien = avancePorResponsable(observaciones, responsables);
+  // En la de un solo responsable no va la tabla de los demás.
+  const porQuien = deQuien ? [] : avancePorResponsable(observaciones, responsables);
   const alCostado = porQuien.length > 0 && porQuien.length <= 14;
   const ANCHO_POR_RESPONSABLE = 100;
   autoTable(doc, {
@@ -109,7 +123,8 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
       proyecto ? ["Proyecto", papel(proyecto)] : null,
       ["Recorrido", papel([fechaCorta(recorrido?.fecha), recorrido?.participantes].filter(Boolean).join(" · ")) || "-"],
       ["La lista", cerrada ? `Cerrada el ${fechaCorta(hoyLocal(new Date(recorrido.cerrada_at)))}: ya no recibe observaciones` : "Abierta: todavía recibe observaciones"],
-      ["Avance", papel([fraseDelAvance(avance), detalleDelAvance(avance)].filter(Boolean).join(" · "))],
+      deQuien && !sinNadie ? ["A cargo de", papel(deQuien)] : null,
+      [deQuien ? (sinNadie ? "Sin responsable" : "Lo suyo") : "Avance", papel([fraseDelAvance(avance), detalleDelAvance(avance)].filter(Boolean).join(" · "))],
       delCliente ? ["Cliente", papel(delCliente)] : null,
       ["Exportado", papel(`${fechaCorta(hoy)}${quien?.name ? `, por ${quien.name}` : ""}`)],
     ].filter(Boolean),
@@ -142,7 +157,7 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
     y = Math.max(y, doc.lastAutoTable.finalY + 8);
   }
 
-  titulo(`${soloLoQueFalta ? "LO QUE FALTA" : "LOS PUNTOS"} · ${filas.length}`);
+  titulo(`${deQuien && !sinNadie ? (soloLoQueFalta ? "LO QUE LE FALTA" : "SUS PUNTOS") : soloLoQueFalta ? "LO QUE FALTA" : "LOS PUNTOS"} · ${filas.length}`);
   if (!filas.length) {
     doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(120, 120, 120);
     doc.text(soloLoQueFalta && avance.total ? "No falta nada." : "Todavía no hay nada anotado.", m, y + 4);
@@ -256,8 +271,8 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
     doc.text(`Página ${p} de ${paginas}`, anchoHoja - margen, altoHoja - 4, { align: "right" });
   }
 
-  const nombre = nombreDelPdfDeLaLista({ proyecto, hoy });
-  const resumen = resumenDeLaLista({ proyecto, fecha: recorrido?.fecha, cerrada, avance, filas, soloLoQueFalta });
+  const nombre = nombreDelPdfDeLaLista({ proyecto, hoy, deQuien });
+  const resumen = resumenDeLaLista({ proyecto, fecha: recorrido?.fecha, cerrada, avance, filas, soloLoQueFalta, deQuien });
   const archivo = new File([doc.output("blob")], nombre, { type: "application/pdf" });
-  return { doc, archivo, nombre, paginas, titulo: `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}`, resumen };
+  return { doc, archivo, nombre, paginas, titulo: `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}${deQuien ? ` · ${sinNadie ? "sin responsable" : deQuien}` : ""}`, resumen };
 }

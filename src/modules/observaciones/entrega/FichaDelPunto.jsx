@@ -256,7 +256,7 @@ export default function FichaDelPunto({
               <div style={{ marginTop: 7 }}>
                 <EligiendoQuien titulo="" observacion={o} responsables={responsables} users={users}
                   onGente={gente => guardar.gente(o, gente)}
-                  onExterno={t => guardar.enLaObservacion(o, { responsable_externo: String(t).trim() || null }, "el contratista")} />
+                  onExterno={t => guardar.enLaObservacion(o, { responsable_externo: String(t).trim() || null }, "el Externo")} />
               </div>
             )}
           </div>

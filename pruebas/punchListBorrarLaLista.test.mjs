@@ -110,7 +110,7 @@ test("El número que se le dice es el que la lista tiene en la base en ese momen
 
 test("Borrada, la pantalla lo dice y pasa a otra lista o a empezar una: el panel se fue con la lista", () => {
   assert.match(panel, /onBorrada\?\.\(seBorroLaListaDice\(fechaCorta\(recorrido\.fecha\), r\)\);/);
-  assert.match(modulo, /onCambio=\{cargar\} onBorrada=\{setSeBorro\} \/>/);
+  assert.match(modulo, /<PanelDeEntrega key=\{entregaSel\.id\}[^>]*onCambio=\{cargar\} onBorrada=\{setSeBorro\}\s/);
   assert.match(modulo, /\{seBorro && <div role="status" className="se-borro-la-lista"/);
   // El aviso no queda pegado: se va al entrar a otro proyecto y al empezar la lista nueva.
   assert.match(modulo, /setBuscada\(null\); setAviso\(""\); setSeBorro\(""\);/);

@@ -191,7 +191,7 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
                 <div className="a-lo-ancho">
                   <EligiendoQuien observacion={o} responsables={responsables} users={users}
                     onGente={gente => guardar.gente(o, gente)}
-                    onExterno={t => guardar.enLaObservacion(o, { responsable_externo: String(t).trim() || null }, "el contratista")}
+                    onExterno={t => guardar.enLaObservacion(o, { responsable_externo: String(t).trim() || null }, "el Externo")}
                     onListo={() => setEligiendo(null)} />
                 </div>
               )}

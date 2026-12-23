@@ -411,7 +411,8 @@ test("el PDF de la lista usa lo mismo que el del plano: sus hojas con los pines,
   assert.match(pdf, /imagen = await hojaConMarcas\(await plano\.hoja\(h\.hoja\), \{ marcas, ronda: null, numeros \}\);/, "el pin lleva el número de la lista, con el color de su estado de hoy");
   assert.match(pdf, /finally \{\s*for \(const plano of abiertos\.values\(\)\)/, "los planos abiertos se cierran aunque algo falle: en un iPad se comen la memoria");
   const panel = leer("../src/modules/observaciones/entrega/PanelDeEntrega.jsx");
-  assert.match(panel, /<CompartirPlano fija dice="Mandar la lista de entrega"/);
+  // Mandando lo de una sola persona (23/12/2026) lo dice; si no, lo de siempre.
+  assert.match(panel, /<CompartirPlano fija\s+dice=\{mandando\.deEl \? [^\n]* : "Mandar la lista de entrega"\}/);
   const compartir = leer("../src/modules/observaciones/planos/CompartirPlano.jsx");
   assert.match(compartir, /dice = "Mandar el plano con sus observaciones"/, "el del plano sigue diciendo lo suyo");
   assert.match(compartir, /position: fija \? "fixed" : "absolute"/);
@@ -742,9 +743,9 @@ test("con solo el punch list se ve su entrada y nada más del CDE: ni Documentos
 test("quien tiene solo el punch list ve en cada punto el plano donde está marcado, y su panel no le nombra la pestaña «Planos»", () => {
   const modulo = leer(MODULO);
   assert.match(modulo, /\{\(conPlanos \|\| enPunchList\) && \(\s+<Suspense fallback=\{null\}>\s+<EnElPlano observacion=\{o\}/);
-  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} puntos=\{deLosPuntos\.puntos\} onCambio=\{cargar\} onBorrada=\{setSeBorro\} \/>/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
+  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} puntos=\{deLosPuntos\.puntos\} onCambio=\{cargar\} onBorrada=\{setSeBorro\}\s/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
   const panel = leer("../src/modules/observaciones/entrega/PanelDeEntrega.jsx");
-  assert.match(panel, /verAnteriores = true, conPlanos = true, onCambio, onBorrada \}\) \{/);
+  assert.match(panel, /verAnteriores = true, conPlanos = true,\s+deQuien = null, onDeQuien = null, onCambio, onBorrada \}\) \{/);
   assert.match(panel, /`Cada cosa que se anote acá es un punto de la lista\.\$\{conPlanos \? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»\." : ""\}`/);
   // Una revisión reemplazada la sigue viendo solo quien tiene «Documentos: revisiones anteriores».
   assert.match(modulo, /const verAnteriores = currentUser\?\.role === "owner" \|\| !!puede\?\.\("cde\.anteriores"\);/);

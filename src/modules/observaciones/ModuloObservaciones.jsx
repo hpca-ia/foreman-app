@@ -18,7 +18,7 @@ import PanelAvance from "./PanelAvance";
 import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
 import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
-import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, vecinosDeLaFicha, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
+import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, vecinosDeLaFicha, esDe, losDe, SIN_RESPONSABLE, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
 import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
 import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado } from "./entrega/estadosDelPunto";
 
@@ -54,6 +54,8 @@ const PanelDeEntrega = lazy(() => import("./entrega/PanelDeEntrega"));
 const DesdeUnDocumento = lazy(() => import("./entrega/DesdeUnDocumento"));
 const TablaParaCompletar = lazy(() => import("./entrega/TablaParaCompletar"));
 const FichaDelPunto = lazy(() => import("./entrega/FichaDelPunto"));
+// El Externo se elige de una lista —los del proyecto y los proveedores de FOREMAN— o se escribe, y lo nuevo queda guardado.
+const ElegirExterno = lazy(() => import("./entrega/ElegirExterno"));
 const PaginaDelDocumento = lazy(() => import("./entrega/PaginaDelDocumento"));
 
 // Observaciones de obra: lo que se ve en la recorrida y hay que arreglar.
@@ -126,6 +128,9 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const [verCerradas, setVerCerradas] = useState(false);
   // En «Punch list» no hay casilla: se elige qué estados mirar. De entrada, lo que falta (todo lo que no está cerrado ni cancelado).
   const [queEstado, setQueEstado] = useState("faltan");
+  // DE QUIÉN SE VE LA LISTA (Hernán, 23/12/2026: «la lista por responsables»): se elige en el panel, en «Por responsable».
+  // Vale para la lista en la que se eligió: al pasar a otra se vuelve a ver toda.
+  const [deQuienSel, setDeQuienSel] = useState(null);
   // Con el CDE, las observaciones sin pin de un plano se ven solo en la lista de su plano
   // (Hernán, 10/12/2026: «que se vean en el listado lateral, no afuera»). Acá se dice cuántas son.
   const [enSuPlano, setEnSuPlano] = useState([]);
@@ -529,8 +534,9 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // EN «PUNCH LIST» CADA PUNTO ESTÁ EN UNO DE CINCO ESTADOS (Hernán, 22/12/2026: «Diferencia bien»; entrega/estadosDelPunto.js),
   // y arriba de la lista se elige cuáles mirar. En Observaciones sigue la casilla de siempre.
   const estadoDe = o => estadoDelPunto(o, deLosPuntos.puntos[o.id] || {});
+  const deQuien = enPunchList && deQuienSel && deQuienSel.lista === recorridaSel ? deQuienSel.nombre : null;
   const seVe = o => (enPunchList
-    ? queEstado === "todos" || (queEstado === "faltan" ? leFaltaAlPunto(o) : estadoDe(o) === queEstado)
+    ? (queEstado === "todos" || (queEstado === "faltan" ? leFaltaAlPunto(o) : estadoDe(o) === queEstado)) && (!deQuien || esDe(o, responsables, deQuien))
     : verCerradas || ABIERTAS_OBS.includes(o.estado));
   const lista = ordenarObservaciones(observaciones)
     .filter(seVe)
@@ -684,8 +690,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                 );
               })}
             </div>
-            <input value={nueva.responsable_externo} onChange={e => setNueva(n => ({ ...n, responsable_externo: e.target.value }))}
-              placeholder="O un contratista, por su nombre" style={{ ...inputStyle, marginTop: 6 }} />
+            <div style={{ marginTop: 6 }}>
+              <Suspense fallback={null}>
+                <ElegirExterno valor={nueva.responsable_externo} leadId={lead?.id ?? null} estilo={inputStyle}
+                  onEscribir={t => setNueva(n => ({ ...n, responsable_externo: t }))} />
+              </Suspense>
+            </div>
           </div>
 
           <div style={{ display: "flex", gap: 6 }}>
@@ -876,7 +886,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {entregaSel && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
           <PanelDeEntrega key={entregaSel.id} lead={lead} recorrido={entregaSel} observaciones={deLaEntrega} fotos={fotos} responsables={responsables}
-            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} puntos={deLosPuntos.puntos} onCambio={cargar} onBorrada={setSeBorro} />
+            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} puntos={deLosPuntos.puntos} onCambio={cargar} onBorrada={setSeBorro}
+            deQuien={enPunchList ? deQuien : null} onDeQuien={enPunchList ? nombre => setDeQuienSel(nombre ? { lista: entregaSel.id, nombre } : null) : null} />
         </Suspense>
       )}
       {recorridaSel && !entregaSel && (() => {
@@ -909,14 +920,22 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       )}
       {/* QUÉ ESTADOS SE MIRAN. Cada uno con cuántos puntos tiene y, al pasar por encima, lo que quiere decir. */}
       {enPunchList && deLaEntrega.length > 0 && (() => {
-        const cuantos = cuantosPorEstado(deLaEntrega, deLosPuntos.puntos);
+        // Viendo lo de una sola persona, las cuentas de cada estado son las suyas.
+        const deEsos = losDe(deLaEntrega, responsables, deQuien);
+        const cuantos = cuantosPorEstado(deEsos, deLosPuntos.puntos);
         const opciones = [
-          { id: "faltan", dice: "Lo que falta", n: deLaEntrega.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado." },
+          { id: "faltan", dice: "Lo que falta", n: deEsos.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado." },
           ...ORDEN_DE_LOS_ESTADOS.map(e => ({ id: e, dice: ESTADOS_DEL_PUNTO[e].label, n: cuantos[e], pista: ESTADOS_DEL_PUNTO[e].pista, color: ESTADOS_DEL_PUNTO[e].tinta })),
-          { id: "todos", dice: "Todos", n: deLaEntrega.length, pista: "Todos los puntos de la lista, también los cerrados y los cancelados." },
+          { id: "todos", dice: "Todos", n: deEsos.length, pista: "Todos los puntos de la lista, también los cerrados y los cancelados." },
         ];
         return (
           <div className="estados-de-la-lista" role="group" aria-label="Qué estados se miran" style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+            {deQuien && (
+              <span className="viendo-lo-de" role="status" style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 600, color: colors.brand, background: colors.brandSoft, borderRadius: 20, padding: "4px 11px" }}>
+                {deQuien === SIN_RESPONSABLE ? "Solo los puntos sin responsable" : `Solo lo de ${deQuien}`}
+                <button type="button" onClick={() => setDeQuienSel(null)} style={{ background: "none", border: "none", padding: 0, color: colors.brand, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: colors.font, textDecoration: "underline" }}>Ver todos</button>
+              </span>
+            )}
             {opciones.map(x => (
               <button key={x.id} type="button" data-estado={x.id} title={x.pista} aria-pressed={queEstado === x.id} onClick={() => setQueEstado(x.id)}
                 style={{ ...fichaRec(queEstado === x.id, x.color || colors.ink), display: "inline-flex", alignItems: "center", gap: 5 }}>
@@ -951,7 +970,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           ) : (
             <>
               <Check size={24} style={{ marginBottom: 6 }} />
-              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : queEstado === "faltan" ? "No falta nada: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
+              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : deQuien ? "No tiene ningún punto en ese estado. Arriba, «Ver todos» vuelve a mostrar la lista entera." : queEstado === "faltan" ? "No falta nada: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
               {puedeAnotar && !cerradoSel && !deLaEntrega.length && (
                 <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
                   Tocá «Punto» y anotá cada cosa que falta: la foto, qué es y quién lo arregla.

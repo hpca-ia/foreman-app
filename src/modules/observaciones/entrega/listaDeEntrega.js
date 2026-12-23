@@ -226,6 +226,26 @@ export function avancePorResponsable(observaciones = [], responsables = {}) {
   return [...grupos.values()].sort((a, b) => sinNadie(a) - sinNadie(b) || b.faltan - a.faltan || b.total - a.total || a.nombre.localeCompare(b.nombre, "es"));
 }
 
+/**
+ * ¿Este punto es de esta persona? (Hernán, 23/12/2026: «la lista por responsables para poder enviar solo a cada
+ * quien sus responsabilidades».) El nombre es el de «Por responsable» (avancePorResponsable): alguien del equipo, un
+ * Externo como quedó escrito —sin mirar tildes ni mayúsculas— o SIN_RESPONSABLE, para los que no tienen a nadie. El
+ * punto de dos personas es de las dos. El cancelado sigue siendo de quien era: así ve que ya no se hace.
+ */
+export function esDe(observacion, responsables = {}, nombre = "") {
+  if (!observacion) return false;
+  const quienes = quienesLaArreglan(observacion, responsables);
+  if (nombre === SIN_RESPONSABLE) return !quienes.length;
+  const clave = llano(nombre);
+  return !!clave && quienes.some(q => llano(q) === clave);
+}
+
+/** Los puntos de una persona, entre los de la lista. Sin nombre, todos. */
+export function losDe(observaciones = [], responsables = {}, nombre = "") {
+  const todas = (Array.isArray(observaciones) ? observaciones : []).filter(Boolean);
+  return nombre ? todas.filter(o => esDe(o, responsables, nombre)) : todas;
+}
+
 /** Lo que contestó el cliente de un punto: «Dio el visto bueno», «Todavía no», o nada si no contestó (o si lo que contestó ya no vale). */
 export const loQueDijoElCliente = observacion => ({ si: "Dio el visto bueno", no: "Todavía no" }[vistosBuenos(observacion).cliente] || "");
 

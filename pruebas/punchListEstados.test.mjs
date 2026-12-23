@@ -298,12 +298,13 @@ test("CANCELARLA se pregunta en la ficha misma, con su motivo; una cancelada dic
 test("arriba de la lista se elige qué estados mirar; de entrada, lo que falta. En Observaciones sigue la casilla de siempre", () => {
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
   assert.match(modulo, /const \[queEstado, setQueEstado\] = useState\("faltan"\);/);
-  assert.match(modulo, /\? queEstado === "todos" \|\| \(queEstado === "faltan" \? leFaltaAlPunto\(o\) : estadoDe\(o\) === queEstado\)\s+: verCerradas \|\| ABIERTAS_OBS\.includes\(o\.estado\)\);/);
+  // (Desde el 23/12/2026, además, se puede mirar lo de una sola persona: punchListPorResponsable.test.mjs.)
+  assert.match(modulo, /\? \(queEstado === "todos" \|\| \(queEstado === "faltan" \? leFaltaAlPunto\(o\) : estadoDe\(o\) === queEstado\)\) && \(!deQuien \|\| esDe\(o, responsables, deQuien\)\)\s+: verCerradas \|\| ABIERTAS_OBS\.includes\(o\.estado\)\);/);
   assert.match(modulo, /const estadoDe = o => estadoDelPunto\(o, deLosPuntos\.puntos\[o\.id\] \|\| \{\}\);/);
   // Las opciones: lo que falta, cada uno de los cinco con cuántos tiene, y todos.
-  assert.match(modulo, /\{ id: "faltan", dice: "Lo que falta", n: deLaEntrega\.filter\(leFaltaAlPunto\)\.length,/);
+  assert.match(modulo, /\{ id: "faltan", dice: "Lo que falta", n: deEsos\.filter\(leFaltaAlPunto\)\.length,/);
   assert.match(modulo, /\.\.\.ORDEN_DE_LOS_ESTADOS\.map\(e => \(\{ id: e, dice: ESTADOS_DEL_PUNTO\[e\]\.label, n: cuantos\[e\], pista: ESTADOS_DEL_PUNTO\[e\]\.pista, color: ESTADOS_DEL_PUNTO\[e\]\.tinta \}\)\),/);
-  assert.match(modulo, /\{ id: "todos", dice: "Todos", n: deLaEntrega\.length,/);
+  assert.match(modulo, /\{ id: "todos", dice: "Todos", n: deEsos\.length,/);
   assert.match(modulo, /aria-pressed=\{queEstado === x\.id\} onClick=\{\(\) => setQueEstado\(x\.id\)\}/);
   // Llegar a un punto desde un aviso lo muestra aunque esté cerrado o cancelado.
   assert.match(modulo, /if \(enPunchList\) setQueEstado\(antes => \(antes === "faltan" && leFaltaAlPunto\(o\) \? antes : "todos"\)\);/);

@@ -6,6 +6,7 @@ import { arreglanDe } from "./reglasDeDocumentos";
 import { loQuePusoForemanDice } from "./realizacion";
 import { horaCorta, horasParaElegir } from "./horario";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto } from "./estadosDelPunto";
+import ElegirExterno from "./ElegirExterno";
 
 // LOS CASILLEROS DEL PUNCH LIST, y cómo se guarda lo que se escribe en ellos.
 //
@@ -164,7 +165,11 @@ export function Momento({ momento, onGuardar, de = "", rotulos = null }) {
   );
 }
 
-/** Quién lo arregla: los del equipo, de a un toque, y un contratista por su nombre. */
+/**
+ * Quién lo arregla: los del equipo, de a un toque, y un Externo, que se elige de una lista —los de este proyecto y
+ * los proveedores de FOREMAN— o se escribe; lo que se escribe nuevo queda guardado para la próxima (Hernán,
+ * 23/12/2026: «se vayan grabando y estén en un dropdown»; ElegirExterno.jsx).
+ */
 export function EligiendoQuien({ observacion, responsables, users, onGente, onExterno, onListo, titulo = "¿QUIÉN LO ARREGLA?" }) {
   const { delEquipo, externo } = arreglanDe(observacion, responsables);
   return (
@@ -181,8 +186,8 @@ export function EligiendoQuien({ observacion, responsables, users, onGente, onEx
           );
         })}
       </div>
-      <div style={{ maxWidth: 340 }}>
-        <Casillero valor={externo} onGuardar={onExterno} placeholder="O un contratista, por su nombre" dice="Contratista" />
+      <div style={{ maxWidth: 420 }}>
+        <ElegirExterno valor={externo} leadId={observacion?.lead_id ?? null} onGuardar={onExterno} />
       </div>
       {onListo && <div><button onClick={onListo} style={enlace}>Listo</button></div>}
     </div>

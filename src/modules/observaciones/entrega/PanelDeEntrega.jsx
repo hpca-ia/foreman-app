@@ -7,7 +7,7 @@ import { abrirPlano } from "../planos/dibujoDePlano";
 import { fechaCorta, hoyLocal } from "../planos/marcas";
 import {
   avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, avancePorResponsable, numerosDeLaLista, estaCerrada, SIN_RESPONSABLE,
-  alBorrarLaListaDice, seBorroLaListaDice,
+  alBorrarLaListaDice, seBorroLaListaDice, losDe,
 } from "./listaDeEntrega";
 import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, tantosDice } from "./estadosDelPunto";
 import { filasDeLaLista } from "./filasDeEntrega";
@@ -37,6 +37,13 @@ const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
 // entera, con lo suyo arriba. Los del equipo, en FOREMAN; los externos, por su
 // enlace. La manda quien edita el proyecto (MandarALosResponsables.jsx).
 //
+// Y A CADA UNO, SOLO LO SUYO (Hernán, 23/12/2026: «la lista por responsables
+// para poder enviar solo a cada quien sus responsabilidades»). En «Por
+// responsable», cada persona tiene dos botones: «Ver lo suyo», que deja en la
+// lista de abajo solo sus puntos, y «PDF de lo suyo», que arma el PDF con sus
+// puntos y nada de los demás, para mandárselo por donde sea. Sirve para
+// cualquiera: del equipo, un Externo con enlace o un nombre escrito a mano.
+//
 // BORRARLA ENTERA, PARA EMPEZAR DE NUEVO (Hernán, 22/12/2026: «quiero poder
 // borrar la lista realizada, para empezar de nuevo»). Se lleva sus puntos, con
 // todo lo suyo, y sus documentos: NO SE PUEDE DESHACER. Por eso se pregunta acá
@@ -47,6 +54,7 @@ const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
 
 const chico = { fontSize: 11.5, color: colors.inkSoft, lineHeight: 1.5 };
 const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 };
+const enlaceChico = { background: "none", border: "none", padding: "2px 0", color: colors.brand, fontSize: 11.5, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" };
 
 /**
  * @param recorrido      el de la lista: { id, fecha, participantes, cerrada_at }
@@ -57,8 +65,11 @@ const rotulo = { fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpac
  * @param users          los del equipo, como los tiene la app: [{ id, name, email }]
  * @param conPlanos      esta persona tiene la pestaña «Planos» de Observaciones («Gestión técnica (CDE)»): a quien tiene
  *                       solo el punch list no se le nombra un lugar al que no entra
+ * @param deQuien        de quién se está viendo la lista de abajo (el nombre de «Por responsable»), o nada si se ve toda
+ * @param onDeQuien      (nombre | null) elegir de quién se ve
  */
-export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, puntos = {}, users = [], editable = false, quien = null, verAnteriores = true, conPlanos = true, onCambio, onBorrada }) {
+export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fotos = {}, responsables = {}, puntos = {}, users = [], editable = false, quien = null, verAnteriores = true, conPlanos = true,
+  deQuien = null, onDeQuien = null, onCambio, onBorrada }) {
   const [soloLoQueFalta, setSoloLoQueFalta] = useState(false);
   const [mandando, setMandando] = useState(null);
   const [aLosResponsables, setALosResponsables] = useState(false);
@@ -78,22 +89,24 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
   const porEstado = { abierta: avance.abiertas, ejecutando: avance.ejecutando, terminada: avance.terminadas, cerrada: avance.cerradas, cancelada: avance.canceladas };
   const lista = avance.total > 0 && !avance.faltan;
 
-  // El PDF de la lista: toda, o solo lo que falta.
-  async function armarElPdf() {
+  // El PDF de la lista: toda, o solo lo que falta. Con un nombre, el de esa persona: solo sus puntos, con los
+  // números de la lista entera.
+  async function armarElPdf(deEl = "") {
     if (mandando) return;
-    setMandando({ armando: "Armando el PDF…" });
+    setMandando({ armando: "Armando el PDF…", deEl });
     try {
       const numeros = numerosDeLaLista(observaciones);
-      const filas = filasDeLaLista(observaciones, { responsables, fotos, puntos, numeros, soloLoQueFalta });
+      const suyas = losDe(observaciones, responsables, deEl);
+      const filas = filasDeLaLista(suyas, { responsables, fotos, puntos, numeros, soloLoQueFalta });
       const { enlaces, hojas } = await loQueLlevaElPdf({ leadId: lead.id, filas, verAnteriores });
       const pdf = await armarPdfDeLaEntrega({
-        proyecto: lead?.nombre || "", recorrido, observaciones, puntos, filas, numeros, responsables, enlaces, hojas, abrir: abrirPlano, soloLoQueFalta, quien,
-        alAvanzar: armando => setMandando(m => (m && !m.pdf ? { armando } : m)),
+        proyecto: lead?.nombre || "", recorrido, observaciones: suyas, puntos, filas, numeros, responsables, enlaces, hojas, abrir: abrirPlano, soloLoQueFalta, deQuien: deEl, quien,
+        alAvanzar: armando => setMandando(m => (m && !m.pdf ? { armando, deEl } : m)),
       });
       // Si se cerró mientras se armaba, no se abre solo.
-      setMandando(m => (m ? { pdf } : m));
+      setMandando(m => (m ? { pdf, deEl } : m));
     } catch {
-      setMandando(m => (m ? { error: "No se pudo armar el PDF. Probá de nuevo." } : m));
+      setMandando(m => (m ? { error: "No se pudo armar el PDF. Probá de nuevo.", deEl } : m));
     }
   }
 
@@ -171,19 +184,36 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
       {porQuien.length > 0 && (
         <div className="por-responsable" style={{ marginTop: 10 }}>
           <div style={{ ...rotulo, marginBottom: 3 }}>POR RESPONSABLE</div>
-          {porQuien.map(g => (
-            <div key={g.nombre} style={{ display: "flex", alignItems: "baseline", gap: 8, fontSize: 12.5, padding: "4px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
-              <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflowWrap: "anywhere", color: g.nombre === SIN_RESPONSABLE ? colors.warning : colors.ink }}>{g.nombre}</span>
-              <span style={{ whiteSpace: "nowrap", color: g.faltan ? colors.inkSoft : colors.success }}>
-                {g.faltan ? `${g.faltan === 1 ? "falta 1" : `faltan ${g.faltan}`} de ${g.total}` : g.total === 1 ? "la suya está cerrada" : `sus ${g.total} están cerradas`}
-              </span>
-            </div>
-          ))}
+          {porQuien.map(g => {
+            const viendolo = deQuien === g.nombre;
+            const sinNadie = g.nombre === SIN_RESPONSABLE;
+            return (
+              <div key={g.nombre} className="un-responsable" data-viendolo={viendolo ? "si" : undefined}
+                style={{ display: "flex", alignItems: "center", gap: "3px 10px", flexWrap: "wrap", fontSize: 12.5, padding: "5px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
+                <span style={{ flex: "1 1 150px", minWidth: 0, fontWeight: 600, overflowWrap: "anywhere", color: sinNadie ? colors.warning : colors.ink }}>{g.nombre}</span>
+                <span style={{ whiteSpace: "nowrap", color: g.faltan ? colors.inkSoft : colors.success }}>
+                  {g.faltan ? `${g.faltan === 1 ? "falta 1" : `faltan ${g.faltan}`} de ${g.total}` : g.total === 1 ? "la suya está cerrada" : `sus ${g.total} están cerradas`}
+                </span>
+                {/* SOLO LO DE ESTA PERSONA: verlo abajo, o sacarlo en un PDF para mandárselo. */}
+                <span style={{ display: "inline-flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                  {onDeQuien && (
+                    <button type="button" className="ver-lo-suyo" aria-pressed={viendolo} onClick={() => onDeQuien(viendolo ? null : g.nombre)}
+                      style={{ ...enlaceChico, ...(viendolo ? { color: "#fff", background: colors.brand, borderRadius: 12, padding: "2px 9px" } : {}) }}>
+                      {viendolo ? "Viendo lo suyo ✕" : sinNadie ? "Verlos" : "Ver lo suyo"}
+                    </button>
+                  )}
+                  <button type="button" className="pdf-de-lo-suyo" disabled={!!mandando} onClick={() => armarElPdf(g.nombre)} style={enlaceChico}>
+                    <FileText size={11} /> {sinNadie ? "PDF de esos" : "PDF de lo suyo"}
+                  </button>
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
 
       <div style={{ display: "flex", gap: "8px 10px", flexWrap: "wrap", alignItems: "center", marginTop: 11 }}>
-        <Button variant="primary" size="sm" disabled={!observaciones.length || !!mandando} onClick={armarElPdf}><FileText size={13} /> PDF de la lista</Button>
+        <Button variant="primary" size="sm" disabled={!observaciones.length || !!mandando} onClick={() => armarElPdf()}><FileText size={13} /> PDF de la lista</Button>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: colors.inkSoft, cursor: "pointer" }}>
           <input type="checkbox" checked={soloLoQueFalta} onChange={e => setSoloLoQueFalta(e.target.checked)} /> Solo lo que falta
         </label>
@@ -252,10 +282,15 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
           : `Cada cosa que se anote acá es un punto de la lista.${conPlanos ? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»." : ""}`}
         {" "}Falta lo que todavía no está cerrado: un punto se cierra con nuestro visto bueno y el del cliente, que lo da en su enlace cuando el punto ya está terminado.
         {" "}Cada responsable la ve entera: el equipo, en FOREMAN; un externo, por su enlace.
+        {porQuien.length > 0 && " Para mandarle a alguien solo lo suyo: «PDF de lo suyo», en «Por responsable»."}
       </div>
 
       {mandando && (
-        <CompartirPlano fija dice="Mandar la lista de entrega" trae="Trae la lista con sus fotos y, de cada plano, la hoja con sus pines numerados."
+        <CompartirPlano fija
+          dice={mandando.deEl ? (mandando.deEl === SIN_RESPONSABLE ? "Mandar los puntos sin responsable" : `Mandar lo de ${mandando.deEl}`) : "Mandar la lista de entrega"}
+          trae={mandando.deEl
+            ? "Trae solo esos puntos, con sus fotos y, de cada plano, la hoja con sus pines numerados. Los números son los de la lista entera."
+            : "Trae la lista con sus fotos y, de cada plano, la hoja con sus pines numerados."}
           armando={mandando.armando} pdf={mandando.pdf} error={mandando.error} onCerrar={() => setMandando(null)} />
       )}
     </div>
