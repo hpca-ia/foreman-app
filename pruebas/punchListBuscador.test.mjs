@@ -105,8 +105,10 @@ test("El buscador está en el punch list, junto a «Matriz · Tarjetas», y dice
   assert.match(fila, /<span className="buscar-actividad"/);
   assert.match(fila, /aria-label="Buscar una actividad por su nombre" placeholder="Buscar una actividad por su nombre"/);
   assert.match(fila, /value=\{busca\.texto\} onChange=\{e => buscarPorNombre\(e\.target\.value\)\}/);
-  // Y se borra con un toque.
-  assert.match(fila, /\{seBusca\(busca\.texto\) && \(\s+<button type="button" className="borrar-lo-buscado" aria-label="Borrar lo buscado" onClick=\{\(\) => buscarPorNombre\(""\)\}/);
+  // Y se limpia con un toque. Dice «Limpiar» y no «Borrar»: justo arriba está «Borrar la lista», que sí borra.
+  assert.match(fila, /\{seBusca\(busca\.texto\) && \(\s+<button type="button" className="limpiar-lo-buscado" aria-label="Limpiar lo buscado" onClick=\{\(\) => buscarPorNombre\(""\)\}/);
+  assert.match(fila, />Limpiar<\/button>/);
+  assert.doesNotMatch(fila, />Borrar<\/button>/);
   // Esa fila es solo del punch list.
   assert.match(modulo, /\{enPunchList && deLaEntrega\.length > 0 && !deLosPuntos\.sinTablas && \(\s+<div className="como-se-ve"/);
 });
@@ -136,6 +138,18 @@ test("Lo que se cuenta es de la lista que se mira: las que tienen ese nombre, se
   assert.match(modulo, /\{enPunchList && entregaSel && seBusca\(busca\.texto\) && \(\s+<div role="status" className="lo-encontrado"/);
   assert.match(modulo, /encontradasDice\(\{ texto: busca\.texto, aLaVista: lista\.length \+ canceladasAlFinal\.length, conEseNombre: deLaEntrega\.filter\(o => tieneEseNombre\(o, busca\.texto\)\)\.length \}\)/);
   assert.match(modulo, /seBusca\(busca\.texto\) \? "No se ve ninguna actividad con ese nombre\." : deQuien \?/);
+});
+
+test("Un punto nuevo no queda escondido por lo que se estaba buscando: si su nombre no lo tiene, el buscador se limpia", () => {
+  const crear = modulo.slice(modulo.indexOf("async function crearElPunto("), modulo.indexOf("const abrirPuntoNuevo = "));
+  assert.match(crear, /setObservaciones\(antes => [^\n]+\n(\s+\/\/[^\n]*\n)*\s+if \(!tieneEseNombre\(res\.observacion, busca\.texto\)\) buscarPorNombre\(""\);/);
+  // Si el nombre del punto nuevo tiene lo buscado, la lista sigue como estaba.
+  assert.equal(tieneEseNombre({ titulo: "Falta el zócalo de la cocina" }, "cocina"), true);
+  assert.equal(tieneEseNombre({ titulo: "Zócalo suelto en el pasillo" }, "cocina"), false);
+});
+
+test("Tampoco queda escondido el punto al que se llega desde otro lado", () => {
+  assert.match(modulo, /if \(enPunchList\) setBusca\(b => \(tieneEseNombre\(o, b\.texto\) \? b : \{ texto: "", antes: null \}\)\);/);
 });
 
 test("Lo buscado no queda pegado al entrar a otro proyecto", () => {

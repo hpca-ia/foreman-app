@@ -2073,7 +2073,8 @@ Hernán, 23/12/2026, mientras se terminaba la sección 33:
 - **No hace falta escribirlo igual:** no mira las mayúsculas ni las tildes («griferia» encuentra «grifería», «bano» encuentra «baño»). Con varias palabras tienen que estar todas, en cualquier orden.
 - **Busca en la lista entera.** La lista abre mirando «Lo que falta», y lo que se busca puede estar cerrado o cancelado: al empezar a escribir pasa sola a «Todos», y al borrar lo escrito vuelve a lo que se estaba mirando.
 - **Dice cuántas encontró:** «3 actividades con «cocina» en el nombre». Si se ven menos —porque se eligió un estado, un responsable o una categoría—, lo dice: no deja creer que no existen.
-- **«Borrar»,** al lado, saca lo escrito.
+- **«Limpiar»,** al lado, saca lo escrito. No dice «Borrar» porque justo arriba está «Borrar la lista», que sí borra.
+- **Un punto nuevo no queda escondido por lo buscado:** si se anota un punto mientras se busca y su nombre no tiene lo escrito, el buscador se limpia solo. Lo mismo al llegar a un punto desde otra pantalla.
 
 ### Decidido por Claude, sin confirmar
 
@@ -2088,6 +2089,7 @@ Hernán, 23/12/2026, mientras se terminaba la sección 33:
 - **No está en «Observaciones»** ni en los enlaces del cliente y del Externo.
 - **No resalta** la palabra encontrada.
 - **No cambia las cuentas** de arriba («Lo que falta 9», «Faltan 9 de 11»): siguen siendo las de la lista entera.
+- **El PDF no mira lo buscado:** sale con la lista entera, o con «Solo lo que falta».
 - **No se pudo ver en un iPad.** En el simulador, sí, también en el ancho de un teléfono.
 
 ### Dónde está
@@ -2096,4 +2098,5 @@ Hernán, 23/12/2026, mientras se terminaba la sección 33:
 
 ### Probado (23/12/2026)
 
-- **En el simulador, con datos inventados y los módulos de verdad:** «llave» deja 1 actividad y la pantalla pasa a «Todos»; «COCINA griferia», en mayúsculas y sin tilde, encuentra la cancelada; «xyzw» dice que ninguna la tiene; «cocina» encuentra 3 y, eligiendo «Abierta», se ve 1 y dice que hay otras dos; al borrar vuelve «Lo que falta» con sus 10 filas, y si se había elegido un estado, queda ese; «fisura», que está cerrada, aparece buscando desde «Lo que falta»; en tarjetas se ven las mismas; y en el ancho de un teléfono nada se sale.
+- **En el simulador, con datos inventados y los módulos de verdad:** «llave» deja 1 actividad y la pantalla pasa a «Todos»; «COCINA griferia», en mayúsculas y sin tilde, encuentra la cancelada; «xyzw» dice que ninguna la tiene; «cocina» encuentra 3 y, eligiendo «Abierta», se ve 1 y dice que hay otras dos; al limpiar vuelve «Lo que falta» con sus 10 filas, y si se había elegido un estado, queda ese; «fisura», que está cerrada, aparece buscando desde «Lo que falta»; en tarjetas se ven las mismas; y en el ancho de un teléfono nada se sale.
+- **Un punto nuevo mientras se busca «cocina»:** «Zócalo suelto en el pasillo» limpia el buscador, vuelve «Lo que falta» y el punto está en la lista; «Falta el zócalo de la COCINA» deja el buscador como estaba, y ahora dice 4.

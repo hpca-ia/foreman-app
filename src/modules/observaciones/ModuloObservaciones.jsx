@@ -175,7 +175,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const [desdeDocumento, setDesdeDocumento] = useState(false);
   const [enTabla, setEnTabla] = useState(true);
   // EL BUSCADOR DE ACTIVIDADES (Hernán, 23/12/2026: «ponme un buscador de las actividades del punch list... por
-  // nombre»). Al empezar a escribir se mira la lista entera —lo buscado puede estar cerrado—; al borrar, lo de antes.
+  // nombre»). Al empezar a escribir se mira la lista entera —lo buscado puede estar cerrado—; al limpiar, lo de antes.
   const [busca, setBusca] = useState({ texto: "", antes: null });
   const buscarPorNombre = texto => {
     const b = alBuscar(busca, texto, queEstado);
@@ -359,6 +359,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     }
     if (enPunchList) setQueEstado(antes => (antes === "faltan" && seVeEnLoQueFalta(o) ? antes : "todos"));
     else if (!ABIERTAS_OBS.includes(o.estado)) setVerCerradas(true);
+    // Lo que se estaba buscando tampoco lo esconde.
+    if (enPunchList) setBusca(b => (tieneEseNombre(o, b.texto) ? b : { texto: "", antes: null }));
     // En «Punch list» se va a la lista del punto; en Observaciones, a «Todas».
     setRecorridaSel(enPunchList ? o.recorrida_id : null); setSolapa("observaciones"); setAbierta(o.id); setBuscada(null);
     setTimeout(() => document.querySelector(`[data-observacion="${o.id}"]`)?.scrollIntoView({ block: "center" }), 80);
@@ -450,6 +452,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     if (aLaVista.current !== proyecto.id) return { observacion: res.observacion };
     // Se ve enseguida, con su número, sin esperar a que vuelva a cargar todo.
     setObservaciones(antes => (antes.some(x => x.id === res.observacion.id) ? antes : [...antes, res.observacion]));
+    // Un punto nuevo no queda escondido por lo que se estaba buscando: si su nombre no lo tiene, el buscador se limpia.
+    if (!tieneEseNombre(res.observacion, busca.texto)) buscarPorNombre("");
     if (sigue()) { setRecienCreado(res.observacion); setAbierta(res.observacion.id); }
     cargar();
     return { observacion: res.observacion };
@@ -1012,8 +1016,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             <input type="text" inputMode="search" enterKeyHint="search" autoComplete="off" aria-label="Buscar una actividad por su nombre" placeholder="Buscar una actividad por su nombre"
               value={busca.texto} onChange={e => buscarPorNombre(e.target.value)} style={{ ...inputStyle, padding: "6px 10px", fontSize: 13 }} />
             {seBusca(busca.texto) && (
-              <button type="button" className="borrar-lo-buscado" aria-label="Borrar lo buscado" onClick={() => buscarPorNombre("")}
-                style={{ background: "none", border: "none", padding: "4px 2px", color: colors.brand, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap" }}>Borrar</button>
+              <button type="button" className="limpiar-lo-buscado" aria-label="Limpiar lo buscado" onClick={() => buscarPorNombre("")}
+                style={{ background: "none", border: "none", padding: "4px 2px", color: colors.brand, fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: colors.font, whiteSpace: "nowrap" }}>Limpiar</button>
             )}
           </span>
         </div>
