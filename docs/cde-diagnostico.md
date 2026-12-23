@@ -1383,7 +1383,9 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 
 ---
 
-## 24. Borrar la lista entera, y la fecha y la hora que se salían de su columna en el iPad (en PRUEBAS CDE desde el 22/12/2026)
+## 24. Borrar la lista entera, y la fecha y la hora que se salían de su columna en el iPad (publicado el 22/12/2026)
+
+**Publicado el 22/12/2026**, junto con el §25 (cómo se publicó está al final del §25). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «solo en foreman-cde», así estaba al escribirlo.
 
 Hernán, 22/12/2026, a la noche, con la matriz ya publicada y una lista de 52 puntos leída de dos PDF en el FOREMAN de verdad. Mandó una foto de su iPad y escribió: «Quiero poder borrar la lista realizada, para empezar de nuevo. La matriz se ve rara. Hay que poner fecha de realización y hora de realización. TAMBIEN puede suponer cuando y hora que se culminó».
 
@@ -1450,7 +1452,9 @@ En su iPad los casilleros de FECHA, INGRESO y SALIDA de la matriz salían unos 1
 
 ---
 
-## 25. La realización de cada punto y cuándo culminó (en PRUEBAS CDE desde el 22/12/2026)
+## 25. La realización de cada punto y cuándo culminó (publicado el 22/12/2026)
+
+**Publicado el 22/12/2026**, junto con el §24 (abajo, «Publicado»). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «solo en foreman-cde», así estaba al escribirlo.
 
 Hernán, 22/12/2026: «Hay que poner fecha de realización y hora de realización. TAMBIEN puede suponer cuando y hora que se culminó». Se le preguntó una sola cosa, con ejemplos (§23), y contestó **«C.»**: dos momentos, y «culminó» lo pone FOREMAN solo cuando el punto se marca resuelto, y se puede corregir.
 
@@ -1512,6 +1516,22 @@ Hernán, 22/12/2026: «Hay que poner fecha de realización y hora de realizació
 - **Pruebas:** 20 nuevas en `punchListRealizacion.test.mjs`, y las de `listaDeEntrega`, `punchListDesdeUnDocumento` y `punchListFotosYHorario` puestas al día (la matriz de nueve columnas, el filtro nuevo, lo que viaja al cliente).
 - **En PRUEBAS CDE,** en la lista de ejemplo de «Diners Aereo GYE»: el punto 1 quedó resuelto (22/12, 19:40) con su realización (14:00), y el 2 con su realización (09:30), para que las dos columnas tengan algo que mostrar.
 
+### Publicado el 22/12/2026 (Hernán: «Arregla y publica» y «Publica»)
+
+**Lo que dijo Hernán.** Por el §24: «Arregla y publica». Por este §25, a la pregunta «¿Publico también la realización y «culminó» en el FOREMAN de verdad, o primero lo mirás en PRUEBAS CDE?» contestó: «Publica».
+
+**Qué se publicó.** El §24 y este §25, enteros. `main` quedó en **45fdd22**: es 91c1efc —el commit de `cde` que se le mostró— más un commit sin cambios, para que Vercel lo arme como producción. Contra el `main` anterior (50e2739) son 24 archivos.
+
+**No se publicó la hora elegida de una lista (§26, eb4c8fa),** que ya estaba en `cde`: su «Publica» fue anterior y vale para lo que se le había mostrado. Por eso el commit de publicación se armó con el contenido exacto de 91c1efc y no con la punta de `cde`; después se trajo a `cde` con `npm run traer-admin` (df71c1d), que quedó igual que estaba.
+
+**Las migraciones fueron primero.** La 522 y la 523 las corrió ADMIN en producción el 22/12/2026, con el «Si» de Hernán en ese chat, y las comprobó (según avisó ADMIN): las dos anotadas; `entrega_borradas` con su regla de solo lectura y vacía; `entrega_puntos` con las diez columnas nuevas y los dos controles de fecha; las dos funciones con sus permisos, y `entrega_lista_borrar` ya en la versión de la 523. Un «Si» escrito en el chat de CDE no sirvió para esto: ADMIN corre en producción solo lo que Hernán le pide allá.
+
+**Cómo se comprobó.** `npm run revisar` sobre 91c1efc: 3.205 pruebas, ninguna falla, y el armado con `CI=true` sin avisos. `main` no se había movido (50e2739). Después: Vercel armó 45fdd22 como Production y, leyendo el programa público, la dirección real sirve 45fdd22 y trae `entrega_lista_borrar` y `entrega_realizado`.
+
+**Sin comprobar.** Nadie usó esto antes de publicarlo, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN. La matriz no se vio en un iPad. Según ADMIN, Hernán estaba usando el punch list en producción esa noche (dos listas, de 52 y 41 puntos).
+
+**PRUEBAS ADMIN siguió a `main`,** como en cada publicación: reemplazó lo que ADMIN tenía en prueba (13785dd), que ADMIN vuelve a mandar. ADMIN lo sabía y avisó «Podés publicar».
+
 ---
 
 ## 26. La hora se elige de una lista de horas marcadas (en PRUEBAS CDE desde el 22/12/2026)
@@ -1533,7 +1553,7 @@ Hernán, 22/12/2026, casi a medianoche, usando el punch list: «Escoger la hora 
 ### Lo demás que dijo en ese mensaje
 
 - **«En punch list hay otras opciones: 1. Iniciado el trabajo, queda en proceso. 2. Sigue abierto pero tiene fecha y hora de solución. 3. No se realiza... por algún motivo.»** Lo que hay hoy: la 1 está (en la ficha, «Cómo quedó» → «La están arreglando» pasa el punto a EN PROCESO); la 2 está (un punto abierto con su fecha y su horario); **la 3 no está**: el estado «anulada» existe en la base y se cuenta bien en todos lados, pero ninguna pantalla deja ponerlo.
-- **«Hay actividades que inician un día y demoran dos días, ahora solo hay la opción de terminarla en el mismo día.»** Lo planificado tiene una sola fecha, con su ingreso y su salida. Lo que pasó (§25, todavía sin publicar) sí admite dos días: la realización y cuándo culminó llevan cada uno su fecha.
+- **«Hay actividades que inician un día y demoran dos días, ahora solo hay la opción de terminarla en el mismo día.»** Lo planificado tiene una sola fecha, con su ingreso y su salida. Lo que pasó (§25) sí admite dos días: la realización y cuándo culminó llevan cada uno su fecha.
 - **«¿El cliente puede comentar?»** Se le contestó: solo en los puntos ya resueltos; ahí dice «Sí, quedó bien» o «Todavía no» y escribe qué falta. Eso no cambia el estado del punto: queda anotado y lo decide el equipo.
 - **«¿Cómo comparto el link al cliente a que vaya verificando?»** Se le contestó: Observaciones → el proyecto → «Para aprobar» → «Enlace del cliente» → «Copiar». Desde «Punch list» hoy no se llega a ese botón (ahí no están las pestañas).
 
