@@ -1909,7 +1909,7 @@ La pantalla no muestra nada de categorías y nada se rompe: la lista guardada no
 
 **Sin comprobar.** Nadie usó las categorías antes de publicarlas, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN. No se vieron en un iPad.
 
-## 31. Pegar una captura y arrastrar fotos a un punto del punch list (23/12/2026)
+## 31. Pegar una captura y arrastrar fotos a un punto del punch list (subido directo el 23/12/2026)
 
 Hernán, 23/12/2026, uno detrás del otro:
 
@@ -1960,6 +1960,14 @@ En la ficha de un punto, una foto entra ahora de cuatro maneras: la cámara, la 
 
 - **En el simulador, con datos inventados y los módulos de verdad:** dos fotos soltadas sobre «cómo quedó» suben a «cómo quedó», y la mitad se marca mientras se arrastra; una captura pegada con el cursor en otro lado pregunta dónde va, no sube antes de elegir, y sube a la mitad elegida; con el cursor sobre «cómo quedó», va directo ahí; el botón «Pegar» sube lo copiado con su nombre de captura; si lo copiado es solo texto, o el navegador no deja leer, lo dice; un PDF soltado no sube y lo dice; tres fotos soltadas fuera de las mitades preguntan dónde van; en un casillero, lo copiado con texto se pega como texto; en un punto nuevo sin escribir, avisa y no sube nada; «No pegarla» no sube nada. En el ancho del teléfono nada se sale de su lugar.
 - **Pruebas de lo tocado:** 427, ninguna falla.
+
+### Subido directo el 23/12/2026 (Hernán: «no pases or pruebas solo sube al main»)
+
+**Qué se subió.** Esta sección entera: 7 archivos (3 del programa, 3 de pruebas y este documento). `main` quedó en **3294180**, un commit nuevo con el mismo contenido que `cde` 1cc6485. `main` no se había movido desde 1cd4586 (se miró el remoto justo antes de subir) y el empuje fue sin `--force`.
+
+**Cómo se comprobó.** `npm run revisar` sobre 1cc6485: 3.319 pruebas, ninguna falla, y el armado con `CI=true` bien. Después: Vercel armó 3294180 como Production y, leyendo el programa público, la dirección real sirve 3294180 y el pedazo de la ficha ya trae el botón «Pegar» y la pregunta «¿Dónde va?». `cde` lo trajo con `npm run traer-admin`.
+
+**Sin comprobar.** No pasó antes por PRUEBAS CDE: llegó a `cde` al mismo tiempo. Nadie lo usó adentro del FOREMAN de verdad: Claude no entra con el PIN. No se probó con un portapapeles de verdad, ni arrastrando con la mano, ni en un iPad.
 
 ## 32. Las canceladas, también en el listado (23/12/2026)
 
