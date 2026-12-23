@@ -7,6 +7,7 @@ import { ingresoDe, terminacionDe, momentoDice, loQuePusoForemanDice, terminaAnt
 import { quienesLaArreglan } from "./listaDeEntrega";
 import { categoriaDe } from "./categorias";
 import { estadoDelPunto, queLeFaltaDice, motivoDeLaCancelacion } from "./estadosDelPunto";
+import { canceladasDice } from "./canceladas";
 import { fechaCorta } from "../planos/marcas";
 import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, pastilla, sello } from "./Casilleros";
 
@@ -49,9 +50,13 @@ import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo,
 // La completa quien edita el proyecto; los demás la ven.
 
 const celdaQuieta = { fontSize: 12.5, paddingTop: 5, overflowWrap: "anywhere" };
+/** El renglón que separa, al final, las canceladas que se muestran con lo que falta. */
+const APARTE = { id: "aparte-las-canceladas" };
 
 /**
  * @param observaciones  los puntos de la lista que se están viendo
+ * @param canceladas     los cancelados que se muestran además, al final y aparte (mirando «Lo que falta»): no se
+ *                       cuentan entre lo que falta completar
  * @param numeros        { [id]: número en la lista }
  * @param puntos         { [observacion_id]: { acuerdo, hora_ingreso, culmino_fecha, culmino_hora, fuentes, … } } (datosDePuntos)
  * @param responsables   { [observacion_id]: [{ usuario_id, nombre }] }
@@ -64,7 +69,7 @@ const celdaQuieta = { fontSize: 12.5, paddingTop: 5, overflowWrap: "anywhere" };
  * @param onVer          (documentoId, pagina) abrir la página de donde salió
  * @param onAbrir        (observacionId) abrir la ficha de ese punto
  */
-export default function TablaParaCompletar({ observaciones = [], numeros = {}, puntos = {}, responsables = {}, documentos = [], fotos = {}, enlaces = {}, users = [], editable = false, quien = null, onCambio, onPunto, onVer, onAbrir }) {
+export default function TablaParaCompletar({ observaciones = [], canceladas = [], numeros = {}, puntos = {}, responsables = {}, documentos = [], fotos = {}, enlaces = {}, users = [], editable = false, quien = null, onCambio, onPunto, onVer, onAbrir }) {
   const [falta, setFalta] = useState("todos");
   const [fijos, setFijos] = useState(null);     // los que faltaban al elegir el filtro
   const [eligiendo, setEligiendo] = useState(null);
@@ -77,7 +82,11 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
     setFalta(id);
     setFijos(id === "todos" ? null : new Set(observaciones.filter(o => leFaltaCompletar(o, id, datos)).map(o => String(o.id))));
   };
-  const filas = observaciones.filter(o => !fijos || fijos.has(String(o.id))).sort((a, b) => (numeros[a.id] ?? 1e9) - (numeros[b.id] ?? 1e9));
+  const porNumero = (a, b) => (numeros[a.id] ?? 1e9) - (numeros[b.id] ?? 1e9);
+  const filas = observaciones.filter(o => !fijos || fijos.has(String(o.id))).sort(porNumero);
+  // LAS CANCELADAS, TAMBIÉN EN EL LISTADO (Hernán, 23/12/2026): al final y aparte. Buscando lo que falta completar
+  // —«Sin fecha», «Sin hora»…— no van: a una cancelada no le falta nada.
+  const alFinal = falta === "todos" ? [...canceladas].sort(porNumero) : [];
 
   return (
     <div className="tabla-para-completar" style={{ fontFamily: colors.font }}>
@@ -97,7 +106,15 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
           <div title="La fecha y la hora en que termina. Si nadie la escribe, FOREMAN pone el momento en que el punto se marca terminado, y se puede corregir">TERMINACIÓN</div>
           <div>ASIGNACIÓN</div><div>COMENTARIOS</div><div>CÓMO QUEDÓ</div>
         </div>
-        {filas.map(o => {
+        {[...filas, ...(alFinal.length ? [APARTE] : []), ...alFinal].map(o => {
+          if (o === APARTE) {
+            return (
+              <div key="canceladas" className="aparte-las-canceladas" role="note"
+                style={{ position: "sticky", left: 0, padding: "7px 10px", fontSize: 10.5, fontWeight: 700, letterSpacing: 0.4, color: colors.muted, background: "var(--neutral-soft)", borderTop: `1px solid ${colors.border}` }}>
+                {canceladasDice(alFinal.length)}
+              </div>
+            );
+          }
           const n = numeros[o.id] ?? "";
           const quienes = quienesLaArreglan(o, responsables);
           const fuentes = deDondeSalio(puntos[o.id]?.fuentes, etiquetas);
@@ -192,7 +209,7 @@ export default function TablaParaCompletar({ observaciones = [], numeros = {}, p
             </div>
           );
         })}
-        {!filas.length && <div style={{ fontSize: 12, color: colors.muted, padding: "14px 10px", textAlign: "center" }}>{falta === "todos" ? "No hay puntos para completar." : "A ninguno le falta eso."}</div>}
+        {!filas.length && !alFinal.length && <div style={{ fontSize: 12, color: colors.muted, padding: "14px 10px", textAlign: "center" }}>{falta === "todos" ? "No hay puntos para completar." : "A ninguno le falta eso."}</div>}
       </div>
       <div style={{ fontSize: 11, color: colors.muted, marginTop: 6, lineHeight: 1.5 }}>
         {editable

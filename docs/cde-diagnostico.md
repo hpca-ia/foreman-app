@@ -1960,3 +1960,40 @@ En la ficha de un punto, una foto entra ahora de cuatro maneras: la cámara, la 
 
 - **En el simulador, con datos inventados y los módulos de verdad:** dos fotos soltadas sobre «cómo quedó» suben a «cómo quedó», y la mitad se marca mientras se arrastra; una captura pegada con el cursor en otro lado pregunta dónde va, no sube antes de elegir, y sube a la mitad elegida; con el cursor sobre «cómo quedó», va directo ahí; el botón «Pegar» sube lo copiado con su nombre de captura; si lo copiado es solo texto, o el navegador no deja leer, lo dice; un PDF soltado no sube y lo dice; tres fotos soltadas fuera de las mitades preguntan dónde van; en un casillero, lo copiado con texto se pega como texto; en un punto nuevo sin escribir, avisa y no sube nada; «No pegarla» no sube nada. En el ancho del teléfono nada se sale de su lugar.
 - **Pruebas de lo tocado:** 427, ninguna falla.
+
+## 32. Las canceladas, también en el listado (23/12/2026)
+
+Hernán, 23/12/2026, mientras se subía lo de la sección 31:
+
+> «mostrar las actividades canceladas tambien en el listado»
+
+**Sin migración.** Va directo a `main`, como la sección 31 («no pases or pruebas solo sube al main»): Claude entendió que ese pedido vale para lo que fue pidiendo ese día sobre el punch list, y se lo dijo.
+
+### Qué hace
+
+- **Antes:** la lista abre mirando «Lo que falta», y ahí una actividad cancelada desaparecía. Para verla había que tocar «Cancelada» o «Todos».
+- **Ahora, mirando «Lo que falta», las canceladas van al final,** después de un renglón que las separa: «1 CANCELADA · no se hace». En la matriz van apagadas y tachadas, con su motivo; en las tarjetas, con el título tachado.
+- **No cuentan.** «Lo que falta 9» sigue diciendo 9, y «Faltan 9 de 11» también.
+- **Son las de lo que se mira:** con «Ver lo suyo» de un responsable, o con una categoría elegida, van solo las canceladas de eso.
+- **En la matriz, buscando lo que falta completar** —«Sin fecha», «Sin hora», «Sin responsable», «Sin comentario»— **no van, ni se cuentan:** a una cancelada no le falta nada.
+- **Mirando «Cancelada» o «Todos» no cambió nada.**
+
+### Decidido por Claude, sin confirmar
+
+- **«El listado» es la lista de la pantalla,** en la matriz y en las tarjetas.
+- **Van al final y aparte,** no mezcladas con las demás por su número. Cada una conserva su número.
+- **El PDF no cambió.** Con «Solo lo que falta» sigue sin las canceladas; el de la lista entera ya las traía, apagadas.
+
+### Lo que NO hace
+
+- **No cambia lo que ven el Externo ni el cliente** en sus enlaces. El del Externo ya decía «Cancelada: no se hace», con el motivo.
+- **No cambia las cuentas** de ninguna parte: ni arriba de la lista, ni por responsable, ni en la lista de proyectos.
+- **No se pudo ver en un iPad.** En el simulador, sí.
+
+### Dónde está
+
+`entrega/canceladas.js` (las reglas; solo trae los estados), `ModuloObservaciones.jsx` (qué canceladas van, y las tarjetas) y `entrega/TablaParaCompletar.jsx` (la matriz). Las reglas no se pusieron en `estadosDelPunto.js` porque el servidor usa una copia igual de ese archivo. Pruebas: `pruebas/punchListCanceladasEnElListado.test.mjs`.
+
+### Probado antes de subirlo (23/12/2026)
+
+- **En el simulador, con datos inventados y los módulos de verdad:** mirando «Lo que falta» salen los 9 que faltan y, después del renglón «1 CANCELADA · no se hace», la cancelada, tachada y con su motivo; las cuentas de arriba no cambiaron («Lo que falta 9», «Todos 9», «Sin fecha 6»); con «Sin fecha» la cancelada no aparece; mirando «Todos» va una sola vez, en el lugar de su número; mirando «Cancelada» o «Cerrada», lo de siempre; y en tarjetas va al final, con el título tachado.

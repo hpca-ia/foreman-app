@@ -21,6 +21,7 @@ import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservac
 import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, vecinosDeLaFicha, esDe, losDe, SIN_RESPONSABLE, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
 import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
 import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado } from "./entrega/estadosDelPunto";
+import { seVeEnLoQueFalta, lasCanceladas, canceladasDice } from "./entrega/canceladas";
 import { categoriaDe, categoriasDeLaLista, esDeLaCategoria, categoriaDice } from "./entrega/categorias";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
@@ -83,6 +84,8 @@ const NUEVA = {
   fotos: [],
 };
 
+/** El renglón que separa, al final de las tarjetas, las canceladas que se muestran con lo que falta. */
+const APARTE_LAS_CANCELADAS = { id: "aparte-las-canceladas" };
 const fichaRec = (puesta, color) => ({
   border: `1px solid ${puesta ? color : colors.border}`,
   background: puesta ? color : "#fff", color: puesta ? "#fff" : colors.inkSoft,
@@ -340,7 +343,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       else if (enPunchList && cargado) setBuscada(null);
       return;
     }
-    if (enPunchList) setQueEstado(antes => (antes === "faltan" && leFaltaAlPunto(o) ? antes : "todos"));
+    if (enPunchList) setQueEstado(antes => (antes === "faltan" && seVeEnLoQueFalta(o) ? antes : "todos"));
     else if (!ABIERTAS_OBS.includes(o.estado)) setVerCerradas(true);
     // En «Punch list» se va a la lista del punto; en Observaciones, a «Todas».
     setRecorridaSel(enPunchList ? o.recorrida_id : null); setSolapa("observaciones"); setAbierta(o.id); setBuscada(null);
@@ -585,6 +588,13 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const lista = ordenarObservaciones(observaciones)
     .filter(seVe)
     .filter(o => !recorridaSel || o.recorrida_id === recorridaSel);
+  // LAS CANCELADAS, TAMBIÉN EN EL LISTADO (Hernán, 23/12/2026: «mostrar las actividades canceladas también en el
+  // listado»). Mirando «Lo que falta» van al final y aparte: no se hacen y no cuentan, pero no se pierden de vista.
+  // Son las de lo mismo que se mira: esta lista, esa persona, esa categoría.
+  const canceladasAlFinal = enPunchList && queEstado === "faltan"
+    ? lasCanceladas(ordenarObservaciones(observaciones)).filter(o => (!recorridaSel || o.recorrida_id === recorridaSel)
+      && (!deQuien || esDe(o, responsables, deQuien)) && esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria))
+    : [];
   // Las que no están acá porque se ven en la lista de su plano: las mismas que esta lista mostraría.
   const sinPinEnPlanos = enSuPlano
     .filter(seVe)
@@ -993,7 +1003,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         const deEsos = losDe(deLaEntrega, responsables, deQuien).filter(o => esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria));
         const cuantos = cuantosPorEstado(deEsos, deLosPuntos.puntos);
         const opciones = [
-          { id: "faltan", dice: "Lo que falta", n: deEsos.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado." },
+          { id: "faltan", dice: "Lo que falta", n: deEsos.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado. Lo cancelado va al final, aparte: no se hace." },
           ...ORDEN_DE_LOS_ESTADOS.map(e => ({ id: e, dice: ESTADOS_DEL_PUNTO[e].label, n: cuantos[e], pista: ESTADOS_DEL_PUNTO[e].pista, color: ESTADOS_DEL_PUNTO[e].tinta })),
           { id: "todos", dice: "Todos", n: deEsos.length, pista: "Todos los puntos de la lista, también los cerrados y los cancelados." },
         ];
@@ -1079,15 +1089,18 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         </div>
       )}
 
-      {enPunchList && enTabla && entregaSel && lista.length > 0 && (
+      {enPunchList && enTabla && entregaSel && (lista.length > 0 || canceladasAlFinal.length > 0) && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
-          <TablaParaCompletar observaciones={lista} numeros={numeroEnLaLista} puntos={deLosPuntos.puntos} responsables={responsables} documentos={deLosPuntos.documentos}
+          <TablaParaCompletar observaciones={lista} canceladas={canceladasAlFinal} numeros={numeroEnLaLista} puntos={deLosPuntos.puntos} responsables={responsables} documentos={deLosPuntos.documentos}
             fotos={fotos} enlaces={enlaces} users={users} editable={editable} quien={currentUser} onCambio={cargar} onPunto={deLosPuntos.ponerPunto} onVer={verPagina}
             onAbrir={setAbierta} />
         </Suspense>
       )}
 
-      {!(enPunchList && enTabla) && lista.map(o => {
+      {!(enPunchList && enTabla) && [...lista, ...(canceladasAlFinal.length ? [APARTE_LAS_CANCELADAS] : []), ...canceladasAlFinal].map(o => {
+        if (o === APARTE_LAS_CANCELADAS) {
+          return <div key="canceladas" className="aparte-las-canceladas" role="note" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.4, color: colors.muted, margin: "12px 2px 6px" }}>{canceladasDice(canceladasAlFinal.length)}</div>;
+        }
         // En «Punch list» el punto no se abre acá: se abre su ficha (más abajo).
         const esta = abierta === o.id && !conFicha;
         // En «Punch list», uno de sus cinco estados; en Observaciones, los de siempre.
@@ -1110,7 +1123,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflowWrap: "anywhere" }}>
                   {numeroEnLaLista[o.id] != null && <span className="numero-en-la-lista" style={{ color: colors.muted, fontWeight: 700 }}>{numeroEnLaLista[o.id]}. </span>}
-                  {o.titulo}
+                  {/* Lo cancelado va tachado, como en la matriz: no se hace. */}
+                  {enPunchList && estadoDe(o) === "cancelada" ? <span className="cancelada" style={{ textDecoration: "line-through", color: colors.muted }}>{o.titulo}</span> : o.titulo}
                 </div>
                 <div style={{ fontSize: 10.5, color: colors.muted, marginTop: 1 }}>
                   {o.ubicacion ? `${o.ubicacion} · ` : ""}vista el {dia(o.fecha_visto)}

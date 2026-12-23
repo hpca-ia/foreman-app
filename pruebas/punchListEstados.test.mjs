@@ -306,8 +306,9 @@ test("arriba de la lista se elige qué estados mirar; de entrada, lo que falta. 
   assert.match(modulo, /\.\.\.ORDEN_DE_LOS_ESTADOS\.map\(e => \(\{ id: e, dice: ESTADOS_DEL_PUNTO\[e\]\.label, n: cuantos\[e\], pista: ESTADOS_DEL_PUNTO\[e\]\.pista, color: ESTADOS_DEL_PUNTO\[e\]\.tinta \}\)\),/);
   assert.match(modulo, /\{ id: "todos", dice: "Todos", n: deEsos\.length,/);
   assert.match(modulo, /aria-pressed=\{queEstado === x\.id\} onClick=\{\(\) => setQueEstado\(x\.id\)\}/);
-  // Llegar a un punto desde un aviso lo muestra aunque esté cerrado o cancelado.
-  assert.match(modulo, /if \(enPunchList\) setQueEstado\(antes => \(antes === "faltan" && leFaltaAlPunto\(o\) \? antes : "todos"\)\);/);
+  // Llegar a un punto desde un aviso lo muestra aunque esté cerrado o cancelado. (Desde el 23/12/2026 lo cancelado
+  // también se ve mirando «Lo que falta», al final: punchListCanceladasEnElListado.test.mjs.)
+  assert.match(modulo, /if \(enPunchList\) setQueEstado\(antes => \(antes === "faltan" && seVeEnLoQueFalta\(o\) \? antes : "todos"\)\);/);
   // Las tarjetas de un punto llevan el sello de los cinco; las de Observaciones, los nombres de siempre.
   assert.match(modulo, /const e = enPunchList \? ESTADOS_DEL_PUNTO\[estadoDe\(o\)\] : ESTADOS_OBS\[o\.estado\] \|\| ESTADOS_OBS\.abierta;/);
   // Las reglas de los estados son chicas y no traen nada: se pueden cargar de entrada con la pantalla.
