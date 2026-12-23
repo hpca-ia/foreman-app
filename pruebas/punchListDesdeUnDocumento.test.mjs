@@ -556,7 +556,9 @@ test("La matriz y la ficha se guardan solas: al salir del casillero, al dejar de
     assert.match(pantalla, /const guardar = useGuardarDelPunto\(\{ quien, numeros, puntos, onCambio, onPunto \}\);/);
   }
   assert.match(casilleros, /onBlur: \(\) => \{ estado\.current\.enfocado = false; guardar\(\); \}/);
-  assert.match(casilleros, /pausa\.current = setTimeout\(guardar, PAUSA_MS\)/);
+  // Al dejar de escribir un momento; la hora, que se elige de una lista, se guarda sin esperar.
+  assert.match(casilleros, /const espera = tipo === "hora" \? 0 : PAUSA_MS;/);
+  assert.match(casilleros, /pausa\.current = setTimeout\(guardar, espera\)/);
   assert.match(casilleros, /useEffect\(\(\) => \(\) => \{ guardar\(\); \}, \[guardar\]\)/);
   // Lo que no se pudo guardar no se borra del casillero.
   assert.match(casilleros, /if \(pudo === false\) \{ if \(e\.guardado === ahora\) e\.guardado = antes; setFallo\(true\); \}/);

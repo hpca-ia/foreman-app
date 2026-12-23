@@ -23,7 +23,7 @@ import {
   SIN_521, FOTO_MINIMA, TOPE_DE_FOTOS_POR_PAGINA, PAGINAS_POR_PEDIDO_DE_FOTOS, cajasDeLasImagenes, fotosDeLaPagina, enOrdenDeLectura, PEDIDO_DE_FOTOS, puntosParaEsasPaginas,
   numerarFotos, pedidoDeFotos, interpretarFotos, rutaDeLaFoto, paginasSinBuscar, faltanSusFotos, fotosDice, fraseDeLasFotos,
 } from "../src/modules/observaciones/entrega/reglasDeFotos.js";
-import { horaCorta, horarioDice, paraCuandoDice } from "../src/modules/observaciones/entrega/horario.js";
+import { horaCorta, horarioDice, paraCuandoDice, HORAS_MARCADAS, MINUTOS_ENTRE_HORAS, horasParaElegir } from "../src/modules/observaciones/entrega/horario.js";
 import { filasDeLaLista, textoDeLaFila } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
 import { horariosDe, conLoDelPunchList } from "../api/_acuerdosDeEntrega.js";
 import { listasQueVe } from "../api/_entregaDelExterno.js";
@@ -408,13 +408,49 @@ test("Es una matriz en cualquier pantalla: en una angosta se corre de costado y 
   assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 140px 130px 96px 96px 130px 190px 130px 130px 112px; min-width: 0; width: max-content; \}/);
 });
 
+test("LO QUE PIDIÓ: la hora se elige de una lista de horas marcadas, de media en media hora, y no del reloj del aparato", () => {
+  // Hernán, 22/12/2026: «Escoger la hora es difícil pues el contador de horas y minutos arranca en minutos random, debe
+  // tener horas marcadas como 14:00 a 15:30. No tan exacto como está».
+  assert.equal(MINUTOS_ENTRE_HORAS, 30);
+  assert.equal(HORAS_MARCADAS.length, 48);
+  assert.ok(HORAS_MARCADAS.every(h => /^([01]\d|2[0-3]):(00|30)$/.test(h)), "todas en punto o y media");
+  assert.equal(new Set(HORAS_MARCADAS).size, 48, "ninguna repetida: están las 48 del día");
+  for (const h of ["14:00", "15:30", "22:00", "05:30", "00:00"]) assert.ok(HORAS_MARCADAS.includes(h), `falta ${h}`);
+  // Arranca a las 6, cuando empieza el día de una obra, y da la vuelta: un trabajo de noche se elige sin volver arriba.
+  assert.deepEqual(HORAS_MARCADAS.slice(0, 3), ["06:00", "06:30", "07:00"]);
+  assert.deepEqual(HORAS_MARCADAS.slice(-2), ["05:00", "05:30"]);
+  assert.ok(HORAS_MARCADAS.indexOf("23:30") + 1 === HORAS_MARCADAS.indexOf("00:00"), "después de las 23:30 siguen las 00:00");
+
+  // Una hora ya guardada que no es de las marcadas no se pierde ni se redondea: sigue en la lista, en su lugar.
+  assert.equal(horasParaElegir(""), HORAS_MARCADAS);
+  assert.equal(horasParaElegir("14:00"), HORAS_MARCADAS);
+  assert.equal(horasParaElegir("14:00:00"), HORAS_MARCADAS);
+  assert.equal(horasParaElegir("no es una hora"), HORAS_MARCADAS);
+  const conLaDeForeman = horasParaElegir("19:43");
+  assert.equal(conLaDeForeman.length, 49);
+  assert.deepEqual(conLaDeForeman.slice(conLaDeForeman.indexOf("19:30"), conLaDeForeman.indexOf("19:30") + 3), ["19:30", "19:43", "20:00"]);
+  const deMadrugada = horasParaElegir("02:10:00");
+  assert.deepEqual(deMadrugada.slice(deMadrugada.indexOf("02:00"), deMadrugada.indexOf("02:00") + 3), ["02:00", "02:10", "02:30"]);
+  assert.deepEqual(horasParaElegir("05:45").slice(-2), ["05:30", "05:45"]);
+  assert.equal(HORAS_MARCADAS.length, 48, "armar la lista de un casillero no toca la de todos");
+
+  // La pantalla: una lista con «sin hora» primero; es el mismo casillero de la matriz y de la ficha, así que vale para
+  // el ingreso, la salida, la realización y cuándo culminó.
+  const casilleros = leer(`${CARPETA_DE_ENTREGA}Casilleros.jsx`);
+  assert.match(casilleros, /import \{ horaCorta, horasParaElegir \} from "\.\/horario";/);
+  assert.match(casilleros, /<select \{\.\.\.delCampo\} value=\{horaCorta\(texto\)\}>\s+<option value="">—<\/option>\s+\{horasParaElegir\(texto\)\.map\(h => <option key=\{h\} value=\{h\}>\{h\}<\/option>\)\}\s+<\/select>/);
+  assert.doesNotMatch(casilleros, /type="time"|"time"/, "ya no hay un reloj del aparato");
+  // Elegida, se guarda sin esperar.
+  assert.match(casilleros, /const espera = tipo === "hora" \? 0 : PAUSA_MS;/);
+});
+
 test("En el iPad la fecha y la hora no se salen de su columna: van adentro de una caja que tiene el borde y el ancho, y corta lo que se pase", () => {
   // Hernán, 22/12/2026, con una foto de su iPad: «la matriz se ve rara». Safari les daba a esos dos casilleros un ancho
   // propio: cada uno pisaba al de al lado. Es el mismo casillero en la matriz y en la ficha, así que se arregla en los dos.
   const casilleros = leer(`${CARPETA_DE_ENTREGA}Casilleros.jsx`);
   assert.match(casilleros, /const deTiempo = tipo === "fecha" \|\| tipo === "hora";/);
   assert.match(casilleros, /if \(deTiempo\) \{\s+const \{ style, \.\.\.delCampo \} = comun;/);
-  assert.match(casilleros, /<span className="casillero-de-tiempo" style=\{\{ \.\.\.style, display: "block", padding: 0, overflow: "hidden" \}\}>\s+<input type=\{tipo === "fecha" \? "date" : "time"\} \{\.\.\.delCampo\} \/>\s+<\/span>/);
+  assert.match(casilleros, /<span className="casillero-de-tiempo" style=\{\{ \.\.\.style, display: "block", padding: 0, overflow: "hidden" \}\}>\s+\{tipo === "fecha" \? <input type="date" \{\.\.\.delCampo\} \/> : \(\s+<select \{\.\.\.delCampo\} value=\{horaCorta\(texto\)\}>/);
   // La caja lleva el borde, el ancho de la columna y el rojo de «no se pudo guardar»: son los del casillero de siempre.
   assert.match(casilleros, /style: \{ \.\.\.casillero, \.\.\.\(estilo \|\| \{\}\), \.\.\.\(fallo \? \{ borderColor: colors\.danger, background: colors\.dangerSoft \} : \{\}\) \},/);
   assert.match(casilleros, /export const casillero = \{ border: `1px solid \$\{colors\.border\}`, borderRadius: 8, padding: "6px 8px", fontSize: 12\.5, fontFamily: colors\.font, color: colors\.ink, width: "100%", boxSizing: "border-box", background: "#fff" \};/);
@@ -425,6 +461,11 @@ test("En el iPad la fecha y la hora no se salen de su columna: van adentro de un
   }
   // El borde de «acá estoy» lo dibuja la caja: el del casillero de adentro quedaría cortado.
   assert.match(estilos, /\.casillero-de-tiempo:focus-within \{ outline: /);
+  // La lista de la hora va en la misma caja, igual de quieta.
+  const lista = (estilos.match(/\.casillero-de-tiempo > select \{([^}]*)\}/) || [])[1] || "";
+  for (const parte of ["-webkit-appearance: none;", "appearance: none;", "box-sizing: border-box;", "width: 100%;", "min-width: 0;", "max-width: 100%;", "height: 29px;", "border: 0;", "outline: none;", "font: inherit;"]) {
+    assert.ok(lista.includes(parte), `a la lista de la hora le falta «${parte}»`);
+  }
   // La matriz y la ficha no tienen una fecha ni una hora por fuera de ese casillero.
   assert.doesNotMatch(matriz, /type="(date|time)"/);
   assert.doesNotMatch(ficha, /type="(date|time)"/);

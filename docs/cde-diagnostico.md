@@ -1511,3 +1511,30 @@ Hernán, 22/12/2026: «Hay que poner fecha de realización y hora de realizació
 - **En el simulador** (datos inventados, ninguna base): en la matriz, guardar la realización, lo que pone FOREMAN, corregir la hora, vaciar lo supuesto, poner otra fecha y el aviso; en la ficha, el bloque, «No quedó bien» y volver a marcar resuelto; sin la 523; quien solo mira; el enlace del cliente; y la página del Externo, con el servidor de verdad sobre una base de mentira.
 - **Pruebas:** 20 nuevas en `punchListRealizacion.test.mjs`, y las de `listaDeEntrega`, `punchListDesdeUnDocumento` y `punchListFotosYHorario` puestas al día (la matriz de nueve columnas, el filtro nuevo, lo que viaja al cliente).
 - **En PRUEBAS CDE,** en la lista de ejemplo de «Diners Aereo GYE»: el punto 1 quedó resuelto (22/12, 19:40) con su realización (14:00), y el 2 con su realización (09:30), para que las dos columnas tengan algo que mostrar.
+
+---
+
+## 26. La hora se elige de una lista de horas marcadas (en PRUEBAS CDE desde el 22/12/2026)
+
+Hernán, 22/12/2026, casi a medianoche, usando el punch list: «Escoger la hora es difícil pues el contador de horas y minutos arranca en minutos random, debe tener horas marcadas como 14:00 a 15:30. No tan exacto como está».
+
+**Qué pasaba.** La hora era el reloj del aparato: en el iPad abre una rueda que arranca en la hora del momento (las 23:17, por ejemplo) y hay que girar los minutos de a uno.
+
+**Qué hace ahora.** La hora se elige de una lista de **horas marcadas, de media en media hora**: 06:00, 06:30, 07:00… La lista arranca a las 06:00, cuando empieza el día de una obra, y da la vuelta hasta las 05:30, así un trabajo de noche (22:00 a 05:30) se elige sin volver al principio. Primero va «—», sin hora. Elegida, se guarda sin esperar. Es el mismo casillero en la matriz y en la ficha, así que vale para el INGRESO, la SALIDA, la hora de realización y la de cuándo culminó.
+
+**Lo que ya estaba guardado no se pierde.** Una hora que no es de las marcadas —las 19:43 que puso FOREMAN al marcarse resuelto el punto, un 22:10 escrito antes— sigue en la lista de ese casillero, en su lugar, y no se redondea.
+
+**Dónde está.** `entrega/horario.js` (`HORAS_MARCADAS`, `horasParaElegir`), `entrega/Casilleros.jsx` (el casillero de la hora) y el final de `src/theme/tokens.css`. Sin migración. Pruebas: una nueva en `pruebas/punchListFotosYHorario.test.mjs`.
+
+**Decidido por Claude, sin confirmar:** cada 30 minutos; que la lista arranque a las 06:00; que la hora que puso FOREMAN quede exacta.
+
+**Lo que NO hace:** ya no se puede escribir una hora que no sea en punto o y media (un 14:10). La fecha sigue siendo el calendario del aparato. **No se pudo ver en un iPad.**
+
+### Lo demás que dijo en ese mensaje
+
+- **«En punch list hay otras opciones: 1. Iniciado el trabajo, queda en proceso. 2. Sigue abierto pero tiene fecha y hora de solución. 3. No se realiza... por algún motivo.»** Lo que hay hoy: la 1 está (en la ficha, «Cómo quedó» → «La están arreglando» pasa el punto a EN PROCESO); la 2 está (un punto abierto con su fecha y su horario); **la 3 no está**: el estado «anulada» existe en la base y se cuenta bien en todos lados, pero ninguna pantalla deja ponerlo.
+- **«Hay actividades que inician un día y demoran dos días, ahora solo hay la opción de terminarla en el mismo día.»** Lo planificado tiene una sola fecha, con su ingreso y su salida. Lo que pasó (§25, todavía sin publicar) sí admite dos días: la realización y cuándo culminó llevan cada uno su fecha.
+- **«¿El cliente puede comentar?»** Se le contestó: solo en los puntos ya resueltos; ahí dice «Sí, quedó bien» o «Todavía no» y escribe qué falta. Eso no cambia el estado del punto: queda anotado y lo decide el equipo.
+- **«¿Cómo comparto el link al cliente a que vaya verificando?»** Se le contestó: Observaciones → el proyecto → «Para aprobar» → «Enlace del cliente» → «Copiar». Desde «Punch list» hoy no se llega a ese botón (ahí no están las pestañas).
+
+**Se le propuso, y espera su palabra (no programar antes):** el botón «No se realiza», con su motivo; que la SALIDA planificada tenga su propia fecha; y el enlace del cliente también adentro de «Punch list».

@@ -4,6 +4,7 @@ import { guardarObservacion, asignarResponsables, ESTADOS_OBS } from "../observa
 import { acordar, ponerHorario, ponerRealizado } from "./datosDeDocumentos";
 import { arreglanDe } from "./reglasDeDocumentos";
 import { loQuePusoForemanDice } from "./realizacion";
+import { horaCorta, horasParaElegir } from "./horario";
 
 // LOS CASILLEROS DEL PUNCH LIST, y cómo se guarda lo que se escribe en ellos.
 //
@@ -49,7 +50,7 @@ const ALTO_TOPE = 220;
  * marcado en rojo, y se vuelve a intentar al salir de nuevo. Si contesta
  * DESHACER, lo escrito no se guarda y el casillero vuelve a mostrar lo que tenía.
  *
- * @param tipo  "texto" (varios renglones), "renglon", "fecha" u "hora"
+ * @param tipo  "texto" (varios renglones), "renglon", "fecha" u "hora" (una lista de horas marcadas)
  */
 export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder = "", dice = "", largo = 2000, estilo = null }) {
   const [texto, setTexto] = useState(valor || "");
@@ -77,12 +78,14 @@ export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder =
     else if (pudo === false) { if (e.guardado === ahora) e.guardado = antes; setFallo(true); } else setFallo(false);
   }, []);
   // Al dejar de escribir un momento se guarda, sin esperar a salir: en un iPad se puede cambiar de aplicación con el casillero abierto.
+  // La hora se elige de una lista: elegida, ya está entera, y se guarda sin esperar.
+  const espera = tipo === "hora" ? 0 : PAUSA_MS;
   const pausa = useRef(null);
   useEffect(() => {
     if (String(texto).trim() === String(estado.current.guardado).trim()) return undefined;
-    pausa.current = setTimeout(guardar, PAUSA_MS);
+    pausa.current = setTimeout(guardar, espera);
     return () => clearTimeout(pausa.current);
-  }, [texto, guardar]);
+  }, [texto, guardar, espera]);
   // Cerrar guarda.
   useEffect(() => () => { guardar(); }, [guardar]);
   // El de varios renglones crece con lo escrito, hasta un tope: en la matriz el comentario se lee entero, sin abrirlo.
@@ -104,11 +107,20 @@ export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder =
   // a estos dos un ancho suyo: en la matriz cada uno se salía de su columna y pisaba al de al lado (Hernán, 22/12/2026,
   // con una foto de su iPad: «la matriz se ve rara»). El borde y el ancho de la columna los tiene la caja, que corta lo
   // que se pase; el casillero de adentro no tiene borde ni ancho propio.
+  //
+  // LA HORA SE ELIGE DE UNA LISTA DE HORAS MARCADAS, de media en media hora (horario.js). Con el reloj del aparato había
+  // que girar los minutos desde la hora del momento (Hernán, 22/12/2026: «arranca en minutos random… No tan exacto como
+  // está»). Una hora ya guardada que no es de las marcadas sigue en la lista, en su lugar.
   if (deTiempo) {
     const { style, ...delCampo } = comun;
     return (
       <span className="casillero-de-tiempo" style={{ ...style, display: "block", padding: 0, overflow: "hidden" }}>
-        <input type={tipo === "fecha" ? "date" : "time"} {...delCampo} />
+        {tipo === "fecha" ? <input type="date" {...delCampo} /> : (
+          <select {...delCampo} value={horaCorta(texto)}>
+            <option value="">—</option>
+            {horasParaElegir(texto).map(h => <option key={h} value={h}>{h}</option>)}
+          </select>
+        )}
       </span>
     );
   }
