@@ -1790,7 +1790,7 @@ Las «notas» de la ficha de antes (`observacion_notas`) ya no tienen casillero:
 
 ### Lo que NO hace
 
-- **No tiene categorías todavía:** son la sección 30.
+- **No tiene categorías:** llegaron enseguida, aparte, en la sección 30.
 - No cambia el enlace del Externo ni el del cliente, salvo la palabra «Terminación».
 - No borra ni pasa a otro lado la hora de salida ni la realización ya cargadas.
 - No avisa a nadie cuando se agrega un comentario.
@@ -1808,3 +1808,65 @@ En el simulador, con datos inventados y los módulos de verdad:
 - **Un guardado que falla:** con la página abierta, el aviso arriba, el casillero en rojo, lo escrito sigue ahí y no se creó nada. Tocando «Listo» enseguida, el aviso sale en la pantalla de la lista, con lo escrito.
 - **Un punto que ya estaba:** los bloques en orden, las dos fotos lado a lado (también a 390 de ancho), y «Anotado antes: salida 12:30».
 - **La matriz** entra a 1.024 de ancho. **El PDF:** 6 hojas, la matriz con las nueve columnas y sus notas al pie.
+
+## 30. La categoría de cada punto del punch list (en PRUEBAS CDE desde el 23/12/2026)
+
+Hernán, 23/12/2026, mientras se hacía la ficha sencilla (sección 29):
+
+> «Tal vez categorías escritas y guardadas. Baños, accesorios, acabados, pinturas, etc»
+
+**Migración 524** (`524_punch_list_categorias.sql`), corrida en foreman-cde el 23/12/2026. **En producción todavía no:** va antes de publicar, la corre ADMIN y solo cuando Hernán se lo pide allá. Desde que se corrió en foreman-cde no se cambia más: una corrección va en una migración nueva. La próxima libre del CDE es la **525**.
+
+### Qué hace
+
+- **Cada punto puede tener una categoría.** Se elige en su ficha, debajo de lo solicitado: las guardadas son botones, y un toque la pone. Otro toque en la que está puesta se la saca.
+- **Escritas y guardadas.** «+ Otra» abre un renglón para escribir una nueva. Queda guardada en la lista de la oficina, y desde ahí se elige de un toque en los demás puntos y en los demás proyectos. Se guarda sola: con Enter, al salir del renglón y al cerrar la ficha.
+- **La lista nace con las cuatro que él nombró:** Baños, Accesorios, Acabados y Pinturas.
+- **«Baños», «baños» y «BANOS» son la misma.** Vale como se escribió la primera vez. Una nueva queda con la primera letra en mayúscula, como las demás.
+- **«corregir la lista»** deja sacar una guardada —una mal escrita, o que ya no se usa—, preguntando antes. Los puntos que la tienen la conservan: deja de ofrecerse, nada más. Solo quien edita el proyecto.
+- **En la matriz,** cada punto muestra su categoría en una etiqueta gris, al lado del estado. En las tarjetas va en el renglón chico.
+- **Arriba de la lista se elige qué categoría mirar:** «CATEGORÍA · Todas · Baños 2 · Pinturas 1 · Sin categoría 7». El renglón aparece cuando algún punto de la lista tiene categoría. Mirando una, las cuentas de cada estado son las de esa. Se combina con «Ver lo suyo» de un responsable.
+- **En el PDF** —que es la matriz— va en la celda «Lo solicitado», debajo del lugar: «Categoría: Baños». No hay columnas nuevas.
+- **«Borrar la lista»** (sección 24) anota también la categoría de cada punto borrado. La lista guardada de categorías no se borra con ninguna lista.
+
+### En la base (524)
+
+- **`entrega_categorias`:** la lista guardada, una por oficina (`organizacion_id`). El nombre, hasta 30 letras, y su `clave` para comparar (minúsculas, sin tildes, sin signos: `entrega_categoria_clave`), que no se repite en la oficina. Quién la escribió y cuándo. El equipo la lee; nadie la escribe desde la app.
+- **`entrega_puntos.categoria`:** el nombre, como el Externo de un punto. Con quién la puso y cuándo (`categoria_por`, `categoria_nombre`, `categoria_at`).
+- **`entrega_categoria(punto, categoría, autor)`:** se la pone a un punto de un punch list. Una nueva entra a la lista; la que ya estaba va como está guardada; vacía se la saca. Firma con la persona de la sesión, como las demás (`entrega_firma`).
+- **`entrega_categoria_quitar(categoría, autor)`:** saca una de la lista guardada. No toca los puntos.
+- **`entrega_lista_borrar`:** es la de la 523, con un solo cambio: lo que queda anotado lleva `p.categoria`.
+
+### Sin la 524
+
+La pantalla no muestra nada de categorías y nada se rompe: la lista guardada no se puede leer (`sinTabla`) y ningún punto trae categoría.
+
+**Ojo al publicar:** en el FOREMAN de verdad, leer una tabla que no existe le manda un aviso a Sentry (`fallaDeLaBase`), y Sentry un correo a Hernán. Por eso la 524 se corre en producción **antes** de que el código llegue a `main`, como dice la hoja.
+
+### Dónde está
+
+`entrega/categorias.js` (las reglas; no trae nada), `entrega/datosDeCategorias.js` (leer y guardar; la lista se pide una vez y la comparten todas las fichas), `entrega/ElegirCategoria.jsx` (el renglón de la ficha), `entrega/Casilleros.jsx` (`guardar.categoria`), `entrega/FichaDelPunto.jsx`, `entrega/TablaParaCompletar.jsx` (la etiqueta), `entrega/filasDeEntrega.js` (el PDF) y `ModuloObservaciones.jsx` (el renglón de arriba de la lista). Pruebas: `pruebas/punchListCategorias.test.mjs`.
+
+### Decidido por Claude, sin confirmar
+
+- **La lista guardada es una sola para toda la oficina,** no una por proyecto: «guardadas» para no escribirlas de nuevo en cada obra.
+- **Una categoría por punto,** no varias.
+- **Se elige en la ficha,** no en la matriz: la matriz ya tiene seis columnas.
+- **Hasta 30 letras.**
+- **Una nueva queda con la primera letra en mayúscula;** el resto, como se escribió («PVC» sigue «PVC»).
+- **Sacar una de la lista no se la saca a los puntos,** y lo hace solo quien edita el proyecto.
+- **«Sin categoría» no se puede guardar como nombre:** así se llaman, arriba de la lista, los puntos que no tienen ninguna.
+- **No es obligatoria,** y no cambia el estado de un punto.
+
+### Lo que NO hace
+
+- **El cliente y el Externo no la ven** en sus enlaces.
+- **NOVA no la pone** al armar un punch list desde un documento.
+- **No hay «PDF de una categoría»** ni se manda por categoría. El mensaje escrito para los responsables no la nombra.
+- **No se puede cambiarle el nombre a una categoría:** se saca de la lista y se escribe de nuevo; los puntos que tenían la vieja siguen con la vieja.
+- **No se pudo ver en un iPad.** En tamaño de tableta, sí.
+
+### Probado antes de mandarlo (23/12/2026)
+
+- **En foreman-cde, adentro de una transacción que se deshizo** (no quedó nada escrito): la lista nace con las cuatro; «  baños » queda «Baños», firmada; una nueva se guarda; la misma escrita distinto en otro punto queda como la primera; sin cambio no se vuelve a firmar; vacía se la saca; los tres errores saltan; sacar una de la lista deja al punto con la suya; y lo que anota «Borrar la lista» lleva la categoría.
+- **En el simulador, con datos inventados y los módulos de verdad:** un toque pone «Baños» y se ve en la ficha, en la matriz y en el renglón de arriba; «+ Otra» con Enter guarda «carpintería» como «Carpintería»; escrita y cerrando la ficha sin Enter, se guarda igual, en ese punto; «CARPINTERIA» en otro punto queda como la guardada; otro toque se la saca; mirando «Sin categoría», ponerle una a un punto y pasar al siguiente con la flecha; «corregir la lista» saca una y los puntos la conservan; en un punto nuevo el renglón aparece recién cuando el punto existe; con un guardado que falla, el aviso arriba y lo escrito vuelve al renglón; con la base sin la 524, ni renglón ni filtro ni errores; y en el PDF, «Categoría: Baños» en su celda.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useLayoutEffect } from "react
 import { colors } from "../../../theme/colors";
 import { guardarObservacion, asignarResponsables } from "../observaciones";
 import { acordar, ponerHorario, ponerRealizado } from "./datosDeDocumentos";
+import { ponerCategoria } from "./datosDeCategorias";
 import { arreglanDe } from "./reglasDeDocumentos";
 import { loQuePusoForemanDice } from "./realizacion";
 import { horaCorta, horasParaElegir } from "./horario";
@@ -200,9 +201,9 @@ export function EligiendoQuien({ observacion, responsables, users, onGente, onEx
  * función devuelve si se pudo; si no, `aviso` dice qué pasó.
  *
  * El comentario —lo que se quedó con el cliente sobre ese punto—, el horario,
- * la realización y cuándo culminó van por sus funciones de la base
- * (migraciones 520, 521 y 523). La fecha y quién lo arregla son los de la
- * observación, los de siempre.
+ * la realización, cuándo culminó y la categoría van por sus funciones de la
+ * base (migraciones 520, 521, 523 y 524). La fecha y quién lo arregla son los
+ * de la observación, los de siempre.
  *
  * @param numeros   { [id]: número en la lista }, para decir de qué punto es lo que no se guardó
  * @param puntos    { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, fuentes } }
@@ -242,10 +243,18 @@ export function useGuardarDelPunto({ quien = null, numeros = {}, puntos = {}, on
     await onCambio?.();
     return true;
   };
+  /** La categoría del punto (migración 524); vacía, se la saca. Una nueva queda guardada en la lista. */
+  const categoria = async (o, nombre) => {
+    const r = await ponerCategoria(o.id, nombre, quien);
+    if (r.error) { setAviso(`No se pudo guardar la categoría ${de(o)}: ${r.error}`); return false; }
+    setAviso("");
+    onPunto?.(r.punto || { ...(puntos[o.id] || { fuentes: [] }), observacion_id: o.id, categoria: null });
+    return true;
+  };
   const gente = async (o, quienes) => {
     const error = await asignarResponsables(o.id, quienes);
     if (error) setAviso(`No se pudo guardar quién arregla el punto ${numeros[o.id] ?? ""}: ${error}`); else setAviso("");
     await onCambio?.();
   };
-  return { aviso, setAviso, comentario, horario, realizado, enLaObservacion, gente };
+  return { aviso, setAviso, comentario, horario, realizado, categoria, enLaObservacion, gente };
 }

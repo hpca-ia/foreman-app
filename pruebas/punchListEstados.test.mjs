@@ -298,8 +298,8 @@ test("CANCELARLA se pregunta en la ficha misma, con su motivo; una cancelada dic
 test("arriba de la lista se elige qué estados mirar; de entrada, lo que falta. En Observaciones sigue la casilla de siempre", () => {
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
   assert.match(modulo, /const \[queEstado, setQueEstado\] = useState\("faltan"\);/);
-  // (Desde el 23/12/2026, además, se puede mirar lo de una sola persona: punchListPorResponsable.test.mjs.)
-  assert.match(modulo, /\? \(queEstado === "todos" \|\| \(queEstado === "faltan" \? leFaltaAlPunto\(o\) : estadoDe\(o\) === queEstado\)\) && \(!deQuien \|\| esDe\(o, responsables, deQuien\)\)\s+: verCerradas \|\| ABIERTAS_OBS\.includes\(o\.estado\)\);/);
+  // (Desde el 23/12/2026, además, se puede mirar lo de una sola persona —punchListPorResponsable.test.mjs— y una sola categoría —punchListCategorias.test.mjs—.)
+  assert.match(modulo, /\? \(queEstado === "todos" \|\| \(queEstado === "faltan" \? leFaltaAlPunto\(o\) : estadoDe\(o\) === queEstado\)\) && \(!deQuien \|\| esDe\(o, responsables, deQuien\)\)\s+&& esDeLaCategoria\(deLosPuntos\.puntos\[o\.id\], deCategoria\)\s+: verCerradas \|\| ABIERTAS_OBS\.includes\(o\.estado\)\);/);
   assert.match(modulo, /const estadoDe = o => estadoDelPunto\(o, deLosPuntos\.puntos\[o\.id\] \|\| \{\}\);/);
   // Las opciones: lo que falta, cada uno de los cinco con cuántos tiene, y todos.
   assert.match(modulo, /\{ id: "faltan", dice: "Lo que falta", n: deEsos\.filter\(leFaltaAlPunto\)\.length,/);

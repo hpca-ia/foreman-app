@@ -21,6 +21,7 @@ import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservac
 import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, vecinosDeLaFicha, esDe, losDe, SIN_RESPONSABLE, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
 import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
 import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado } from "./entrega/estadosDelPunto";
+import { categoriaDe, categoriasDeLaLista, esDeLaCategoria, categoriaDice } from "./entrega/categorias";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
 // Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
@@ -138,6 +139,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // DE QUIÉN SE VE LA LISTA (Hernán, 23/12/2026: «la lista por responsables»): se elige en el panel, en «Por responsable».
   // Vale para la lista en la que se eligió: al pasar a otra se vuelve a ver toda.
   const [deQuienSel, setDeQuienSel] = useState(null);
+  // Y de qué categoría (Baños, Acabados…): { lista, categoria }. También vale solo para la lista donde se eligió.
+  const [deCategoriaSel, setDeCategoriaSel] = useState(null);
   // Con el CDE, las observaciones sin pin de un plano se ven solo en la lista de su plano
   // (Hernán, 10/12/2026: «que se vean en el listado lateral, no afuera»). Acá se dice cuántas son.
   const [enSuPlano, setEnSuPlano] = useState([]);
@@ -568,8 +571,16 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // y arriba de la lista se elige cuáles mirar. En Observaciones sigue la casilla de siempre.
   const estadoDe = o => estadoDelPunto(o, deLosPuntos.puntos[o.id] || {});
   const deQuien = enPunchList && deQuienSel && deQuienSel.lista === recorridaSel ? deQuienSel.nombre : null;
+  // LAS CATEGORÍAS QUE HAY EN LA LISTA (Hernán, 23/12/2026: «categorías escritas y guardadas»), para elegir cuál mirar.
+  // Si la que se miraba ya no tiene ningún punto, se vuelven a ver todas.
+  const categoriasQueHay = enPunchList && recorridaSel
+    ? categoriasDeLaLista(losDe(observaciones.filter(o => o.recorrida_id === recorridaSel), responsables, deQuien), deLosPuntos.puntos)
+    : [];
+  const deCategoria = deCategoriaSel && deCategoriaSel.lista === recorridaSel && categoriasQueHay.some(x => x.categoria === deCategoriaSel.categoria)
+    ? deCategoriaSel.categoria : null;
   const seVe = o => (enPunchList
     ? (queEstado === "todos" || (queEstado === "faltan" ? leFaltaAlPunto(o) : estadoDe(o) === queEstado)) && (!deQuien || esDe(o, responsables, deQuien))
+      && esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria)
     : verCerradas || ABIERTAS_OBS.includes(o.estado));
   const lista = ordenarObservaciones(observaciones)
     .filter(seVe)
@@ -958,8 +969,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       )}
       {/* QUÉ ESTADOS SE MIRAN. Cada uno con cuántos puntos tiene y, al pasar por encima, lo que quiere decir. */}
       {enPunchList && deLaEntrega.length > 0 && (() => {
-        // Viendo lo de una sola persona, las cuentas de cada estado son las suyas.
-        const deEsos = losDe(deLaEntrega, responsables, deQuien);
+        // Viendo lo de una sola persona —o una sola categoría—, las cuentas de cada estado son las de eso.
+        const deEsos = losDe(deLaEntrega, responsables, deQuien).filter(o => esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria));
         const cuantos = cuantosPorEstado(deEsos, deLosPuntos.puntos);
         const opciones = [
           { id: "faltan", dice: "Lo que falta", n: deEsos.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado." },
@@ -984,6 +995,19 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           </div>
         );
       })()}
+      {/* QUÉ CATEGORÍA SE MIRA. Aparece cuando algún punto de la lista tiene categoría; se elige en la ficha de cada punto. */}
+      {enPunchList && categoriasQueHay.length > 0 && (
+        <div className="categorias-de-la-lista" role="group" aria-label="Qué categoría se mira" style={{ display: "flex", gap: 5, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
+          <span style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.4, marginRight: 2 }}>CATEGORÍA</span>
+          <button type="button" data-categoria="todas" aria-pressed={!deCategoria} onClick={() => setDeCategoriaSel(null)} style={fichaRec(!deCategoria, colors.ink)}>Todas</button>
+          {categoriasQueHay.map(x => (
+            <button key={x.categoria} type="button" data-categoria={categoriaDice(x.categoria)} aria-pressed={deCategoria === x.categoria}
+              onClick={() => setDeCategoriaSel(deCategoria === x.categoria ? null : { lista: recorridaSel, categoria: x.categoria })} style={fichaRec(deCategoria === x.categoria, colors.ink)}>
+              {categoriaDice(x.categoria)} <span style={{ opacity: 0.75, fontWeight: 400 }}>{x.puntos}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* EN «PUNCH LIST», SIN NADA QUE MOSTRAR, SE DICE POR QUÉ Y QUÉ TOCAR (Hernán, 16/12/2026: «no veo nada
           nuevo»; no había ninguna lista, y nada decía cómo empezarla). Mientras carga no se ofrece empezar. */}
@@ -1008,7 +1032,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           ) : (
             <>
               <Check size={24} style={{ marginBottom: 6 }} />
-              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : deQuien ? "No tiene ningún punto en ese estado. Arriba, «Ver todos» vuelve a mostrar la lista entera." : queEstado === "faltan" ? "No falta nada: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
+              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : deQuien ? "No tiene ningún punto en ese estado. Arriba, «Ver todos» vuelve a mostrar la lista entera." : deCategoria ? "En esa categoría no hay ningún punto en ese estado. Arriba, «Todas» vuelve a mostrar las demás." : queEstado === "faltan" ? "No falta nada: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
               {puedeAnotar && !cerradoSel && !deLaEntrega.length && (
                 <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
                   Tocá «Punto» y anotá cada cosa que falta: la foto, qué es y quién lo arregla.
@@ -1074,6 +1098,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                   {o.responsable_nombre || o.responsable_externo ? ` · ${o.responsable_nombre || o.responsable_externo}` : ""}
                   {/* En el punch list la fecha se pone en la matriz o en la ficha: acá se ve. Si ya pasó, lo dice la etiqueta. */}
                   {enPunchList && o.fecha_limite && !vencida && ABIERTAS_OBS.includes(o.estado) ? ` · para el ${dia(o.fecha_limite)}` : ""}
+                  {enPunchList && categoriaDe(deLosPuntos.puntos[o.id]) ? ` · ${categoriaDe(deLosPuntos.puntos[o.id])}` : ""}
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
