@@ -1090,7 +1090,7 @@ Una leyó la migración y la otra las pantallas. Todo esto quedó corregido ante
 
 **Publicado el 22/12/2026**, junto con la parte 1 del §20 y el §22 (cómo se publicó está al final del §22). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «falta producción», así estaba al escribirlo.
 
-**Lo que cambia el §23** (pedido por Hernán el mismo 22/12, al probarlo; en PRUEBAS CDE, sin publicar): la «Tabla para completar» pasa a ser **la matriz**, con hora de ingreso y de salida; lo que acá se llama «acuerdo», adentro de FOREMAN se llama **«comentario»**; cada punto tiene **su ficha**, y `LoDelPunto.jsx` ya no existe; y **las fotos del documento sí se traen** a cada punto. Lo que sigue describe lo publicado el 22/12.
+**Lo que cambia el §23** (pedido por Hernán el mismo 22/12, al probarlo; publicado ese mismo día): la «Tabla para completar» pasa a ser **la matriz**, con hora de ingreso y de salida; lo que acá se llama «acuerdo», adentro de FOREMAN se llama **«comentario»**; cada punto tiene **su ficha**, y `LoDelPunto.jsx` ya no existe; y **las fotos del documento sí se traen** a cada punto. Lo que sigue describe lo publicado el 22/12.
 
 **Dónde está.** Programado y en PRUEBAS CDE, con la migración 520 corrida **solo en foreman-cde**. **Sin publicar: falta que lo pruebe y su «publicá»**, y antes la 520 en producción, desde ADMIN, con su sí.
 
@@ -1252,7 +1252,9 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 
 ---
 
-## 23. El punch list como matriz, la ficha de cada pendiente y las fotos del documento (en PRUEBAS CDE desde el 22/12/2026; sin publicar)
+## 23. El punch list como matriz, la ficha de cada pendiente y las fotos del documento (publicado el 22/12/2026)
+
+**Publicado el 22/12/2026** (abajo, «Publicado»). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «solo en foreman-cde», así estaba al escribirlo.
 
 **Dónde está.** Programado y en PRUEBAS CDE, con la migración 521 corrida **solo en foreman-cde**. **Sin publicar: falta que lo pruebe y su «publicá»**, y antes la 521 en producción, desde ADMIN, con su pedido allá.
 
@@ -1308,14 +1310,14 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 - **El horario para afuera:** `api/_acuerdosDeEntrega.js` (el enlace del cliente) y `api/_entregaDelExterno.js`; `src/portal/PortalCliente.jsx`, `ListaDelExterno.jsx` y `filasDeEntrega.js` (el PDF). El servidor lee el horario en un pedido aparte: si la base todavía no tiene la 521, el enlace del cliente sigue andando, sin horario.
 - **Los estilos de la matriz:** al final de `src/theme/tokens.css`.
 
-### Las tablas (migración 521; corrida solo en foreman-cde el 22/12/2026)
+### Las tablas (migración 521; corrida en foreman-cde y en producción el 22/12/2026: no se cambia más)
 
 - **No crea ninguna tabla: agrega columnas a las tres de la 520.** A `entrega_documentos`, en qué páginas ya se buscaron las fotos, cuándo se terminó y con qué modelo. A `entrega_leidos`, las fotos de cada renglón del borrador. A `entrega_puntos`, la hora de ingreso y la de salida, con quién las puso y cuándo.
 - **Funciones nuevas:** guardar las fotos de unas páginas (`entrega_fotos_guardar`), sacar una foto del borrador (`entrega_leido_foto_quitar`) y poner el horario (`entrega_horario`).
 - **Cuatro funciones de la 520 se vuelven a definir, con la misma firma,** para que las fotos acompañen al renglón: juntar, separar, pasar a la lista y descartar. Como la 521 corre en producción antes de que se publique la pantalla nueva, la pantalla publicada el 22/12 sigue andando con ella.
 - **Las fotos de un punto no son una tabla nueva:** van a `observacion_fotos`, la de siempre, como «cómo estaba».
 - Sigue sin escritura directa: todo pasa por funciones que firman con la persona que entró. Probada en seco antes de correrla, dos veces seguidas en una transacción: 44 comprobaciones, todo deshecho al final.
-- **Desde el 22/12/2026 la 521 está corrida en foreman-cde.** La próxima libre del CDE es la **522**.
+- **Desde el 22/12/2026 la 521 está corrida en foreman-cde y en producción: no se cambia más.** Una corrección va en una migración nueva. La próxima libre del CDE es la **522**.
 
 ### Decidido por Claude, sin confirmar
 
@@ -1352,3 +1354,29 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 - **No se pudo probar desde acá:** la NOVA de verdad con un documento de verdad —cuánto tarda y cuánto acierta—, PRUEBAS CDE con una sesión de verdad, un teléfono ni un iPad de verdad, y la página del Externo en un navegador (tiene sus pruebas).
 
 **Para probarlo en PRUEBAS CDE** (mirado el 22/12, solo leyendo): el único punch list es el de «Diners Aereo GYE», lista del 16/12, **sin puntos y sin documentos**. Para ver algo hay que subir ahí un PDF con fotos, con «Desde un documento», o anotar puntos a mano.
+
+### Publicado el 22/12/2026 (Hernán: «Pública...»)
+
+**Lo que dijo Hernán.** A la pregunta «¿Publico al FOREMAN de verdad la matriz del punch list, la ficha de cada pendiente y las fotos del documento, o lo probás antes en PRUEBAS CDE?» contestó: «Pública... las actividades deben tener hora de ejecución. Importante poder duplicar un punch list por si quieres proponer dos opciones de gestión... me explico?». **No lo probó antes en PRUEBAS CDE.** Las dos cosas nuevas de ese mensaje no van en esta publicación: están más abajo, en «Lo que pidió en el mismo mensaje».
+
+**Qué se publicó.** Este §23 entero. `main` quedó en **50e2739**: es 0f97296 —`cde`, con `main` dbfee20 (Liquidaciones, de ADMIN) adentro— más un commit sin cambios, para que Vercel lo arme como producción. Contra el `main` anterior son 24 archivos.
+
+**La migración fue primero.** Al chat de ADMIN se le avisó qué hace la 521 y dónde está, sin pedirle que la corriera; a Hernán se le dio la línea para pedírsela allá. ADMIN la corrió en producción con el «Si» de Hernán en ese chat (según avisó ADMIN), tomándola de `origin/cde` (0f97296), sola, de la 521 a la 521. Lo que comprobó ADMIN, solo leyendo: quedó anotada en `foreman_migraciones`, y están las 9 columnas nuevas y las 4 funciones nuevas.
+
+**Qué se nota sin el permiso del CDE:**
+- Para el equipo, nada: la matriz, la ficha y las fotos están en el punch list, detrás de su permiso.
+- **El cliente, por su enlace,** ve el horario de un punto al lado de su fecha. Hasta que alguien cargue una hora, no cambia nada.
+- **El responsable Externo,** en su página, lo mismo. También sale en el PDF de la lista.
+- **Las fotos que se traen de un documento son fotos del punto, como cualquier otra:** las ven también el cliente, por su enlace, en los puntos que él ve, y el responsable Externo en su página.
+
+**Cómo se comprobó.** `npm run revisar` sobre 0f97296: 3.170 pruebas, ninguna falla, y el armado con `CI=true` sin avisos. PRUEBAS CDE armó 0f97296 antes de publicar, y `main` no se había movido (dbfee20). Después: Vercel armó 50e2739 como Production y, leyendo el programa público, la dirección real sirve 50e2739 y trae la matriz (con su filtro «Sin horario»), la ficha, «Traer las fotos» y las llamadas a las funciones de la 521.
+
+**Sin comprobar.** Nadie usó esto antes de publicarlo, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN. Nadie trajo todavía las fotos de un documento con la NOVA de verdad: no se sabe cuánto tarda ni cuánto acierta de qué observación es cada foto. Desde esta carpeta no se ve la base de producción: que la 521 está corrida lo avisó el chat de ADMIN (si faltara, todo anda menos el horario y las fotos, que avisan «Falta la migración 521 del CDE en esta base.»). Tampoco un teléfono ni un iPad de verdad.
+
+**PRUEBAS ADMIN siguió a `main`,** como en cada publicación. Esta vez no reemplazó nada: antes de publicar ya estaba igual a `main` (dbfee20). Se le avisó a ADMIN.
+
+**Lo que pidió en el mismo mensaje (sin programar: las dos esperan su palabra):**
+- **«Las actividades deben tener hora de ejecución».** No quedó claro qué es. Se le preguntó con tres ejemplos: **A**, lo que ya está (la hora de ingreso y la de salida); **B**, cuánto demora la actividad; **C**, cuándo se hizo de verdad. Contestó con otra pregunta: «A es la recomendada ?». Se le dijo que sí —si el ingreso y la salida ya dicen a qué hora se hace cada trabajo, no hace falta agregar nada— y se le volvió a preguntar. **Su pregunta no es una elección: no se programa nada hasta que conteste.** Si es B o C, va en la migración 522.
+- **«Duplicar un punch list por si quieres proponer dos opciones de gestión».** Cómo se le dijo que se entendió (no lo corrigió; tampoco lo confirmó): del mismo punch list se saca una copia, con los mismos puntos y fotos; en una se arma un plan y en la otra, otro, cambiando fechas, horas, quién lo hace y el comentario; se proponen las dos, se elige una y la otra se descarta. **Se le lleva dibujado antes de programarlo.** Para pensarlo: los puntos son observaciones de verdad (`obra_observaciones`), así que una copia entera duplica los pendientes, las cuentas y lo que ven el cliente y el Externo, y las fotos compartirían los archivos; hay que pesar una copia entera contra dos planes sobre la misma lista.
+
+**Qué no se publicó**, porque no está hecho: lo de arriba, la parte 2 de Materiales («dónde va y cuánto», sobre el plano, que espera su visto), el resto de Externos, cerrar un recorrido interno o con el cliente, «Todo el proyecto» y la entrega 2 de Consultas.
