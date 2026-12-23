@@ -1823,7 +1823,7 @@ En el simulador, con datos inventados y los módulos de verdad:
 
 **Qué se publicó.** Los §26 a §29, enteros. `main` quedó en **cdc5995**: es `cde` 05e9db1 —lo que se le había mostrado— unido a lo que ADMIN había publicado minutos antes (8d75e46: los gastos en órdenes de cambio por aprobar, con la 236). No había ningún archivo en común.
 
-**No se publicaron las categorías (§30, 795bca5),** aunque su «Publica» las incluye: necesitan la migración 524 corrida en producción, y eso lo hace ADMIN cuando Hernán se lo pide en ese chat. Si el código llegara antes, cada lectura de la tabla que falta le mandaría un aviso a Sentry. Por eso el commit de publicación se armó sin ellas, y van en una segunda publicación.
+**No se publicaron las categorías (§30, 795bca5),** aunque su «Publica» las incluye: necesitan la migración 524 corrida en producción, y eso lo hace ADMIN cuando Hernán se lo pide en ese chat. Si el código llegara antes, cada lectura de la tabla que falta le mandaría un aviso a Sentry. Por eso el commit de publicación se armó sin ellas, y van en una segunda publicación (hecha el mismo día: final del §30).
 
 **`main` se movió mientras se preparaba.** El primer commit de publicación se armó sobre 45fdd22, sin saber que ADMIN acababa de publicar. No se empujó: la comprobación «¿`main` es parte de este commit?» dio que no —las dos carpetas comparten lo que saben del remoto, así que se vio enseguida— y ADMIN lo avisó. Se rehízo saliendo de 8d75e46. El empuje a `main` va siempre sin `--force`: de haberse intentado, GitHub lo habría rechazado.
 
@@ -1833,15 +1833,15 @@ En el simulador, con datos inventados y los módulos de verdad:
 
 **PRUEBAS ADMIN siguió a `main`,** como en cada publicación. ADMIN estaba avisado.
 
-## 30. La categoría de cada punto del punch list (en PRUEBAS CDE desde el 23/12/2026)
+## 30. La categoría de cada punto del punch list (publicado el 23/12/2026)
 
-**Hernán dijo «Si. Publica» el 23/12/2026** (final del §29). El código está aprobado y espera una sola cosa: que la 524 corra en producción. Recién entonces llega a `main`.
+**Publicado el 23/12/2026** con el «Si. Publica» de Hernán (final del §29), después de que la 524 corrió en producción. `main` quedó en 1cd4586. Cómo se hizo, al final de esta sección.
 
 Hernán, 23/12/2026, mientras se hacía la ficha sencilla (sección 29):
 
 > «Tal vez categorías escritas y guardadas. Baños, accesorios, acabados, pinturas, etc»
 
-**Migración 524** (`524_punch_list_categorias.sql`), corrida en foreman-cde el 23/12/2026. **En producción todavía no:** va antes de publicar, la corre ADMIN y solo cuando Hernán se lo pide allá. Desde que se corrió en foreman-cde no se cambia más: una corrección va en una migración nueva. La próxima libre del CDE es la **525**.
+**Migración 524** (`524_punch_list_categorias.sql`), corrida en foreman-cde el 23/12/2026 y, ese mismo día, **en producción por ADMIN**, con el pedido de Hernán en ese chat («Corre 524 del CDE»). No se cambia más: una corrección va en una migración nueva. La próxima libre del CDE es la **525**.
 
 ### Qué hace
 
@@ -1896,3 +1896,15 @@ La pantalla no muestra nada de categorías y nada se rompe: la lista guardada no
 
 - **En foreman-cde, adentro de una transacción que se deshizo** (no quedó nada escrito): la lista nace con las cuatro; «  baños » queda «Baños», firmada; una nueva se guarda; la misma escrita distinto en otro punto queda como la primera; sin cambio no se vuelve a firmar; vacía se la saca; los tres errores saltan; sacar una de la lista deja al punto con la suya; y lo que anota «Borrar la lista» lleva la categoría.
 - **En el simulador, con datos inventados y los módulos de verdad:** un toque pone «Baños» y se ve en la ficha, en la matriz y en el renglón de arriba; «+ Otra» con Enter guarda «carpintería» como «Carpintería»; escrita y cerrando la ficha sin Enter, se guarda igual, en ese punto; «CARPINTERIA» en otro punto queda como la guardada; otro toque se la saca; mirando «Sin categoría», ponerle una a un punto y pasar al siguiente con la flecha; «corregir la lista» saca una y los puntos la conservan; en un punto nuevo el renglón aparece recién cuando el punto existe; con un guardado que falla, el aviso arriba y lo escrito vuelve al renglón; con la base sin la 524, ni renglón ni filtro ni errores; y en el PDF, «Categoría: Baños» en su celda.
+
+### Publicado el 23/12/2026 (Hernán: «Si. Publica»)
+
+**Lo que dijo Hernán.** Su «Si. Publica» (final del §29) nombraba las categorías. Quedaron esperando la 524 en producción; se le explicó que eso lo corre ADMIN y solo si él se lo pide en ese chat. Lo pidió ahí: «Corre 524 del CDE».
+
+**La 524 en producción.** La corrió y la comprobó ADMIN, que avisó: quedó anotada en `foreman_migraciones`; `entrega_categorias` tiene sus reglas (el equipo lee, `anon` nada) y las cuatro categorías de la oficina; `entrega_puntos` tiene las cuatro columnas nuevas y sus 93 puntos están sin categoría; y las funciones las ejecuta el equipo y no `anon`, con `entrega_lista_borrar` ya en la versión de la 524. Desde esta carpeta no se entra a producción: eso es lo que informó ADMIN, no algo que se haya mirado desde acá.
+
+**Qué se publicó.** Este §30, entero: 14 archivos. `main` quedó en **1cd4586**, un commit nuevo con el mismo contenido que `cde` 1e1fdb8. `main` no se había movido desde cdc5995 (se miró el remoto justo antes de subir) y el empuje fue sin `--force`.
+
+**Cómo se comprobó.** `npm run revisar` había pasado sobre ese mismo contenido (1e1fdb8): 3.293 pruebas, ninguna falla, y el armado con `CI=true` bien. Después: Vercel armó 1cd4586 como Production y, leyendo el programa público, la dirección real sirve 1cd4586 y los pedazos que carga aparte ya nombran `entrega_categorias`. `cde` avanzó a 1cd4586 con `npm run traer-admin`.
+
+**Sin comprobar.** Nadie usó las categorías antes de publicarlas, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN. No se vieron en un iPad.
