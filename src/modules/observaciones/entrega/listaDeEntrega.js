@@ -123,6 +123,46 @@ export function loQueDijoElClienteDeLaLista(avance, { corto = false } = {}) {
 }
 
 /**
+ * BORRAR LA LISTA ENTERA, PARA EMPEZAR DE NUEVO (Hernán, 22/12/2026: «quiero
+ * poder borrar la lista realizada, para empezar de nuevo»). No se puede
+ * deshacer: antes del botón se dice qué se lleva, con los números que la lista
+ * tiene en la base en ese momento. Lo ya arreglado y lo que contestó el cliente
+ * se nombran aparte: es lo que más cuesta volver a tener.
+ * @param tiene   { puntos, documentos, sinPasar } (datosDeEntrega.js → loQueTieneLaLista)
+ * @param avance  el de la lista (avanceDe)
+ * @returns [frase]
+ */
+export function alBorrarLaListaDice(tiene = {}, avance = null) {
+  const cuantos = n => Math.max(0, Math.round(Number(n)) || 0);
+  const puntos = cuantos(tiene?.puntos), documentos = cuantos(tiene?.documentos), sinPasar = cuantos(tiene?.sinPasar);
+  const a = avance || {};
+  const frases = [!puntos ? "La lista no tiene puntos."
+    : puntos === 1 ? "Se borra su único punto, con su fecha, su horario, su asignación, su comentario y sus fotos."
+      : `Se borran sus ${puntos} puntos, con sus fechas, horarios, asignación, comentarios y fotos.`];
+  const verificados = cuantos(a.verificadas), resueltos = cuantos(a.porVerificar), hechos = verificados + resueltos;
+  if (puntos && hechos) {
+    const cuales = [verificados ? `${verificados} ${verificados === 1 ? "verificado" : "verificados"}` : "", resueltos ? `${resueltos} ${resueltos === 1 ? "resuelto" : "resueltos"}` : ""].filter(Boolean).join(" y ");
+    frases.push(`Ya hay ${cuales}: ${hechos === 1 ? "se borra" : "se borran"} igual.`);
+  }
+  const contesto = cuantos(a.conformes) + cuantos(a.noConformes);
+  if (puntos && contesto) frases.push(`El cliente ya contestó ${contesto === 1 ? "1 punto" : `${contesto} puntos`}: eso también se borra.`);
+  if (documentos || sinPasar) {
+    const papeles = documentos === 1 ? "su documento, con lo que NOVA leyó de él" : documentos ? `sus ${documentos} documentos, con lo que NOVA leyó de ellos` : "";
+    const borrador = sinPasar === 1 ? "el punto del borrador que no pasó a la lista" : sinPasar ? `los ${sinPasar} puntos del borrador que no pasaron a la lista` : "";
+    frases.push(`También ${[papeles, borrador].filter(Boolean).join(", y ")}.`);
+  }
+  frases.push("El cliente y los responsables dejan de verla. No se puede deshacer.");
+  return frases;
+}
+
+/** Lo que se dice cuando ya se borró: «Se borró la lista del 21 dic, con sus 52 puntos y sus 2 documentos.» */
+export function seBorroLaListaDice(fecha, borrado = {}) {
+  const puntos = Number(borrado?.puntos) || 0, documentos = Number(borrado?.documentos) || 0;
+  const con = [puntos === 1 ? "su punto" : puntos ? `sus ${puntos} puntos` : "", documentos === 1 ? "su documento" : documentos ? `sus ${documentos} documentos` : ""].filter(Boolean).join(" y ");
+  return `Se borró la lista${fecha ? ` del ${fecha}` : ""}${con ? `, con ${con}` : ""}.`;
+}
+
+/**
  * Quiénes arreglan una observación: los del equipo y, si hay, el contratista
  * escrito por su nombre.
  * @param responsables  { [observacion_id]: [{ nombre }] } (observaciones.js → responsablesDe)

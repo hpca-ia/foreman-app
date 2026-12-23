@@ -92,8 +92,18 @@ export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder =
     style: { ...casillero, ...(estilo || {}), ...(fallo ? { borderColor: colors.danger, background: colors.dangerSoft } : {}) },
     title: fallo ? "No se pudo guardar: salí del casillero otra vez para probar de nuevo" : undefined,
   };
-  if (tipo === "fecha") return <input type="date" {...comun} />;
-  if (tipo === "hora") return <input type="time" {...comun} />;
+  // LA FECHA Y LA HORA VAN ADENTRO DE UNA CAJA PROPIA (`casillero-de-tiempo`, en tokens.css). En el iPad, Safari les da
+  // a estos dos un ancho suyo: en la matriz cada uno se salía de su columna y pisaba al de al lado (Hernán, 22/12/2026,
+  // con una foto de su iPad: «la matriz se ve rara»). El borde y el ancho de la columna los tiene la caja, que corta lo
+  // que se pase; el casillero de adentro no tiene borde ni ancho propio.
+  if (tipo === "fecha" || tipo === "hora") {
+    const { style, ...delCampo } = comun;
+    return (
+      <span className="casillero-de-tiempo" style={{ ...style, display: "block", padding: 0, overflow: "hidden" }}>
+        <input type={tipo === "fecha" ? "date" : "time"} {...delCampo} />
+      </span>
+    );
+  }
   if (tipo === "renglon") return <input type="text" maxLength={largo} placeholder={placeholder} {...comun} />;
   return <textarea ref={caja} rows={2} maxLength={largo} placeholder={placeholder} {...comun} style={{ ...comun.style, resize: "vertical", minHeight: 38 }} />;
 }

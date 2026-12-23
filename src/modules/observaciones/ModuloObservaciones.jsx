@@ -135,6 +135,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const [deCadaProyecto, setDeCadaProyecto] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
+  // «Se borró la lista del 21 dic…»: lo dice la pantalla, porque el panel de esa lista ya no está.
+  const [seBorro, setSeBorro] = useState("");
   const [nota, setNota] = useState("");
   // Las consultas al diseñador. Lo que se le pide a su lista —abrir una, o armar una nueva—;
   // si se está mirando la de todos los proyectos; y las que salieron de cada observación.
@@ -284,7 +286,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const entrarA = useCallback(proyecto => {
     setObservaciones([]); setEnSuPlano([]); setAbierta(null);
     setAparte({ listas: [], puntos: [] }); setCargadoDe(null);
-    setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso("");
+    setConsultasDe({}); setPedidoDeConsulta(null); setBuscada(null); setAviso(""); setSeBorro("");
     setConsultasDeTodos(false);
     if (proyecto && String(proyecto.id) !== String(ultimoProyecto.current)) { setRecorridaSel(null); setNueva(null); setNuevaRec(null); setRecorridas([]); }
     if (proyecto) ultimoProyecto.current = proyecto.id;
@@ -622,6 +624,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       )}
 
       {aviso && <div style={{ fontSize: 12, color: colors.danger, marginBottom: 8 }}>{aviso}</div>}
+      {seBorro && <div role="status" className="se-borro-la-lista" style={{ fontSize: 12, color: colors.inkSoft, marginBottom: 8 }}>{seBorro}</div>}
 
       {/* Una observación nueva: lo mínimo para anotarla parada frente al
           problema. El resto se completa después, sentado. */}
@@ -845,7 +848,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
               const res = await crearRecorrida(lead, enPunchList ? { ...nuevaRec, tipo: ENTREGA } : nuevaRec, currentUser);
               setOcupado(false);
               if (res.error) { setAviso(res.error); return; }
-              setNuevaRec(null); setRecorridaSel(res.recorrida.id); await cargar();
+              setNuevaRec(null); setSeBorro(""); setRecorridaSel(res.recorrida.id); await cargar();
             }}>{enPunchList ? "Empezar la lista" : "Empezar la recorrida"}</Button>
             <Button variant="secondary" size="sm" onClick={() => setNuevaRec(null)}>Cancelar</Button>
           </div>
@@ -866,7 +869,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       {entregaSel && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
           <PanelDeEntrega key={entregaSel.id} lead={lead} recorrido={entregaSel} observaciones={deLaEntrega} fotos={fotos} responsables={responsables}
-            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} puntos={deLosPuntos.puntos} onCambio={cargar} />
+            users={users} editable={editable} quien={currentUser} verAnteriores={verAnteriores} conPlanos={conPlanos} puntos={deLosPuntos.puntos} onCambio={cargar} onBorrada={setSeBorro} />
         </Suspense>
       )}
       {recorridaSel && !entregaSel && (() => {

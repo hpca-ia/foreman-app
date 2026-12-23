@@ -406,6 +406,27 @@ test("Es una matriz en cualquier pantalla: en una angosta se corre de costado y 
   assert.match(estilos, /@media \(max-width: 768px\) \{\s*\.tabla-para-completar \.fila \{ grid-template-columns: 140px 130px 96px 96px 130px 190px 112px; min-width: 0; width: max-content; \}/);
 });
 
+test("En el iPad la fecha y la hora no se salen de su columna: van adentro de una caja que tiene el borde y el ancho, y corta lo que se pase", () => {
+  // Hernán, 22/12/2026, con una foto de su iPad: «la matriz se ve rara». Safari les daba a esos dos casilleros un ancho
+  // propio: cada uno pisaba al de al lado. Es el mismo casillero en la matriz y en la ficha, así que se arregla en los dos.
+  const casilleros = leer(`${CARPETA_DE_ENTREGA}Casilleros.jsx`);
+  assert.match(casilleros, /if \(tipo === "fecha" \|\| tipo === "hora"\) \{\s+const \{ style, \.\.\.delCampo \} = comun;/);
+  assert.match(casilleros, /<span className="casillero-de-tiempo" style=\{\{ \.\.\.style, display: "block", padding: 0, overflow: "hidden" \}\}>\s+<input type=\{tipo === "fecha" \? "date" : "time"\} \{\.\.\.delCampo\} \/>\s+<\/span>/);
+  // La caja lleva el borde, el ancho de la columna y el rojo de «no se pudo guardar»: son los del casillero de siempre.
+  assert.match(casilleros, /style: \{ \.\.\.casillero, \.\.\.\(estilo \|\| \{\}\), \.\.\.\(fallo \? \{ borderColor: colors\.danger, background: colors\.dangerSoft \} : \{\}\) \},/);
+  assert.match(casilleros, /export const casillero = \{ border: `1px solid \$\{colors\.border\}`, borderRadius: 8, padding: "6px 8px", fontSize: 12\.5, fontFamily: colors\.font, color: colors\.ink, width: "100%", boxSizing: "border-box", background: "#fff" \};/);
+  // El de adentro queda sin su apariencia de fábrica, sin borde ni ancho propio, y con un alto fijo (vacío, se achicaría).
+  const regla = (estilos.match(/\.casillero-de-tiempo > input \{([^}]*)\}/) || [])[1] || "";
+  for (const parte of ["-webkit-appearance: none;", "appearance: none;", "box-sizing: border-box;", "width: 100%;", "min-width: 0;", "max-width: 100%;", "height: 29px;", "border: 0;", "outline: none;", "font: inherit;"]) {
+    assert.ok(regla.includes(parte), `al casillero de adentro le falta «${parte}»`);
+  }
+  // El borde de «acá estoy» lo dibuja la caja: el del casillero de adentro quedaría cortado.
+  assert.match(estilos, /\.casillero-de-tiempo:focus-within \{ outline: /);
+  // La matriz y la ficha no tienen una fecha ni una hora por fuera de ese casillero.
+  assert.doesNotMatch(matriz, /type="(date|time)"/);
+  assert.doesNotMatch(ficha, /type="(date|time)"/);
+});
+
 test("LA FICHA DE CADA PENDIENTE: tocar un punto la abre, con lo solicitado, la fecha, la asignación, el comentario y cómo quedó, en ese orden", () => {
   const bloques = [...ficha.matchAll(/<div style=\{titulo\}>([^<]+)<\/div>/g)].map(m => m[1]);
   assert.deepEqual(bloques, ["LO SOLICITADO", "FECHA Y HORARIO", "ASIGNACIÓN", "COMENTARIO", "CÓMO QUEDÓ"]);
