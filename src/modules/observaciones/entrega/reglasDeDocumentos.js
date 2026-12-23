@@ -26,7 +26,6 @@
 import { jsonTolerante } from "../../../lib/jsonTolerante.js";
 import { conComillasEscapadas } from "../../presupuestos/leerCotizacionEntera.js";
 import { quienesLaArreglan } from "./listaDeEntrega.js";
-import { sinRealizacion } from "./realizacion.js";
 
 export const SIN_520 = "Falta la migración 520 del CDE en esta base.";
 
@@ -389,21 +388,20 @@ const tieneQuien = (o, responsables) => quienesLaArreglan(o, responsables).lengt
 export const FALTAS = [
   { id: "todos", dice: "Todos" },
   { id: "sinFecha", dice: "Sin fecha" },
-  { id: "sinHorario", dice: "Sin horario" },
+  // La hora que cuenta es la de ingreso (Hernán, 23/12/2026: «Fecha de ingreso, fecha de terminación, con hora»).
+  { id: "sinHorario", dice: "Sin hora" },
   { id: "sinResponsable", dice: "Sin responsable" },
   { id: "sinAcuerdo", dice: "Sin comentario" },
-  // La realización se escribe a mano (realizacion.js). «Culminó» no tiene filtro: lo pone FOREMAN.
-  { id: "sinRealizacion", dice: "Sin realización" },
+  // La terminación no tiene filtro: si nadie la escribe, la pone FOREMAN. La realización ya no se pide.
 ];
 
-const tieneHorario = (o, puntos) => !!(limpio(puntos?.[o.id]?.hora_ingreso) || limpio(puntos?.[o.id]?.hora_salida));
+const tieneHorario = (o, puntos) => !!limpio(puntos?.[o.id]?.hora_ingreso);
 
 export function leFaltaCompletar(observacion, falta = "todos", { puntos = {}, responsables = {} } = {}) {
   if (falta === "sinAcuerdo") return !tieneAcuerdo(observacion, puntos);
   if (falta === "sinFecha") return !observacion?.fecha_limite;
   if (falta === "sinHorario") return !tieneHorario(observacion, puntos);
   if (falta === "sinResponsable") return !tieneQuien(observacion, responsables);
-  if (falta === "sinRealizacion") return sinRealizacion(puntos?.[observacion?.id]);
   return true;
 }
 

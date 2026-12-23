@@ -2,10 +2,11 @@
 // mensaje. Reglas, sin pantalla ni base.
 //
 // EL PDF ES UNA MATRIZ, COMO LA DE LA PANTALLA (Hernán, 22/12/2026: «El formato
-// pdf de salida, hazlo tipo matriz.. no listado»): una fila por punto y una
-// columna por cada dato, con las mismas palabras —lo solicitado, fecha,
-// ingreso, salida, asignación, comentario, realización, culminó, estado— y al
-// final las dos fotos. Antes todo eso iba apilado en una sola columna.
+// pdf de salida, hazlo tipo matriz.. no listado»; 23/12/2026: «Que el PDF
+// resultante sea una matriz»): una fila por punto y una columna por cada dato,
+// con las mismas palabras de la ficha sencilla —lo solicitado, ingreso,
+// terminación, asignación, comentarios, estado— y al final las dos fotos, la
+// de cómo estaba al lado de la de cómo quedó.
 //
 // Está aparte de listaDeEntrega.js porque necesita las reglas de los planos
 // (los colores de cada estado, cómo se escribe una fecha), y aquel archivo se
@@ -14,11 +15,10 @@
 import { COLOR_DEL_ESTADO, fechaCorta, hoyLocal } from "../planos/marcas.js";
 import { numerosDeLaLista, quienesLaArreglan, loQueDijoElCliente, leFalta, fraseDelAvance, SIN_RESPONSABLE } from "./listaDeEntrega.js";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto, queLeFaltaDice, motivoDeLaCancelacion, vistosBuenos } from "./estadosDelPunto.js";
-import { horaCorta } from "./horario.js";
-import { realizacionDe, culminoDe } from "./realizacion.js";
+import { ingresoDe, terminacionDe } from "./realizacion.js";
 
 const GRIS = "#6B7280";
-/** La marca de lo que supuso FOREMAN en «culminó»; al pie de la matriz se dice qué quiere decir. */
+/** La marca de lo que supuso FOREMAN en la terminación; al pie de la matriz se dice qué quiere decir. */
 export const MARCA_DE_LO_SUPUESTO = "*";
 /** Un momento en su columna: la fecha arriba y la hora abajo. */
 const enDosRenglones = momento => [momento?.fecha ? fechaCorta(momento.fecha) : "", momento?.hora || ""].filter(Boolean).join("\n");
@@ -30,10 +30,11 @@ const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]
  * canceladas; cada una conserva su número.
  * @param fotos   { [observacion_id]: [{ id, momento }] }: de cada una, la primera de cómo estaba y la primera de cómo quedó
  * @param puntos  { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, realizacion_fecha, … } }: lo que se quedó con el cliente sobre cada punto (migración 520), su horario (521) y su realización (523)
- * @returns [{ id, numero, falta, cancelada, que, detalle, donde, acuerdo, quien, limite, ingreso, salida, realizacion, culmino, culminoSupuesto,
+ * @returns [{ id, numero, falta, cancelada, que, detalle, donde, acuerdo, quien, ingreso, terminacion, terminacionSupuesta,
  *             estado, cualEstado, color, leFalta, motivo, cliente, notaDelCliente, antes, despues }]
  *          `estado` es uno de los cinco, escrito («Se está ejecutando»); `cualEstado`, su clave; `leFalta`, lo que le
- *          falta para pasar al que sigue; `realizacion` y `culmino`, la fecha arriba y la hora abajo.
+ *          falta para pasar al que sigue; `ingreso` y `terminacion`, los dos momentos del punto, cada uno con la fecha
+ *          arriba y la hora abajo; `terminacionSupuesta`, que la terminación (o parte) la puso FOREMAN.
  */
 export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = {}, puntos = {}, numeros = null, soloLoQueFalta = false } = {}) {
   const todas = (Array.isArray(observaciones) ? observaciones : []).filter(Boolean);
@@ -41,16 +42,15 @@ export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = 
   return todas.filter(o => !soloLoQueFalta || leFalta(o)).sort((a, b) => (n[a.id] ?? 1e9) - (n[b.id] ?? 1e9)).map(o => {
     const suyas = (fotos || {})[o.id] || [];
     const punto = (puntos || {})[o.id] || {};
-    const cual = estadoDelPunto(o, punto), culmino = culminoDe(punto, o);
+    const cual = estadoDelPunto(o, punto), terminacion = terminacionDe(punto, o);
     return {
       id: o.id, numero: n[o.id] != null ? String(n[o.id]) : "-", falta: leFalta(o), cancelada: cual === "cancelada",
       que: o.titulo || "-", detalle: o.detalle || "", donde: o.ubicacion || "",
       acuerdo: String(punto.acuerdo || "").trim(),
-      quien: quienesLaArreglan(o, responsables).join(", "), limite: fechaCorta(o.fecha_limite),
-      ingreso: horaCorta(punto.hora_ingreso), salida: horaCorta(punto.hora_salida),
-      // Lo que pasó: cuándo se hizo y cuándo culminó (lo escrito a mano o, si no hay, el momento en que se marcó terminado: eso se marca).
-      realizacion: enDosRenglones(realizacionDe(punto)), culmino: enDosRenglones(culmino),
-      culminoSupuesto: !!(culmino.loPusoForeman.fecha || culmino.loPusoForeman.hora),
+      quien: quienesLaArreglan(o, responsables).join(", "),
+      // Los dos momentos del punto: el ingreso, y la terminación (lo escrito a mano o, si no hay, el momento en que se marcó terminado: eso se marca).
+      ingreso: enDosRenglones(ingresoDe(o, punto)), terminacion: enDosRenglones(terminacion),
+      terminacionSupuesta: !!(terminacion.loPusoForeman.fecha || terminacion.loPusoForeman.hora),
       // El estado: uno de los cinco, con el color con que se pinta en el plano, y lo que le falta para pasar al que sigue.
       estado: ESTADOS_DEL_PUNTO[cual].label, cualEstado: cual, color: COLOR_DEL_ESTADO[ESTADOS_DEL_PUNTO[cual].como] || GRIS,
       leFalta: queLeFaltaDice(o, punto), motivo: motivoDeLaCancelacion(o),
@@ -96,9 +96,9 @@ export function resumenDeLaLista({ proyecto = "", fecha = "", cerrada = false, a
  * LAS COLUMNAS DE LA MATRIZ DEL PDF, con las mismas palabras que la de la
  * pantalla (TablaParaCompletar.jsx). Las dos últimas son las fotos.
  */
-export const COLUMNAS_DE_LA_MATRIZ = ["N°", "Lo solicitado", "Fecha", "Ingreso", "Salida", "Asignación", "Comentario", "Realización", "Culminó", "Estado", "Cómo estaba", "Cómo quedó"];
+export const COLUMNAS_DE_LA_MATRIZ = ["N°", "Lo solicitado", "Ingreso", "Terminación", "Asignación", "Comentarios", "Estado", "Cómo estaba", "Cómo quedó"];
 /** En qué columna va cada cosa que el dibujo necesita ubicar. */
-export const COLUMNA = { numero: 0, estado: 9, antes: 10, despues: 11 };
+export const COLUMNA = { numero: 0, estado: 6, antes: 7, despues: 8 };
 
 /** El estado de una fila y, debajo, lo que le falta para pasar al que sigue —o por qué no se hace—, y lo que el cliente escribió al decir «todavía no». */
 export const estadoDeLaFila = f => [
@@ -115,21 +115,18 @@ export const estadoDeLaFila = f => [
 export const celdasDeLaFila = f => [
   f.numero,
   [f.que, f.detalle, f.donde ? `Dónde: ${f.donde}` : ""].filter(Boolean).join("\n"),
-  f.limite || "",
   f.ingreso || "",
-  f.salida || "",
+  f.terminacion ? `${f.terminacion}${f.terminacionSupuesta ? ` ${MARCA_DE_LO_SUPUESTO}` : ""}` : "",
   f.quien || (f.falta ? "Sin responsable" : ""),
   f.acuerdo || "",
-  f.realizacion || "",
-  f.culmino ? `${f.culmino}${f.culminoSupuesto ? ` ${MARCA_DE_LO_SUPUESTO}` : ""}` : "",
   estadoDeLaFila(f),
   "",
   "",
 ];
 
-/** Al pie de la matriz, qué quiere decir la marca de «culminó»; o nada, si en esas filas todo lo escribió alguien. */
-export const loSupuestoDice = (filas = []) => (filas.some(f => f && f.culmino && f.culminoSupuesto)
-  ? `${MARCA_DE_LO_SUPUESTO} En «Culminó», lo puso FOREMAN: es el momento en que el punto se marcó terminado.`
+/** Al pie de la matriz, qué quiere decir la marca de la terminación; o nada, si en esas filas todo lo escribió alguien. */
+export const loSupuestoDice = (filas = []) => (filas.some(f => f && f.terminacion && f.terminacionSupuesta)
+  ? `${MARCA_DE_LO_SUPUESTO} En «Terminación», lo puso FOREMAN: es el momento en que el punto se marcó terminado.`
   : "");
 
 /** Al pie de la matriz, qué color es cada estado: solo los que hay en esas filas. */

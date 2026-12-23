@@ -260,8 +260,8 @@ test("EN LA FICHA se termina, se dan los vistos buenos y se cancela. El estado n
   assert.match(codigo, /const estado = estadoDelPunto\(o, punto \|\| \{\}\), vistos = vistosBuenos\(o\);/);
   assert.ok(!/La están arreglando/.test(codigo) && !/onEnProceso/.test(codigo), "pasa sola a «Se está ejecutando» con su fecha y su hora");
   assert.match(codigo, /Con su fecha y su hora de ingreso pasa sola a «Se está ejecutando»\./);
-  // Sin terminar: «Terminada» (quien edita o a quien le toca) y cancelarla (quien edita).
-  assert.match(codigo, /\{!estaTerminado\(o\) && estado !== "cancelada" && cancelando === null && \(editable \|\| esMia\) && \(/);
+  // Sin terminar: «Terminada» (quien edita o a quien le toca) y cancelarla (quien edita). En la página de un punto nuevo, recién cuando el punto existe.
+  assert.match(codigo, /\{existe && !estaTerminado\(o\) && estado !== "cancelada" && cancelando === null && \(editable \|\| esMia\) && \(/);
   assert.match(codigo, /<Check size=\{12\} \/> Terminada\s+<\/Button>/);
   assert.match(codigo, /\{editable && <Button variant="secondary" size="sm" disabled=\{ocupado\} onClick=\{\(\) => setCancelando\(""\)\}><Ban size=\{12\} \/> No se hace: cancelarla<\/Button>\}/);
   // Los dos vistos buenos, cada uno con quién y cuándo. El nuestro lo da quien edita el proyecto; el del cliente, él desde su enlace.
@@ -287,8 +287,8 @@ test("CANCELARLA se pregunta en la ficha misma, con su motivo; una cancelada dic
   assert.ok(!/disabled=\{ocupado \|\| !cancelando/.test(codigo));
   assert.match(codigo, /onGuardar=\{t => guardar\.enLaObservacion\(o, \{ cierre_nota: String\(t\)\.replace\(\/\\s\+\/g, " "\)\.trim\(\) \|\| null \}, "el motivo"\)\}/);
   assert.match(codigo, /onClick=\{\(\) => onHacer\?\.\(\(\) => volverAAbrirElPunto\(o, quien\)\)\}><RotateCcw size=\{12\} \/> Volver a abrirla: sí se hace<\/Button>/);
-  // Al pasar a otro punto, la pregunta a medias no queda abierta en el siguiente.
-  assert.match(codigo, /useEffect\(\(\) => \{ setCorrigiendo\(false\); setNota\(""\); setCancelando\(null\); \}, \[o\?\.id\]\);/);
+  // Al pasar a otro punto —o a la página de otro punto nuevo—, la pregunta a medias no queda abierta en el siguiente.
+  assert.match(codigo, /useEffect\(\(\) => \{\s+setCorrigiendo\(false\); setCorrigiendoComentarios\(false\); setVerHistorial\(false\); setCancelando\(null\);[\s\S]{0,120}\}, \[pagina\]\);/);
   // La pantalla le pasa a la ficha cómo guardar un paso, y después vuelve a leer lo conversado: ahí queda quién canceló.
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
   assert.match(modulo, /onHacer=\{async fn => \{ const pudo = await hacer\(fn\); if \(pudo\) setNotas\(await notasDe\(fichaDe\.id\)\); return pudo; \}\}/);

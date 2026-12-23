@@ -10,12 +10,20 @@
 // que PASÓ. «Culminó» no se guarda cuando lo supone FOREMAN: se lee del
 // momento en que el punto se marcó resuelto. Así no hay nada que se pueda
 // quedar viejo.
+//
+// DESDE EL 23/12/2026 LA FICHA ES SENCILLA (Hernán: «Hazlo sencillo… Fecha de
+// ingreso, fecha de terminación, con hora»). Cada punto tiene dos momentos:
+// el INGRESO y la TERMINACIÓN. La terminación es lo que acá se llama
+// «culminó» —se guarda en el mismo lugar y FOREMAN la sigue suponiendo
+// igual—, con su nombre de ahora. La realización y la hora de salida ya no se
+// piden: lo que estaba cargado no se borró, y se dice en chico («Anotado
+// antes»). La página de un punto nuevo está en punchListUnaSolaPagina.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import {
   SIN_523, diaLimpio, enEcuador, realizacionDe, seMarcoResuelto, culminoDe, loQuePusoForemanDice, deDondeSalioCulminoDice,
-  culminoAntesDeLaRealizacion, sinRealizacion, momentoDice, loQuePasoDice,
+  momentoDice, loQuePasoDice, ingresoDe, terminacionDe, terminaAntesDeIngresar, anotadoAntesDice,
 } from "../src/modules/observaciones/entrega/realizacion.js";
 import { filasDeLaLista, celdasDeLaFila, loSupuestoDice, COLUMNAS_DE_LA_MATRIZ } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
 import { realizadosDe, realizadoDe, conLoDelPunchList } from "../api/_acuerdosDeEntrega.js";
@@ -35,7 +43,7 @@ const RESUELTO = { estado: "resuelta", resuelta_at: "2026-12-27T14:00:00.000Z", 
 
 // ── Las reglas ──
 
-test("LA REALIZACIÓN se escribe a mano: su fecha y su hora, cada una por separado", () => {
+test("LA REALIZACIÓN ya no se pide (23/12/2026), y la que se cargó se sigue leyendo: su fecha y su hora, cada una por separado", () => {
   assert.deepEqual(realizacionDe({ realizacion_fecha: "2026-12-26", realizacion_hora: "22:10:00" }), { fecha: "2026-12-26", hora: "22:10" });
   assert.deepEqual(realizacionDe({ realizacion_hora: "7:05" }), { fecha: "", hora: "07:05" });
   assert.deepEqual(realizacionDe({ realizacion_fecha: "2026-12-26T00:00:00" }), { fecha: "2026-12-26", hora: "" });
@@ -101,20 +109,38 @@ test("SE PUEDE CORREGIR, y lo escrito a mano manda, casillero por casillero", ()
   assert.equal(culminoDe({ culmino_fecha: "2026-12-26", culmino_hora: "23:50" }, RESUELTO).hora, "23:50");
 });
 
-test("Si culminó antes de la realización, se avisa: casi seguro hay una fecha mal puesta. No frena nada", () => {
-  const punto = (rf, rh, cf, ch) => ({ realizacion_fecha: rf, realizacion_hora: rh, culmino_fecha: cf, culmino_hora: ch });
-  assert.equal(culminoAntesDeLaRealizacion(punto("2026-12-26", "22:10", "2026-12-27", "01:40"), {}), false, "de noche, culmina al otro día");
-  assert.equal(culminoAntesDeLaRealizacion(punto("2026-12-27", "22:10", "2026-12-26", "23:00"), {}), true);
-  assert.equal(culminoAntesDeLaRealizacion(punto("2026-12-26", "22:10", "2026-12-26", "01:40"), {}), true, "el mismo día y una hora más temprana");
-  assert.equal(culminoAntesDeLaRealizacion(punto("2026-12-26", "22:10", "2026-12-26", "22:10"), {}), false);
-  // Con lo que supone FOREMAN también: una realización con fecha de mañana y el punto marcado resuelto hoy.
-  assert.equal(culminoAntesDeLaRealizacion({ realizacion_fecha: "2026-12-28" }, RESUELTO), true);
+test("EL INGRESO Y LA TERMINACIÓN son los dos momentos de un punto, cada uno con su fecha y su hora", () => {
+  // El ingreso: la fecha de siempre de la observación y la hora de ingreso (521). No cambió dónde se guarda.
+  assert.deepEqual(ingresoDe({ fecha_limite: "2026-12-26" }, { hora_ingreso: "08:00:00" }), { fecha: "2026-12-26", hora: "08:00" });
+  assert.deepEqual(ingresoDe({ fecha_limite: "2026-12-26T00:00:00" }, null), { fecha: "2026-12-26", hora: "" });
+  assert.deepEqual(ingresoDe({}, { hora_ingreso: "7:30" }), { fecha: "", hora: "07:30" });
+  assert.deepEqual(ingresoDe(null, undefined), { fecha: "", hora: "" });
+  // La hora de salida no es el ingreso ni la terminación: no se lee como ninguno de los dos.
+  assert.deepEqual(ingresoDe({}, { hora_salida: "12:30" }), { fecha: "", hora: "" });
+  assert.deepEqual(terminacionDe({ hora_salida: "12:30" }, { estado: "abierta" }), culminoDe({}, { estado: "abierta" }));
+  // La terminación es lo que se llamaba «culminó»: lo escrito a mano —también antes de terminar, para decir cuándo va a
+  // terminar— y, en lo que falte, el momento en que el punto se marcó terminado.
+  assert.deepEqual(terminacionDe({ culmino_fecha: "2026-12-27", culmino_hora: "17:00" }, { estado: "abierta" }),
+    { fecha: "2026-12-27", hora: "17:00", aMano: { fecha: true, hora: true }, loPusoForeman: { fecha: false, hora: false } });
+  assert.deepEqual(terminacionDe({}, RESUELTO), culminoDe({}, RESUELTO));
+  assert.deepEqual(terminacionDe({}, RESUELTO).loPusoForeman, { fecha: true, hora: true });
+});
+
+test("Si la terminación es anterior al ingreso, se avisa: casi seguro hay una fecha mal puesta. No frena nada", () => {
+  const caso = (fi, hi, ft, ht) => [{ fecha_limite: fi }, { hora_ingreso: hi, culmino_fecha: ft, culmino_hora: ht }];
+  assert.equal(terminaAntesDeIngresar(...caso("2026-12-26", "22:00", "2026-12-27", "01:40")), false, "entra de noche y termina al otro día");
+  assert.equal(terminaAntesDeIngresar(...caso("2026-12-26", "08:00", "2026-12-28", "17:00")), false, "entra un día y termina dos días después");
+  assert.equal(terminaAntesDeIngresar(...caso("2026-12-27", "08:00", "2026-12-26", "23:00")), true);
+  assert.equal(terminaAntesDeIngresar(...caso("2026-12-26", "14:00", "2026-12-26", "09:30")), true, "el mismo día y una hora más temprana");
+  assert.equal(terminaAntesDeIngresar(...caso("2026-12-26", "14:00", "2026-12-26", "14:00")), false);
+  // Con lo que supone FOREMAN también: el ingreso era para mañana y el punto se marcó terminado hoy.
+  assert.equal(terminaAntesDeIngresar({ ...RESUELTO, fecha_limite: "2026-12-28" }, {}), true);
   // Sin las dos fechas no se puede decir nada; el mismo día, sin las dos horas, tampoco.
-  assert.equal(culminoAntesDeLaRealizacion(punto("", "22:10", "2026-12-26", "01:40"), {}), false);
-  assert.equal(culminoAntesDeLaRealizacion(punto("2026-12-26", "", "2026-12-26", "01:40"), {}), false);
-  assert.equal(culminoAntesDeLaRealizacion(punto("2026-12-26", "22:10", "", ""), { estado: "abierta" }), false);
-  assert.match(matriz, /\{alReves && <div role="note" className="culmino-antes"[^>]*>Culminó antes de la realización: revisá las fechas\.<\/div>\}/);
-  assert.match(ficha, /\{culminoAntesDeLaRealizacion\(punto, o\) && <div role="note" className="culmino-antes"[^>]*>Culminó antes de la realización: revisá las fechas\.<\/div>\}/);
+  assert.equal(terminaAntesDeIngresar(...caso("", "08:00", "2026-12-26", "01:40")), false);
+  assert.equal(terminaAntesDeIngresar(...caso("2026-12-26", "", "2026-12-26", "01:40")), false);
+  assert.equal(terminaAntesDeIngresar({ estado: "abierta", fecha_limite: "2026-12-26" }, { hora_ingreso: "08:00" }), false);
+  assert.match(matriz, /\{alReves && <div role="note" className="termina-antes"[^>]*>Es anterior al ingreso: revisá las fechas\.<\/div>\}/);
+  assert.match(ficha, /\{terminaAntesDeIngresar\(o, punto\) && <div role="note" className="termina-antes"[^>]*>La terminación es anterior al ingreso: revisá las fechas\.<\/div>\}/);
   // La base no compara los dos momentos: se guarda igual.
   assert.doesNotMatch(sql, /culmino_fecha\s*[<>]=?\s*realizacion_fecha|realizacion_fecha\s*[<>]=?\s*culmino_fecha/);
 });
@@ -126,17 +152,23 @@ test("Cómo se dice: a quien lo lee de afuera, con las palabras de Hernán", () 
   assert.equal(momentoDice({ fecha: "", hora: "" }, corta), "");
   assert.equal(momentoDice(null), "");
   const punto = { realizacion_fecha: "2026-12-26", realizacion_hora: "22:10:00" };
-  assert.equal(loQuePasoDice(punto, RESUELTO, corta), "Realización: 26/12 · 22:10 · Culminó: 27/12 · 09:00");
+  // «Terminación» (Hernán, 23/12/2026) es el nombre de lo que se llamaba «culminó». La realización que ya estaba cargada se sigue diciendo.
+  assert.equal(loQuePasoDice(punto, RESUELTO, corta), "Realización: 26/12 · 22:10 · Terminación: 27/12 · 09:00");
   assert.equal(loQuePasoDice(punto, { estado: "en_proceso" }, corta), "Realización: 26/12 · 22:10");
-  assert.equal(loQuePasoDice({}, RESUELTO, corta), "Culminó: 27/12 · 09:00");
+  assert.equal(loQuePasoDice({}, RESUELTO, corta), "Terminación: 27/12 · 09:00");
+  // Escrita a mano antes de terminar, dice cuándo va a terminar.
+  assert.equal(loQuePasoDice({ culmino_fecha: "2026-12-28", culmino_hora: "17:00" }, { estado: "abierta" }, corta), "Terminación: 28/12 · 17:00");
   assert.equal(loQuePasoDice({}, { estado: "abierta" }, corta), "");
-  assert.equal(sinRealizacion(punto), false);
-  assert.equal(sinRealizacion({ realizacion_hora: "22:10" }), false);
-  assert.equal(sinRealizacion({ culmino_fecha: "2026-12-27" }), true);
-  assert.equal(sinRealizacion(undefined), true);
+  // LO QUE EL PUNTO TENÍA EN LOS CASILLEROS QUE YA NO SE PIDEN —la hora de salida y la realización— no se borró: se dice en chico.
+  assert.equal(anotadoAntesDice({ hora_salida: "12:30:00", ...punto }, corta), "salida 12:30 · realización 26/12 · 22:10");
+  assert.equal(anotadoAntesDice({ hora_salida: "12:30:00" }, corta), "salida 12:30");
+  assert.equal(anotadoAntesDice(punto, corta), "realización 26/12 · 22:10");
+  // El ingreso y la terminación tienen su casillero: acá no se repiten.
+  assert.equal(anotadoAntesDice({ hora_ingreso: "08:00", culmino_fecha: "2026-12-27", culmino_hora: "09:00" }, corta), "");
+  assert.equal(anotadoAntesDice(undefined), "");
 });
 
-test("En la ficha se dice de dónde salió «culminó»: lo puso FOREMAN, lo escribió alguien, o todavía no hay nada", () => {
+test("En la ficha se dice de dónde salió la terminación: la puso FOREMAN, la escribió alguien, o todavía no hay nada", () => {
   assert.equal(deDondeSalioCulminoDice(culminoDe({}, RESUELTO), { quienLoMarco: "Johanna" }),
     "La fecha y la hora las puso FOREMAN: es cuando Johanna lo marcó terminado. Si no fue entonces, corregilo acá.");
   assert.equal(deDondeSalioCulminoDice(culminoDe({ culmino_hora: "01:40" }, RESUELTO), {}),
@@ -146,9 +178,12 @@ test("En la ficha se dice de dónde salió «culminó»: lo puso FOREMAN, lo esc
   assert.equal(deDondeSalioCulminoDice(culminoDe({ culmino_fecha: "2026-12-27", culmino_hora: "01:40" }, RESUELTO), { quienLoMarco: "Johanna", quienLoEscribio: "Hernán", cuando: "28/12/2026" }),
     "Lo escribió Hernán el 28/12/2026.");
   assert.equal(deDondeSalioCulminoDice(culminoDe({ culmino_fecha: "2026-12-27", culmino_hora: "01:40" }, RESUELTO), {}), "");
-  assert.equal(deDondeSalioCulminoDice(culminoDe({}, { estado: "abierta" })), "Cuando el punto se marque terminado, FOREMAN pone acá esa fecha y esa hora, y se puede corregir.");
+  // Vacía, se le dice a quien la puede escribir que no hace falta: la pone FOREMAN.
+  assert.equal(deDondeSalioCulminoDice(culminoDe({}, { estado: "abierta" })), "Si la dejás vacía, FOREMAN le pone la fecha y la hora en que el punto se marque terminado.");
+  // Va debajo de los casilleros de la terminación, y no al pie del bloque: ahí se leía como si hablara del ingreso.
+  assert.match(ficha, /: quieto\(momentoDice\(terminacion, fechaCorta\)\)\}\s+\{\/\*[^\n]*\*\/\}\s+<div className="de-donde-salio-la-terminacion"/);
   // El día en que lo escribió va en la fecha de Ecuador: de noche, la de Londres ya es la de mañana.
-  assert.match(ficha, /deDondeSalioCulminoDice\(culmino, \{ quienLoMarco: o\.resuelta_nombre, quienLoEscribio: punto\?\.culmino_nombre, cuando: punto\?\.culmino_at \? fechaCorta\(enEcuador\(punto\.culmino_at\)\?\.fecha\) : "", corrige: editable \}\)/);
+  assert.match(ficha, /deDondeSalioCulminoDice\(terminacion, \{ quienLoMarco: o\.resuelta_nombre, quienLoEscribio: punto\?\.culmino_nombre, cuando: punto\?\.culmino_at \? fechaCorta\(enEcuador\(punto\.culmino_at\)\?\.fecha\) : "", corrige: editable \}\)/);
   // A quien no edita el proyecto no se le dice que lo corrija.
   assert.equal(deDondeSalioCulminoDice(culminoDe({}, RESUELTO), { quienLoMarco: "Johanna", corrige: false }), "La fecha y la hora las puso FOREMAN: es cuando Johanna lo marcó terminado.");
   assert.equal(deDondeSalioCulminoDice(culminoDe({}, { estado: "abierta" }), { corrige: false }), "Cuando el punto se marque terminado, FOREMAN pone acá esa fecha y esa hora.");
@@ -156,26 +191,28 @@ test("En la ficha se dice de dónde salió «culminó»: lo puso FOREMAN, lo esc
 
 // ── La matriz y la ficha ──
 
-test("EN LA MATRIZ van dos columnas más, antes de «cómo quedó»: REALIZACIÓN y CULMINÓ, cada una con su fecha y su hora", () => {
+test("EN LA MATRIZ, el INGRESO y la TERMINACIÓN van cada uno en su columna, con la fecha arriba y la hora abajo", () => {
   const titulos = [...(matriz.match(/<div className="fila encabezado"[^>]*>([\s\S]*?)\n {8}<\/div>/) || [])[1].matchAll(/>([A-ZÁÉÍÓÚÑ ]+)<\/div>/g)].map(m => m[1]);
-  assert.deepEqual(titulos, ["LO SOLICITADO", "FECHA", "INGRESO", "SALIDA", "ASIGNACIÓN", "COMENTARIO", "REALIZACIÓN", "CULMINÓ", "CÓMO QUEDÓ"]);
-  // Lo planificado no cambió de nombre ni de lugar.
-  assert.match(matriz, /<Casillero tipo="fecha" valor=\{o\.fecha_limite \|\| ""\}/);
-  assert.match(matriz, /<Casillero tipo="hora" valor=\{entra\}/);
+  assert.deepEqual(titulos, ["LO SOLICITADO", "INGRESO", "TERMINACIÓN", "ASIGNACIÓN", "COMENTARIOS", "CÓMO QUEDÓ"]);
   // Cada momento son dos casilleros —la fecha arriba y la hora abajo— que se guardan solos, como los demás.
-  assert.match(matriz, /const realizacion = realizacionDe\(puntos\[o\.id\]\), culmino = culminoDe\(puntos\[o\.id\], o\);/);
-  assert.match(matriz, /<Momento momento=\{realizacion\} onGuardar=\{campos => guardar\.realizado\(o, "realizacion", campos\)\} de=\{`realización del punto \$\{n\}`\} \/>/);
-  assert.match(matriz, /<Momento momento=\{culmino\} onGuardar=\{campos => guardar\.realizado\(o, "culmino", campos\)\} de=\{`cuando culminó el punto \$\{n\}`\} \/>/);
+  assert.match(matriz, /const ingreso = ingresoDe\(o, puntos\[o\.id\]\), terminacion = terminacionDe\(puntos\[o\.id\], o\);/);
+  assert.match(matriz, /<Casillero tipo="fecha" valor=\{ingreso\.fecha\}[^\n]*dice=\{`Fecha de ingreso del punto \$\{n\}`\} \/>\s+<Casillero tipo="hora" valor=\{ingreso\.hora\}[^\n]*dice=\{`Hora de ingreso del punto \$\{n\}`\} \/>/);
+  // La terminación se guarda donde se guardaba «culminó» (523): no hizo falta ninguna migración.
+  assert.match(matriz, /<Momento momento=\{terminacion\} onGuardar=\{campos => guardar\.realizado\(o, "culmino", campos\)\} de=\{`terminación del punto \$\{n\}`\} \/>/);
+  // La realización y la hora de salida ya no tienen casillero. Lo que tenían se dice en chico, debajo de la terminación.
+  assert.doesNotMatch(matriz, /guardar\.realizado\(o, "realizacion"|guardar\.horario\(o, "salida"/);
+  assert.match(matriz, /const anotadoAntes = anotadoAntesDice\(puntos\[o\.id\], fechaCorta\);/);
+  assert.match(matriz, /\{anotadoAntes && <div className="anotado-antes"[^>]*>Antes: \{anotadoAntes\}<\/div>\}/);
   assert.match(casilleros, /const fecha = <Casillero tipo="fecha" valor=\{momento\?\.fecha \|\| ""\} onGuardar=\{guardar\("fecha"\)\} dice=\{`Fecha de \$\{de\}`\} \/>;/);
   assert.match(casilleros, /const hora = <Casillero tipo="hora" valor=\{momento\?\.hora \|\| ""\} onGuardar=\{guardar\("hora"\)\} dice=\{`Hora de \$\{de\}`\} \/>;/);
   // Son los mismos casilleros de fecha y de hora, los que en el iPad van adentro de su caja.
   assert.doesNotMatch(matriz, /type="(date|time)"/);
   // Quien no edita el proyecto las lee, y lo que puso FOREMAN se dice igual.
-  assert.match(matriz, /: quieto\(realizacion\)\}/);
-  assert.match(matriz, /: quieto\(culmino, loQuePusoForemanDice\(culmino\)\)\}/);
-  // Al pie se dice de dónde sale «culminó» y que el cliente lo ve.
-  assert.match(matriz, /«Culminó» lo pone FOREMAN cuando el punto se marca terminado: si no fue a esa hora, corregilo\./);
-  assert.equal((matriz.match(/la realización y cuándo culminó los ve el cliente en su enlace\./g) || []).length, 2);
+  assert.match(matriz, /\) : quieto\(ingreso\)\}/);
+  assert.match(matriz, /: quieto\(terminacion, loQuePusoForemanDice\(terminacion\)\)\}/);
+  // Al pie se dice de dónde sale la terminación y que el cliente la ve.
+  assert.match(matriz, /Si nadie escribe la terminación, FOREMAN pone el momento en que el punto se marca terminado\./);
+  assert.equal((matriz.match(/El ingreso, la terminación y los comentarios los ve el cliente en su enlace\./g) || []).length, 2);
 });
 
 test("Lo que puso FOREMAN se ve en el mismo casillero y se dice abajo; vaciarlo no cambia nada y vuelve a mostrarse", () => {
@@ -191,14 +228,17 @@ test("Lo que puso FOREMAN se ve en el mismo casillero y se dice abajo; vaciarlo 
   assert.match(casilleros, /if \(\(e\.enfocado && !deTiempo\) \|\| String\(e\.actual\)\.trim\(\) !== String\(e\.guardado\)\.trim\(\)\) return;/);
 });
 
-test("EN LA FICHA, la realización y cuándo culminó tienen su bloque, entre el comentario y cómo quedó, con sus nombres enteros", () => {
+test("EN LA FICHA, el INGRESO y la TERMINACIÓN van uno al lado del otro, después de las fotos, cada uno con su fecha y su hora", () => {
   const bloques = [...ficha.matchAll(/<div style=\{titulo\}>([^<]+)<\/div>/g)].map(m => m[1]);
-  assert.deepEqual(bloques.slice(-3), ["COMENTARIO", "REALIZACIÓN", "CÓMO QUEDÓ"]);
-  assert.match(ficha, /<div style=\{\{ \.\.\.titulo, marginTop: 12 \}\}>CULMINÓ<\/div>/);
-  assert.match(ficha, /<Momento momento=\{realizacion\} de="realización" rotulos=\{\{ fecha: "FECHA DE REALIZACIÓN", hora: "HORA DE REALIZACIÓN" \}\} onGuardar=\{campos => guardar\.realizado\(o, "realizacion", campos\)\} \/>/);
-  assert.match(ficha, /<Momento momento=\{culmino\} de="cuando culminó" rotulos=\{\{ fecha: "FECHA EN QUE CULMINÓ", hora: "HORA EN QUE CULMINÓ" \}\} onGuardar=\{campos => guardar\.realizado\(o, "culmino", campos\)\} \/>/);
-  assert.match(ficha, /const realizacion = realizacionDe\(punto\), culmino = culminoDe\(punto, o\);/);
-  assert.match(ficha, /"La realización y cuándo culminó los ve el cliente en su enlace\."/);
+  assert.deepEqual(bloques.slice(1, 4), ["FOTOS", "INGRESO", "TERMINACIÓN"]);
+  assert.match(ficha, /const ingreso = ingresoDe\(o, punto\), terminacion = terminacionDe\(punto, o\);/);
+  assert.match(ficha, /<Casillero tipo="fecha" valor=\{ingreso\.fecha\} dice="Fecha de ingreso" onGuardar=\{v => guardar\.enLaObservacion\(o, \{ fecha_limite: v \|\| null \}, "la fecha de ingreso"\)\} \/>/);
+  assert.match(ficha, /<Casillero tipo="hora" valor=\{ingreso\.hora\} dice="Hora de ingreso" onGuardar=\{v => guardar\.horario\(o, "ingreso", v\)\} \/>/);
+  assert.match(ficha, /<Momento momento=\{terminacion\} de="terminación" rotulos=\{\{ fecha: "FECHA", hora: "HORA" \}\} onGuardar=\{campos => guardar\.realizado\(o, "culmino", campos\)\} \/>/);
+  // La hora de salida y la realización ya no tienen casillero; lo que estaba cargado se dice en chico, y no se borra nada de la base.
+  assert.doesNotMatch(ficha, /guardar\.horario\(o, "salida"|guardar\.realizado\(o, "realizacion"/);
+  assert.match(ficha, /const anotadoAntes = anotadoAntesDice\(punto, fechaCorta\);/);
+  assert.match(ficha, /\{anotadoAntes && <div className="anotado-antes"[^>]*>Anotado antes: \{anotadoAntes\}\.<\/div>\}/);
   assert.doesNotMatch(ficha, /type="(date|time)"/);
 });
 
@@ -217,7 +257,7 @@ test("Se guarda por la función de la base, que firma con quien entró; lo que n
   // Si la 523 no está en esa base, se dice cuál falta.
   assert.equal(SIN_523, "Falta la migración 523 del CDE en esta base.");
   assert.match(datos, /const con523 = r => \(r\.error === SIN_520 \? \{ error: SIN_523 \} : r\);/);
-  assert.match(casilleros, /const realizado = async \(o, cual, campos\) => \{\s+const r = await ponerRealizado\(o\.id, cual, campos, quien\);\s+if \(r\.error\) \{ setAviso\(`No se pudo guardar \$\{cual === "culmino" \? "cuándo culminó" : "la realización"\} \$\{de\(o\)\}: \$\{r\.error\}`\); return false; \}/);
+  assert.match(casilleros, /const realizado = async \(o, cual, campos\) => \{\s+const r = await ponerRealizado\(o\.id, cual, campos, quien\);\s+if \(r\.error\) \{ setAviso\(`No se pudo guardar \$\{cual === "culmino" \? "la terminación" : "la realización"\} \$\{de\(o\)\}: \$\{r\.error\}`\); return false; \}/);
   // Lo guardado se ve enseguida, sin volver a cargar la lista.
   assert.match(casilleros, /if \(r\.punto\?\.observacion_id != null\) onPunto\?\.\(r\.punto\);\s+return true;\s+\};\s+const enLaObservacion/);
   // La app no escribe esos casilleros a mano.
@@ -281,7 +321,7 @@ test("Borrar la lista sigue igual que en la 522, y lo que queda anotado lleva ad
 
 const respuesta = filas => ({ ok: true, json: async () => filas });
 
-test("El cliente y el responsable externo ven la realización y cuándo culminó de cada punto: lo que dice la matriz", async () => {
+test("El cliente y el responsable externo ven la terminación de cada punto —y la realización que ya estaba cargada—: lo que dice la matriz", async () => {
   const pedidos = [];
   const leerDeLaBase = async ruta => {
     pedidos.push(ruta);
@@ -302,7 +342,7 @@ test("El cliente y el responsable externo ven la realización y cuándo culminó
     { id: 106, recorrida_id: 3, titulo: "Pintura manchada", fecha_limite: null, estado: "abierta", resuelta_at: null },
     { id: 10, recorrida_id: 2, titulo: "Fisura en la losa", fecha_limite: null, ...RESUELTO },
   ], recorridas, {}, { 104: 1, 106: 2 }, {}, realizados);
-  assert.equal(loQuePasoDice(punto, punto, corta), "Realización: 26/12 · 22:10 · Culminó: 27/12 · 01:40");
+  assert.equal(loQuePasoDice(punto, punto, corta), "Realización: 26/12 · 22:10 · Terminación: 27/12 · 01:40");
   assert.equal(loQuePasoDice(sinNada, sinNada, corta), "");
   assert.equal(visita.culmino_fecha, undefined);
   const portal = leer("../src/portal/PortalCliente.jsx");
@@ -319,8 +359,8 @@ test("El cliente y el responsable externo ven la realización y cuándo culminó
   });
   const suyo = lista.puntos.find(p => p.id === 104), ajeno = lista.puntos.find(p => p.id === 106);
   assert.deepEqual([suyo.mio, ajeno.mio], [true, false]);
-  assert.equal(loQuePasoDice(suyo, suyo, corta), "Realización: 26/12 · 22:10 · Culminó: 27/12 · 01:40");
-  assert.equal(loQuePasoDice(ajeno, ajeno, corta), "Culminó: 27/12 · 09:00");
+  assert.equal(loQuePasoDice(suyo, suyo, corta), "Realización: 26/12 · 22:10 · Terminación: 27/12 · 01:40");
+  assert.equal(loQuePasoDice(ajeno, ajeno, corta), "Terminación: 27/12 · 09:00");
   const externo = leer(`${CARPETA_DE_ENTREGA}ListaDelExterno.jsx`);
   assert.equal((externo.match(/\{loQuePasoDice\(p, p, diaCorto\) && <div className="lo-que-paso"/g) || []).length, 2);
 });
@@ -337,7 +377,7 @@ test("Si la 523 no está en esa base, los enlaces salen igual: sin la realizaci�
   assert.match(leer(`${CARPETA_DE_ENTREGA}datosDePuntos.js`), /supabase\.from\("entrega_puntos"\)\.select\("\*"\)/);
 });
 
-test("En el PDF, que es una matriz, la realización y «culminó» van cada una en su columna, con la fecha arriba y la hora abajo", () => {
+test("En el PDF, que es una matriz, el ingreso y la terminación van cada uno en su columna, con la fecha arriba y la hora abajo", () => {
   const observaciones = [
     { id: 1, titulo: "Sello de la ventana", estado: "resuelta", resuelta_at: RESUELTO.resuelta_at, fecha_limite: "2026-12-26" },
     { id: 2, titulo: "Pintura manchada", estado: "abierta" },
@@ -348,20 +388,23 @@ test("En el PDF, que es una matriz, la realización y «culminó» van cada una 
     3: { culmino_fecha: "2026-12-27", culmino_hora: "08:15:00" },
   };
   const [conTodo, sinNada, aMano] = filasDeLaLista(observaciones, { puntos });
-  assert.deepEqual([conTodo.realizacion, conTodo.culmino], ["26/12/2026\n22:10", "27/12/2026\n09:00"]);
-  assert.deepEqual([sinNada.realizacion, sinNada.culmino], ["", ""]);
+  assert.deepEqual([conTodo.ingreso, conTodo.terminacion], ["26/12/2026\n22:00", "27/12/2026\n09:00"]);
+  assert.deepEqual([sinNada.ingreso, sinNada.terminacion], ["", ""]);
   const columna = nombre => COLUMNAS_DE_LA_MATRIZ.indexOf(nombre);
   const celdas = celdasDeLaFila(conTodo);
-  assert.equal(celdas[columna("Realización")], "26/12/2026\n22:10");
+  assert.equal(celdas[columna("Ingreso")], "26/12/2026\n22:00");
+  // La realización y la hora de salida que estaban cargadas no salen en el PDF: no tienen columna.
+  assert.deepEqual([columna("Realización"), columna("Culminó"), columna("Salida")], [-1, -1, -1]);
+  assert.ok(!celdas.some(c => c.includes("22:10") || c.includes("05:30")));
   // LO QUE SUPUSO FOREMAN SE MARCA: nadie escribió esa fecha ni esa hora.
-  assert.equal(conTodo.culminoSupuesto, true);
-  assert.equal(celdas[columna("Culminó")], "27/12/2026\n09:00 *");
-  assert.match(loSupuestoDice([conTodo, sinNada]), /^\* En «Culminó», lo puso FOREMAN: es el momento en que el punto se marcó terminado\.$/);
+  assert.equal(conTodo.terminacionSupuesta, true);
+  assert.equal(celdas[columna("Terminación")], "27/12/2026\n09:00 *");
+  assert.match(loSupuestoDice([conTodo, sinNada]), /^\* En «Terminación», lo puso FOREMAN: es el momento en que el punto se marcó terminado\.$/);
   // Lo escrito a mano va sin marca, y si en esas filas no hay nada supuesto, no se explica ninguna marca.
-  assert.equal(aMano.culminoSupuesto, false);
-  assert.equal(celdasDeLaFila(aMano)[columna("Culminó")], "27/12/2026\n08:15");
+  assert.equal(aMano.terminacionSupuesta, false);
+  assert.equal(celdasDeLaFila(aMano)[columna("Terminación")], "27/12/2026\n08:15");
   assert.equal(loSupuestoDice([aMano, sinNada]), "");
-  assert.deepEqual([celdasDeLaFila(sinNada)[columna("Realización")], celdasDeLaFila(sinNada)[columna("Culminó")]], ["", ""]);
+  assert.deepEqual([celdasDeLaFila(sinNada)[columna("Ingreso")], celdasDeLaFila(sinNada)[columna("Terminación")]], ["", ""]);
 });
 
 test("Nada de esto agrega una función al servidor, ni código a los archivos grandes, ni entra con la pantalla de Observaciones", () => {

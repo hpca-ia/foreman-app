@@ -23,6 +23,11 @@
 // Acá, solo las reglas y cómo se dice. Lo usan la matriz, la ficha, el PDF, el
 // enlace del cliente y la página del responsable externo: en todos dice lo
 // mismo. La base es la migración 523.
+//
+// DESDE EL 23/12/2026 UN PUNTO TIENE DOS MOMENTOS, EL INGRESO Y LA TERMINACIÓN
+// (Hernán: «Hazlo sencillo… Fecha de ingreso, fecha de terminación, con hora»).
+// La terminación es lo que acá se llama «culminó», con su nombre de ahora; la
+// realización y la hora de salida dejaron de pedirse. Está al final del archivo.
 import { horaCorta } from "./horario.js";
 
 export const SIN_523 = "Falta la migración 523 del CDE en esta base.";
@@ -102,24 +107,9 @@ export function deDondeSalioCulminoDice(culmino, { quienLoMarco = "", quienLoEsc
     return `${que}: es cuando ${limpio(quienLoMarco) || "alguien"} lo marcó terminado.${corrige ? " Si no fue entonces, corregilo acá." : ""}`;
   }
   if (culmino?.aMano?.fecha || culmino?.aMano?.hora) return limpio(quienLoEscribio) ? `Lo escribió ${limpio(quienLoEscribio)}${cuando ? ` el ${cuando}` : ""}.` : "";
-  return `Cuando el punto se marque terminado, FOREMAN pone acá esa fecha y esa hora${corrige ? ", y se puede corregir" : ""}.`;
-}
-
-/**
- * Culminó antes de la realización: casi seguro hay una fecha o una hora mal
- * puesta. Solo se avisa; se guarda igual.
- */
-export function culminoAntesDeLaRealizacion(punto, observacion = punto) {
-  const r = realizacionDe(punto), c = culminoDe(punto, observacion);
-  if (!r.fecha || !c.fecha) return false;
-  if (c.fecha !== r.fecha) return c.fecha < r.fecha;
-  return !!r.hora && !!c.hora && c.hora < r.hora;
-}
-
-/** ¿Le falta la realización? (ni la fecha ni la hora) */
-export function sinRealizacion(punto) {
-  const r = realizacionDe(punto);
-  return !r.fecha && !r.hora;
+  return corrige
+    ? "Si la dejás vacía, FOREMAN le pone la fecha y la hora en que el punto se marque terminado."
+    : "Cuando el punto se marque terminado, FOREMAN pone acá esa fecha y esa hora.";
 }
 
 const igual = dia => dia;
@@ -133,10 +123,58 @@ export function momentoDice(momento, fechaComo = igual) {
 }
 
 /**
- * Lo que pasó con el punto, como se le dice a quien lo lee de afuera:
- * «Realización: 26 dic · 22:10 · Culminó: 27 dic · 01:40», una sola de las dos, o nada.
+ * Cuándo termina o terminó el punto, como se le dice a quien lo lee de afuera:
+ * «Terminación: 27 dic · 01:40». Si además tenía anotada una realización —de
+ * antes del 23/12/2026—, va adelante: «Realización: 26 dic · 22:10 · Terminación: …».
+ * Sin nada, vacío.
  */
 export function loQuePasoDice(punto, observacion = punto, fechaComo = igual) {
   const r = momentoDice(realizacionDe(punto), fechaComo), c = momentoDice(culminoDe(punto, observacion), fechaComo);
-  return [r ? `Realización: ${r}` : "", c ? `Culminó: ${c}` : ""].filter(Boolean).join(" · ");
+  return [r ? `Realización: ${r}` : "", c ? `Terminación: ${c}` : ""].filter(Boolean).join(" · ");
+}
+
+// ── EL INGRESO Y LA TERMINACIÓN ─────────────────────────────────────────────
+//
+// Hernán, 23/12/2026: «Hazlo sencillo… Fecha de ingreso, fecha de terminación,
+// con hora». Cada punto tiene DOS MOMENTOS, cada uno con su fecha y su hora:
+//
+//   · EL INGRESO: cuándo entra quien va a hacer el trabajo. Es la fecha de
+//     siempre de la observación (`fecha_limite`) y la hora de ingreso (521).
+//   · LA TERMINACIÓN: cuándo termina. Se escribe a mano —también antes, para
+//     decir cuándo va a terminar: un trabajo puede entrar un día y terminar
+//     otro— y, si nadie la escribió, FOREMAN pone el momento en que el punto
+//     se marcó terminado. Se guarda donde se guardaba «culminó» (523).
+//
+// La hora de salida (521) y la realización (523) ya no tienen casillero. Lo
+// que estaba escrito no se borró: se dice en chico, al lado, como «Anotado
+// antes».
+
+/** El ingreso de un punto: { fecha, hora } (vacíos si no hay). */
+export function ingresoDe(observacion, punto) {
+  return { fecha: diaLimpio(observacion?.fecha_limite), hora: horaCorta(punto?.hora_ingreso) };
+}
+
+/** La terminación de un punto: lo escrito a mano y, en lo que falte, lo que supone FOREMAN. */
+export function terminacionDe(punto, observacion = punto) {
+  return culminoDe(punto, observacion);
+}
+
+/**
+ * La terminación es anterior al ingreso: casi seguro hay una fecha o una hora
+ * mal puesta. Solo se avisa; se guarda igual.
+ */
+export function terminaAntesDeIngresar(observacion, punto) {
+  const i = ingresoDe(observacion, punto), t = terminacionDe(punto, observacion);
+  if (!i.fecha || !t.fecha) return false;
+  if (t.fecha !== i.fecha) return t.fecha < i.fecha;
+  return !!i.hora && !!t.hora && t.hora < i.hora;
+}
+
+/**
+ * Lo que el punto tenía anotado en los casilleros que ya no se piden:
+ * «salida 12:30 · realización 26 dic · 22:10», uno solo de los dos, o nada.
+ */
+export function anotadoAntesDice(punto, fechaComo = igual) {
+  const sale = horaCorta(punto?.hora_salida), r = momentoDice(realizacionDe(punto), fechaComo);
+  return [sale ? `salida ${sale}` : "", r ? `realización ${r}` : ""].filter(Boolean).join(" · ");
 }

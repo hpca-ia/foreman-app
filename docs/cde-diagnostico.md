@@ -1700,3 +1700,111 @@ En el simulador, con datos inventados y los módulos de verdad:
 - **El formulario de punto nuevo:** con el Externo todavía escrito en el renglón de buscar, un solo toque en «Guardar» anota el punto con ese Externo.
 - **Con dedo simulado, en tamaño de tableta:** al abrir la lista el cursor no va al renglón de buscar (no sale el teclado).
 - **Por responsable:** «Ver lo suyo» (el aviso, las cuentas y la matriz con sus 2 puntos), «PDF de lo suyo» (3 hojas: la matriz con sus 2 puntos y sus números de la lista, y los 2 planos con sus pines) y el mensaje escrito para WhatsApp.
+
+## 29. Agregar un punto en una sola página, y la ficha sencilla (en PRUEBAS CDE desde el 23/12/2026)
+
+Hernán, 23/12/2026:
+
+> «Reo que le camino de agregar un item del punch list es muy largo, dos paginas distintas, la primera e=informacion preliminar y posterior otras pagina con mas datos, revisa»
+
+Tenía razón. «+ Punto» abría un formulario corto (qué falta, dónde, prioridad, quién, foto) y, al guardar, se abría sola la ficha, que volvía a pedir la foto y quién lo arregla. Se le llevó dibujada una sola página, con la pregunta «¿La hago así, en una sola página?», y contestó:
+
+> «Si. Hazlo sencillo. Fotos como estaba como quedó side by side. Fecha de ingreso fecha de terminación con hora. Comentarios solo 1 campo. Se pueden adicionar. Estado.»
+
+Y mientras se hacía:
+
+> «Tal vez categorías escritas y guardadas. Baños, accesorios, acabados, pinturas, etc»
+>
+> «Que el PDF resultante sea una matriz»
+
+Sin migración: todo se guarda donde ya se guardaba. Las categorías van aparte, en la sección 30.
+
+### 1. «+ Punto» abre la página directamente
+
+- **Una sola página.** «+ Punto» abre la ficha del punto, vacía, con el cursor en «¿Qué falta?». Ya no hay un formulario antes.
+- **El punto se crea solo** apenas se escribe qué falta: al salir del casillero, con Enter, al dejar de escribir un momento, o al cerrar. No hay botón de guardar ni nada obligatorio. Arriba pasa a decir «Punto 13 ✓ Guardado».
+- **Mientras no existe, lo demás está a la vista y apagado:** todavía no tiene dónde guardarse. Al crearse se habilita, sin perder el cursor ni lo escrito.
+- **Se crea una sola vez.** Lo que se sigue escribiendo mientras se crea espera, y va al punto ya creado. El «¿dónde?» escrito antes que el «¿qué falta?» va con él.
+- **«+ Otro punto»** deja este guardado y abre uno en blanco. **«Listo»** vuelve a la lista. De un punto nuevo no se pasa al de al lado con las flechas.
+- **Cerrar guarda.** Lo escrito y no guardado se guarda al cerrar o al pasar a otro punto. Ese punto no se vuelve a abrir: queda en la lista.
+- **Si no se pudo guardar,** lo dice arriba, en rojo, con lo que se había escrito, y el casillero queda en rojo: al salir de él otra vez, prueba de nuevo. Si la página ya se cerró, lo dice la pantalla de la lista.
+- **Con la señal lenta** la página se abre igual: la ficha está puesta desde que se entra al punch list y no dibuja nada hasta que hay un punto abierto. Por eso, además, el teclado del iPad debería salir solo al tocar «+ Punto».
+- El formulario corto de antes queda para Observaciones, que no tiene ficha, y para una base sin las tablas del punch list.
+
+### 2. La ficha, sencilla: la misma para un punto nuevo y para uno que ya estaba
+
+En este orden, y nada más:
+
+1. **LO SOLICITADO:** qué falta y dónde. Un botón **«Urgente»**, de un toque. En un punto que ya estaba, «corregir el texto» (ahí también está el detalle).
+2. **FOTOS: «cómo estaba» y «cómo quedó», una al lado de la otra,** también en el teléfono. Una sola foto ocupa su mitad entera; varias van en cuadritos.
+3. **INGRESO y TERMINACIÓN,** uno al lado del otro, cada uno con su **fecha** y su **hora** (la hora se elige de la lista de horas marcadas, sección 26).
+4. **ASIGNACIÓN:** quién lo arregla, del equipo o un Externo de la lista (sección 28).
+5. **COMENTARIOS: un solo casillero.** Cada comentario que se agrega —con «Agregar», con Enter, al salir del casillero o al cerrar— queda en la lista, debajo de los anteriores, con el día y quién lo escribió: «23/12 Hernán: el cliente pide silicona blanca». «corregir» muestra el texto entero, para arreglar o sacar uno.
+6. **ESTADO:** el de los cinco estados (sección 27), con sus botones y los dos vistos buenos. No cambió.
+
+Al pie siguen «La ve el cliente» y «Borrar el punto», y lo del plano y las consultas.
+
+**Dónde se guarda cada cosa** (nada nuevo en la base):
+
+| En la ficha | Se guarda en |
+|---|---|
+| Ingreso: fecha | `obra_observaciones.fecha_limite` (lo que la matriz llamaba «Fecha») |
+| Ingreso: hora | `entrega_puntos.hora_ingreso` (521) |
+| Terminación: fecha y hora | `entrega_puntos.culmino_fecha` y `culmino_hora` (523): **es lo que se llamaba «culminó»** |
+| Comentarios | `entrega_puntos.acuerdo` (520), todos juntos, **uno por renglón** |
+| Urgente | `obra_observaciones.prioridad`: `urgente` o `media` |
+
+- **La terminación la sigue suponiendo FOREMAN** si nadie la escribe: es el momento en que el punto se marcó terminado (sección 25). Y se puede escribir antes, para decir cuándo va a terminar.
+- **Si la terminación es anterior al ingreso, se avisa.** No frena nada.
+- **Los comentarios son el mismo texto** que la matriz muestra en «Comentarios» y que el cliente ve en su enlace. Lo que ya estaba escrito sigue ahí: cada renglón es un comentario. Entre todos entran 2.000 letras (lo dice la base); si uno más no entra, se avisa antes de mandarlo.
+- **Dos comentarios agregados seguidos no se pisan,** aunque la señal esté lenta: van de a uno, y cada uno se suma al anterior.
+
+### 3. La matriz y el PDF, con las mismas columnas
+
+- **En la pantalla:** LO SOLICITADO · INGRESO · TERMINACIÓN · ASIGNACIÓN · COMENTARIOS · CÓMO QUEDÓ. Eran nueve columnas y son seis: entra en el iPad sin correrla de costado.
+- **El PDF de la lista es la matriz** (ya lo era desde la sección 27; él lo volvió a pedir): N° · Lo solicitado · Ingreso · Terminación · Asignación · Comentarios · Estado · Cómo estaba · Cómo quedó. La terminación que supuso FOREMAN lleva un asterisco, con su nota al pie.
+- **Los filtros de «lo que falta»:** Sin fecha · Sin hora · Sin responsable · Sin comentario. Se fue «Sin realización».
+- En el enlace del cliente y en el del Externo, lo único que cambió es una palabra: «Culminó:» ahora dice «Terminación:».
+
+### Lo que ya estaba cargado no se borró
+
+**La hora de salida** (521) **y la realización** (523) **ya no se piden.** Lo que un punto tenía ahí sigue en la base y se dice en chico: «Anotado antes: salida 12:30 · realización 26 dic · 22:10» en la ficha, y «Antes: …» en la matriz, debajo de la terminación. En el PDF no sale. En los enlaces del cliente y del Externo, la realización cargada se sigue diciendo, como antes.
+
+Las «notas» de la ficha de antes (`observacion_notas`) ya no tienen casillero: quedan para leer, en «historial (n)».
+
+### Dónde está
+
+`entrega/FichaDelPunto.jsx` (la página), `entrega/comentarios.js` (las reglas de los comentarios; no trae nada), `entrega/realizacion.js` (`ingresoDe`, `terminacionDe`, `terminaAntesDeIngresar`, `anotadoAntesDice`), `entrega/TablaParaCompletar.jsx`, `entrega/filasDeEntrega.js` y `entrega/pdfDeEntrega.js` (las columnas), `entrega/reglasDeDocumentos.js` (los filtros), `ModuloObservaciones.jsx` (`crearElPunto`, `abrirPuntoNuevo`, `cerrarLaFicha`) y `theme/tokens.css` (los anchos de la matriz). Pruebas: `pruebas/punchListUnaSolaPagina.test.mjs` y `pruebas/punchListRealizacion.test.mjs`.
+
+### Decidido por Claude, sin confirmar
+
+- **«Terminación» es lo que se llamaba «culminó»,** con el nombre que él usó. Se guarda en el mismo lugar.
+- **La hora de salida y la realización ya no se piden.** Él pidió dos momentos, ingreso y terminación; cuatro era lo que hacía larga la matriz. No se borró nada.
+- **Cada comentario lleva el día y el primer nombre** de quien lo escribió, y **todos los ve el cliente.**
+- **Un comentario es un renglón:** lo que se pega con saltos de renglón queda en uno solo.
+- **«Urgente» es un solo toque,** en vez de las cuatro prioridades. Lo que tenía «alta» o «baja» lo conserva hasta que se toque.
+- **Quien anota un punto nuevo también dice si es urgente y quién lo arregla,** como dejaba el formulario de antes. El ingreso y la terminación los escribe quien edita el proyecto, como antes.
+- **La asignación se quedó,** aunque no estaba en su lista: sin ella no hay «lo suyo» de cada responsable.
+- **El detalle no está en un punto nuevo.** Se escribe con «corregir el texto», o va como comentario.
+- **La página de un punto nuevo no tiene flechas.**
+
+### Lo que NO hace
+
+- **No tiene categorías todavía:** son la sección 30.
+- No cambia el enlace del Externo ni el del cliente, salvo la palabra «Terminación».
+- No borra ni pasa a otro lado la hora de salida ni la realización ya cargadas.
+- No avisa a nadie cuando se agrega un comentario.
+- No deja editar un comentario de a uno: «corregir» abre el texto entero.
+- **No se pudo ver en un iPad.** En tamaño de tableta y de teléfono, sí. Falta ver con el teclado de verdad si sale solo al tocar «+ Punto»; si no sale, se toca el casillero.
+
+### Probado antes de mandarlo (23/12/2026)
+
+En el simulador, con datos inventados y los módulos de verdad:
+
+- **Un punto nuevo:** «+ Punto» abre la página con el cursor en «¿Qué falta?» y lo demás apagado. Al escribir y esperar, o con Enter enseguida, se crea **un solo** punto, en su lista, con la fecha del recorrido y a la vista del cliente; el cursor y lo escrito no se pierden. Seguir escribiendo y poner el lugar va al mismo punto.
+- **«+ Otro punto» y «Listo»:** escribir y tocar «Listo» enseguida guarda ese punto y cierra, sin repetirlo.
+- **Los comentarios:** con Enter y con «Agregar», uno por renglón, con el día y el nombre. **Con cada pedido tardando 1,2 segundos, tres agregados en menos de medio segundo quedaron los tres, en orden.**
+- **El ingreso** con fecha y hora pasa el punto a «Se está ejecutando». **«Terminada»** llena la terminación con lo que supone FOREMAN, y lo dice.
+- **Un guardado que falla:** con la página abierta, el aviso arriba, el casillero en rojo, lo escrito sigue ahí y no se creó nada. Tocando «Listo» enseguida, el aviso sale en la pantalla de la lista, con lo escrito.
+- **Un punto que ya estaba:** los bloques en orden, las dos fotos lado a lado (también a 390 de ancho), y «Anotado antes: salida 12:30».
+- **La matriz** entra a 1.024 de ancho. **El PDF:** 6 hojas, la matriz con las nueve columnas y sus notas al pie.

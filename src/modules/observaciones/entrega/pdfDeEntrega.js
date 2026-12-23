@@ -1,10 +1,11 @@
 // EL PDF DE LA LISTA DE ENTREGA (el punch list), para mandar o imprimir.
 //
 // ES UNA MATRIZ, NO UN LISTADO (Hernán, 22/12/2026: «El formato pdf de salida,
-// hazlo tipo matriz.. no listado»): la hoja va acostada, con una fila por punto
-// y una columna por cada dato, las mismas de la matriz de la pantalla —lo
-// solicitado, fecha, ingreso, salida, asignación, comentario, realización,
-// culminó y estado—, y al final la foto de cómo estaba y la de cómo quedó.
+// hazlo tipo matriz.. no listado»; 23/12/2026: «Que el PDF resultante sea una
+// matriz»): la hoja va acostada, con una fila por punto y una columna por cada
+// dato, las mismas de la ficha y de la matriz de la pantalla —lo solicitado,
+// ingreso, terminación, asignación, comentarios y estado—, y al final la foto
+// de cómo estaba al lado de la de cómo quedó.
 //
 // Primero, de qué proyecto es y cuánto falta —también por responsable—; después
 // la matriz; y al final cada hoja de plano que tiene pines de la lista, con su
@@ -36,9 +37,9 @@ const ALTO_DE_LA_FOTO = 13.5;
 const HOJA_DE_LA_MATRIZ = "landscape";
 /**
  * El ancho de cada columna de la matriz, en milímetros, en el orden de COLUMNAS_DE_LA_MATRIZ. «Lo solicitado» (la 1) se
- * queda con lo que sobra: en una A4 acostada, 53 mm.
+ * queda con lo que sobra: en una A4 acostada, 80 mm.
  */
-const ANCHOS = { 0: 9, 2: 19, 3: 14, 4: 14, 5: 25, 6: 36, 7: 19, 8: 19, 9: 27, 10: ANCHO_DE_LA_FOTO + 3, 11: ANCHO_DE_LA_FOTO + 3 };
+const ANCHOS = { 0: 9, 2: 21, 3: 21, 4: 28, 5: 48, 6: 28, 7: ANCHO_DE_LA_FOTO + 3, 8: ANCHO_DE_LA_FOTO + 3 };
 
 /** Una foto, achicada para el papel: { datos (JPEG), ancho, alto }; o null si no se pudo dibujar. */
 async function fotoParaElPapel(url) {
@@ -216,7 +217,7 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
       },
     });
     y = doc.lastAutoTable.finalY + 5;
-    // Al pie de la matriz: qué color es cada estado y qué quiere decir la marca de «culminó».
+    // Al pie de la matriz: qué color es cada estado y qué quiere decir la marca de la terminación.
     const alPieDeLaMatriz = [losColoresDicen(filas), loSupuestoDice(filas)].filter(Boolean);
     if (alPieDeLaMatriz.length && y > altoDeLaHoja - 12 - alPieDeLaMatriz.length * 3.6) { doc.addPage("a4", HOJA_DE_LA_MATRIZ); y = 15; }
     doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(120, 120, 120);

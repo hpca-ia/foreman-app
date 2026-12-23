@@ -560,16 +560,18 @@ input[type="number"]::-webkit-inner-spin-button,
 }
 
 /* LA MATRIZ DEL PUNCH LIST (Hernán, 22/12/2026: «Debe ser una matriz»): una
-   fila por actividad y nueve columnas —las dos últimas antes de «cómo quedó»
-   son la REALIZACIÓN y CULMINÓ, cada una con su fecha arriba y su hora abajo—.
-   Es una matriz en cualquier pantalla: en una angosta se corre de costado, y
-   la primera columna —qué punto es, y su estado— queda quieta. Entra entera,
-   sin correrla, desde 1290 px. La primera y la última columna tienen lugar para
-   el sello más largo, «SE ESTÁ EJECUTANDO». */
+   fila por actividad y seis columnas (Hernán, 23/12/2026: «Hazlo sencillo…
+   Fecha de ingreso, fecha de terminación, con hora»): lo solicitado, el
+   INGRESO y la TERMINACIÓN —cada uno con su fecha arriba y su hora abajo—,
+   la asignación, los comentarios y cómo quedó. Es una matriz en cualquier
+   pantalla: en una angosta se corre de costado, y la primera columna —qué
+   punto es, y su estado— queda quieta. Entra entera, sin correrla, desde
+   916 px: en un iPad acostado se ve completa. La primera y la última columna
+   tienen lugar para el sello más largo, «SE ESTÁ EJECUTANDO». */
 .tabla-para-completar .matriz { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tabla-para-completar .fila {
-  display: grid; grid-template-columns: minmax(200px, 1.7fr) 132px 96px 96px minmax(110px, 1fr) minmax(160px, 1.5fr) 132px 132px minmax(132px, 0.9fr);
-  gap: 6px 10px; align-items: start; padding: 8px 10px; border-top: 1px solid var(--neutral-soft); min-width: 1290px; box-sizing: border-box;
+  display: grid; grid-template-columns: minmax(190px, 1.7fr) 132px 132px minmax(110px, 1fr) minmax(150px, 1.6fr) minmax(132px, 0.9fr);
+  gap: 6px 10px; align-items: start; padding: 8px 10px; border-top: 1px solid var(--neutral-soft); min-width: 916px; box-sizing: border-box;
 }
 .tabla-para-completar .fila.encabezado { border-top: none; padding: 8px 10px 5px; }
 .tabla-para-completar .fila > .fija {
@@ -607,7 +609,7 @@ input[type="number"]::-webkit-inner-spin-button,
 .tabla-para-completar .fila > .a-lo-ancho { grid-column: 1 / -1; position: sticky; left: 10px; max-width: min(100%, calc(100vw - 48px)); }
 
 @media (max-width: 768px) {
-  .tabla-para-completar .fila { grid-template-columns: 150px 130px 96px 96px 130px 190px 130px 130px 134px; min-width: 0; width: max-content; }
+  .tabla-para-completar .fila { grid-template-columns: 150px 130px 130px 130px 190px 134px; min-width: 0; width: max-content; }
   .tabla-para-completar .fila > .fija { box-shadow: 6px 0 6px -6px rgba(17, 24, 39, 0.22); }
   /* La columna quieta es angosta: la miniatura le saca lugar al texto. Las fotos están en la ficha, a un toque. */
   .tabla-para-completar .fila > .fija .abrir-la-ficha > img { display: none; }

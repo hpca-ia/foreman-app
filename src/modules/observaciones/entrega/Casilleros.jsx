@@ -57,8 +57,9 @@ const ALTO_TOPE = 220;
  * DESHACER, lo escrito no se guarda y el casillero vuelve a mostrar lo que tenía.
  *
  * @param tipo  "texto" (varios renglones), "renglon", "fecha" u "hora" (una lista de horas marcadas)
+ * @param foco  el cursor arranca acá: es el primer casillero de un punto nuevo
  */
-export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder = "", dice = "", largo = 2000, estilo = null }) {
+export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder = "", dice = "", largo = 2000, estilo = null, foco = false }) {
   const [texto, setTexto] = useState(valor || "");
   const [fallo, setFallo] = useState(false);
   const estado = useRef({ guardado: valor || "", enfocado: false });
@@ -130,7 +131,7 @@ export function Casillero({ valor = "", onGuardar, tipo = "texto", placeholder =
       </span>
     );
   }
-  if (tipo === "renglon") return <input type="text" maxLength={largo} placeholder={placeholder} {...comun} />;
+  if (tipo === "renglon") return <input type="text" maxLength={largo} placeholder={placeholder} autoFocus={foco} {...comun} />;
   return <textarea ref={caja} rows={2} maxLength={largo} placeholder={placeholder} {...comun} style={{ ...comun.style, resize: "vertical", minHeight: 38 }} />;
 }
 
@@ -229,7 +230,7 @@ export function useGuardarDelPunto({ quien = null, numeros = {}, puntos = {}, on
   /** @param cual  "realizacion" o "culmino"; @param campos  { fecha } o { hora }, o los dos */
   const realizado = async (o, cual, campos) => {
     const r = await ponerRealizado(o.id, cual, campos, quien);
-    if (r.error) { setAviso(`No se pudo guardar ${cual === "culmino" ? "cuándo culminó" : "la realización"} ${de(o)}: ${r.error}`); return false; }
+    if (r.error) { setAviso(`No se pudo guardar ${cual === "culmino" ? "la terminación" : "la realización"} ${de(o)}: ${r.error}`); return false; }
     setAviso("");
     if (r.punto?.observacion_id != null) onPunto?.(r.punto);
     return true;

@@ -193,15 +193,16 @@ test("las filas del PDF van en el orden de su número, cada una con su primera f
   assert.deepEqual(filas.map(f => [f.numero, f.que, f.estado]), [["1", "Fisura en la losa", "Abierta"], ["2", "Estaba repetida", "Cancelada"], ["3", "Zócalo suelto", "Cerrada"]]);
   assert.deepEqual(filas[0], {
     id: 10, numero: "1", falta: true, cancelada: false, que: "Fisura en la losa", detalle: "Sobre el eje 3", donde: "En el plano P2DC-ARQ-101 rev B · hoja 2", quien: "Albañil Ruiz",
-    limite: "20/12/2026", cliente: "", notaDelCliente: "", antes: { id: 1, momento: "problema" }, despues: null,
+    cliente: "", notaDelCliente: "", antes: { id: 1, momento: "problema" }, despues: null,
     // Su estado es uno de los cinco, con el color con que se pinta su pin en el plano; tiene fecha y le falta la hora: sigue abierta.
     estado: "Abierta", cualEstado: "abierta", color: "#C0392B", leFalta: "Falta la hora de ingreso", motivo: "",
-    // El acuerdo con el cliente (migración 520) y el horario (521): vacíos mientras nadie los escriba. Sus reglas están en
-    // punchListDesdeUnDocumento.test.mjs y en punchListFotosYHorario.test.mjs.
-    acuerdo: "", ingreso: "", salida: "",
-    // La realización y cuándo culminó (523): vacíos mientras nadie los escriba y el punto no esté terminado. Sus reglas están en
-    // punchListRealizacion.test.mjs.
-    realizacion: "", culmino: "", culminoSupuesto: false,
+    // Los comentarios (el «acuerdo» de la migración 520): vacíos mientras nadie los escriba. Sus reglas están en
+    // punchListDesdeUnDocumento.test.mjs y en punchListUnaSolaPagina.test.mjs.
+    acuerdo: "",
+    // LOS DOS MOMENTOS DEL PUNTO (Hernán, 23/12/2026: «Fecha de ingreso, fecha de terminación, con hora»): el ingreso —acá tiene
+    // la fecha y le falta la hora— y la terminación, vacía mientras nadie la escriba y el punto no esté terminado. Sus reglas
+    // están en punchListRealizacion.test.mjs y en punchListUnaSolaPagina.test.mjs.
+    ingreso: "20/12/2026", terminacion: "", terminacionSupuesta: false,
   });
   assert.deepEqual([filas[2].antes.id, filas[2].despues.id, filas[2].cliente, filas[2].quien, filas[2].color], [4, 5, "Dio el visto bueno", "Johanna", "#15803D"]);
   assert.deepEqual([filas[1].color, filas[1].cancelada, filas[1].falta], ["#6B7280", true, false], "la cancelada, en gris");
@@ -218,20 +219,22 @@ test("con «solo lo que falta» salen sin las cerradas ni las canceladas, y cada
 });
 
 test("EL PDF ES UNA MATRIZ, NO UN LISTADO: una columna por cada dato, con las mismas palabras que la matriz de la pantalla, y al final las dos fotos", () => {
-  // Hernán, 22/12/2026: «El formato pdf de salida, hazlo tipo matriz.. no listado».
-  assert.deepEqual(COLUMNAS_DE_LA_MATRIZ, ["N°", "Lo solicitado", "Fecha", "Ingreso", "Salida", "Asignación", "Comentario", "Realización", "Culminó", "Estado", "Cómo estaba", "Cómo quedó"]);
+  // Hernán, 22/12/2026: «El formato pdf de salida, hazlo tipo matriz.. no listado»; y el 23/12/2026, al pedir la ficha sencilla: «Que el PDF
+  // resultante sea una matriz». Las columnas son las de esa ficha: el ingreso y la terminación, cada uno con su fecha y su hora.
+  assert.deepEqual(COLUMNAS_DE_LA_MATRIZ, ["N°", "Lo solicitado", "Ingreso", "Terminación", "Asignación", "Comentarios", "Estado", "Cómo estaba", "Cómo quedó"]);
   assert.deepEqual([COLUMNAS_DE_LA_MATRIZ[COLUMNA.numero], COLUMNAS_DE_LA_MATRIZ[COLUMNA.estado], COLUMNAS_DE_LA_MATRIZ[COLUMNA.antes], COLUMNAS_DE_LA_MATRIZ[COLUMNA.despues]], ["N°", "Estado", "Cómo estaba", "Cómo quedó"]);
   // Son las columnas de la pantalla, en el mismo orden.
   const pantalla = leer("../src/modules/observaciones/entrega/TablaParaCompletar.jsx");
   const titulos = [...(pantalla.match(/<div className="fila encabezado"[^>]*>([\s\S]*?)\n {8}<\/div>/) || [])[1].matchAll(/>([A-ZÁÉÍÓÚÑ ]+)<\/div>/g)].map(m => m[1]);
-  assert.deepEqual(COLUMNAS_DE_LA_MATRIZ.slice(1, 9).map(t => t.toUpperCase()), titulos.slice(0, 8));
+  assert.deepEqual(titulos, ["LO SOLICITADO", "INGRESO", "TERMINACIÓN", "ASIGNACIÓN", "COMENTARIOS", "CÓMO QUEDÓ"]);
+  assert.deepEqual(COLUMNAS_DE_LA_MATRIZ.slice(1, 6).map(t => t.toUpperCase()), titulos.slice(0, 5));
   assert.equal(titulos.at(-1), COLUMNAS_DE_LA_MATRIZ.at(-1).toUpperCase());
 
   const [f] = filasDeLaLista([obs(10, "resuelta", { titulo: "Fisura en la losa", detalle: "Sobre el eje 3", ubicacion: "Planta baja", fecha_limite: "2026-12-20", responsable_externo: "Albañil Ruiz",
     cliente_visto_at: "2026-12-21T09:00:00Z", cliente_conforme: false, cliente_nota: "Se sigue viendo" })], { puntos: { 10: { hora_ingreso: "08:00:00", hora_salida: "12:30:00", acuerdo: "Se inyecta" } } });
-  // Cada dato en su columna: nada apilado en una sola.
+  // Cada dato en su columna: nada apilado en una sola. El ingreso, con la fecha arriba y la hora abajo; la hora de salida ya no se pide ni sale.
   assert.deepEqual(celdasDeLaFila(f), [
-    "1", "Fisura en la losa\nSobre el eje 3\nDónde: Planta baja", "20/12/2026", "08:00", "12:30", "Albañil Ruiz", "Se inyecta", "", "",
+    "1", "Fisura en la losa\nSobre el eje 3\nDónde: Planta baja", "20/12/2026\n08:00", "", "Albañil Ruiz", "Se inyecta",
     "Terminada\nEl cliente dice que todavía no; falta también nuestro visto bueno\n\"Se sigue viendo\"", "", "",
   ]);
   assert.equal(celdasDeLaFila(f).length, COLUMNAS_DE_LA_MATRIZ.length);
@@ -382,7 +385,9 @@ test("en una lista de entrega no falta ningún renglón: también se ven las ano
 
 test("una lista cerrada ya no recibe puntos nuevos ni pierde los que tiene: se siguen terminando, y cerrando con sus vistos buenos", () => {
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
-  assert.match(modulo, /\? !cerradoSel && <Button variant="primary" size="sm"\s+onClick=\{\(\) => setNueva\(\{ \.\.\.NUEVA, recorrida_id: recorridaSel \}\)\}>/, "sin el botón para anotar («Punto», o «Observación»)");
+  assert.match(modulo, /\? !cerradoSel && <Button variant="primary" size="sm" className="anotar"\s+onClick=\{\(\) => \(conFicha \? abrirPuntoNuevo\(\) : setNueva\(\{ \.\.\.NUEVA, recorrida_id: recorridaSel \}\)\)\}>/, "sin el botón para anotar («Punto», o «Observación»)");
+  // La página de un punto nuevo tampoco lo crea: si la lista se cerró mientras estaba abierta, lo dice.
+  assert.match(modulo, /if \(!rec \|\| estaCerrada\(rec\)\) return fallo\("la lista está cerrada y ya no recibe puntos\."\);/);
   assert.match(modulo, /if \(estaCerrada\(rec\)\) \{ setAviso\("Ese recorrido está cerrado: ya no recibe observaciones\."\); return; \}/, "y si el formulario ya estaba abierto, no la guarda");
   assert.match(modulo, /\{editable && !enListaCerrada\(o\) && \(\s*<button onClick=\{\(\) => \{ if \(window\.confirm\(`¿Borrar/, "de una lista cerrada no se borra: los números no se corren");
   // Desde un plano, «De qué recorrida» no ofrece las cerradas.
