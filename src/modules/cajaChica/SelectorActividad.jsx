@@ -3,6 +3,7 @@ import { X, PanelRight } from "lucide-react";
 import { recibeGasto } from "../controlObra/calculos";
 import { rubrosParaGastarDe } from "../controlObra/quitasDeOrdenes.js";
 import { rubrosDelTitulo, agrupacionesDeCaja } from "../controlObra/repartoDeFactura.js";
+import { ordenesParaGastar, ivaDelControl, laPartida } from "../controlObra/gastosPorAprobar.js";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
 import { inputStyle } from "../../components/ui/Input";
@@ -38,12 +39,20 @@ import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 // eligió mal, se corrige después en el control —el gasto entra ahí como una
 // factura más—, que es la red que hace que esto no tenga que ser perfecto al
 // primer intento.
+//
+// Y LAS ÓRDENES DE CAMBIO QUE TODAVÍA NO SE APROBARON (Hernán, 23/12/2026:
+// «Agrega caja chica y órdenes de compra»), en ámbar, igual que en la factura
+// del control: el gasto va a una de sus adiciones y queda en la orden, sin
+// sumar al control, hasta que se apruebe; ese día pasa solo al rubro que sale
+// de ella (migración 236). Acá no hay «toda la orden»: quien carga no ve lo
+// que vale cada adición, así que no se reparte.
 export default function SelectorActividad({ obraId, seleccion, onChange, montoTotal }) {
   const [actividades, setActividades] = useState([]);
   const [rubros, setRubros] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [eligiendo, setEligiendo] = useState(false);
   const [busca, setBusca] = useState("");
+  const [ocs, setOcs] = useState({ ordenes: [], lineas: [] });
 
   useEffect(() => {
     if (!obraId) { setActividades([]); setCargando(false); return; }
@@ -62,6 +71,15 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
       // ahí no se gasta. Se elegía, y el gasto quedaba en un rubro que ya no existe.
       // Y el original que una orden quitó entero, tampoco.
       setRubros((await rubrosParaGastarDe(obraId, rs || [])).filter(r => !r.oculto && recibeGasto(r)));
+      // Las órdenes de cambio de la obra: todas, para poder decir también por
+      // qué una partida ya no espera nada.
+      const { data: os } = await supabase.from("ordenes_cambio")
+        .select("id,codigo,numero,titulo,estado,anulada,reemplazada_at,revision_de").eq("obra_id", obraId);
+      const { data: ls } = os?.length
+        ? await supabase.from("orden_cambio_lineas")
+          .select("id,orden_id,tipo,item,descripcion,unidad,cantidad,precio_unitario,orden").in("orden_id", os.map(o => o.id))
+        : { data: [] };
+      setOcs({ ordenes: os || [], lineas: ls || [] });
       setCargando(false);
     })();
   }, [obraId]);
@@ -86,6 +104,9 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
   // Abajo del panel, solo las agrupaciones sin rubros: las otras se eligen por su rubro.
   const sinRubros = actividades.filter(a => !rubrosDe(a.id).length)
     .map(a => ({ id: a.id, codigo: a.codigo, nombre: a.nombre, grupo: "SIN RUBROS: VAN ENTERAS" }));
+  // Las órdenes que esperan aprobación, con sus adiciones (sin montos: sinPrecios).
+  const porAprobar = ordenesParaGastar(ocs.ordenes, ocs.lineas, ivaDelControl(rubros));
+  const hayAlgo = rubros.length || sinRubros.length || porAprobar.length;
 
   function agregarRubro(id) {
     const n = Number(id);
@@ -120,8 +141,24 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
     if (!seleccion.some(s => s.obra_actividad_id === a.id)) agregar(a.id);
     setEligiendo(false);
   }
+  // Una adición de una orden por aprobar: como un rubro, se pone o se saca.
+  function alTocarPorAprobar(tipo, id) {
+    if (tipo !== "linea") return;
+    const i = seleccion.findIndex(s => Number(s.orden_cambio_linea_id) === Number(id) && !s.obra_rubro_id && s.obra_actividad_id == null);
+    if (i >= 0) onChange(seleccion.filter((_, j) => j !== i));
+    else {
+      const dado = seleccion.reduce((t, s) => t + (Number(s.monto) || 0), 0);
+      const restante = Math.max((Number(montoTotal) || 0) - dado, 0);
+      onChange([...seleccion, { orden_cambio_linea_id: Number(id), monto: seleccion.length === 0 ? (Number(montoTotal) || 0) : restante }]);
+    }
+    setEligiendo(false);
+  }
   const marcas = {};
-  seleccion.forEach(s => { if (s.obra_rubro_id) marcas[s.obra_rubro_id] = { texto: "en el gasto" }; });
+  const marcasPorAprobar = {};
+  seleccion.forEach(s => {
+    if (s.obra_rubro_id) marcas[s.obra_rubro_id] = { texto: "en el gasto" };
+    else if (s.orden_cambio_linea_id && s.obra_actividad_id == null) marcasPorAprobar[s.orden_cambio_linea_id] = { texto: "en el gasto" };
+  });
 
   const asignado = seleccion.reduce((s, x) => s + (Number(x.monto) || 0), 0);
   const diferencia = Math.round(((Number(montoTotal) || 0) - asignado) * 100) / 100;
@@ -136,12 +173,32 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
       {seleccion.map((s, i) => {
         const a = actividades.find(x => x.id === s.obra_actividad_id);
         const r = rubros.find(x => x.id === s.obra_rubro_id);
+        // Una adición de una orden por aprobar, en ámbar; si la orden ya no
+        // espera (se rechazó, se anuló, la reemplazó otra), en rojo: hay que
+        // elegir otro destino.
+        const partida = !r && s.obra_actividad_id == null && s.orden_cambio_linea_id
+          ? laPartida(s.orden_cambio_linea_id, ocs.ordenes, ocs.lineas) : null;
         return (
-          <div key={s.obra_rubro_id ? `r${s.obra_rubro_id}` : `a${s.obra_actividad_id}`} style={{ display: "flex", alignItems: "center", gap: 8, background: "var(--bg)", borderRadius: 8, padding: "8px 10px", marginBottom: 6 }}>
-            <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <div key={s.obra_rubro_id ? `r${s.obra_rubro_id}` : partida ? `l${s.orden_cambio_linea_id}` : `a${s.obra_actividad_id}`}
+            className={partida ? "gasto-en-orden-por-aprobar" : undefined}
+            style={{ display: "flex", alignItems: "center", gap: 8, borderRadius: 8, padding: "8px 10px", marginBottom: 6,
+              background: partida ? (partida.espera ? colors.warningSoft : colors.dangerSoft) : "var(--bg)" }}>
+            <div style={{ flex: 1, minWidth: 0, fontSize: 12, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: partida ? "normal" : "nowrap" }}>
               {r ? (
                 <>
                   <span style={{ color: "var(--muted)", marginRight: 5 }}>rubro {r.numero}</span>{r.descripcion}
+                </>
+              ) : partida ? (
+                <>
+                  <span style={{ color: partida.espera ? colors.warning : colors.danger, fontWeight: 700, marginRight: 5 }}>
+                    {partida.codigo || "Orden de cambio"} por aprobar
+                  </span>
+                  {partida.texto}
+                  <div style={{ fontSize: 10.5, color: partida.espera ? colors.warning : colors.danger, fontWeight: 600, marginTop: 2 }}>
+                    {partida.espera
+                      ? "Queda en la orden y no suma al control hasta que se apruebe."
+                      : `${partida.porque} Elegí otro destino para este gasto.`}
+                  </div>
                 </>
               ) : (
                 <>
@@ -179,7 +236,7 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
           quince rubros del capítulo y suma centavos en catorce renglones que no
           lo tuvieron. Lo exacto tiene que ser lo fácil. */}
       <button type="button" className="elegir-gasto-en-el-presupuesto" aria-pressed={eligiendo}
-        disabled={cargando || (!rubros.length && !sinRubros.length)}
+        disabled={cargando || !hayAlgo}
         onClick={() => { setBusca(""); setEligiendo(v => !v); }}
         style={{ ...inputStyle, display: "flex", alignItems: "center", gap: 6, cursor: "pointer", textAlign: "left",
           color: pendiente ? colors.warning : colors.brand, fontWeight: 600,
@@ -187,7 +244,7 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
         <PanelRight size={14} style={{ flexShrink: 0 }} />
         <span style={{ flex: 1, minWidth: 0 }}>
           {cargando ? "Cargando el presupuesto..."
-            : !rubros.length && !sinRubros.length ? "Esta obra todavía no tiene rubros ni agrupaciones"
+            : !hayAlgo ? "Esta obra todavía no tiene rubros ni agrupaciones"
             : eligiendo ? "Tocá el rubro en el presupuesto →"
             : pendiente ? `¿A cuál rubro de «${nombrePendiente}» va? Elegilo en el presupuesto`
             : seleccion.length ? "Agregar otro rubro en el presupuesto"
@@ -197,9 +254,12 @@ export default function SelectorActividad({ obraId, seleccion, onChange, montoTo
       {eligiendo && (
         <PresupuestoFlotante rubros={deLaPendiente || rubros} busca={busca} onBusca={setBusca} sinPrecios
           eligiendo={{ texto: pendiente ? `¿A cuál rubro de «${nombrePendiente}» va el gasto?`
+            : porAprobar.length ? "Tocá el rubro contra el que va el gasto; abajo, en ámbar, las órdenes de cambio por aprobar"
             : "Tocá el rubro contra el que va el gasto, o abajo una agrupación sin rubros" }}
           marcas={marcas} onElegir={alTocarRubro} onCerrar={() => setEligiendo(false)}
-          agrupaciones={pendiente ? [] : sinRubros} onElegirAgrupacion={alTocarAgrupacion} />
+          agrupaciones={pendiente ? [] : sinRubros} onElegirAgrupacion={alTocarAgrupacion}
+          porAprobar={pendiente ? [] : porAprobar} onElegirPorAprobar={alTocarPorAprobar}
+          marcasPorAprobar={marcasPorAprobar} ordenEntera={false} />
       )}
 
       {seleccion.length === 0 && (

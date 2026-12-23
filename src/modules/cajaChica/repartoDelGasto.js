@@ -27,12 +27,14 @@ const n = v => Number(v) || 0;
 const c2 = v => Math.round(n(v) * 100) / 100;
 
 /**
- * @param renglones  lo elegido en el formulario: [{ obra_rubro_id | obra_actividad_id, monto }]
+ * @param renglones  lo elegido en el formulario: [{ obra_rubro_id | obra_actividad_id | orden_cambio_linea_id, monto }]
+ *                   (orden_cambio_linea_id: una adición de una orden de cambio
+ *                   que todavía no se aprobó; Hernán, 23/12/2026)
  * @param monto      lo que vale el documento
  * @returns los renglones que apuntan a algo, con el monto que les corresponde
  */
 export function repartoDelGasto(renglones = [], monto) {
-  const conDestino = (renglones || []).filter(r => r?.obra_rubro_id || r?.obra_actividad_id);
+  const conDestino = (renglones || []).filter(r => r?.obra_rubro_id || r?.obra_actividad_id || r?.orden_cambio_linea_id);
   const total = Math.abs(n(monto));
   if (!conDestino.length) return [];
   if (conDestino.length === 1) return [{ ...conDestino[0], monto: c2(total) }];

@@ -50,12 +50,14 @@ import { precioFirmado } from "./rubrosVigentes.js";
  * @param onElegirPorAprobar  ("orden" | "linea", id) => void: la orden entera
  *                            a prorrata, o una de sus adiciones
  * @param marcasPorAprobar    { [lineaId]: { texto } }
+ * @param ordenEntera         false: sin «toda la orden, a prorrata» (la caja chica
+ *                            no reparte: quien carga no ve lo que vale cada adición)
  */
 const unitario = r => (r._contrato ? precioFirmado(r) || 0 : Number(r.cantidad) ? baseSinIva(r) / Number(r.cantidad) : 0);
 
 export default function Presupuesto({ rubros, busca, onBusca, eligiendo, onElegir, onCerrar, marcas = {}, debajo = {},
   onElegirCapitulo = null, agrupaciones = [], onElegirAgrupacion = null, debajoDeAgrupacion = {}, elegido = null, sinPrecios = false,
-  textoDelCapitulo = "todo el capítulo, a prorrata", porAprobar = [], onElegirPorAprobar = null, marcasPorAprobar = {} }) {
+  textoDelCapitulo = "todo el capítulo, a prorrata", porAprobar = [], onElegirPorAprobar = null, marcasPorAprobar = {}, ordenEntera = true }) {
   const texto = busca.trim().toLowerCase();
   const filtrados = texto
     ? rubros.filter(r => `${r.numero ?? ""} ${r.descripcion || ""} ${r.capitulo || ""}`.toLowerCase().includes(texto))
@@ -221,7 +223,7 @@ export default function Presupuesto({ rubros, busca, onBusca, eligiendo, onElegi
                     {o.codigo}{o.titulo ? ` · ${o.titulo}` : ""}
                     <span style={{ fontWeight: 400 }}> · {o.estado === "borrador" ? "en borrador" : "enviada"}</span>
                   </span>
-                  {eligiendo && o.adiciones.length > 1 && (
+                  {eligiendo && ordenEntera && o.adiciones.length > 1 && (
                     <button className="elegir-orden-entera" onClick={() => onElegirPorAprobar("orden", o.id)}
                       style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
                         fontSize: 10, fontWeight: 600, color: colors.warning, letterSpacing: 0 }}>
