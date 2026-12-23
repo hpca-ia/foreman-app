@@ -1971,6 +1971,8 @@ En la ficha de un punto, una foto entra ahora de cuatro maneras: la cámara, la 
 
 ## 32. Las canceladas, también en el listado (23/12/2026)
 
+**Publicado el 23/12/2026**, junto con los §33 y §34 (cómo se publicó está al final del §34). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
+
 Hernán, 23/12/2026, mientras se subía lo de la sección 31:
 
 > «mostrar las actividades canceladas tambien en el listado»
@@ -2007,6 +2009,8 @@ Hernán, 23/12/2026, mientras se subía lo de la sección 31:
 - **En el simulador, con datos inventados y los módulos de verdad:** mirando «Lo que falta» salen los 9 que faltan y, después del renglón «1 CANCELADA · no se hace», la cancelada, tachada y con su motivo; las cuentas de arriba no cambiaron («Lo que falta 9», «Todos 9», «Sin fecha 6»); con «Sin fecha» la cancelada no aparece; mirando «Todos» va una sola vez, en el lugar de su número; mirando «Cancelada» o «Cerrada», lo de siempre; y en tarjetas va al final, con el título tachado.
 
 ## 33. Duplicar un punch list, para proponer dos opciones (23/12/2026)
+
+**Publicado el 23/12/2026**, junto con los §32 y §34, después de que la 525 corrió en producción (cómo se publicó está al final del §34). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
 
 Hernán, 22/12/2026:
 
@@ -2060,6 +2064,8 @@ Se le llevó dibujado el 23/12/2026, con la copia como un borrador que solo veí
 
 ## 34. El buscador de actividades del punch list, por nombre (23/12/2026)
 
+**Publicado el 23/12/2026** con el «Publicá» de Hernán, junto con los §32 y §33. `main` quedó en 949b012. Cómo se hizo, al final de esta sección. Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
+
 Hernán, 23/12/2026, mientras se terminaba la sección 33:
 
 > «ponme un buscador de las actividades del punch list... por nombre»
@@ -2100,3 +2106,17 @@ Hernán, 23/12/2026, mientras se terminaba la sección 33:
 
 - **En el simulador, con datos inventados y los módulos de verdad:** «llave» deja 1 actividad y la pantalla pasa a «Todos»; «COCINA griferia», en mayúsculas y sin tilde, encuentra la cancelada; «xyzw» dice que ninguna la tiene; «cocina» encuentra 3 y, eligiendo «Abierta», se ve 1 y dice que hay otras dos; al limpiar vuelve «Lo que falta» con sus 10 filas, y si se había elegido un estado, queda ese; «fisura», que está cerrada, aparece buscando desde «Lo que falta»; en tarjetas se ven las mismas; y en el ancho de un teléfono nada se sale.
 - **Un punto nuevo mientras se busca «cocina»:** «Zócalo suelto en el pasillo» limpia el buscador, vuelve «Lo que falta» y el punto está en la lista; «Falta el zócalo de la COCINA» deja el buscador como estaba, y ahora dice 4.
+
+### Publicado el 23/12/2026 (Hernán: «Publicá»)
+
+**Lo que dijo Hernán.** A la pregunta «¿Publico en el FOREMAN de verdad las canceladas en el listado, «duplicar» y el buscador, o primero los mirás en PRUEBAS CDE?» contestó «Publicá». Antes, el empuje de las canceladas a `main` se había frenado: su «no pases or pruebas solo sube al main» nombraba solo pegar y arrastrar (§31).
+
+**La 525 en producción.** La corrió y la comprobó ADMIN, con el pedido de Hernán en ese chat («corre lo del cde»), tomándola de `origin/cde` 1eaffe3 sin cambios. Avisó: era la única del CDE pendiente; existían las columnas y las funciones que usa; quedó anotada; `entrega_lista_duplicar` existe con security definer, y la ejecutan `authenticated` y `service_role`, y `anon` no. Desde esta carpeta no se entra a producción: eso es lo que informó ADMIN, no algo que se haya mirado desde acá.
+
+**Qué se publicó.** Los §32, §33 y §34. `main` quedó en **949b012**, un commit nuevo con el mismo contenido que `cde` 1eaffe3, que ya tenía adentro lo último de ADMIN (`main` f8e9382: la caja chica y las órdenes de compra contra órdenes de cambio por aprobar, con su 238). `main` no se había movido desde f8e9382 (se miró el remoto justo antes de subir) y el empuje fue sin `--force`.
+
+**Cómo se comprobó.** `npm run revisar` había pasado sobre ese mismo contenido (1eaffe3): 3.400 pruebas, ninguna falla, y el armado con `CI=true` bien. Después: Vercel armó 949b012 como Production y, leyendo el programa público, la dirección real sirve 949b012 y los pedazos que carga aparte ya traen el casillero del buscador, el botón de duplicar con `entrega_lista_duplicar` y el bloque de las canceladas. `cde` avanzó a 949b012 con `npm run traer-admin`.
+
+**Sin comprobar.** Nadie usó ninguna de las tres cosas antes de publicarlas, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN, y Hernán eligió «Publicá» y no «Primero las miro». No se vieron en un iPad. «Duplicar» no se usó nunca contra la base de producción.
+
+**La base foreman-cde y lo de ADMIN.** Al traer f8e9382 se miró (sin correr nada) qué le falta a foreman-cde: las migraciones de ADMIN de la 214 a la 238. Es así a propósito: `cde-en-pruebas` corre solo de la 500 en adelante y las de ADMIN llegan con el refresco. En PRUEBAS CDE, las pantallas de ADMIN cambiadas después del 9/12 (Compras y Caja chica leen `orden_cambio_linea_id`) pueden dar error; las del CDE no leen esas tablas.
