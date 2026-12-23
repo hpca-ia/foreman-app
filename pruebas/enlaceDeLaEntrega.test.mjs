@@ -17,14 +17,17 @@ import {
   puntosQueSalen, listasQueVe, rutaDeLaFoto, esFotoDeEsteAcceso, porQueNoEntraLaFoto, firmaDe,
   SE_DEVOLVIO, devolucionesDe, tieneFotoQueSirve, porQueNoQuedaLaFoto, yaSubioMucho, leTocaElPermiso,
 } from "../api/_entregaDelExterno.js";
-import { correoDeLaLista, puntosDelUsuario, puntosDelExterno, porQueNoSirveSuEnlace, fechaLarga, cuentaDeLaLista, comoVanSusPuntos } from "../api/_avisoDeEntrega.js";
+import {
+  correoDeLaLista, puntosDelUsuario, puntosDelExterno, porQueNoSirveSuEnlace, fechaLarga, cuentaDeLaLista, comoVanSusPuntos,
+  tieneElPunchList as tieneElPunchListEnElServidor, PERMISOS_DEL_PUNCH_LIST,
+} from "../api/_avisoDeEntrega.js";
 import { rutaDeRecibido, esRutaDeEsteAcceso } from "../api/_externo.js";
 import {
   nombreLlano, nombraA, esCorreo, diaCorto, diaLargo, diaConBarras, enlaceDelExternoDice, aQuienesMandar, porQueNoPorCorreo, vaMarcado, cuantoLeFalta,
   enlaceDe, mensajeConElEnlace, ESTADO_PARA_EL_EXTERNO, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, nombreParaSubir,
   devueltoDice, faltaLaFotoDice, diaDeUnMomento,
 } from "../src/modules/observaciones/entrega/responsablesDeEntrega.js";
-import { ENTREGA as ENTREGA_DE_LA_APP, numerosDeLaLista } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
+import { ENTREGA as ENTREGA_DE_LA_APP, numerosDeLaLista, tieneElPunchList, PERMISO_DEL_CDE, PERMISO_DEL_PUNCH_LIST } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
 
 const leer = ruta => readFileSync(new URL(ruta, import.meta.url), "utf8");
 const sinComentarios = texto => texto.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -443,11 +446,14 @@ test("el servidor no le cree a la pantalla: de cada persona vuelve a contar sus 
   assert.ok(!/usuarios\?[^`]*select=\*/.test(aviso));
   // Queda la constancia, y en pruebas no sale nada ni se anota como mandado.
   assert.match(aviso, /\.\.\.cuentaDeLaLista\(observaciones, a\)/, "al externo, la cuenta de lo que le sale por su enlace");
-  // No alcanza con tener sesión: la manda quien tiene prendido el CDE (el Director, siempre), y el servidor lo vuelve a mirar.
-  assert.match(aviso, /if \(!\(await tieneElCde\(quien\)\)\) return res\.status\(403\)/);
+  // No alcanza con tener sesión: la manda quien tiene el punch list (el Director, siempre), y el servidor lo vuelve a mirar:
+  // lo de su cargo y lo que se le puso a esa persona.
+  assert.match(aviso, /if \(!\(await tieneElPunchListEnLaBase\(quien\)\)\) return res\.status\(403\)/);
   assert.match(aviso, /if \(usuario\.rol === "owner"\) return true;/);
-  assert.match(aviso, /permisos_rol\?rol=eq\.\$\{encodeURIComponent\(usuario\.rol \|\| ""\)\}&permiso=eq\.cde\.ver&select=activo/);
-  assert.ok(aviso.indexOf("await tieneElCde(quien)") < aviso.indexOf("obra_recorridas?id=eq."), "antes de leer nada de la lista");
+  assert.match(aviso, /permisos_rol\?rol=eq\.\$\{encodeURIComponent\(usuario\.rol \|\| ""\)\}&permiso=\$\{cuales\}&select=permiso,activo/);
+  assert.match(aviso, /usuario_permisos\?usuario_id=eq\.\$\{Number\(usuario\.id\) \|\| 0\}&permiso=\$\{cuales\}&select=permiso,activo/);
+  assert.match(aviso, /return tieneElPunchList\(usuario, delCargo, deLaPersona\);/);
+  assert.ok(aviso.indexOf("await tieneElPunchListEnLaBase(quien)") < aviso.indexOf("obra_recorridas?id=eq."), "antes de leer nada de la lista");
   // Los correos salen de a uno y con una pausa (el servicio acepta dos por segundo); si igual choca, un reintento.
   assert.match(aviso, /if \(salioAlguno\) await pausa\(PAUSA_MS\);/);
   assert.match(aviso, /if \(r\?\.error && esTope\(r\.error\)\) \{ await pausa\(1500\); r = await enviar\(\); \}/);
@@ -611,4 +617,56 @@ test("en la página del externo, el botón dice qué falta en vez de apagarse: p
   assert.match(mandar, /for \(let i = 0; i < aMandar\.length; i \+= DE_A_CUANTOS\)/);
   // Si el navegador no deja copiar solo, el enlace queda a la vista para copiarlo a mano.
   assert.match(mandar, /catch \{[^}]*setALaVista\(f\.id\);/);
+});
+
+// ── Quién la manda: quien tiene el punch list (22/12/2026: el punch list tiene su interruptor) ──
+
+test("la lista la manda quien tiene el punch list: con el CDE entero o con su interruptor, por su cargo o porque se le puso a esa persona", () => {
+  const residente = { id: 7, rol: "residente", activo: true };
+  const cargo = (...filas) => filas.map(([permiso, activo]) => ({ permiso, activo }));
+  // De fábrica, los dos apagados: no la manda.
+  assert.equal(tieneElPunchListEnElServidor(residente, [], []), false);
+  // Por su cargo: con cualquiera de los dos.
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["cde.punchList", true]), []), true);
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["cde.ver", true]), []), true);
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["cde.punchList", false], ["cde.ver", false]), []), false);
+  // Porque se le puso a esa persona: el «Sí» alcanza aunque su cargo no lo tenga (antes el servidor miraba solo el cargo).
+  assert.equal(tieneElPunchListEnElServidor(residente, [], cargo(["cde.punchList", true])), true);
+  assert.equal(tieneElPunchListEnElServidor(residente, [], cargo(["cde.ver", true])), true);
+  // Y el «No» puesto a esa persona le gana a su cargo, en ese interruptor.
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["cde.punchList", true]), cargo(["cde.punchList", false])), false);
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["cde.ver", true]), cargo(["cde.ver", false])), false);
+  // Pero el «No» en uno no le saca lo que le da el otro.
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["cde.ver", true]), cargo(["cde.punchList", false])), true);
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["cde.punchList", true]), cargo(["cde.ver", false])), true);
+  // Otro permiso no cuenta, ni algo que no sea un «sí» de verdad.
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["observaciones.ver", true], ["cde.anteriores", true]), []), false);
+  assert.equal(tieneElPunchListEnElServidor(residente, cargo(["cde.punchList", "true"]), []), false);
+  assert.equal(tieneElPunchListEnElServidor(residente, null, undefined), false);
+  // El Director, siempre. Alguien que ya no está activo o que no se encontró, nunca.
+  assert.equal(tieneElPunchListEnElServidor({ id: 1, rol: "owner", activo: true }, [], []), true);
+  assert.equal(tieneElPunchListEnElServidor({ id: 7, rol: "residente", activo: false }, cargo(["cde.ver", true]), []), false);
+  assert.equal(tieneElPunchListEnElServidor({ id: 1, rol: "owner", activo: false }, [], []), false);
+  assert.equal(tieneElPunchListEnElServidor(undefined, cargo(["cde.ver", true]), []), false);
+});
+
+test("el servidor y la pantalla miran los mismos dos interruptores, y contestan lo mismo: si no, el botón «Mandar» diría que no hay permiso", () => {
+  assert.deepEqual(PERMISOS_DEL_PUNCH_LIST, [PERMISO_DEL_CDE, PERMISO_DEL_PUNCH_LIST]);
+  // La pantalla le pregunta a `puede` (src/lib/permisos.js → crearPuede): lo de la persona manda sobre lo de su cargo.
+  const puedeDe = (delCargo, deLaPersona) => permiso => {
+    const suyo = deLaPersona.find(f => f.permiso === permiso);
+    return suyo ? suyo.activo : !!delCargo.find(f => f.permiso === permiso)?.activo;
+  };
+  assert.match(leer("../src/lib/permisos.js"), /const suyo = porUsuario\?\.\[usuario\.id\]\?\.\[permiso\];\s+if \(suyo !== undefined\) return suyo;\s+return !!mapa\?\.\[usuario\.role\]\?\.\[permiso\];\s+\};\s+\}\s*$/, "así contesta `puede`");
+  const quien = { id: 7, rol: "residente", activo: true };
+  const valores = [undefined, true, false];
+  let casos = 0;
+  for (const cargoCde of valores) for (const cargoPunch of valores) for (const suyoCde of valores) for (const suyoPunch of valores) {
+    const filas = (cde, punch) => [...(cde === undefined ? [] : [{ permiso: "cde.ver", activo: cde }]), ...(punch === undefined ? [] : [{ permiso: "cde.punchList", activo: punch }])];
+    const delCargo = filas(cargoCde, cargoPunch), deLaPersona = filas(suyoCde, suyoPunch);
+    assert.equal(tieneElPunchListEnElServidor(quien, delCargo, deLaPersona), tieneElPunchList(puedeDe(delCargo, deLaPersona)),
+      `cargo ${cargoCde}/${cargoPunch}, persona ${suyoCde}/${suyoPunch}`);
+    casos += 1;
+  }
+  assert.equal(casos, 81);
 });

@@ -35,6 +35,12 @@ export const GRUPOS_PERMISOS = [
       // préstamos de la central no salen ni por fuera de la pantalla.
       { id: "oficina.ver", label: "Oficina", nota: "Los gastos y los sueldos de HCARQ, lo que quedó por pagar de proyectos cerrados, su cuenta central y los préstamos con los proyectos, el director y los externos. Muestra cuánto gana cada uno. De fábrica, solo el Director y Admin" },
       { id: "compras.ver", label: "Órdenes de compra", nota: "Pedir lo que hace falta en obra y seguir en qué va" },
+      // LIQUIDACIONES A PROVEEDORES (fase 1a). Nace apagado para todos, como el
+      // CDE: no está en ningún POR_DEFECTO. Hernán, 20/12/2026: «solo lo veo yo».
+      // La base también lo comprueba (migración 237, liquidaciones_puede).
+      { id: "liquidaciones.ver", label: "Liquidaciones", nota: "Los contratos de cada proveedor o subcontratista y sus planillas de liquidación, con su anticipo y su garantía. Carga la planilla y la envía; el visto del residente lo da el residente. En construcción: prendelo solo a quien lo vaya a probar" },
+      { id: "liquidaciones.aprobar", sangria: true, label: "…y dar el visto de la oficina",
+        nota: "Revisar la planilla que ya aprobó el residente, aprobar el precio de los trabajos adicionales y dejarla lista para pago" },
       { id: "libro.ver", label: "Libro de Obra", nota: "El registro diario de la obra: quién estuvo, qué se hizo, qué llegó. Solo el de sus proyectos" },
       { id: "libro.reabrir", sangria: true, label: "…y volver a abrir un día cerrado",
         nota: "Para completar o corregir lo que faltó. Queda escrito en el libro quién lo reabrió y por qué, así que no es un permiso para repartir" },
@@ -53,7 +59,15 @@ export const GRUPOS_PERMISOS = [
       // del CDE van ocultos detrás de un interruptor por usuario (al inicio solo
       // para mí)». No está en ningún POR_DEFECTO a propósito: lo que no está,
       // es apagado. Se le prende a cada persona en su ficha de permisos.
-      { id: "cde.ver", label: "Gestión técnica (CDE)", nota: "Los documentos de cada proyecto, con sus revisiones; las consultas al diseñador; el punch list (la lista de entrega), con su entrada en el menú; y, en Observaciones, los planos con sus pines y su mark-up. En construcción: prendelo solo a quien lo vaya a probar" },
+      { id: "cde.ver", label: "Gestión técnica (CDE)", nota: "Los documentos de cada proyecto, con sus revisiones; las consultas al diseñador; el punch list (la lista de entrega), con su entrada en el menú; la aprobación de materiales; y, en Observaciones, los planos con sus pines y su mark-up. En construcción: prendelo solo a quien lo vaya a probar" },
+      // EL PUNCH LIST TIENE ADEMÁS SU INTERRUPTOR (Hernán, 22/12/2026: «el punch
+      // list lo debe ver el residente como opción en ajustes»). Abre solo eso: su
+      // entrada en el menú, sin los documentos, las consultas, los materiales ni
+      // la pestaña «Planos». Apagado para todos los cargos, como el de arriba —no
+      // está en ningún POR_DEFECTO—: se le prende al cargo Residente o a una
+      // persona. Quien ya tiene «Gestión técnica (CDE)» no lo necesita: la regla
+      // es entrega/listaDeEntrega.js → tieneElPunchList.
+      { id: "cde.punchList", sangria: true, label: "…o solo el punch list", nota: "La lista de entrega, con su entrada en el menú y el plano donde está marcado cada punto, sin lo demás de la gestión técnica. Para quien cierra la obra, como el residente. Con «Gestión técnica (CDE)» prendido no hace falta: ya lo incluye" },
       // Hernán, 1/12/2026: «que el equipo siempre vea solo la más actual, y a un
       // lado las previas como referencia». Prendido para la oficina y apagado
       // para la obra: con un plano reemplazado no se construye.

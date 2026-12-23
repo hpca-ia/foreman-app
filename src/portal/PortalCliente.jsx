@@ -3,6 +3,7 @@ import { colors } from "../theme/colors";
 import VisorFotos from "../components/VisorFotos";
 import PresupuestoCompartido from "./PresupuestoCompartido";
 import { esEntrega, avanceParaElCliente } from "../modules/observaciones/entrega/listaDeEntrega";
+import { paraCuandoDice } from "../modules/observaciones/entrega/horario";
 
 // Lo que ve el cliente. Sin login, sin FOREMAN alrededor.
 //
@@ -239,6 +240,8 @@ export default function PortalCliente({ token }) {
           : recorridas.map(rec => {
             const suyas = observaciones.filter(o => o.recorrida_id === rec.id);
             if (!suyas.length) return null;
+            // Los puntos de una lista de entrega van en el orden de su número, que es el de la lista y el del PDF.
+            if (esEntrega(rec)) suyas.sort((a, b) => (a.numero ?? 1e9) - (b.numero ?? 1e9));
             // La lista de entrega (el punch list) se dice como tal, con cuánto va de lo que él ve.
             const entrega = esEntrega(rec) ? avanceParaElCliente(suyas) : null;
             return (
@@ -569,9 +572,20 @@ function Observacion({ o, onContestar, enviando }) {
 
   return (
     <div style={{ background: "#fff", border: `1px solid ${colors.border}`, borderRadius: 11, padding: 12, marginBottom: 8 }}>
-      <div style={{ fontSize: 14, fontWeight: 600, color: colors.ink, lineHeight: 1.35 }}>{o.titulo}</div>
+      <div style={{ fontSize: 14, fontWeight: 600, color: colors.ink, lineHeight: 1.35 }}>
+        {o.numero != null && <span className="numero-del-punto" style={{ color: colors.muted }}>{o.numero}. </span>}{o.titulo}
+      </div>
       {o.ubicacion && <div style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>{o.ubicacion}</div>}
       {o.detalle && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 5, lineHeight: 1.5 }}>{o.detalle}</div>}
+      {/* En el punch list: lo que se acordó sobre este punto, para cuándo y a qué hora ingresa y sale quien va a hacer el trabajo. */}
+      {o.acuerdo && (
+        <div className="acuerdo-del-punto" style={{ fontSize: 12.5, color: colors.ink, marginTop: 6, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          <strong>Acuerdo:</strong> {o.acuerdo}
+        </div>
+      )}
+      {paraCuandoDice(o.fecha_limite ? dia(o.fecha_limite) : "", o) && (
+        <div className="para-cuando" style={{ fontSize: 12, color: colors.inkSoft, marginTop: 3 }}>{paraCuandoDice(o.fecha_limite ? dia(o.fecha_limite) : "", o).replace(/^./, l => l.toUpperCase())}</div>
+      )}
 
       {(antes.length > 0 || despues.length > 0) && (
         <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ListTodo, Wallet, HardHat, PiggyBank, Target, ShoppingCart, BookOpen, ClipboardList,
-  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2, MessageCircleQuestion, ListChecks } from "lucide-react";
+  GanttChartSquare, MoreHorizontal, X, FileSignature, Hammer, FolderOpen, ChevronDown, Building2, MessageCircleQuestion, ListChecks, FileSpreadsheet, PackageCheck } from "lucide-react";
 import { rolInfo } from "../lib/roles";
+import { tieneElPunchList } from "../modules/observaciones/entrega/listaDeEntrega";
 import { colors } from "../theme/colors";
 import Avatar from "./ui/Avatar";
 
@@ -128,6 +129,7 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
       puede("manoObra.ver") && item("manoObra", "Mano de obra", HardHat, "Personal"),
       puede("actas.ver") && item("actas", "Actas de reunión", FileSignature, "Actas"),
       puede("compras.ver") && item("compras", "Órdenes de compra", ShoppingCart, "O. compra"),
+      puede("liquidaciones.ver") && item("liquidaciones", "Liquidaciones", FileSpreadsheet, "Liquid."),
       puede("cajaChica.ver") && item("cajaChica", "Caja Chica", PiggyBank, "Caja"),
     ]],
     // El CDE: la gestión técnica. Documentos va escondido detrás de un permiso
@@ -144,7 +146,15 @@ export default function Sidebar({ puede, usuario, empresa, vista, setVista, admi
       // list tiene otro esquema distinto»). Estaba adentro de Observaciones, como un tipo más de recorrido, y
       // no se lo encontraba. Es del CDE: va detrás de su permiso. Quien tiene algún punto a su cargo lo ve
       // contado acá, no en Observaciones.
-      puede("cde.ver") && item("punchList", "Punch list", ListChecks, "Punch"),
+      // Desde el 22/12/2026 lo abre también su interruptor propio, «…o solo el punch list» (Hernán: «el punch
+      // list lo debe ver el residente como opción en ajustes»): a esa persona le sale esta entrada y ninguna
+      // otra del CDE.
+      tieneElPunchList(puede) && item("punchList", "Punch list", ListChecks, "Punch"),
+      // LA APROBACIÓN DE MATERIALES (Hernán, 17/12/2026: «siguiente tema de el prompt CDE?»; es su módulo 4).
+      // Va debajo de «Punch list» y detrás del permiso del CDE. El número: los que esperan algo de quien
+      // mira —los que le toca revisar y los que le devolvieron para reenviar—. En el cajón del teléfono
+      // queda al lado de «Punch list», en la media fila que sobraba: el cajón no crece.
+      puede("cde.ver") && item("materiales", "Materiales", PackageCheck, "Material."),
       // Las consultas al diseñador (Hernán, 12/12/2026) van adentro de Observaciones, como una pestaña
       // más de cada proyecto (14/12/2026: de tres maneras dibujadas, «La A»): las que esperan algo de
       // quien mira se suman al número de Observaciones. Esta entrada queda solo para quien tiene el

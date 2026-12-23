@@ -453,7 +453,8 @@ test("Documentos ya no tiene observaciones: se marcan en Observaciones, detrás 
   assert.match(modulo, /const PlanosDelProyecto = lazy\(\(\) => import\("\.\/planos\/PlanosDelProyecto"\)\)/);
   assert.match(modulo, /const EnElPlano = lazy\(\(\) => import\("\.\/planos\/EnElPlano"\)\)/);
   assert.match(modulo, /solapa === "planos" && conPlanos/);
-  assert.match(modulo, /\{conPlanos && \(\s*<Suspense/);
+  // En cada observación, dónde está en el plano: con el CDE; y en «Punch list», también quien tiene solo el punch list.
+  assert.match(modulo, /\{\(conPlanos \|\| enPunchList\) && \(\s*<Suspense fallback=\{null\}>\s*<EnElPlano /);
 });
 
 test("un dibujo no se borra de la base: se marca borrado, con quién y cuándo", () => {

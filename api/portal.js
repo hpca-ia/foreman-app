@@ -11,6 +11,7 @@ import { presupuestosDelCliente, respuestaDelPresupuesto, correoDeLaRespuestaDel
 import { conAviso } from "./_errores.js";
 import { vistoVigente } from "./_vistoVigente.js";
 import { anticipoDe, notaDelAnticipo } from "./_anticipo.js";
+import { conSusAcuerdos } from "./_acuerdosDeEntrega.js";
 
 // El portal del cliente. Única puerta, y no tiene login.
 //
@@ -1215,10 +1216,11 @@ async function armarInforme(lead) {
   let observaciones = [];
   if (recorridas.length) {
     const ids = recorridas.map(r => r.id).join(",");
-    observaciones = await json(await rest(
+    // En los puntos de una lista de entrega van además su acuerdo, su fecha y su número (_acuerdosDeEntrega.js).
+    observaciones = await conSusAcuerdos(await json(await rest(
       `obra_observaciones?recorrida_id=in.(${ids})&visible_cliente=eq.true`
-      + `&select=id,recorrida_id,titulo,detalle,ubicacion,estado,prioridad,fecha_visto,`
-      + `resuelta_at,cliente_visto_at,cliente_conforme,cliente_nota&order=fecha_visto.desc`)) || [];
+      + `&select=id,recorrida_id,titulo,detalle,ubicacion,estado,prioridad,fecha_visto,fecha_limite,`
+      + `resuelta_at,cliente_visto_at,cliente_conforme,cliente_nota&order=fecha_visto.desc`)) || [], recorridas);
   }
 
   const fotosObs = observaciones.length

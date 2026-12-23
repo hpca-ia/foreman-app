@@ -120,6 +120,16 @@ export default function ArchivosDelProyecto({ lead, currentUser, editable = true
       window.alert(`"${a.nombre}" es la revisión de un documento (${a.descripcion || "módulo Documentos"}): queda guardado con su historia y no se borra desde acá. Si ya no vale, archivá esa revisión en Documentos.`);
       return;
     }
+    // LO QUE SE PRESENTÓ PARA APROBAR UN MATERIAL TAMPOCO SE BORRA DESDE ACÁ: es
+    // parte de lo que se revisó y de su respuesta (módulo Materiales, migración
+    // 519). La base no deja borrar su renglón; sin esta pregunta se borraría
+    // igual el archivo guardado, y el material quedaría con un enlace roto. Sin
+    // esa migración la consulta falla y se sigue como siempre.
+    const { data: deUnMaterial } = await supabase.from("material_archivos").select("id").eq("archivo_id", a.id).limit(1);
+    if ((deUnMaterial || []).length) {
+      window.alert(`"${a.nombre}" es parte de un material presentado para aprobar (módulo Materiales): queda guardado con su historia y no se borra desde acá.`);
+      return;
+    }
     if (!window.confirm(`¿Borrar "${a.nombre}"? No se puede deshacer.`)) return;
     await supabase.storage.from("task-files").remove([a.storage_path]);
     await supabase.from("proyecto_archivos").delete().eq("id", a.id);

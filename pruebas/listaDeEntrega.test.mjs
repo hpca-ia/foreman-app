@@ -24,6 +24,7 @@ import {
   numerosDeLaLista, avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, quienesLaArreglan, avancePorResponsable, SIN_RESPONSABLE,
   loQueDijoElCliente, leFalta, pinesDeLaLista, hojasDeLaLista, avanceParaElCliente,
   loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, enLaListaDeProyectosDice, punchListPorProyecto, repartirLasMias,
+  tieneElPunchList, PERMISO_DEL_CDE, PERMISO_DEL_PUNCH_LIST,
 } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
 import { avisosDelTablero } from "../src/lib/avisos.js";
 import { filasDeLaLista, nombreDelPdfDeLaLista, resumenDeLaLista, textoDeLaFila, estadoDeLaFila } from "../src/modules/observaciones/entrega/filasDeEntrega.js";
@@ -179,6 +180,9 @@ test("las filas del PDF van en el orden de su número, cada una con su primera f
   assert.deepEqual(filas[0], {
     id: 10, numero: "1", falta: true, anulada: false, que: "Fisura en la losa", detalle: "Sobre el eje 3", donde: "En el plano P2DC-ARQ-101 rev B · hoja 2", quien: "Albañil Ruiz",
     limite: "20/12/2026", estado: "Abierta", color: "#C0392B", cliente: "", notaDelCliente: "", antes: { id: 1, momento: "problema" }, despues: null,
+    // El acuerdo con el cliente (migración 520) y el horario (521): vacíos mientras nadie los escriba. Sus reglas están en
+    // punchListDesdeUnDocumento.test.mjs y en punchListFotosYHorario.test.mjs.
+    acuerdo: "", horario: "",
   });
   assert.deepEqual([filas[2].antes.id, filas[2].despues.id, filas[2].cliente, filas[2].quien, filas[2].color], [4, 5, "Conforme", "Johanna", "#15803D"]);
   assert.deepEqual([filas[1].color, filas[1].anulada, filas[1].falta], ["#6B7280", true, false], "la anulada, en gris");
@@ -292,10 +296,11 @@ test("al cliente se le dice cuántos puntos son, cuántos ya se arreglaron y cu�
 
 // ── En la pantalla de Observaciones ──
 
-test("la lista de entrega es del CDE: su panel se ve solo con el permiso cde.ver", () => {
+test("la lista de entrega es del CDE: su panel se ve solo a quien tiene el punch list", () => {
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
   assert.match(modulo, /const conPlanos = !!puede\?\.\("cde\.ver"\);/);
-  assert.match(modulo, /const entregaSel = conPlanos && esEntrega\(recorridoSel\) \? recorridoSel : null;/);
+  assert.match(modulo, /const conPunchList = tieneElPunchList\(puede\);/);
+  assert.match(modulo, /const entregaSel = conPunchList && esEntrega\(recorridoSel\) \? recorridoSel : null;/);
   assert.match(modulo, /const PanelDeEntrega = lazy\(\(\) => import\("\.\/entrega\/PanelDeEntrega"\)\);/, "el panel se carga recién cuando se usa");
   assert.match(modulo, /\{entregaSel && \(\s*<Suspense[\s\S]{0,200}?<PanelDeEntrega key=\{entregaSel\.id\}/);
   assert.match(modulo, /numeroEnLaLista = entregaSel \? numerosDeLaLista\(deLaEntrega\) : \{\}/, "cada observación de la lista lleva su número");
@@ -377,7 +382,7 @@ test("el punch list tiene su entrada en el menú, en Gestión técnica y detrás
   const menu = leer("../src/components/Sidebar.jsx");
   const tecnica = menu.indexOf('["GESTIÓN TÉCNICA", ['), observaciones = menu.indexOf('item("observaciones"'), suya = menu.indexOf('item("punchList"');
   assert.ok(tecnica > 0 && observaciones > tecnica && suya > observaciones, "va en Gestión técnica, debajo de Observaciones");
-  assert.match(menu, /puede\("cde\.ver"\) && item\("punchList", "Punch list", ListChecks, "Punch"\),/);
+  assert.match(menu, /tieneElPunchList\(puede\) && item\("punchList", "Punch list", ListChecks, "Punch"\),/);
   assert.equal(menu.split('item("punchList"').length, 2, "una sola vez");
   // El nombre de la vista es de solo letras: así un aviso de error dice en qué módulo fue (avisoDeErrores.js → anotarPantalla).
   assert.match("punchList", /^[A-Za-z]{2,30}$/);
@@ -389,10 +394,10 @@ test("el punch list tiene su entrada en el menú, en Gestión técnica y detrás
   // Es la pantalla de las observaciones, abierta con `punchList`: cada punto es una observación de obra, y
   // escribirla dos veces sería tener dos lugares donde arreglar lo mismo.
   const app = leer("../src/App.jsx");
-  assert.match(app, /\{puede\("cde\.ver"\) && vista === "punchList" && \(\s+<ModuloObservaciones key="punchList" punchList currentUser=\{usuario\} users=\{users\} puede=\{puede\} nivelProyecto=\{nivelObra\}\s+abrir=\{punchListPedido\} onAbierto=\{\(\) => setPunchListPedido\(null\)\} \/>/);
+  assert.match(app, /\{conElPunchList && vista === "punchList" && \(\s+<ModuloObservaciones key="punchList" punchList currentUser=\{usuario\} users=\{users\} puede=\{puede\} nivelProyecto=\{nivelObra\}\s+abrir=\{punchListPedido\} onAbierto=\{\(\) => setPunchListPedido\(null\)\} \/>/);
   assert.equal((app.match(/vista === "punchList"/g) || []).length, 1);
   const modulo = leer(MODULO);
-  assert.match(modulo, /const enPunchList = !!punchList && conPlanos;/, "y adentro vuelve a mirar el permiso");
+  assert.match(modulo, /const enPunchList = !!punchList && conPunchList;/, "y adentro vuelve a mirar el permiso");
   // Sin pestañas: es una sola lista. Las de Observaciones —Planos, Fotos de avance, Para aprobar, Consultas— no van.
   assert.match(modulo, /\{!enPunchList && <div className="obs-solapas">/);
   assert.match(modulo, /\? \{ volver: "Punch list", anotar: "Punto", empezar: "Empezar el punch list", verCerradas: "Ver también lo ya verificado" \}/);
@@ -437,7 +442,7 @@ test("qué va en cada entrada: en «Punch list», las listas de entrega con todo
 
   // La pantalla lo decide con esa regla, y pide las fotos solo de lo que muestra.
   const modulo = leer(MODULO);
-  assert.match(modulo, /const va = loQueVaEnCadaPantalla\(r\.observaciones, rec\.recorridas, \{ punchList: enPunchList, conPunchList: conPlanos, sinPin \}\);/);
+  assert.match(modulo, /const va = loQueVaEnCadaPantalla\(r\.observaciones, rec\.recorridas, \{ punchList: enPunchList, conPunchList, sinPin \}\);/);
   assert.match(modulo, /const susFotos = Object\.fromEntries\(deAca\.filter\(o => r\.fotos\[o\.id\]\?\.length\)\.map\(o => \[o\.id, r\.fotos\[o\.id\]\]\)\);/);
   assert.match(modulo, /setRecorridas\(va\.recorridos\);/);
 });
@@ -562,12 +567,14 @@ test("los puntos que alguien tiene a su cargo se cuentan en «Punch list» y no 
   assert.ok(!avisosDelTablero({ observaciones: [{}] }).some(a => a.clave === "punch-list"), "sin puntos no hay aviso");
 
   const app = leer("../src/App.jsx");
-  assert.match(app, /const mias = repartirLasMias\(misObs, listasMias, puede\("cde\.ver"\)\);/);
+  assert.match(app, /const mias = repartirLasMias\(misObs, listasMias, conElPunchList\);/);
   assert.match(app, /observaciones: puede\("observaciones\.ver"\) \? mias\.observaciones : \[\],\s+punchList: mias\.puntos,/);
   assert.match(app, /punchList: mias\.puntos\.length,/, "el número al lado de «Punch list», en el menú");
-  // Cuáles de sus recorridos son un punch list se pregunta SOLO para quien tiene el CDE y tiene algo a su cargo
+  // Cuáles de sus recorridos son un punch list se pregunta SOLO para quien tiene esa entrada y tiene algo a su cargo
   // en un recorrido: para los demás no hay un pedido más al entrar. Y va antes de la pantalla de ingreso.
-  assert.match(app, /const enRecorrido = conElCde \? misObs\.map\(o => o\.recorrida_id\)\.filter\(id => id != null\) : \[\];\s+if \(!enRecorrido\.length\) \{ setListasMias\(antes => \(antes\.length \? \[\] : antes\)\); return undefined; \}/);
+  assert.match(app, /const conElPunchList = tieneElPunchList\(crearPuede\(usuario, permisos, permisosUsuario\)\);/);
+  assert.ok(app.indexOf("const conElPunchList =") < app.indexOf("if (!usuario) return <LoginScreen"), "se calcula antes de la pantalla de ingreso: lo usa un hook");
+  assert.match(app, /const enRecorrido = conElPunchList \? misObs\.map\(o => o\.recorrida_id\)\.filter\(id => id != null\) : \[\];\s+if \(!enRecorrido\.length\) \{ setListasMias\(antes => \(antes\.length \? \[\] : antes\)\); return undefined; \}/);
   assert.equal((app.match(/cualesSonListas\(/g) || []).length, 1);
   assert.ok(app.indexOf("cualesSonListas(") < app.indexOf("if (!usuario) return <LoginScreen"), "los hooks van antes de la pantalla de ingreso");
   assert.match(leer("../src/modules/observaciones/observaciones.js"), /\.select\("id,titulo,estado,prioridad,lead_id,ubicacion,fecha_limite,recorrida_id"\)/, "las que tiene encima traen de qué recorrido son");
@@ -583,12 +590,114 @@ test("en Observaciones, a quien tiene «Punch list» se le dice que el del proye
   assert.equal(elPunchListDeAcaDice(p("verificada")), "El punch list de este proyecto está completo: su punto está verificado.");
 
   const modulo = leer(MODULO);
-  assert.match(modulo, /\{!enPunchList && conPlanos && aparte\.listas\.length > 0 && \(\s+<div className="el-punch-list-esta-aparte"/, "solo si el proyecto tiene uno, y solo a quien tiene la entrada");
+  assert.match(modulo, /\{!enPunchList && conPunchList && aparte\.listas\.length > 0 && \(\s+<div className="el-punch-list-esta-aparte"/, "solo si el proyecto tiene uno, y solo a quien tiene la entrada");
   assert.match(modulo, /<span>\{elPunchListDeAcaDice\(aparte\.puntos\)\} Se ve en «Punch list», en el menú\.<\/span>/);
   assert.match(modulo, /<button onClick=\{\(\) => onPunchList\(\{ leadId: lead\.id \}\)\}/);
   // Quien llega a un punto desde otro lado —su consulta— va a «Punch list», a la lista de ese punto.
   assert.match(modulo, /else if \(aparte\.puntos\.some\(es\) && onPunchList\) \{ setBuscada\(null\); onPunchList\(\{ leadId: lead\.id, observacionId: buscada \}\); \}/);
   assert.match(modulo, /setRecorridaSel\(enPunchList \? o\.recorrida_id : null\); setSolapa\("observaciones"\); setAbierta\(o\.id\); setBuscada\(null\);/);
   assert.match(modulo, /if \(!enPunchList \|\| !abrir \|\| cargando\) return;/);
-  assert.match(leer("../src/App.jsx"), /onPunchList=\{puede\("cde\.ver"\) \? pedido => \{ setPunchListPedido\(pedido\); setVista\("punchList"\); \} : null\} \/>/);
+  assert.match(leer("../src/App.jsx"), /onPunchList=\{conElPunchList \? pedido => \{ setPunchListPedido\(pedido\); setVista\("punchList"\); \} : null\} \/>/);
+});
+
+// ── Quién lo ve: el punch list tiene su interruptor (Hernán, 22/12/2026: «el punch list lo debe ver el
+//    residente como opción en ajustes… ¿crees que deba ver todo el CDE?») ──
+
+test("el punch list lo abre «Gestión técnica (CDE)» o su interruptor propio: alcanza con cualquiera de los dos", () => {
+  const con = (...prendidos) => permiso => prendidos.includes(permiso);
+  assert.equal(PERMISO_DEL_CDE, "cde.ver");
+  assert.equal(PERMISO_DEL_PUNCH_LIST, "cde.punchList");
+  assert.equal(tieneElPunchList(con()), false, "sin ninguno, no: de fábrica están los dos apagados");
+  assert.equal(tieneElPunchList(con("cde.ver")), true, "«Gestión técnica (CDE)» lo sigue abriendo, como siempre");
+  assert.equal(tieneElPunchList(con("cde.punchList")), true, "y su interruptor lo abre sin lo demás");
+  assert.equal(tieneElPunchList(con("cde.ver", "cde.punchList")), true);
+  assert.equal(tieneElPunchList(con("observaciones.ver", "cde.anteriores", "cde.aprobar")), false, "ver Observaciones no es tener el punch list");
+  // El Director puede todo: `puede` le contesta que sí a cualquier permiso.
+  assert.equal(tieneElPunchList(() => true), true);
+  // Sin a quién preguntarle, no.
+  assert.equal(tieneElPunchList(null), false);
+  assert.equal(tieneElPunchList(undefined), false);
+  // Y contesta sí o no, nada más.
+  assert.equal(tieneElPunchList(permiso => (permiso === "cde.punchList" ? 1 : undefined)), true);
+});
+
+test("el interruptor del punch list está en Ajustes, debajo de «Gestión técnica (CDE)», y nace apagado para todos los cargos", () => {
+  const permisos = leer("../src/lib/permisos.js");
+  const delCde = permisos.indexOf('{ id: "cde.ver", label: "Gestión técnica (CDE)"'), suyo = permisos.indexOf('{ id: "cde.punchList", sangria: true, label: "…o solo el punch list"');
+  const siguiente = permisos.indexOf('{ id: "cde.aprobar"');
+  assert.ok(delCde > 0 && suyo > delCde && siguiente > suyo, "justo debajo, antes de los de Documentos");
+  assert.match(permisos, /id: "cde\.punchList", sangria: true, label: "…o solo el punch list", nota: "La lista de entrega, con su entrada en el menú y el plano donde está marcado cada punto, sin lo demás de la gestión técnica\./);
+  // No está en ningún POR_DEFECTO: lo que no está, es apagado. Se le prende a un cargo o a una persona.
+  assert.equal(permisos.split('"cde.punchList"').length, 2, "nombrado una sola vez: en la lista de interruptores");
+  assert.equal(permisos.split('"cde.ver"').length, 2, "igual que el del CDE entero");
+  // «Gestión técnica (CDE)» sigue diciendo que también prende el punch list.
+  assert.match(permisos, /id: "cde\.ver", label: "Gestión técnica \(CDE\)", nota: "[^"]*el punch list \(la lista de entrega\), con su entrada en el menú/);
+});
+
+test("con solo el punch list se ve su entrada y nada más del CDE: ni Documentos, ni Materiales, ni Consultas, ni la pestaña «Planos»", () => {
+  const menu = leer("../src/components/Sidebar.jsx");
+  assert.match(menu, /import \{ tieneElPunchList \} from "\.\.\/modules\/observaciones\/entrega\/listaDeEntrega";/);
+  assert.match(menu, /tieneElPunchList\(puede\) && item\("punchList", "Punch list", ListChecks, "Punch"\),/);
+  // Las demás entradas del CDE siguen detrás de «Gestión técnica (CDE)», y ninguna otra parte del menú mira el interruptor nuevo.
+  assert.match(menu, /puede\("cde\.ver"\) && item\("documentos", "Documentos", FolderOpen, "Docs"\),/);
+  assert.match(menu, /puede\("cde\.ver"\) && item\("materiales", "Materiales", PackageCheck, "Material\."\),/);
+  assert.match(menu, /puede\("cde\.ver"\) && !puede\("observaciones\.ver"\) && item\("consultas", "Consultas", MessageCircleQuestion, "Consultas"\),/);
+  assert.equal((menu.match(/tieneElPunchList\(/g) || []).length, 1);
+
+  // En la app: la vista del punch list y el paso desde Observaciones, con la regla nueva; lo demás del CDE, con `cde.ver`.
+  const app = leer("../src/App.jsx");
+  assert.match(app, /import \{ repartirLasMias, tieneElPunchList \} from "\.\/modules\/observaciones\/entrega\/listaDeEntrega";/);
+  assert.match(app, /\{conElPunchList && vista === "punchList" && \(/);
+  assert.match(app, /\{puede\("cde\.ver"\) && vista === "materiales" && \(/);
+  assert.match(app, /\{puede\("cde\.ver"\) && vista === "documentos" && \(/);
+  assert.match(app, /consultas=\{puede\("cde\.ver"\) \? \{/, "las consultas al diseñador siguen siendo del CDE entero");
+  assert.match(app, /const conElCde = crearPuede\(usuario, permisos, permisosUsuario\)\("cde\.ver"\);/, "y sus números del menú también");
+
+  // En la pantalla: «tiene el punch list» y «tiene los planos» son dos preguntas distintas.
+  const modulo = leer(MODULO);
+  assert.match(modulo, /const conPlanos = !!puede\?\.\("cde\.ver"\);/);
+  assert.match(modulo, /const conPunchList = tieneElPunchList\(puede\);/);
+  assert.match(modulo, /const enPunchList = !!punchList && conPunchList;/);
+  assert.match(modulo, /const conConsultas = conPlanos && !!consultas;/, "sin el CDE entero no hay consultas");
+  assert.match(modulo, /\.\.\.\(conPlanos \? \[\["planos", "Planos"\]\] : \[\]\)/, "ni pestaña «Planos»");
+  assert.match(modulo, /\{solapa === "planos" && conPlanos && \(/);
+  assert.match(modulo, /if \(conPlanos && !enPunchList && r\.observaciones\.length\) \{/);
+  // La regla que reparte lo de cada entrada recibe quién tiene la del punch list, no quién tiene los planos.
+  assert.match(modulo, /\}, \[lead\?\.id, conPlanos, conPunchList, enPunchList\]\);/);
+});
+
+test("quien tiene solo el punch list ve en cada punto el plano donde está marcado, y su panel no le nombra la pestaña «Planos»", () => {
+  const modulo = leer(MODULO);
+  assert.match(modulo, /\{\(conPlanos \|\| enPunchList\) && \(\s+<Suspense fallback=\{null\}>\s+<EnElPlano observacion=\{o\}/);
+  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} puntos=\{deLosPuntos\.puntos\} onCambio=\{cargar\} \/>/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
+  const panel = leer("../src/modules/observaciones/entrega/PanelDeEntrega.jsx");
+  assert.match(panel, /verAnteriores = true, conPlanos = true, onCambio \}\) \{/);
+  assert.match(panel, /`Cada cosa que se anote acá es un punto de la lista\.\$\{conPlanos \? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»\." : ""\}`/);
+  // Una revisión reemplazada la sigue viendo solo quien tiene «Documentos: revisiones anteriores».
+  assert.match(modulo, /const verAnteriores = currentUser\?\.role === "owner" \|\| !!puede\?\.\("cde\.anteriores"\);/);
+});
+
+test("quien tiene solo el punch list ve sus puntos en «Punch list», no en Observaciones; y quien no tiene ninguno de los dos, en Observaciones", () => {
+  const recorridos = [{ id: 1, tipo: "interna" }, { id: 2, tipo: "entrega" }];
+  const observaciones = [{ id: 10, recorrida_id: 1 }, { id: 11, recorrida_id: 2 }, { id: 12, recorrida_id: null }];
+  const soloPunchList = permiso => permiso === "cde.punchList";
+  const sinNada = () => false;
+  // En Observaciones, con la entrada: el punto del punch list está aparte.
+  const conEntrada = loQueVaEnCadaPantalla(observaciones, recorridos, { conPunchList: tieneElPunchList(soloPunchList) });
+  assert.deepEqual(conEntrada.observaciones.map(o => o.id), [10, 12]);
+  assert.deepEqual(conEntrada.recorridos.map(r => r.id), [1]);
+  assert.deepEqual(conEntrada.puntosAparte.map(o => o.id), [11]);
+  assert.deepEqual(conEntrada.listasAparte.map(r => r.id), [2]);
+  // En «Punch list»: solo la lista y su punto.
+  const enSuEntrada = loQueVaEnCadaPantalla(observaciones, recorridos, { punchList: true, conPunchList: tieneElPunchList(soloPunchList) });
+  assert.deepEqual(enSuEntrada.observaciones.map(o => o.id), [11]);
+  assert.deepEqual(enSuEntrada.recorridos.map(r => r.id), [2]);
+  // Sin ninguno de los dos, todo en Observaciones, como un recorrido más.
+  const sinEntrada = loQueVaEnCadaPantalla(observaciones, recorridos, { conPunchList: tieneElPunchList(sinNada) });
+  assert.deepEqual(sinEntrada.observaciones.map(o => o.id), [10, 11, 12]);
+  assert.deepEqual(sinEntrada.puntosAparte, []);
+  // Y sus pendientes se cuentan donde los encuentra.
+  const mias = [{ id: 10, recorrida_id: 1 }, { id: 11, recorrida_id: 2 }];
+  assert.deepEqual(repartirLasMias(mias, [2], tieneElPunchList(soloPunchList)).puntos.map(o => o.id), [11]);
+  assert.deepEqual(repartirLasMias(mias, [2], tieneElPunchList(sinNada)).puntos, []);
 });
