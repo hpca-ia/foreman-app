@@ -1090,7 +1090,7 @@ Una leyó la migración y la otra las pantallas. Todo esto quedó corregido ante
 
 **Publicado el 22/12/2026**, junto con la parte 1 del §20 y el §22 (cómo se publicó está al final del §22). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «falta producción», así estaba al escribirlo.
 
-**Lo que cambia el §23** (pedido por Hernán el mismo 22/12, al probarlo; en PRUEBAS CDE, sin publicar): la «Tabla para completar» pasa a ser **la matriz**, con hora de ingreso y de salida; lo que acá se llama «acuerdo», adentro de FOREMAN se llama **«comentario»**; cada punto tiene **su ficha**, y `LoDelPunto.jsx` ya no existe; y **las fotos del documento sí se traen** a cada punto. Lo que sigue describe lo publicado el 22/12.
+**Lo que cambia el §23** (pedido por Hernán el mismo 22/12, al probarlo; publicado ese mismo día): la «Tabla para completar» pasa a ser **la matriz**, con hora de ingreso y de salida; lo que acá se llama «acuerdo», adentro de FOREMAN se llama **«comentario»**; cada punto tiene **su ficha**, y `LoDelPunto.jsx` ya no existe; y **las fotos del documento sí se traen** a cada punto. Lo que sigue describe lo publicado el 22/12.
 
 **Dónde está.** Programado y en PRUEBAS CDE, con la migración 520 corrida **solo en foreman-cde**. **Sin publicar: falta que lo pruebe y su «publicá»**, y antes la 520 en producción, desde ADMIN, con su sí.
 
@@ -1252,7 +1252,9 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 
 ---
 
-## 23. El punch list como matriz, la ficha de cada pendiente y las fotos del documento (en PRUEBAS CDE desde el 22/12/2026; sin publicar)
+## 23. El punch list como matriz, la ficha de cada pendiente y las fotos del documento (publicado el 22/12/2026)
+
+**Publicado el 22/12/2026** (abajo, «Publicado»). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «solo en foreman-cde», así estaba al escribirlo.
 
 **Dónde está.** Programado y en PRUEBAS CDE, con la migración 521 corrida **solo en foreman-cde**. **Sin publicar: falta que lo pruebe y su «publicá»**, y antes la 521 en producción, desde ADMIN, con su pedido allá.
 
@@ -1308,14 +1310,14 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 - **El horario para afuera:** `api/_acuerdosDeEntrega.js` (el enlace del cliente) y `api/_entregaDelExterno.js`; `src/portal/PortalCliente.jsx`, `ListaDelExterno.jsx` y `filasDeEntrega.js` (el PDF). El servidor lee el horario en un pedido aparte: si la base todavía no tiene la 521, el enlace del cliente sigue andando, sin horario.
 - **Los estilos de la matriz:** al final de `src/theme/tokens.css`.
 
-### Las tablas (migración 521; corrida solo en foreman-cde el 22/12/2026)
+### Las tablas (migración 521; corrida en foreman-cde y en producción el 22/12/2026: no se cambia más)
 
 - **No crea ninguna tabla: agrega columnas a las tres de la 520.** A `entrega_documentos`, en qué páginas ya se buscaron las fotos, cuándo se terminó y con qué modelo. A `entrega_leidos`, las fotos de cada renglón del borrador. A `entrega_puntos`, la hora de ingreso y la de salida, con quién las puso y cuándo.
 - **Funciones nuevas:** guardar las fotos de unas páginas (`entrega_fotos_guardar`), sacar una foto del borrador (`entrega_leido_foto_quitar`) y poner el horario (`entrega_horario`).
 - **Cuatro funciones de la 520 se vuelven a definir, con la misma firma,** para que las fotos acompañen al renglón: juntar, separar, pasar a la lista y descartar. Como la 521 corre en producción antes de que se publique la pantalla nueva, la pantalla publicada el 22/12 sigue andando con ella.
 - **Las fotos de un punto no son una tabla nueva:** van a `observacion_fotos`, la de siempre, como «cómo estaba».
 - Sigue sin escritura directa: todo pasa por funciones que firman con la persona que entró. Probada en seco antes de correrla, dos veces seguidas en una transacción: 44 comprobaciones, todo deshecho al final.
-- **Desde el 22/12/2026 la 521 está corrida en foreman-cde.** La próxima libre del CDE es la **522**.
+- **Desde el 22/12/2026 la 521 está corrida en foreman-cde y en producción: no se cambia más.** Una corrección va en una migración nueva. La próxima libre del CDE era la 522: la usó el §24. La que sigue es la **523**.
 
 ### Decidido por Claude, sin confirmar
 
@@ -1352,3 +1354,160 @@ Todo sigue detrás del permiso del punch list («Gestión técnica (CDE)» o «�
 - **No se pudo probar desde acá:** la NOVA de verdad con un documento de verdad —cuánto tarda y cuánto acierta—, PRUEBAS CDE con una sesión de verdad, un teléfono ni un iPad de verdad, y la página del Externo en un navegador (tiene sus pruebas).
 
 **Para probarlo en PRUEBAS CDE** (mirado el 22/12, solo leyendo): el único punch list es el de «Diners Aereo GYE», lista del 16/12, **sin puntos y sin documentos**. Para ver algo hay que subir ahí un PDF con fotos, con «Desde un documento», o anotar puntos a mano.
+
+### Publicado el 22/12/2026 (Hernán: «Pública...»)
+
+**Lo que dijo Hernán.** A la pregunta «¿Publico al FOREMAN de verdad la matriz del punch list, la ficha de cada pendiente y las fotos del documento, o lo probás antes en PRUEBAS CDE?» contestó: «Pública... las actividades deben tener hora de ejecución. Importante poder duplicar un punch list por si quieres proponer dos opciones de gestión... me explico?». **No lo probó antes en PRUEBAS CDE.** Las dos cosas nuevas de ese mensaje no van en esta publicación: están más abajo, en «Lo que pidió en el mismo mensaje».
+
+**Qué se publicó.** Este §23 entero. `main` quedó en **50e2739**: es 0f97296 —`cde`, con `main` dbfee20 (Liquidaciones, de ADMIN) adentro— más un commit sin cambios, para que Vercel lo arme como producción. Contra el `main` anterior son 24 archivos.
+
+**La migración fue primero.** Al chat de ADMIN se le avisó qué hace la 521 y dónde está, sin pedirle que la corriera; a Hernán se le dio la línea para pedírsela allá. ADMIN la corrió en producción con el «Si» de Hernán en ese chat (según avisó ADMIN), tomándola de `origin/cde` (0f97296), sola, de la 521 a la 521. Lo que comprobó ADMIN, solo leyendo: quedó anotada en `foreman_migraciones`, y están las 9 columnas nuevas y las 4 funciones nuevas.
+
+**Qué se nota sin el permiso del CDE:**
+- Para el equipo, nada: la matriz, la ficha y las fotos están en el punch list, detrás de su permiso.
+- **El cliente, por su enlace,** ve el horario de un punto al lado de su fecha. Hasta que alguien cargue una hora, no cambia nada.
+- **El responsable Externo,** en su página, lo mismo. También sale en el PDF de la lista.
+- **Las fotos que se traen de un documento son fotos del punto, como cualquier otra:** las ven también el cliente, por su enlace, en los puntos que él ve, y el responsable Externo en su página.
+
+**Cómo se comprobó.** `npm run revisar` sobre 0f97296: 3.170 pruebas, ninguna falla, y el armado con `CI=true` sin avisos. PRUEBAS CDE armó 0f97296 antes de publicar, y `main` no se había movido (dbfee20). Después: Vercel armó 50e2739 como Production y, leyendo el programa público, la dirección real sirve 50e2739 y trae la matriz (con su filtro «Sin horario»), la ficha, «Traer las fotos» y las llamadas a las funciones de la 521.
+
+**Sin comprobar.** Nadie usó esto antes de publicarlo, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN. Nadie trajo todavía las fotos de un documento con la NOVA de verdad: no se sabe cuánto tarda ni cuánto acierta de qué observación es cada foto. Desde esta carpeta no se ve la base de producción: que la 521 está corrida lo avisó el chat de ADMIN (si faltara, todo anda menos el horario y las fotos, que avisan «Falta la migración 521 del CDE en esta base.»). Tampoco un teléfono ni un iPad de verdad.
+
+**PRUEBAS ADMIN siguió a `main`,** como en cada publicación. Esta vez no reemplazó nada: antes de publicar ya estaba igual a `main` (dbfee20). Se le avisó a ADMIN.
+
+**Lo que pidió en el mismo mensaje (sin programar: las dos esperan su palabra):**
+- **«Las actividades deben tener hora de ejecución».** No quedó claro qué es. Se le preguntó con tres ejemplos: **A**, lo que ya está (la hora de ingreso y la de salida); **B**, cuánto demora la actividad; **C**, cuándo se hizo de verdad. Contestó «A es la recomendada ?» y después lo aclaró: «Sería la hora planificada y la c cuando se hizo ? Lo mismo fecha». O sea: lo que hay es lo PLANIFICADO, y quiere además cuándo SE HIZO, con fecha y hora. Se le mandó un dibujo con dos grupos («Planificado» y «Ejecutado», cada uno con fecha, ingreso y salida) y contestó «Como recomiendas». **Antes de que se programara lo volvió a decir con otras palabras** (22/12, con una foto de su iPad): «Hay que poner fecha de realización y hora de realización. TAMBIEN puede suponer cuando y hora que se culminó». Son sus palabras y mandan: el dibujo de «Ejecutado» con ingreso y salida queda de lado. Se le preguntó una sola cosa, con ejemplos: **A**, un solo momento (Realización: fecha y hora); **B**, dos, a mano (Realización, y Culminó); **C**, dos, y «Culminó» lo pone FOREMAN solo cuando alguien marca el punto resuelto, y se puede corregir. Se le recomendó la C. **Contestó «C.» esa misma noche:** está hecho en §25, con la migración 523 (la 522 es la de borrar la lista, §24).
+- **«Duplicar un punch list por si quieres proponer dos opciones de gestión».** Cómo se le dijo que se entendió (no lo corrigió; tampoco lo confirmó): del mismo punch list se saca una copia, con los mismos puntos y fotos; en una se arma un plan y en la otra, otro, cambiando fechas, horas, quién lo hace y el comentario; se proponen las dos, se elige una y la otra se descarta. **Se le lleva dibujado antes de programarlo.** Para pensarlo: los puntos son observaciones de verdad (`obra_observaciones`), así que una copia entera duplica los pendientes, las cuentas y lo que ven el cliente y el Externo, y las fotos compartirían los archivos; hay que pesar una copia entera contra dos planes sobre la misma lista.
+
+**Qué no se publicó**, porque no está hecho: lo de arriba, la parte 2 de Materiales («dónde va y cuánto», sobre el plano, que espera su visto), el resto de Externos, cerrar un recorrido interno o con el cliente, «Todo el proyecto» y la entrega 2 de Consultas.
+
+---
+
+## 24. Borrar la lista entera, y la fecha y la hora que se salían de su columna en el iPad (en PRUEBAS CDE desde el 22/12/2026)
+
+Hernán, 22/12/2026, a la noche, con la matriz ya publicada y una lista de 52 puntos leída de dos PDF en el FOREMAN de verdad. Mandó una foto de su iPad y escribió: «Quiero poder borrar la lista realizada, para empezar de nuevo. La matriz se ve rara. Hay que poner fecha de realización y hora de realización. TAMBIEN puede suponer cuando y hora que se culminó».
+
+Son tres cosas. Acá están las dos primeras. La tercera está en §25: eligió la «C» esa misma noche.
+
+**Hernán dijo «Arregla y publica» el 22/12/2026, a la noche,** a la pregunta expresa de publicar estas dos. Se publican en cuanto ADMIN corra la 522 en producción, que se la pide Hernán en ese chat. Ese «publica» vale para esto, que es lo que se le había mostrado (commit 33791e5): la realización (§25) va con su propio «publicá».
+
+### 1. Borrar la lista entera
+
+Hasta acá un punto se borraba de a uno y una lista no se borraba: se podía cerrar, o empezar otra al lado, y la vieja seguía contando lo que falta y viéndose en el enlace del cliente.
+
+**Qué hace.** En «Punch list», en el panel de la lista, al lado de «Cerrar la lista», hay un botón rojo **«Borrar la lista»**. Al tocarlo se pregunta ahí mismo, sin la ventana del navegador (en el iPad tapa la pantalla):
+
+- dice qué se va, con los números que la lista tiene **en la base en ese momento**: «Se borran sus 52 puntos, con sus fechas, horarios, asignación, comentarios y fotos. También sus 2 documentos, con lo que NOVA leyó de ellos. El cliente y los responsables dejan de verla. No se puede deshacer»;
+- si ya hay puntos verificados o resueltos, o el cliente ya contestó alguno, lo nombra aparte;
+- el botón que borra **no se prende hasta marcar** «Sí, quiero borrarla. Sé que no se puede deshacer».
+
+Borrada, la pantalla lo dice («Se borró la lista del 21/12/2026, con sus 52 puntos y sus 2 documentos») y pasa a la lista que quede o a «Empezar el punch list».
+
+**Qué se lleva.** Los puntos de esa lista, con sus fotos, notas, quién los arregla, comentario, horario, pines en los planos y lo que contestó el cliente; sus documentos y lo que NOVA leyó de ellos (también el borrador sin pasar); a quién se le había mandado. Después se sacan del depósito los archivos de las fotos y de los PDF.
+
+**Qué se queda.** Una consulta que salió de uno de sus puntos sigue en Consultas, sin el punto. Un PDF que además use otra parte del proyecto (un documento del CDE, un material) sigue en los archivos. Un archivo que todavía use otro punto u otra lista no se saca del depósito. Las otras listas y los recorridos del proyecto no se tocan.
+
+**Quién.** Quien edita el proyecto, como para cerrarla. **Una lista cerrada no se borra**: cerrarla es decir que esa visita terminó; primero se vuelve a abrir.
+
+**Cómo se cuida.**
+- **El número que se le dice es el que se borra.** Se cuenta en la base al preguntar, viaja con el pedido, y la base lo compara con la lista tomada con candado: si mientras tanto alguien le sumó o le sacó un punto, no se borra, se dice cuántos tiene ahora y la pantalla se vuelve a leer.
+- **Entera o nada.** Lo hace una función de la base (`entrega_lista_borrar`), en un solo cambio.
+- **Queda anotado** quién la borró —la persona de la sesión, no lo que mande la pantalla—, cuándo y qué tenía: el texto de cada punto con su estado, fecha, horario, comentario y quién lo arreglaba, y el nombre de sus documentos (tabla `entrega_borradas`). **Las fotos y los PDF no se guardan.** No hay pantalla para verlo ni forma de devolver la lista desde ahí: es para saber qué pasó.
+
+**La migración 522** (`522_punch_list_borrar_la_lista.sql`; corrida en foreman-cde el 22/12/2026: no se cambia más; **falta en producción**, y la corre ADMIN cuando Hernán lo pida). Una tabla nueva, `entrega_borradas` —la lee el equipo, no la escribe nadie desde la app—, y una función nueva. No cambia ninguna tabla ni función que ya existiera. Se puede correr más de una vez. Sin ella, el botón está y al borrar dice «Falta la migración 522 del CDE en esta base»: no se borra nada.
+
+**Dónde está.** `entrega/PanelDeEntrega.jsx` (el botón y la pregunta), `entrega/datosDeEntrega.js` (`loQueTieneLaLista`, `borrarLaLista`), `entrega/listaDeEntrega.js` (`alBorrarLaListaDice`, `seBorroLaListaDice`) y cuatro renglones en `ModuloObservaciones.jsx` (el aviso de que se borró). Nada en el servidor. Pruebas: `pruebas/punchListBorrarLaLista.test.mjs`.
+
+### 2. La fecha y la hora en el iPad
+
+En su iPad los casilleros de FECHA, INGRESO y SALIDA de la matriz salían unos 10 puntos más anchos que su columna: se tocaban entre sí y pisaban la ASIGNACIÓN. En la Mac no pasaba. Safari, en el iPad y el iPhone, les da a los casilleros de fecha y de hora un ancho propio.
+
+**El arreglo.** La fecha y la hora van adentro de una caja (`casillero-de-tiempo`): el borde, el ancho de la columna y el rojo de «no se pudo guardar» son de la caja, que corta lo que se pase; el casillero de adentro queda sin su apariencia de fábrica, sin borde, sin ancho propio y con un alto fijo. Es el mismo casillero en la matriz y en la ficha del punto (`entrega/Casilleros.jsx` y el final de `src/theme/tokens.css`), así que se arregla en los dos. El ancho de las columnas no cambió.
+
+**No se pudo ver en un iPad.** Desde acá no hay uno ni un simulador. Lo que se comprobó, en el simulador de la Mac: que la caja ocupa justo su columna; que, forzando al casillero de adentro a ser más ancho (como hace Safari), la caja no se sale ni pisa a la de al lado; y que la fecha y las horas se siguen guardando solas. **Lo confirma Hernán en su iPad.** Si adentro de la caja la fecha se viera cortada, se ensancha la columna.
+
+### Decidido por Claude, sin confirmar
+
+- Que una lista cerrada no se borre sin volver a abrirla.
+- La marca «Sí, quiero borrarla» antes del botón.
+- Que quede anotado qué tenía la lista (solo el texto), sin pantalla para verlo.
+- Que la borre quien edita el proyecto. La base, como en el resto del punch list, deja llamar a la función a cualquiera del equipo con su sesión: la seguridad general se hace en ADMIN.
+
+### Lo que NO hace
+
+- No se puede deshacer, ni recuperar las fotos o los PDF.
+- No borra un recorrido interno ni uno con el cliente: solo un punch list.
+- No avisa a nadie (ni al cliente ni a los responsables) de que la lista se borró: dejan de verla.
+- Si la conexión se corta justo después de borrar, los archivos pueden quedar en el depósito: nadie los ve, pero ocupan lugar.
+- «Fecha y hora de realización» y «culminó»: van aparte, en §25, y no entran en esta publicación. «Duplicar un punch list»: no está (se le lleva dibujado).
+
+### Probado antes de mandarlo (22/12/2026)
+
+- **La migración, en seco contra foreman-cde** (corrida dos veces adentro de un cambio que al final se deshizo, sin dejar nada): 26 comprobaciones. Entre ellas: no borra un recorrido interno, ni una lista cerrada, ni una cuya cuenta de puntos no coincide; borra los puntos con todo lo suyo, la lista, sus documentos, el borrador y sus PDF; no toca otra lista ni otro recorrido; firma con la persona de la sesión aunque la pantalla mande otro nombre; un PDF que usa otra parte del proyecto se queda; una foto que también es de otra lista no se manda a sacar del depósito; el equipo lee lo anotado y no lo escribe; nadie sin sesión la llama.
+- **En el simulador** (datos inventados, ninguna base): la pregunta con sus números, el botón apagado hasta marcar, el borrado y el aviso; sin la 522; con la lista cambiada en el medio; sin permiso de editar (no hay botón); una lista vacía; y lo del iPad, arriba.
+- **Pruebas:** 14 nuevas en `punchListBorrarLaLista.test.mjs`, una nueva en `punchListFotosYHorario.test.mjs` (la caja de la fecha y la hora) y dos de `listaDeEntrega.test.mjs` puestas al día.
+- **En PRUEBAS CDE** quedó cargada una lista de ejemplo en «Diners Aereo GYE» (6 puntos, «EJEMPLO PARA PROBAR (lo cargó Claude)»), para que haya una matriz que mirar y una lista que borrar. La lista vacía que Hernán había empezado ahí el 16/12 no se tocó.
+
+---
+
+## 25. La realización de cada punto y cuándo culminó (en PRUEBAS CDE desde el 22/12/2026)
+
+Hernán, 22/12/2026: «Hay que poner fecha de realización y hora de realización. TAMBIEN puede suponer cuando y hora que se culminó». Se le preguntó una sola cosa, con ejemplos (§23), y contestó **«C.»**: dos momentos, y «culminó» lo pone FOREMAN solo cuando el punto se marca resuelto, y se puede corregir.
+
+**Qué es cada cosa.** Lo que ya había —FECHA, INGRESO y SALIDA— es lo **planificado**, y no cambió de nombre. Lo nuevo es lo que **pasó**:
+
+- **REALIZACIÓN:** la fecha y la hora en que se hizo el trabajo. Se escribe a mano.
+- **CULMINÓ:** la fecha y la hora en que se terminó. La pone FOREMAN: es el momento en que el punto se marcó resuelto —en la app, o el Externo desde su enlace—, en hora de Ecuador. Se corrige a mano, cada casillero por su lado.
+
+**Dónde se ve.**
+
+- **En la matriz:** dos columnas nuevas, REALIZACIÓN y CULMINÓ, antes de «Cómo quedó», cada una con la fecha arriba y la hora abajo. Debajo de «Culminó» dice «lo puso FOREMAN»; si se corrigió uno solo de los dos casilleros, «la fecha la puso FOREMAN» o «la hora la puso FOREMAN». La matriz pasó a nueve columnas y a 1.262 puntos de ancho como mínimo: en una pantalla más angosta (también el iPad) se desliza hacia el costado, con «Lo solicitado» fijo.
+- **En la ficha del punto:** un bloque «REALIZACIÓN», entre el comentario y «Cómo quedó», con los cuatro casilleros y un renglón que dice de dónde salió «culminó» («La fecha y la hora las puso FOREMAN: es cuando Johanna lo marcó resuelto. Si no fue entonces, corregilo acá»).
+- **Un filtro nuevo:** «Sin realización».
+- **El cliente en su enlace, el Externo en su página y el PDF:** un renglón por punto, «Realización: 22 dic · 14:00 · Culminó: 22 dic · 19:40», con lo mismo que la matriz y sin decir qué puso FOREMAN. El Externo lo ve; no lo escribe.
+
+**Las reglas de «Culminó»**, con ejemplos:
+
+| Qué pasa | Qué muestra «Culminó» |
+|---|---|
+| El punto se marca resuelto el 22/12 a las 19:40 | 22/12 · 19:40, «lo puso FOREMAN» |
+| Se corrige solo la hora, a las 18:00 | 22/12 · 18:00, «la fecha la puso FOREMAN» |
+| Se corrige la fecha al 21/12 | 21/12 y la hora vacía: la hora supuesta era de otro día |
+| Se vacía un casillero que puso FOREMAN | lo vuelve a mostrar: lo supuesto no se borra |
+| Se vacía un casillero escrito a mano | vuelve lo que supone FOREMAN |
+| «No quedó bien» (el punto vuelve a «en proceso») | vacío, también lo escrito a mano; la realización se queda |
+| Se escribe a mano antes de marcar el punto resuelto | queda lo escrito a mano |
+| Culminó antes que la realización | avisa «Culminó antes de la realización: revisá las fechas», sin frenar |
+
+**Cómo está hecho.** Lo supuesto **no se guarda**: se lee cada vez del momento en que el punto se marcó resuelto, que ya estaba en la observación (`obra_observaciones.resuelta_at`). Por eso vale también para los puntos que ya estaban resueltos antes de este cambio, se va solo si el punto vuelve a «en proceso», y no hizo falta un disparador ni tocar la tabla de las observaciones. **Solo se guarda lo escrito a mano**, en `entrega_puntos`, con quién lo escribió y cuándo.
+
+**La migración 523** (`523_punch_list_realizacion.sql`; corrida en foreman-cde el 22/12/2026: no se cambia más; **falta en producción**, y va después de la 522). Diez columnas en `entrega_puntos` (fecha, hora, quién, nombre y cuándo, de cada momento); la función `entrega_realizado`, que firma con la persona de la sesión; y `entrega_lista_borrar` vuelta a definir igual que en la 522, con un solo cambio: lo que queda anotado de una lista borrada lleva también estos cuatro datos. Se puede correr más de una vez. **Sin la 523,** las columnas se ven, «Culminó» ya muestra lo supuesto, y al escribir dice «Falta la migración 523 del CDE en esta base»; el enlace del cliente y la página del Externo siguen andando.
+
+**Dónde está.** `entrega/realizacion.js` (las reglas, sin pantalla), `entrega/Casilleros.jsx` (`Momento`), `entrega/TablaParaCompletar.jsx`, `entrega/FichaDelPunto.jsx`, `entrega/datosDeDocumentos.js` (`ponerRealizado`), `entrega/reglasDeDocumentos.js` (el filtro), `entrega/filasDeEntrega.js` (el PDF), `api/_acuerdosDeEntrega.js` y `api/_entregaDelExterno.js` (lo que ven el cliente y el Externo), `portal/PortalCliente.jsx`, `entrega/ListaDelExterno.jsx` y el final de `src/theme/tokens.css`. Ninguna función nueva en el servidor. Pruebas: `pruebas/punchListRealizacion.test.mjs`.
+
+### Decidido por Claude, sin confirmar
+
+- Que lo supuesto sea el momento en que el punto se marcó **resuelto**, y no cuando el equipo lo verificó.
+- Las reglas de la tabla de arriba: que lo escrito a mano mande casillero por casillero, que lo supuesto no se pueda borrar y que «No quedó bien» borre el «culminó» escrito a mano.
+- Que el cliente y el Externo vean la realización y cuándo culminó, como ya ven la fecha y el horario.
+- Que haya filtro de «Sin realización» y no de «Sin culminó».
+- La hora de Ecuador, fija (cinco horas menos que la de Londres).
+- Que la realización sea una fecha y una hora, sin hora de salida.
+
+### Lo que NO hace
+
+- No lleva hora de salida de lo realizado: son dos momentos, cuándo se hizo y cuándo culminó.
+- No calcula cuánto demoró ni compara lo planificado con lo que pasó.
+- No deja «Culminó» vacío en un punto resuelto: si nadie lo corrige, vale el momento en que se marcó.
+- No avisa a nadie cuando se escribe o se corrige.
+- El Externo no lo escribe desde su página.
+- **No se pudo ver en un iPad.** Los casilleros son los de §24, adentro de su caja; las dos columnas nuevas hacen la matriz más ancha y ahí se desliza.
+- El PDF no se miró impreso: lleva los dos datos como un renglón más del texto del punto.
+- «Duplicar un punch list»: no está (se le lleva dibujado).
+
+### Probado antes de mandarlo (22/12/2026)
+
+- **La migración, en seco contra foreman-cde** (corrida dos veces adentro de un cambio que al final se deshizo): 25 comprobaciones. Entre ellas: no acepta un recorrido interno, ni una fecha que no existe o con el año mal tecleado, ni una hora mal escrita; guarda cada momento con la firma de la sesión; lo que no se manda queda como estaba y lo vacío borra; sin cambio, no vuelve a firmar; el equipo no escribe la tabla a mano y nadie sin sesión llama a la función. Y la de borrar la lista, con la 523 encima: 26 de 26.
+- **En el simulador** (datos inventados, ninguna base): en la matriz, guardar la realización, lo que pone FOREMAN, corregir la hora, vaciar lo supuesto, poner otra fecha y el aviso; en la ficha, el bloque, «No quedó bien» y volver a marcar resuelto; sin la 523; quien solo mira; el enlace del cliente; y la página del Externo, con el servidor de verdad sobre una base de mentira.
+- **Pruebas:** 20 nuevas en `punchListRealizacion.test.mjs`, y las de `listaDeEntrega`, `punchListDesdeUnDocumento` y `punchListFotosYHorario` puestas al día (la matriz de nueve columnas, el filtro nuevo, lo que viaja al cliente).
+- **En PRUEBAS CDE,** en la lista de ejemplo de «Diners Aereo GYE»: el punto 1 quedó resuelto (22/12, 19:40) con su realización (14:00), y el 2 con su realización (09:30), para que las dos columnas tengan algo que mostrar.

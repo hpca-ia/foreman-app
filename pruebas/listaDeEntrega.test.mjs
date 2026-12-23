@@ -183,6 +183,9 @@ test("las filas del PDF van en el orden de su número, cada una con su primera f
     // El acuerdo con el cliente (migración 520) y el horario (521): vacíos mientras nadie los escriba. Sus reglas están en
     // punchListDesdeUnDocumento.test.mjs y en punchListFotosYHorario.test.mjs.
     acuerdo: "", horario: "",
+    // La realización y cuándo culminó (523): vacíos mientras nadie los escriba y el punto no esté resuelto. Sus reglas están en
+    // punchListRealizacion.test.mjs.
+    realizacion: "", culmino: "",
   });
   assert.deepEqual([filas[2].antes.id, filas[2].despues.id, filas[2].cliente, filas[2].quien, filas[2].color], [4, 5, "Conforme", "Johanna", "#15803D"]);
   assert.deepEqual([filas[1].color, filas[1].anulada, filas[1].falta], ["#6B7280", true, false], "la anulada, en gris");
@@ -333,7 +336,10 @@ test("una lista cerrada ya no recibe observaciones ni pierde las que tiene: se s
   assert.match(leer("../src/modules/observaciones/planos/ObservacionNueva.jsx"), /setRecorridas\(\(r\.recorridas \|\| \[\]\)\.filter\(x => !x\.cerrada_at\)\)/);
   // Cerrar no toca el estado de ninguna observación: solo anota cuándo se cerró el recorrido.
   const datos = leer("../src/modules/observaciones/entrega/datosDeEntrega.js");
-  assert.ok(!/obra_observaciones/.test(datos), "cerrar la lista no escribe en las observaciones");
+  assert.match(datos, /export const cerrarLaLista = recorrido => guardarRecorrida\(recorrido\.id, \{ cerrada_at: new Date\(\)\.toISOString\(\) \}\);/);
+  assert.match(datos, /export const abrirLaLista = recorrido => guardarRecorrida\(recorrido\.id, \{ cerrada_at: null \}\);/);
+  // De las observaciones, ese archivo solo cuenta cuántas tiene la lista (para decirlo antes de borrarla): no las cambia.
+  assert.ok(!/from\("obra_observaciones"\)\s*\.(update|insert|upsert|delete)/.test(datos), "cerrar la lista no escribe en las observaciones");
 });
 
 test("la cierra y la vuelve a abrir quien edita el proyecto, y se pregunta en la pantalla, sin la ventana del navegador", () => {
@@ -669,9 +675,9 @@ test("con solo el punch list se ve su entrada y nada más del CDE: ni Documentos
 test("quien tiene solo el punch list ve en cada punto el plano donde está marcado, y su panel no le nombra la pestaña «Planos»", () => {
   const modulo = leer(MODULO);
   assert.match(modulo, /\{\(conPlanos \|\| enPunchList\) && \(\s+<Suspense fallback=\{null\}>\s+<EnElPlano observacion=\{o\}/);
-  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} puntos=\{deLosPuntos\.puntos\} onCambio=\{cargar\} \/>/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
+  assert.match(modulo, /verAnteriores=\{verAnteriores\} conPlanos=\{conPlanos\} puntos=\{deLosPuntos\.puntos\} onCambio=\{cargar\} onBorrada=\{setSeBorro\} \/>/, "el panel de la lista sabe si esta persona tiene la pestaña «Planos»");
   const panel = leer("../src/modules/observaciones/entrega/PanelDeEntrega.jsx");
-  assert.match(panel, /verAnteriores = true, conPlanos = true, onCambio \}\) \{/);
+  assert.match(panel, /verAnteriores = true, conPlanos = true, onCambio, onBorrada \}\) \{/);
   assert.match(panel, /`Cada cosa que se anote acá es un punto de la lista\.\$\{conPlanos \? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»\." : ""\}`/);
   // Una revisión reemplazada la sigue viendo solo quien tiene «Documentos: revisiones anteriores».
   assert.match(modulo, /const verAnteriores = currentUser\?\.role === "owner" \|\| !!puede\?\.\("cde\.anteriores"\);/);

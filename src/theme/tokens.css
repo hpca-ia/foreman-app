@@ -560,14 +560,15 @@ input[type="number"]::-webkit-inner-spin-button,
 }
 
 /* LA MATRIZ DEL PUNCH LIST (Hernán, 22/12/2026: «Debe ser una matriz»): una
-   fila por actividad y siete columnas. Es una matriz en cualquier pantalla: en
-   una angosta se corre de costado, y la primera columna —qué punto es— queda
-   quieta. Entra entera, sin correrla, desde 980 px: una ventana de 1280 con el
-   menú de la app al costado. */
+   fila por actividad y nueve columnas —las dos últimas antes de «cómo quedó»
+   son la REALIZACIÓN y CULMINÓ, cada una con su fecha arriba y su hora abajo—.
+   Es una matriz en cualquier pantalla: en una angosta se corre de costado, y
+   la primera columna —qué punto es— queda quieta. Entra entera, sin correrla,
+   desde 1262 px. */
 .tabla-para-completar .matriz { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .tabla-para-completar .fila {
-  display: grid; grid-template-columns: minmax(200px, 1.7fr) 132px 96px 96px minmax(110px, 1fr) minmax(160px, 1.5fr) minmax(104px, 0.9fr);
-  gap: 6px 10px; align-items: start; padding: 8px 10px; border-top: 1px solid var(--neutral-soft); min-width: 978px; box-sizing: border-box;
+  display: grid; grid-template-columns: minmax(200px, 1.7fr) 132px 96px 96px minmax(110px, 1fr) minmax(160px, 1.5fr) 132px 132px minmax(104px, 0.9fr);
+  gap: 6px 10px; align-items: start; padding: 8px 10px; border-top: 1px solid var(--neutral-soft); min-width: 1262px; box-sizing: border-box;
 }
 .tabla-para-completar .fila.encabezado { border-top: none; padding: 8px 10px 5px; }
 .tabla-para-completar .fila > .fija {
@@ -576,11 +577,26 @@ input[type="number"]::-webkit-inner-spin-button,
 }
 .tabla-para-completar .fila.encabezado > .fija { margin: -8px 0 -5px -10px; padding: 8px 6px 5px 10px; }
 .tabla-para-completar .fila img { display: block; }
+/* LOS CASILLEROS DE FECHA Y DE HORA (Hernán, 22/12/2026, con una foto de su iPad:
+   «la matriz se ve rara»). En el iPad y el iPhone, Safari les da a estos dos un
+   ancho propio y no les cuenta el relleno adentro de ese ancho: en la matriz
+   cada uno se salía de su columna y pisaba al de al lado. Por eso van adentro
+   de una caja (Casilleros.jsx): el borde y el ancho son de la caja, que corta
+   lo que se pase, y el casillero de adentro queda sin su apariencia de fábrica,
+   sin borde y con un alto fijo (vacío, sin esa apariencia, se achica). */
+.casillero-de-tiempo > input {
+  -webkit-appearance: none; appearance: none; display: flex; align-items: center; box-sizing: border-box;
+  width: 100%; min-width: 0; max-width: 100%; height: 29px; margin: 0; padding: 6px 8px;
+  border: 0; border-radius: 0; outline: none; background: transparent; font: inherit; color: inherit; text-align: left;
+}
+.casillero-de-tiempo > input::-webkit-date-and-time-value { text-align: left; margin: 0; }
+/* El borde de «acá estoy» lo dibuja la caja: el del casillero de adentro quedaría cortado. */
+.casillero-de-tiempo:focus-within { outline: 2px solid Highlight; outline: auto -webkit-focus-ring-color; outline-offset: 0; }
 /* Lo que ocupa la fila entera (elegir quién lo arregla) se queda a la vista aunque la matriz esté corrida. */
 .tabla-para-completar .fila > .a-lo-ancho { grid-column: 1 / -1; position: sticky; left: 10px; max-width: min(100%, calc(100vw - 48px)); }
 
 @media (max-width: 768px) {
-  .tabla-para-completar .fila { grid-template-columns: 140px 130px 96px 96px 130px 190px 112px; min-width: 0; width: max-content; }
+  .tabla-para-completar .fila { grid-template-columns: 140px 130px 96px 96px 130px 190px 130px 130px 112px; min-width: 0; width: max-content; }
   .tabla-para-completar .fila > .fija { box-shadow: 6px 0 6px -6px rgba(17, 24, 39, 0.22); }
   /* La columna quieta es angosta: la miniatura le saca lugar al texto. Las fotos están en la ficha, a un toque. */
   .tabla-para-completar .fila > .fija .abrir-la-ficha > img { display: none; }

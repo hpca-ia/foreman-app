@@ -4,6 +4,7 @@ import { supabase } from "../../../lib/supabase";
 import { colors } from "../../../theme/colors";
 import { comprimirImagen } from "../../../lib/imagenes";
 import { paraCuandoDice } from "./horario";
+import { loQuePasoDice } from "./realizacion";
 import { ESTADO_PARA_EL_EXTERNO, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, devueltoDice, faltaLaFotoDice, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
 
 // LA LISTA DE ENTREGA (EL PUNCH LIST), EN LA PÁGINA DE UN EXTERNO.
@@ -131,6 +132,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             <div style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>
               {[p.ubicacion, paraCuandoDice(p.limite ? diaCorto(p.limite) : "", p)].filter(Boolean).join(" · ")}
             </div>
+            {loQuePasoDice(p, p, diaCorto) && <div className="lo-que-paso" style={{ fontSize: 11.5, color: colors.muted, marginTop: 2 }}>{loQuePasoDice(p, p, diaCorto)}</div>}
             {p.acuerdo && <div className="acuerdo-del-punto" style={{ fontSize: 12.5, color: colors.ink, marginTop: 4, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><strong>Acuerdo con el cliente:</strong> {p.acuerdo}</div>}
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
@@ -206,6 +208,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             <div style={{ fontSize: 11, color: colors.muted, marginTop: 1 }}>
               {[p.ubicacion, p.quienes.join(", "), paraCuandoDice(p.limite ? diaCorto(p.limite) : "", p)].filter(Boolean).join(" · ")}
             </div>
+            {loQuePasoDice(p, p, diaCorto) && <div className="lo-que-paso" style={{ fontSize: 11, color: colors.muted, marginTop: 1 }}>{loQuePasoDice(p, p, diaCorto)}</div>}
             {p.acuerdo && <div className="acuerdo-del-punto" style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 2, lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>Acuerdo con el cliente: {p.acuerdo}</div>}
           </div>
           {chip(estado.dice, estado.tono)}

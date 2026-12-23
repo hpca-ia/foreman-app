@@ -4,9 +4,10 @@ import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import { deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
 import { horaCorta } from "./horario";
+import { realizacionDe, culminoDe, deDondeSalioCulminoDice, culminoAntesDeLaRealizacion, enEcuador } from "./realizacion";
 import { quienesLaArreglan } from "./listaDeEntrega";
 import { fechaCorta } from "../planos/marcas";
-import { Casillero, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, casillero, sello } from "./Casilleros";
+import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, casillero, sello } from "./Casilleros";
 
 // LA FICHA DE CADA PENDIENTE DEL PUNCH LIST (Hernán, 22/12/2026: «está el
 // listado, abrís el listado y se abre una ficha de cada pendiente, en donde
@@ -25,7 +26,12 @@ import { Casillero, EligiendoQuien, Estado, useGuardarDelPunto, rotulo, enlace, 
 //   4. COMENTARIO      lo que se quedó con el cliente sobre ese punto —es el
 //                      «acuerdo» de la migración 520, y lo ve el cliente—, y
 //                      las notas de lo que se fue conversando.
-//   5. CÓMO QUEDÓ      las fotos del después, y los pasos para cerrarlo.
+//   5. REALIZACIÓN     lo que pasó: la fecha y la hora en que se hizo y en que
+//                      culminó («Hay que poner fecha de realización y hora de
+//                      realización. TAMBIÉN puede suponer cuándo y hora que se
+//                      culminó»). «Culminó» lo pone FOREMAN cuando el punto se
+//                      marca resuelto, y se corrige acá (realizacion.js).
+//   6. CÓMO QUEDÓ      las fotos del después, y los pasos para cerrarlo.
 //
 // SE GUARDA SOLO: cada casillero al salir de él, al dejar de escribir un
 // momento y al cerrar la ficha o pasar a otro punto (Casilleros.jsx). No hay
@@ -83,7 +89,7 @@ function Fotos({ cuales, enlaces, dice, puedeSubir, puedeQuitar, subiendo, onMir
  * @param observacion  el punto
  * @param numero       su número en la lista
  * @param lugar        { i, total }: cuál es entre los que se están viendo
- * @param punto        { acuerdo, acuerdo_nombre, acuerdo_at, hora_ingreso, hora_salida, fuentes } o nada
+ * @param punto        { acuerdo, acuerdo_nombre, acuerdo_at, hora_ingreso, hora_salida, realizacion_fecha, realizacion_hora, culmino_fecha, culmino_hora, fuentes } o nada
  * @param fotos        las de este punto: [{ id, momento, descripcion }]
  * @param notas        lo que se fue conversando: [{ id, texto, autor_nombre, de_cliente }]
  * @param puedeAnotar  entra al proyecto: sube fotos y anota
@@ -143,6 +149,12 @@ export default function FichaDelPunto({
   const quienes = quienesLaArreglan(o, responsables);
   const comentario = punto?.acuerdo || "";
   const entra = horaCorta(punto?.hora_ingreso), sale = horaCorta(punto?.hora_salida);
+  const realizacion = realizacionDe(punto), culmino = culminoDe(punto, o);
+  // «No quedó bien»: el punto vuelve a «en proceso» y ya no culminó. Lo que supuso FOREMAN se va solo; lo escrito a mano se vacía.
+  const devolver = async motivo => {
+    const volvio = await onReabrir?.(motivo);
+    if (volvio && (punto?.culmino_fecha || punto?.culmino_hora)) await guardar.realizado(o, "culmino", { fecha: "", hora: "" });
+  };
   const sube = puedeAnotar || esMia;
   const anotar = async () => { const t = nota.trim(); if (!t) return; setNota(""); await onAnotar?.(t); };
   const quieto = (texto, vacio = "—") => <div style={{ fontSize: 13, color: texto ? colors.ink : colors.muted, whiteSpace: "pre-wrap", overflowWrap: "anywhere", lineHeight: 1.5 }}>{texto || vacio}</div>;
@@ -255,7 +267,34 @@ export default function FichaDelPunto({
             )}
           </div>
 
-          {/* 5. CÓMO QUEDÓ */}
+          {/* 5. LA REALIZACIÓN y cuándo culminó: lo que pasó. La fecha y el horario de arriba son lo planificado. */}
+          <div className="bloque realizacion" style={bloque}>
+            <div style={titulo}>REALIZACIÓN</div>
+            {editable
+              ? <Momento momento={realizacion} de="realización" rotulos={{ fecha: "FECHA DE REALIZACIÓN", hora: "HORA DE REALIZACIÓN" }} onGuardar={campos => guardar.realizado(o, "realizacion", campos)} />
+              : (
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  {campo("FECHA DE REALIZACIÓN", quieto(realizacion.fecha ? fechaCorta(realizacion.fecha) : ""), 150)}
+                  {campo("HORA DE REALIZACIÓN", quieto(realizacion.hora), 110)}
+                </div>
+              )}
+            <div style={{ ...titulo, marginTop: 12 }}>CULMINÓ</div>
+            {editable
+              ? <Momento momento={culmino} de="cuando culminó" rotulos={{ fecha: "FECHA EN QUE CULMINÓ", hora: "HORA EN QUE CULMINÓ" }} onGuardar={campos => guardar.realizado(o, "culmino", campos)} />
+              : (
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  {campo("FECHA EN QUE CULMINÓ", quieto(culmino.fecha ? fechaCorta(culmino.fecha) : ""), 150)}
+                  {campo("HORA EN QUE CULMINÓ", quieto(culmino.hora), 110)}
+                </div>
+              )}
+            {culminoAntesDeLaRealizacion(punto, o) && <div role="note" className="culmino-antes" style={{ fontSize: 11.5, color: colors.danger, marginTop: 6 }}>Culminó antes de la realización: revisá las fechas.</div>}
+            <div className="de-donde-salio-culmino" style={{ ...chico, marginTop: 6 }}>
+              {[deDondeSalioCulminoDice(culmino, { quienLoMarco: o.resuelta_nombre, quienLoEscribio: punto?.culmino_nombre, cuando: punto?.culmino_at ? fechaCorta(enEcuador(punto.culmino_at)?.fecha) : "", corrige: editable }),
+                "La realización y cuándo culminó los ve el cliente en su enlace."].filter(Boolean).join(" ")}
+            </div>
+          </div>
+
+          {/* 6. CÓMO QUEDÓ */}
           <div className="bloque como-quedo" style={bloque}>
             <div style={titulo}>CÓMO QUEDÓ</div>
             <Fotos cuales={despues} enlaces={enlaces} dice="Foto de cómo quedó" puedeSubir={sube} puedeQuitar={editable} subiendo={subiendo}
@@ -271,7 +310,7 @@ export default function FichaDelPunto({
               {editable && o.estado === "resuelta" && (
                 <>
                   <Button variant="primary" size="sm" disabled={ocupado} onClick={onVerificar}><Eye size={12} /> La fui a ver: quedó bien</Button>
-                  <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => { const m = window.prompt("¿Qué sigue mal?", ""); if (m !== null) onReabrir?.(m); }}>
+                  <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => { const m = window.prompt("¿Qué sigue mal?", ""); if (m !== null) devolver(m); }}>
                     <RotateCcw size={12} /> No quedó bien
                   </Button>
                 </>
