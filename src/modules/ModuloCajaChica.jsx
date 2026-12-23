@@ -34,6 +34,7 @@ import { leerRenglones } from "./controlObra/renglones";
 import { basesDelPapel, basesAlGuardar, basesAlCorregir, lineaDeBases } from "./cajaChica/basesDelPapel";
 import { CLASES_DOC, CLASES_CAJA, claseDeGasto } from "./controlObra/pagos";
 import { repartoDelGasto } from "./cajaChica/repartoDelGasto.js";
+import { laPartida } from "./controlObra/gastosPorAprobar.js";
 import { avisoDeSobra, agrupacionesDeCaja } from "./controlObra/repartoDeFactura.js";
 import { recibeGasto } from "./controlObra/calculos";
 import { rubrosParaGastarDe } from "./controlObra/quitasDeOrdenes.js";
@@ -229,16 +230,31 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
   async function fetchDestinos(lista) {
     const ids = [...new Set(lista.map(g => g.obra_factura_id).filter(Boolean))];
     if (!ids.length) { setDestinos({}); return; }
-    const { data: asigs } = await supabase.from("obra_asignaciones")
-      .select("factura_id,obra_rubro_id,obra_actividad_id,capitulo,monto").in("factura_id", ids);
+    // Con la adición de una orden por aprobar, si fue ahí (236). Sin la 236
+    // en la base, se lee como antes.
+    let { data: asigs, error: eAsigs } = await supabase.from("obra_asignaciones")
+      .select("factura_id,obra_rubro_id,obra_actividad_id,orden_cambio_linea_id,capitulo,monto").in("factura_id", ids);
+    if (eAsigs) ({ data: asigs } = await supabase.from("obra_asignaciones")
+      .select("factura_id,obra_rubro_id,obra_actividad_id,capitulo,monto").in("factura_id", ids));
     const rubroIds = [...new Set((asigs||[]).map(a => a.obra_rubro_id).filter(Boolean))];
     const actIds = [...new Set((asigs||[]).map(a => a.obra_actividad_id).filter(Boolean))];
-    const [{ data: rubros }, { data: actividades }] = await Promise.all([
+    const lineaIds = [...new Set((asigs||[]).filter(a => !a.obra_rubro_id && !a.obra_actividad_id).map(a => a.orden_cambio_linea_id).filter(Boolean))];
+    const [{ data: rubros }, { data: actividades }, { data: lineas }] = await Promise.all([
       rubroIds.length ? supabase.from("obra_rubros").select("id,numero,descripcion").in("id", rubroIds) : { data: [] },
       actIds.length ? supabase.from("obra_actividades").select("id,codigo,nombre").in("id", actIds) : { data: [] },
+      lineaIds.length ? supabase.from("orden_cambio_lineas").select("id,orden_id,item,descripcion").in("id", lineaIds) : { data: [] },
     ]);
+    const ordenIds = [...new Set((lineas||[]).map(l => l.orden_id).filter(Boolean))];
+    const { data: ordenes } = ordenIds.length
+      ? await supabase.from("ordenes_cambio").select("id,codigo,numero,titulo,estado,anulada,reemplazada_at,revision_de").in("id", ordenIds)
+      : { data: [] };
     const nombreRubro = Object.fromEntries((rubros||[]).map(r => [r.id, `${r.numero||""} ${r.descripcion||""}`.trim()]));
     const nombreAct = Object.fromEntries((actividades||[]).map(a => [a.id, `${a.codigo||""} ${a.nombre||""}`.trim()]));
+    // «OC-04-A por aprobar · ADIC-01 …», o por qué hay que reasignarlo.
+    const nombrePartida = id => {
+      const x = laPartida(id, ordenes || [], lineas || []);
+      return x.espera ? `${x.codigo} por aprobar · ${x.texto}` : `${x.codigo || "Orden de cambio"}: reasignar (${x.porque.replace(/\.$/, "")})`;
+    };
     const mapa = {};
     lista.forEach(g => {
       if (!g.obra_factura_id) return;
@@ -247,7 +263,8 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
       mapa[g.id] = {
         destinos: suyas.map(a => a.obra_rubro_id ? nombreRubro[a.obra_rubro_id]
           : a.obra_actividad_id ? nombreAct[a.obra_actividad_id]
-            : a.capitulo ? `capítulo ${a.capitulo}` : "sin destino").filter(Boolean),
+            : a.orden_cambio_linea_id ? nombrePartida(a.orden_cambio_linea_id)
+              : a.capitulo ? `capítulo ${a.capitulo}` : "sin destino").filter(Boolean),
         sinAsignar: Math.round(((Number(g.monto)||0) - asignado) * 100) / 100,
       };
     });
@@ -824,10 +841,18 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
     // una devolución y el renglón no, la factura decía una cosa y los rubros
     // otra, y la resta "monto − asignado" daba el doble. El signo lo manda el
     // documento: una nota de crédito descarga el rubro, una factura lo carga.
+    //
+    // Y UNA ADICIÓN DE UNA ORDEN DE CAMBIO POR APROBAR (Hernán, 23/12/2026):
+    // sin rubro ni agrupación hasta que se apruebe (migración 236). La columna
+    // va solo si hay una: todas las filas de un lote llevan las mismas
+    // columnas, y así lo demás se guarda igual que antes.
+    const esPartida = r => !r.obra_rubro_id && r.obra_actividad_id == null && !!r.orden_cambio_linea_id;
+    const conPartida = conRubros.some(esPartida);
     const aAsignacion = (facturaId, r) => ({
       factura_id: facturaId,
       obra_rubro_id: r.obra_rubro_id ?? null,
       obra_actividad_id: r.obra_rubro_id ? null : (r.obra_actividad_id ?? null),
+      ...(conPartida ? { orden_cambio_linea_id: esPartida(r) ? Number(r.orden_cambio_linea_id) : null } : {}),
       monto: (devuelve ? -1 : 1) * Math.abs(Number(r.monto) || 0),
     });
 
@@ -1951,11 +1976,17 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
                       // vacío aunque el gasto estuviera asignado: no había
                       // forma de saber, desde acá, a qué rubro estaba yendo.
                       if (g.obra_factura_id) {
-                        supabase.from("obra_asignaciones").select("obra_rubro_id,obra_actividad_id,monto")
-                          .eq("factura_id", g.obra_factura_id).then(({ data: ya }) => {
-                            const suyas = (ya || []).filter(a => a.obra_rubro_id || a.obra_actividad_id);
+                        // Y la adición de una orden por aprobar, si fue ahí (236).
+                        // Sin la 236 en la base, se lee como antes.
+                        supabase.from("obra_asignaciones").select("obra_rubro_id,obra_actividad_id,orden_cambio_linea_id,monto")
+                          .eq("factura_id", g.obra_factura_id)
+                          .then(r => (r.error ? supabase.from("obra_asignaciones").select("obra_rubro_id,obra_actividad_id,monto").eq("factura_id", g.obra_factura_id) : r))
+                          .then(({ data: ya }) => {
+                            const suyas = (ya || []).filter(a => a.obra_rubro_id || a.obra_actividad_id || a.orden_cambio_linea_id);
                             if (suyas.length) setRubrosGasto(suyas.map(a => ({
-                              ...(a.obra_rubro_id ? { obra_rubro_id: a.obra_rubro_id } : { obra_actividad_id: a.obra_actividad_id }),
+                              ...(a.obra_rubro_id ? { obra_rubro_id: a.obra_rubro_id }
+                                : a.obra_actividad_id ? { obra_actividad_id: a.obra_actividad_id }
+                                  : { orden_cambio_linea_id: a.orden_cambio_linea_id }),
                               monto: Math.abs(Number(a.monto) || 0),
                             })));
                           });

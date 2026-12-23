@@ -551,6 +551,10 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
                       <span style={{ color: colors.muted }}>
                         asignada{s.capitulo ? ` · ${s.capitulo}` : ""}
                       </span>
+                    ) : s.orden_cambio_linea_id ? (
+                      <span className="asignada-a-orden-por-aprobar" style={{ color: colors.warning, fontWeight: 600 }}>
+                        asignada a una orden de cambio por aprobar
+                      </span>
                     ) : porRenglones[s.id] === "todos" ? (
                       <span className="asignada-por-renglones" style={{ color: colors.muted }}>asignada por renglones</span>
                     ) : porRenglones[s.id] ? (

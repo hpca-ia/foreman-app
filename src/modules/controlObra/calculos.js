@@ -374,6 +374,12 @@ export function comprometidoPorGrupo(solicitudes = [], rubros = [], adjuntos = [
       detalleComprado.push({ id: s.id, monto: m, descripcion: s.descripcion || "", estado: s.estado });
     }
     if (!VIVAS.includes(s.estado) || s.factura_id) return;
+    // UNA ORDEN CONTRA UNA ORDEN DE CAMBIO POR APROBAR (Hernán, 23/12/2026;
+    // migración 238) no compromete ningún rubro todavía: como sus gastos, no
+    // suma al control hasta que se apruebe. Ese día la base le pone el rubro y
+    // desde ahí cuenta como cualquier otra.
+    // (Y lo que no tiene rubro de una orden partida por renglones, si la orden va ahí.)
+    if (!s.obra_rubro_id && !s.obra_actividad_id && s.orden_cambio_linea_id) return;
     // EL DOCUMENTO LE GANA AL ESTIMADO. Si hay una proforma subida, la plata
     // es la del papel y no la que alguien calculó al pedir.
     // UNA PARTE DE UNA ORDEN (compras/repartoDeLaCompra.js, ordenesPorRenglones):
