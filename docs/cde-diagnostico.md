@@ -2123,6 +2123,8 @@ Hernán, 23/12/2026, mientras se terminaba la sección 33:
 
 ## 35. El enlace del cliente en «Punch list», y sus fotos grandes (23/12/2026)
 
+**Publicado el 23/12/2026** con el «Sí, publicá» de Hernán. `main` quedó en ebcb674. Cómo se hizo, al final de esta sección. Donde más abajo dice «sin probar», así estaba al escribirlo.
+
 Hernán, 23/12/2026, al publicarse los §32 a §34:
 
 > «cmo comparto el link de punch list al cliente, para que vean los avances y fotos grandes.. ahora solo puedo cpmpratir el pdf»
@@ -2175,3 +2177,15 @@ Sin migración y sin tocar `api/portal.js`: lo que le llega al cliente es lo mis
 - **Las fotos:** dos columnas iguales, de 323 puntos cada una en pantalla ancha y 155 en un teléfono de 375, donde nada se sale de la pantalla. Tocar «Cómo estaba» abre «1 de 2»; la flecha pasa a «Cómo quedó · 2 de 2»; Esc cierra. Ninguna foto del punch list abre otra pestaña.
 - **Dar el visto bueno** en el punto 11, bien abajo, no mueve la página.
 - **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), en un iPad ni en un teléfono de verdad, y con fotos reales —las del simulador son dibujos—. En foreman-cde la lista de «Diners Aereo GYE» no tiene fotos: para verlas hay que subirle una a alguna actividad.
+
+### Publicado el 23/12/2026 (Hernán: «Sí, publicá»)
+
+**Lo que dijo Hernán.** Se le mandó a PRUEBAS CDE (`cde` 9c855af), con tres imágenes del simulador y la pregunta «¿Lo publico en el FOREMAN de verdad, o primero lo mirás en PRUEBAS CDE?». Contestó «Si», que servía para las dos opciones: no se publicó. Se le volvió a preguntar con el cuadro de opciones, «¿Publico ya en el FOREMAN de verdad el botón «Enlace del cliente» de Punch list y las fotos grandes para el cliente?», y eligió «Sí, publicá» (la otra era «Primero lo miro»).
+
+**Qué se publicó.** Este §35, sin migración. `main` quedó en **ebcb674**, un commit nuevo con el mismo contenido que `cde` 9c855af. `main` no se había movido desde 949b012 (se miró el remoto justo antes de subir) y el empuje fue sin `--force`.
+
+**Cómo se comprobó.** `npm run revisar` había pasado sobre ese mismo contenido (9c855af): 3.421 pruebas, ninguna falla, y el armado con `CI=true` bien. Después: Vercel armó ebcb674 como Production y, leyendo el programa público, la dirección real sirve ebcb674 y los pedazos que carga aparte ya traen el botón «Enlace del cliente» con su cuadro, la marca `punchlist` y el cuadro de las fotos del punto. `cde` quedó igual a `main` con `traer-admin`.
+
+**Sin comprobar.** Nadie lo usó antes de publicarlo, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN, y Hernán eligió «Sí, publicá» y no «Primero lo miro». No se vio en un iPad ni en un teléfono de verdad, ni con fotos reales.
+
+**Las decisiones de Claude.** En el mensaje de la entrega se le dijeron el enlace que abre en el punch list, el lado a lado en el teléfono, que las visitas siguen con miniaturas y que el botón lo ve quien edita. El recorte de la foto (4 a 3) se le dijo recién al avisarle de la publicación. No comentó ninguna: siguen sin su confirmación expresa.
