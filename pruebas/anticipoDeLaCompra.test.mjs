@@ -159,8 +159,9 @@ test("el anticipo queda escrito con el visto, y solo lo cambia quien aprueba una
   // Aprobar por renglones y aprobar entera llevan el anticipo en el mismo movimiento.
   assert.match(p, /monto: cuenta\.total, \.\.\.\(ant\?\.campos \|\| \{\}\) \}/);
   assert.match(p, /const extra = \{ \.\.\.\(reponer \|\| \{\}\), \.\.\.\(ant\?\.campos \|\| \{\}\) \};/);
-  // Quien pide lo propone hasta que hay visto.
-  assert.match(p, /\(apruebo \|\| \(esMia && \["borrador", "requiere_info", "pendiente_aprobacion"\]\.includes\(estado\)\)\)/);
+  // Quien pide lo propone hasta que hay visto (o el admin con la orden reabierta: editarAprobada.js).
+  assert.match(p, /\(apruebo \|\| \(comoSuya && ANTES_DEL_VISTO\.includes\(estado\)\)\)/);
+  assert.match(codigoDe("../src/modules/compras/editarAprobada.js"), /export const ANTES_DEL_VISTO = \["borrador", "requiere_info", "pendiente_aprobacion"\];/);
   // Cambiarlo después queda dicho en el historial y les llega a los de la compra.
   assert.match(p, /Cambió lo que se paga al comprar\./);
 });

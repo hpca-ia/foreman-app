@@ -29,7 +29,7 @@ test("EL PIE VA EN TRES RENGLONES, siempre en el mismo orden: lo que sigue, guar
 test("1 · LO QUE SIGUE: solo lo que mueve la orden; ni «Guardar», ni «Cerrar», ni anular o borrar", () => {
   const paso = entre(modal, PASO, GUARDAR);
   for (const mueve of ["onClick={guardarYMandar}", "onClick={aprobar}", "onClick={devolver}", "onClick={reactivar}", "onClick={reactivarAnulada}",
-    "onClick={pedirElVistoDeNuevo}", "onClick={marcarComprada}", 'devolverCompras("pide")', 'devolverCompras("visto")', "onClick={marcarRecibida}"]) {
+    "onClick={editarla}", "onClick={mandarlaAlVisto}", "onClick={marcarComprada}", 'devolverCompras("pide")', 'devolverCompras("visto")', "onClick={marcarRecibida}"]) {
     assert.ok(paso.includes(mueve), `falta ${mueve}`);
   }
   assert.doesNotMatch(paso, /onClick=\{soloGuardar\}/);
@@ -111,8 +111,11 @@ test("en el teléfono los pasos van de a tres, y en la pantalla grande siguen en
   assert.equal(estilos.split(".pasos-de-la-orden").length - 1, 2);
 });
 
-test("LA × ES SOLO PARA DEVOLVER O CERRAR: preguntar y pedir otro visto no llevan el ícono de cancelar", () => {
-  assert.match(modal, /<MessageSquare size=\{13\} \/> Preguntar a quien pidió/);
+test("LA × ES SOLO PARA DEVOLVER O CERRAR: pedir otro visto o editarla no llevan el ícono de cancelar", () => {
+  // Compras devolvía con «Preguntar a quien pidió»: es devolverla, y se llama así (25/12/2026).
+  assert.match(modal, /<X size=\{13\} \/> Devolver a quien la pidió\n/);
+  assert.doesNotMatch(modal, /Preguntar a quien pidió/);
   assert.match(modal, /<RotateCcw size=\{13\} \/> Cambió el precio: nuevo visto/);
-  assert.doesNotMatch(modal, /<X size=\{13\} \/> (Preguntar|Cambió)/);
+  assert.match(modal, /<RotateCcw size=\{13\} \/> Editar la orden/);
+  assert.doesNotMatch(modal, /<X size=\{13\} \/> (Preguntar|Cambió|Editar)/);
 });

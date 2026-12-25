@@ -1025,6 +1025,18 @@ export async function pedidoAhora(id) {
   return error ? null : data || null;
 }
 
+/**
+ * Lo que dice si una orden aprobada todavía se puede reabrir para editarla
+ * (editarAprobada.js): su paso, lo pagado y su documento en el control, como
+ * están ahora. Un pago o una carga desde otra pantalla no llegan a la ventana.
+ */
+export async function pagoDeLaOrdenAhora(id) {
+  if (!id) return null;
+  const { data, error } = await supabase.from("compras_solicitudes")
+    .select("id,estado,tarea_id,factura_id,pagado_at,pagado_monto").eq("id", id).maybeSingle();
+  return error ? null : data || null;
+}
+
 /** Lo mismo, dicho: el aviso de que la copia quedó vieja, o "". */
 export async function siCambioElPedido(solicitud) {
   return avisoDeCopiaVieja(solicitud, await pedidoAhora(solicitud?.id), ESTADOS);
