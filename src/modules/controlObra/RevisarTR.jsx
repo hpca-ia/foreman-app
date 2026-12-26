@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X, ChevronLeft, ChevronRight, Trash2, PanelRight, Sparkles } from "lucide-react";
 import { colors } from "../../theme/colors";
 import { enlaceArchivo, abrirArchivo, tipoDelPapel } from "../../lib/archivos";
+import { esBaseDePruebas } from "../../lib/supabase";
 import HojasDelPdf from "../../components/HojasDelPdf";
 import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
 import BotonExpediente from "../../components/BotonExpediente";
@@ -321,7 +322,7 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
         <span style={{ fontSize: 11.5, fontWeight: 600, color: colors.ink, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           El papel{papel?.nombre ? ` · ${papel.nombre}` : ""}
         </span>
-        {papel?.ruta && <button onClick={() => abrirArchivo(papel.ruta, { nombre: papel.nombre, aparte: true })} style={enlace}>abrir aparte</button>}
+        {papel?.ruta && !(papel.estado === "no_abre" && esBaseDePruebas) && <button onClick={() => abrirArchivo(papel.ruta, { nombre: papel.nombre, aparte: true })} style={enlace}>abrir aparte</button>}
       </div>
       {papel?.estado === "listo" && papel.tipo === "imagen" && (
         <img src={papel.url} alt="El papel de la TR" style={{ display: "block", width: "100%", objectFit: "contain", background: "#fff" }} />
@@ -330,7 +331,10 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
       {papel?.estado === "listo" && !["imagen", "pdf"].includes(papel.tipo) && <Nota>Este archivo no se puede mostrar acá: tocá «abrir aparte».</Nota>}
       {papel?.estado === "buscando" && <Nota>Buscando el papel…</Nota>}
       {papel?.estado === "sin" && <Nota>Este documento no tiene papel subido.</Nota>}
-      {papel?.estado === "no_abre" && <Nota>No se pudo abrir el papel. Probá con «abrir aparte».</Nota>}
+      {/* La base de pruebas es una copia sin los archivos: el papel existe, pero en el FOREMAN de verdad. */}
+      {papel?.estado === "no_abre" && <Nota>{esBaseDePruebas
+        ? "Este documento tiene papel, pero la base de pruebas no tiene los archivos: se ve en el FOREMAN de verdad."
+        : "No se pudo abrir el papel. Probá con «abrir aparte»."}</Nota>}
     </div>
   );
   const elPanel = alPanel && (
