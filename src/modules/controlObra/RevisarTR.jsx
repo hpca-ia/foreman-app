@@ -324,7 +324,7 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
   // ── LO QUE SE VE ───────────────────────────────────────────────────────────
   const anterior = siguienteParaMirar(cola, pos, -1), siguiente = siguienteParaMirar(cola, pos, 1);
   const elExpediente = (
-    <div className="expediente-de-la-tr-revisada" key={`exp-${actual.tr}`} style={{ flex: "1 1 0", minWidth: 0, overflow: "auto", background: colors.neutralSoft, borderRight: angosta ? "none" : `1px solid ${colors.border}`, ...(angosta ? { maxHeight: "45vh" } : {}) }}>
+    <div className="expediente-de-la-tr-revisada" key={`exp-${actual.tr}`} style={{ flex: "1 1 0", minWidth: 0, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", background: colors.neutralSoft, borderRight: angosta ? "none" : `1px solid ${colors.border}`, ...(angosta ? { height: "45vh", flex: "0 0 auto" } : {}) }}>
       <ExpedienteALaVista tr={actual.tr} version={version} />
     </div>
   );
