@@ -108,16 +108,26 @@ test("a dónde se despacha va primero, antes que el listado; sin lugar puesto, n
 // SU FACTURA, SI YA LA MANDÓ (Hernán, 17/12/2026: «debería subir el último
 // documento válido, en orden de importancia: factura, cotización»).
 
-test("con su factura subida, detrás va la factura y no la cotización; lo aprobado sigue saliendo de la cotización", () => {
+// Y LAS DOS (Hernán, 25/12/2026: «debe mostrar la proforma y la factura»).
+test("con su factura subida, detrás van su cotización y después su factura; lo aprobado sigue saliendo de la cotización", () => {
   const FACTURA = { id: 30, tipo: "respaldo", es_factura: true, proveedor: "PUERTAS ALFA", monto: 1265, storage_path: "compra-60/factura.pdf", created_at: "2026-12-16T10:00:00Z" };
   const e = armar({ adjuntos: [SUYA, DE_OTRO, PAGO, RESPALDO, FACTURA] });
   const suyos = e.papeles.filter(p => p.que !== "comprobante");
-  assert.deepEqual(suyos.map(p => [p.ruta, p.que]), [["compra-60/factura.pdf", "factura"]]);
-  assert.match(suyos[0].titulo, /^Factura — PUERTAS ALFA — /);
+  assert.deepEqual(suyos.map(p => [p.ruta, p.que]), [["compra-60/alfa.pdf", "cotizacion"], ["compra-60/factura.pdf", "factura"]]);
+  assert.match(suyos[1].titulo, /^Factura — PUERTAS ALFA — /);
   assert.equal(e.sinCotizacion, null);
   const lista = e.bloques.at(-1);
   assert.ok(lista.filas.some(f => /Puertas interiores de prueba/.test(f[1])), "lo aprobado, renglón por renglón");
-  assert.ok(!e.papeles.some(p => p.ruta === "compra-60/alfa.pdf"));
+  // Nunca la de otro proveedor, y el comprobante al final.
+  assert.ok(!e.papeles.some(p => p.ruta === "compra-60/beta.pdf"));
+  assert.equal(e.papeles.at(-1).que, "comprobante");
+});
+
+test("con su factura y varias cotizaciones sin elegir: va la factura, y se dice por qué falta la cotización", () => {
+  const FACTURA = { id: 30, tipo: "respaldo", es_factura: true, proveedor: "PUERTAS ALFA", monto: 1265, storage_path: "compra-60/factura.pdf" };
+  const e = armar({ orden: { ...ORDEN, proforma_id: null }, adjuntos: [SUYA, DE_OTRO, FACTURA] });
+  assert.deepEqual(e.papeles.map(p => p.que), ["factura"]);
+  assert.match(e.sinCotizacion, /tiene 2 cotizaciones y no dice con cuál se compra/);
 });
 
 test("como la orden 92: sin cotización y la factura subida dos veces → va la última, y lo aprobado sale de la que tiene renglones", () => {
@@ -143,6 +153,7 @@ test("una factura con el nombre de otro proveedor no va: va su cotización", () 
 test("una nota de venta cuenta como su factura, y se nombra como lo que es", () => {
   const NOTA = { id: 32, tipo: "cotizacion", es_factura: true, papel_es: "nota_venta", proveedor: "PUERTAS ALFA", monto: 1265, storage_path: "compra-60/nota-de-venta.pdf" };
   const e = armar({ adjuntos: [SUYA, DE_OTRO, PAGO, NOTA] });
+  assert.deepEqual(e.papeles.map(p => p.que), ["cotizacion", "factura", "comprobante"]);
   const suyo = e.papeles.find(p => p.que === "factura");
   assert.equal(suyo.ruta, "compra-60/nota-de-venta.pdf");
   assert.match(suyo.titulo, /^Nota de venta — /);
