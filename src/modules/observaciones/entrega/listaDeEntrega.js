@@ -6,7 +6,7 @@
 // el cliente o el fiscalizador. Cada punto es una observación de obra —la foto
 // de cómo estaba y la de cómo quedó, quién la arregla, su estado— y, si se
 // marcó en un plano, su pin. Lo que agrega el tipo:
-//  · el AVANCE: «faltan 7 de 32», y por responsable;
+//  · el AVANCE: «faltan 7 de 32 · 3 esperan visto bueno», y por responsable;
 //  · el PDF de la lista: la tabla con las fotos, y cada hoja de plano con sus
 //    pines numerados;
 //  · el cliente la ve por su enlace y da por bueno cada punto, igual que en un
@@ -30,7 +30,7 @@
 // en el mensaje —que sí las necesita— está en filasDeEntrega.js. Lo único que
 // trae son los cinco estados de un punto (estadosDelPunto.js), que tampoco
 // traen nada.
-import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaTerminado, tantosDice } from "./estadosDelPunto.js";
+import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaTerminado, estaPorResolver, esperaElVistoBueno, faltanYEsperanDice, tantosDice } from "./estadosDelPunto.js";
 
 /** El tipo de recorrido que es una lista de entrega. */
 export const ENTREGA = "entrega";
@@ -89,14 +89,18 @@ export function vecinosDeLaFicha(visibles = [], numeros = {}, id = null) {
 }
 
 /**
- * Cuánto falta. Un punto está listo cuando está CERRADO: terminado, con nuestro
- * visto bueno y el del cliente (estadosDelPunto.js). Lo cancelado no cuenta.
- * `conformes` y `noConformes` son lo que contestó el cliente por su enlace, si
- * todavía vale.
+ * Cuánto falta (Hernán, 25/12/2026: «dice 40 de 40, eso quiere decir que no se ha resuelto nada, lo que no es así»).
+ *  · `faltan`: lo que está POR RESOLVER, que nadie marcó terminado (lo abierto y lo que se está ejecutando);
+ *  · `esperan`: lo TERMINADO que todavía no tiene los dos vistos buenos. No falta: espera el visto bueno;
+ *  · `sinCerrar`: las dos cosas juntas. Hasta ese día eso era «faltan», y una lista con todo terminado decía
+ *    «Faltan 40 de 40» hasta que el cliente contestara por su enlace.
+ * La lista está COMPLETA cuando no queda nada sin cerrar: cada punto terminado, con nuestro visto bueno y el del
+ * cliente (estadosDelPunto.js). Lo cancelado no cuenta. `conformes` y `noConformes` son lo que contestó el cliente
+ * por su enlace, si todavía vale.
  * @param puntos  { [observacion_id]: { hora_ingreso } }: sin ellos no se sabe cuáles están planificados, y se cuentan todos como abiertos
  */
 export function avanceDe(observaciones = [], puntos = {}) {
-  const a = { total: 0, abiertas: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, conformes: 0, noConformes: 0 };
+  const a = { total: 0, abiertas: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, esperan: 0, sinCerrar: 0, conformes: 0, noConformes: 0 };
   const donde = { abierta: "abiertas", ejecutando: "ejecutando", terminada: "terminadas", cerrada: "cerradas" };
   for (const o of Array.isArray(observaciones) ? observaciones : []) {
     if (!o) continue;
@@ -107,16 +111,17 @@ export function avanceDe(observaciones = [], puntos = {}) {
     const cliente = vistosBuenos(o).cliente;
     if (cliente === "si") a.conformes += 1; else if (cliente === "no") a.noConformes += 1;
   }
-  a.faltan = a.total - a.cerradas;
+  a.faltan = a.abiertas + a.ejecutando;
+  a.esperan = a.terminadas;
+  a.sinCerrar = a.total - a.cerradas;
   return a;
 }
 
-/** «Faltan 7 de 32». */
+/** «Faltan 7 de 32 · 3 esperan visto bueno»; con todo terminado, «Todo terminado · 32 esperan visto bueno». */
 export function fraseDelAvance(avance) {
   const a = avance || {};
   if (!a.total) return "Todavía no hay nada anotado.";
-  if (!a.faltan) return a.total === 1 ? "La única observación está cerrada." : `Las ${a.total} observaciones están cerradas.`;
-  return a.faltan === 1 ? `Falta 1 de ${a.total}` : `Faltan ${a.faltan} de ${a.total}`;
+  return faltanYEsperanDice(a) || (a.total === 1 ? "La única observación está cerrada." : `Las ${a.total} observaciones están cerradas.`);
 }
 
 /** «3 abiertas · 2 se están ejecutando · 2 terminadas · 25 cerradas»: solo lo que hay. */
@@ -203,11 +208,12 @@ export function quienesLaArreglan(observacion, responsables = {}) {
 export const SIN_RESPONSABLE = "Sin responsable";
 
 /**
- * El avance por responsable: de cada persona, cuántas observaciones tiene y
- * cuántas le faltan. La de dos personas cuenta para las dos. El contratista
+ * El avance por responsable: de cada persona, cuántas observaciones tiene,
+ * cuántas le faltan (están por resolver) y cuántas terminó y esperan el visto
+ * bueno. La de dos personas cuenta para las dos. El contratista
  * escrito de dos maneras («Gasfitero Pérez», «gasfitero perez») es uno solo.
  * Primero, a quien más le falta; al final, lo que no tiene a nadie.
- * @returns [{ nombre, total, faltan }]
+ * @returns [{ nombre, total, faltan, esperan, sinCerrar }]
  */
 export function avancePorResponsable(observaciones = [], responsables = {}) {
   const grupos = new Map();
@@ -216,14 +222,26 @@ export function avancePorResponsable(observaciones = [], responsables = {}) {
     const quienes = quienesLaArreglan(o, responsables);
     for (const nombre of quienes.length ? quienes : [SIN_RESPONSABLE]) {
       const clave = llano(nombre);
-      if (!grupos.has(clave)) grupos.set(clave, { nombre, total: 0, faltan: 0 });
+      if (!grupos.has(clave)) grupos.set(clave, { nombre, total: 0, faltan: 0, esperan: 0, sinCerrar: 0 });
       const g = grupos.get(clave);
       g.total += 1;
-      if (leFaltaAlPunto(o)) g.faltan += 1;
+      if (estaPorResolver(o)) g.faltan += 1;
+      if (esperaElVistoBueno(o)) g.esperan += 1;
+      if (leFaltaAlPunto(o)) g.sinCerrar += 1;
     }
   }
   const sinNadie = g => (g.nombre === SIN_RESPONSABLE ? 1 : 0);
-  return [...grupos.values()].sort((a, b) => sinNadie(a) - sinNadie(b) || b.faltan - a.faltan || b.total - a.total || a.nombre.localeCompare(b.nombre, "es"));
+  return [...grupos.values()].sort((a, b) => sinNadie(a) - sinNadie(b) || b.faltan - a.faltan || b.sinCerrar - a.sinCerrar || b.total - a.total || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * Lo que se dice de cada uno en «Por responsable»: «faltan 2 de 5 · 1 espera visto bueno»; si terminó todo lo suyo,
+ * «todo terminado · 3 esperan visto bueno»; y con todo cerrado, «sus 5 están cerradas».
+ * @param grupo  uno de los de avancePorResponsable
+ */
+export function aCadaResponsableDice(grupo) {
+  const g = grupo || {};
+  return faltanYEsperanDice(g, { minuscula: true }) || (g.total === 1 ? "la suya está cerrada" : `sus ${g.total || 0} están cerradas`);
 }
 
 /**
@@ -249,7 +267,7 @@ export function losDe(observaciones = [], responsables = {}, nombre = "") {
 /** Lo que contestó el cliente de un punto: «Dio el visto bueno», «Todavía no», o nada si no contestó (o si lo que contestó ya no vale). */
 export const loQueDijoElCliente = observacion => ({ si: "Dio el visto bueno", no: "Todavía no" }[vistosBuenos(observacion).cliente] || "");
 
-/** ¿A este punto todavía le falta? Todo lo que no está cerrado ni cancelado. */
+/** ¿A este punto todavía le falta cerrarse? Todo lo que no está cerrado ni cancelado: lo que se mira en «Sin cerrar». */
 export const leFalta = leFaltaAlPunto;
 
 /**
@@ -385,16 +403,19 @@ export function listaQueSeAbre(recorridos = []) {
 export function elPunchListDeAcaDice(puntos = []) {
   const a = avanceDe(puntos);
   if (!a.total) return "Este proyecto tiene punch list, todavía sin puntos.";
-  if (!a.faltan) return a.total === 1 ? "El punch list de este proyecto está completo: su punto está cerrado." : `El punch list de este proyecto está completo: sus ${a.total} puntos están cerrados.`;
-  return `El punch list de este proyecto tiene ${a.total === 1 ? "1 punto" : `${a.total} puntos`}: ${a.faltan === 1 ? "falta 1" : `faltan ${a.faltan}`}.`;
+  if (!a.sinCerrar) return a.total === 1 ? "El punch list de este proyecto está completo: su punto está cerrado." : `El punch list de este proyecto está completo: sus ${a.total} puntos están cerrados.`;
+  const tiene = `El punch list de este proyecto tiene ${a.total === 1 ? "1 punto" : `${a.total} puntos`}`;
+  const esperan = a.esperan ? `${a.esperan === 1 ? "1 espera" : `${a.esperan} esperan`} visto bueno` : "";
+  // Con todo terminado ya no falta nada por resolver: lo que queda es el visto bueno.
+  if (!a.faltan) return a.total === 1 ? `${tiene}: está terminado y espera visto bueno.` : `${tiene}: están todos terminados y ${esperan}.`;
+  return `${tiene}: ${a.faltan === 1 ? "falta 1" : `faltan ${a.faltan}`}${esperan ? ` y ${esperan}` : ""}.`;
 }
 
 /** Lo que dice de su punch list cada proyecto, en la lista de proyectos de «Punch list». */
 export function enLaListaDeProyectosDice(avance) {
   const a = avance || {};
   if (!a.total) return "Sin puntos todavía";
-  if (!a.faltan) return a.total === 1 ? "Completo · 1 punto" : `Completo · ${a.total} puntos`;
-  return a.faltan === 1 ? `Falta 1 de ${a.total}` : `Faltan ${a.faltan} de ${a.total}`;
+  return faltanYEsperanDice(a) || (a.total === 1 ? "Completo · 1 punto" : `Completo · ${a.total} puntos`);
 }
 
 /**
@@ -420,8 +441,38 @@ export function punchListPorProyecto(listas = [], puntos = [], { sinPuntos = fal
   }
   return Object.fromEntries([...juntos].map(([lead, x]) => {
     const avance = avanceDe(sinPuntos ? [] : x.puntos);
-    return [lead, { listas: x.listas, avance, completo: avance.total > 0 && !avance.faltan, dice: sinPuntos ? "Tiene punch list" : enLaListaDeProyectosDice(avance) }];
+    return [lead, { listas: x.listas, avance, completo: avance.total > 0 && !avance.sinCerrar, dice: sinPuntos ? "Tiene punch list" : enLaListaDeProyectosDice(avance) }];
   }));
+}
+
+// ── El número de «Punch list», en el menú y en el tablero ───────────────
+//
+// Hernán, 25/12/2026: «Veo un (1) en el dashboard de punch list… el (1) engaña: deberíamos saber cuántas están por
+// resolver… todos; de ahí cada usuario puede saber cuántas le faltan». Hasta ese día el número era solo lo que esa
+// persona tenía A SU CARGO: con 25 actividades sin terminar, quien tenía una veía «1» y parecía que faltaba una sola.
+// Ahora son TODAS las que están por resolver —las que nadie marcó terminadas— en los proyectos que esa persona ve
+// en «Punch list»: la suma de los «Faltan» de esa lista de proyectos. Cuántas son suyas se dice al lado.
+
+/**
+ * Cuántas actividades están por resolver en los punch lists que esta persona ve.
+ * @param deCadaProyecto  { [lead_id]: { avance } } (punchListPorProyecto); null o undefined si no se pudo leer
+ * @param proyectos       los que ve en la lista de proyectos de «Punch list»: [{ id }]
+ * @returns el número, o null si no se sabe
+ */
+export function porResolverEnTotal(deCadaProyecto, proyectos = []) {
+  if (!deCadaProyecto) return null;
+  return (Array.isArray(proyectos) ? proyectos : []).reduce((t, l) => t + (Number(deCadaProyecto[l?.id]?.avance?.faltan) || 0), 0);
+}
+
+/**
+ * El número que va al lado de «Punch list» en el menú: todas las que están por resolver. Si no se pudo saber,
+ * las que esta persona tiene a su cargo, como antes: un número menor es mejor que ninguno. Nunca menos que las suyas.
+ * @param todas  porResolverEnTotal
+ * @param mias   cuántas tiene a su cargo sin terminar (repartirLasMias → puntos)
+ */
+export function numeroDelPunchList(todas, mias = 0) {
+  const suyas = Math.max(0, Number(mias) || 0);
+  return todas == null ? suyas : Math.max(Number(todas) || 0, suyas);
 }
 
 /**

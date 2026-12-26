@@ -37,7 +37,7 @@ import { enviarCorreo, plantilla, esc } from "./_correo.js";
 import { ENTREGA, nombraA, numerosDe, puntosQueSalen } from "./_entregaDelExterno.js";
 import { esLlave } from "./_externo.js";
 import { horariosDe } from "./_acuerdosDeEntrega.js";
-import { ESTADOS_DEL_PUNTO, estadoDelPunto, leFaltaAlPunto } from "./_estadosDelPunto.js";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno } from "./_estadosDelPunto.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const APP = process.env.APP_URL || "https://foreman-app-ebon.vercel.app";
@@ -91,14 +91,15 @@ export function puntosDelUsuario(usuarioId, observaciones = [], responsables = [
 export const puntosDelExterno = (acceso, observaciones = []) => observaciones.filter(o => viva(o) && nombraA(o.responsable_externo, acceso));
 
 /**
- * Cuántos puntos tiene la lista y cuántos faltan, como lo ve quien recibe el
+ * Cuántos puntos tiene la lista, cuántos faltan y cuántos esperan el visto bueno, como lo ve quien recibe el
  * correo. Para alguien del equipo, todos. Para un externo, los que le salen por
  * su enlace: si no, el correo diría un número y su página otro.
  */
 export function cuentaDeLaLista(observaciones = [], acceso = null) {
   const vivas = (acceso ? puntosQueSalen(acceso, observaciones).salen : observaciones).filter(viva);
-  // Falta lo que no está cerrado: la misma cuenta que la pantalla y que su enlace.
-  return { total: vivas.length, faltan: vivas.filter(leFaltaAlPunto).length };
+  // La misma cuenta que la pantalla y que su enlace (Hernán, 25/12/2026): FALTA lo que nadie marcó terminado; lo
+  // terminado que todavía no está cerrado ESPERA EL VISTO BUENO.
+  return { total: vivas.length, faltan: vivas.filter(estaPorResolver).length, esperan: vivas.filter(esperaElVistoBueno).length };
 }
 
 /** Por qué el enlace de un externo no sirve para mandárselo, o "" si sirve. */
@@ -158,8 +159,12 @@ async function tieneElPunchListEnLaBase(usuario) {
  * Al externo se le habla de usted y lleva su enlace; al del equipo, la puerta de FOREMAN.
  * @param puntos  los suyos: [{ numero, titulo, ubicacion, fecha_limite, estado, hora_ingreso, y lo que dijo el cliente }]
  */
-export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha = "", lista = "", puntos = [], total = 0, faltan = 0, enlace = "", venceEl = null, manda = "", app = APP }) {
+export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha = "", lista = "", puntos = [], total = 0, faltan = 0, esperan = 0, enlace = "", venceEl = null, manda = "", app = APP }) {
   const n = puntos.length;
+  // Cómo va la lista entera: lo que falta, lo que espera el visto bueno, o que ya está toda cerrada.
+  const esperanDice = esperan ? `${esperan === 1 ? "1 espera" : `${esperan} esperan`} visto bueno` : "";
+  const comoVaLaLista = faltan ? `; ${faltan === 1 ? "falta 1" : `faltan ${faltan}`}${esperanDice ? ` y ${esperanDice}` : ""}`
+    : esperanDice ? `: están todos terminados y ${esperanDice}` : ": están todos cerrados";
   const filas = puntos.map(p => `
     <tr>
       <td style="padding:7px 10px 7px 0;border-top:1px solid #F3F4F6;vertical-align:top;white-space:nowrap;color:#6B7280"><strong>${esc(p.numero ?? "")}</strong></td>
@@ -184,7 +189,7 @@ export function correoDeLaLista({ nombre, deAfuera = false, proyecto = "", fecha
       <p style="margin:0 0 10px">${saludo}</p>
       <p style="margin:0 0 12px">${cuenta}</p>
       <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:13.5px">${filas}</table>
-      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista tiene ${total} ${total === 1 ? "punto" : "puntos"} en total${faltan ? `; ${faltan === 1 ? "falta 1" : `faltan ${faltan}`}` : ": están todos cerrados"}.</p>
+      <p style="margin:12px 0 0;color:#6B7280;font-size:12.5px">La lista tiene ${total} ${total === 1 ? "punto" : "puntos"} en total${comoVaLaLista}.</p>
       ${puerta}`,
   };
 }
@@ -237,7 +242,7 @@ export default async function handler(req, res) {
   let enPruebas = false;
   let salioAlguno = false;   // antes del correo siguiente va la pausa
 
-  async function mandar({ tipo, id, nombre, email, deAfuera, puntos, total, faltan, enlace = "", venceEl = null }) {
+  async function mandar({ tipo, id, nombre, email, deAfuera, puntos, total, faltan, esperan = 0, enlace = "", venceEl = null }) {
     const dice = (ok, motivo = "", mas = {}) => resultados.push({ tipo, id, nombre, ok, motivo, ...mas });
     if (!puntos.length) return dice(false, "No tiene puntos a cargo en esta lista.");
     const para = String(email || "").trim().toLowerCase();
@@ -246,7 +251,7 @@ export default async function handler(req, res) {
     if (yaSeLeMando.some(a => empezo - Date.parse(a.created_at) < ESPERA_SEGUNDOS * 1000)) return dice(false, "Se le acaba de mandar.");
     if (yaSeLeMando.length >= VECES_AL_DIA) return dice(false, `Hoy ya se le mandó ${VECES_AL_DIA} veces.`);
     if (Date.now() - empezo > TIEMPO_MS) return dice(false, "No se llegó a mandar: volvé a tocar «Mandar».");
-    const { asunto, cuerpo } = correoDeLaLista({ nombre, deAfuera, proyecto, fecha: recorrido.fecha, lista: String(recorrido.nota || "").replace(/\s+/g, " ").trim(), puntos: conNumero(puntos), total, faltan, enlace, venceEl, manda });
+    const { asunto, cuerpo } = correoDeLaLista({ nombre, deAfuera, proyecto, fecha: recorrido.fecha, lista: String(recorrido.nota || "").replace(/\s+/g, " ").trim(), puntos: conNumero(puntos), total, faltan, esperan, enlace, venceEl, manda });
     const enviar = () => enviarCorreo({ to: [para], subject: asunto, html: plantilla({ titulo: "Lista de entrega · punch list", subtitulo: proyecto, cuerpo, ...(deAfuera ? { pie: "Correo automático de FOREMAN · HCA Studio." } : {}) }) });
     if (salioAlguno) await pausa(PAUSA_MS);
     let r = await enviar();

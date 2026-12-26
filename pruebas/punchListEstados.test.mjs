@@ -20,7 +20,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, estaPlanificada, vistosBuenos, leFaltaAlPunto, estaTerminado,
-  motivoDeLaCancelacion, queLeFaltaDice, cuantosPorEstado, tantosDice,
+  motivoDeLaCancelacion, queLeFaltaDice, cuantosPorEstado, tantosDice, estaPorResolver, esperaElVistoBueno,
 } from "../src/modules/observaciones/entrega/estadosDelPunto.js";
 import * as delServidor from "../api/_estadosDelPunto.js";
 import { COLOR_DEL_ESTADO } from "../src/modules/observaciones/planos/marcas.js";
@@ -185,9 +185,16 @@ test("cancelar y volver a abrir no necesitan una migración: van en la observaci
 
 // ── Cuánto falta ──
 
-test("FALTA todo lo que no está cerrado ni cancelado; no depende de que el punto tenga su horario", () => {
+test("SIN CERRAR es todo lo que no está cerrado ni cancelado; de eso, FALTA lo que nadie marcó terminado y lo terminado ESPERA EL VISTO BUENO. No depende de que el punto tenga su horario", () => {
   const cerrada = punto("verificada", { resuelta_at: TERMINO, cliente_visto_at: DESPUES, cliente_conforme: true });
-  assert.deepEqual([punto(), punto("en_proceso"), punto("resuelta"), punto("verificada"), cerrada, punto("anulada"), null].map(leFaltaAlPunto), [true, true, true, true, false, false, false]);
+  const casos = [punto(), punto("en_proceso"), punto("resuelta"), punto("verificada"), cerrada, punto("anulada"), null];
+  assert.deepEqual(casos.map(leFaltaAlPunto), [true, true, true, true, false, false, false]);
+  // Hernán, 25/12/2026: «dice 40 de 40, eso quiere decir que no se ha resuelto nada, lo que no es así». Lo terminado no falta.
+  assert.deepEqual(casos.map(estaPorResolver), [true, true, false, false, false, false, false]);
+  assert.deepEqual(casos.map(esperaElVistoBueno), [false, false, true, true, false, false, false]);
+  // Cada punto que no está cancelado está en una sola de las tres cuentas: falta, espera el visto bueno o está cerrado.
+  for (const o of casos.filter(x => x && x.estado !== "anulada")) assert.equal(Number(estaPorResolver(o)) + Number(esperaElVistoBueno(o)) + Number(!leFaltaAlPunto(o)), 1);
+  assert.deepEqual([estaPorResolver({ ...punto(), ...conFecha }), esperaElVistoBueno({ ...punto("resuelta"), ...conFecha })], [true, true], "con horario o sin él");
   const lista = [
     { id: 1, estado: "abierta" }, { id: 2, estado: "abierta", ...conFecha }, { id: 3, estado: "en_proceso", ...conFecha }, { id: 4, estado: "resuelta" },
     { id: 5, estado: "verificada" }, { ...cerrada, id: 6 }, { id: 7, estado: "anulada" }, null,
@@ -204,9 +211,10 @@ test("FALTA todo lo que no está cerrado ni cancelado; no depende de que el punt
 
 test("el servidor usa una copia IGUAL de estas reglas: la página del Externo, el correo y la pantalla no pueden decir cosas distintas", () => {
   assert.equal(leer("../api/_estadosDelPunto.js"), leer(`${ENTREGA}estadosDelPunto.js`), "si cambia uno, cambia el otro");
-  assert.deepEqual(Object.keys(delServidor).sort(), ["ESTADOS_DEL_PUNTO", "ORDEN_DE_LOS_ESTADOS", "cuantosPorEstado", "estaPlanificada", "estaTerminado", "estadoDelPunto", "leFaltaAlPunto", "motivoDeLaCancelacion", "queLeFaltaDice", "tantosDice", "vistosBuenos"]);
-  assert.match(leer("../api/_entregaDelExterno.js"), /import \{ estadoDelPunto, vistosBuenos, leFaltaAlPunto, queLeFaltaDice, motivoDeLaCancelacion \} from "\.\/_estadosDelPunto\.js";/);
-  assert.match(leer("../api/_avisoDeEntrega.js"), /import \{ ESTADOS_DEL_PUNTO, estadoDelPunto, leFaltaAlPunto \} from "\.\/_estadosDelPunto\.js";/);
+  assert.deepEqual(Object.keys(delServidor).sort(), ["ESTADOS_DEL_PUNTO", "ORDEN_DE_LOS_ESTADOS", "cuantosPorEstado", "esperaElVistoBueno", "estaPlanificada", "estaPorResolver", "estaTerminado", "estadoDelPunto", "faltanYEsperanDice", "leFaltaAlPunto", "motivoDeLaCancelacion", "queLeFaltaDice", "tantosDice", "vistosBuenos"]);
+  // El enlace del Externo y el correo cuentan lo que falta y lo que espera con las mismas reglas que la pantalla (25/12/2026).
+  assert.match(leer("../api/_entregaDelExterno.js"), /import \{ estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno, queLeFaltaDice, motivoDeLaCancelacion \} from "\.\/_estadosDelPunto\.js";/);
+  assert.match(leer("../api/_avisoDeEntrega.js"), /import \{ ESTADOS_DEL_PUNTO, estadoDelPunto, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno \} from "\.\/_estadosDelPunto\.js";/);
   // No trae nada: se puede copiar tal cual, y cargarlo no le pesa al enlace del cliente.
   assert.ok(!/^\s*import\s/m.test(leer(`${ENTREGA}estadosDelPunto.js`)));
   // No hace falta una función nueva en el servidor (Vercel deja doce).
@@ -295,14 +303,14 @@ test("CANCELARLA se pregunta en la ficha misma, con su motivo; una cancelada dic
   assert.ok(!/onEnProceso=/.test(modulo.slice(modulo.indexOf("<FichaDelPunto "))), "a la ficha ya no se le pasa «en proceso»");
 });
 
-test("arriba de la lista se elige qué estados mirar; de entrada, lo que falta. En Observaciones sigue la casilla de siempre", () => {
+test("arriba de la lista se elige qué estados mirar; de entrada, lo que está sin cerrar. En Observaciones sigue la casilla de siempre", () => {
   const modulo = leer("../src/modules/observaciones/ModuloObservaciones.jsx");
   assert.match(modulo, /const \[queEstado, setQueEstado\] = useState\("faltan"\);/);
   // (Desde el 23/12/2026, además, se puede mirar lo de una sola persona —punchListPorResponsable.test.mjs— y una sola categoría —punchListCategorias.test.mjs—.)
   assert.match(modulo, /\? \(queEstado === "todos" \|\| \(queEstado === "faltan" \? leFaltaAlPunto\(o\) : estadoDe\(o\) === queEstado\)\) && \(!deQuien \|\| esDe\(o, responsables, deQuien\)\)\s+&& esDeLaCategoria\(deLosPuntos\.puntos\[o\.id\], deCategoria\) && tieneEseNombre\(o, busca\.texto\)\s+: verCerradas \|\| ABIERTAS_OBS\.includes\(o\.estado\)\);/);
   assert.match(modulo, /const estadoDe = o => estadoDelPunto\(o, deLosPuntos\.puntos\[o\.id\] \|\| \{\}\);/);
-  // Las opciones: lo que falta, cada uno de los cinco con cuántos tiene, y todos.
-  assert.match(modulo, /\{ id: "faltan", dice: "Lo que falta", n: deEsos\.filter\(leFaltaAlPunto\)\.length,/);
+  // Las opciones: «Sin cerrar» (hasta el 25/12/2026 se llamaba «Lo que falta», y trae también lo terminado), cada uno de los cinco con cuántos tiene, y todos.
+  assert.match(modulo, /\{ id: "faltan", dice: "Sin cerrar", n: deEsos\.filter\(leFaltaAlPunto\)\.length,/);
   assert.match(modulo, /\.\.\.ORDEN_DE_LOS_ESTADOS\.map\(e => \(\{ id: e, dice: ESTADOS_DEL_PUNTO\[e\]\.label, n: cuantos\[e\], pista: ESTADOS_DEL_PUNTO\[e\]\.pista, color: ESTADOS_DEL_PUNTO\[e\]\.tinta \}\)\),/);
   assert.match(modulo, /\{ id: "todos", dice: "Todos", n: deEsos\.length,/);
   assert.match(modulo, /aria-pressed=\{queEstado === x\.id\} onClick=\{\(\) => setQueEstado\(x\.id\)\}/);
@@ -321,7 +329,8 @@ test("el panel de la lista dice cuántos puntos hay en cada estado, y la barra l
   assert.match(panel, /const avance = avanceDe\(observaciones, puntos\);/);
   assert.match(panel, /background: ESTADOS_DEL_PUNTO\[e\]\.tinta/);
   assert.match(panel, /tantosDice\(e, /);
-  assert.match(panel, /un punto se cierra con nuestro visto bueno y el del cliente, que lo da en su enlace cuando el punto ya está terminado\./);
+  // Cómo se cierra un punto, dicho abajo. Desde el 25/12/2026 dice también que lo terminado no «falta»: espera el visto bueno.
+  assert.match(panel, /Lo terminado espera el visto bueno: un punto se cierra con el nuestro y el del cliente, que lo da en su enlace cuando el punto ya está terminado\./);
 });
 
 test("las flechas de la ficha siguen andando cuando el punto abierto sale de lo que se mira: van a sus vecinos por número", () => {

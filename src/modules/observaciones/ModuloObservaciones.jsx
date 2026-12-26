@@ -105,9 +105,10 @@ const dia = f => (f ? new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDat
  * @param punchList    es la entrada «Punch list» del menú: solo las listas de entrega y sus puntos
  * @param abrir        con `punchList`, lo que se pidió desde otra pantalla: { leadId, observacionId? }; `onAbierto` avisa que ya se tomó
  * @param onPunchList  sin `punchList`: ({ leadId, observacionId? }) => lleva al punch list de ese proyecto
+ * @param onCambio     con `punchList`: algo cambió adentro, y el número del menú se vuelve a contar (25/12/2026)
  */
 export default function ModuloObservaciones({ currentUser, users = [], puede, nivelProyecto = () => null, consultas = null,
-  punchList = false, abrir = null, onAbierto, onPunchList = null }) {
+  punchList = false, abrir = null, onAbierto, onPunchList = null, onCambio = null }) {
   const [proyectos, setProyectos] = useState([]);
   const [lead, setLead] = useState(null);
   const [observaciones, setObservaciones] = useState([]);
@@ -139,7 +140,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // porque se miran en la misma visita.
   const [solapa, setSolapa] = useState("observaciones");
   const [verCerradas, setVerCerradas] = useState(false);
-  // En «Punch list» no hay casilla: se elige qué estados mirar. De entrada, lo que falta (todo lo que no está cerrado ni cancelado).
+  // En «Punch list» no hay casilla: se elige qué estados mirar. De entrada, «Sin cerrar» (todo lo que no está cerrado ni cancelado).
   const [queEstado, setQueEstado] = useState("faltan");
   // DE QUIÉN SE VE LA LISTA (Hernán, 23/12/2026: «la lista por responsables»): se elige en el panel, en «Por responsable».
   // Vale para la lista en la que se eligió: al pasar a otra se vuelve a ver toda.
@@ -287,7 +288,9 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     const susResponsables = await responsablesDe(deAca.map(o => o.id));
     if (!sigue()) return;
     setResponsables(susResponsables);
-  }, [lead?.id, conPlanos, conPunchList, enPunchList]);
+    // El número de «Punch list» en el menú son todas las que están por resolver: lo que cambió acá lo mueve.
+    if (enPunchList) onCambio?.();
+  }, [lead?.id, conPlanos, conPunchList, enPunchList, onCambio]);
   useEffect(() => { cargar(); }, [cargar]);
   const cargado = cargadoDe != null && cargadoDe === lead?.id;
 
@@ -607,7 +610,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     .filter(seVe)
     .filter(o => !recorridaSel || o.recorrida_id === recorridaSel);
   // LAS CANCELADAS, TAMBIÉN EN EL LISTADO (Hernán, 23/12/2026: «mostrar las actividades canceladas también en el
-  // listado»). Mirando «Lo que falta» van al final y aparte: no se hacen y no cuentan, pero no se pierden de vista.
+  // listado»). Mirando «Sin cerrar» van al final y aparte: no se hacen y no cuentan, pero no se pierden de vista.
   // Son las de lo mismo que se mira: esta lista, esa persona, esa categoría.
   const canceladasAlFinal = enPunchList && queEstado === "faltan"
     ? lasCanceladas(ordenarObservaciones(observaciones)).filter(o => (!recorridaSel || o.recorrida_id === recorridaSel)
@@ -1039,7 +1042,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         const deEsos = losDe(deLaEntrega, responsables, deQuien).filter(o => esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria));
         const cuantos = cuantosPorEstado(deEsos, deLosPuntos.puntos);
         const opciones = [
-          { id: "faltan", dice: "Lo que falta", n: deEsos.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado. Lo cancelado va al final, aparte: no se hace." },
+          { id: "faltan", dice: "Sin cerrar", n: deEsos.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado: lo que falta terminar y lo terminado que espera el visto bueno. Lo cancelado va al final, aparte: no se hace." },
           ...ORDEN_DE_LOS_ESTADOS.map(e => ({ id: e, dice: ESTADOS_DEL_PUNTO[e].label, n: cuantos[e], pista: ESTADOS_DEL_PUNTO[e].pista, color: ESTADOS_DEL_PUNTO[e].tinta })),
           { id: "todos", dice: "Todos", n: deEsos.length, pista: "Todos los puntos de la lista, también los cerrados y los cancelados." },
         ];
@@ -1098,7 +1101,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
           ) : (
             <>
               <Check size={24} style={{ marginBottom: 6 }} />
-              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : seBusca(busca.texto) ? "No se ve ninguna actividad con ese nombre." : deQuien ? "No tiene ningún punto en ese estado. Arriba, «Ver todos» vuelve a mostrar la lista entera." : deCategoria ? "En esa categoría no hay ningún punto en ese estado. Arriba, «Todas» vuelve a mostrar las demás." : queEstado === "faltan" ? "No falta nada: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
+              <div>{!deLaEntrega.length ? "Esta lista todavía no tiene puntos." : seBusca(busca.texto) ? "No se ve ninguna actividad con ese nombre." : deQuien ? "No tiene ningún punto en ese estado. Arriba, «Ver todos» vuelve a mostrar la lista entera." : deCategoria ? "En esa categoría no hay ningún punto en ese estado. Arriba, «Todas» vuelve a mostrar las demás." : queEstado === "faltan" ? "No queda nada sin cerrar: todos los puntos están cerrados o cancelados." : "No hay ningún punto en ese estado."}</div>
               {puedeAnotar && !cerradoSel && !deLaEntrega.length && (
                 <div className="como-se-anota" style={{ fontSize: 12, marginTop: 6 }}>
                   Tocá «Punto» y anotá cada cosa que falta: la foto, qué es y quién lo arregla.

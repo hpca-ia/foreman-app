@@ -41,7 +41,7 @@
 
 import { rest, deposito, SUPABASE_URL, llaveSecreta } from "./_supabase.js";
 import { acuerdosDe, horariosDe, realizadosDe, realizadoDe } from "./_acuerdosDeEntrega.js";
-import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, queLeFaltaDice, motivoDeLaCancelacion } from "./_estadosDelPunto.js";
+import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno, queLeFaltaDice, motivoDeLaCancelacion } from "./_estadosDelPunto.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const DEPOSITO = "task-files";
@@ -88,7 +88,7 @@ export function numerosDe(observaciones = []) {
   return Object.fromEntries(enOrden.map((o, i) => [o.id, i + 1]));
 }
 
-// A un punto le falta mientras no esté cerrado ni cancelado: los cinco estados son los de _estadosDelPunto.js.
+// A un punto le falta CERRARSE mientras no esté cerrado ni cancelado: los cinco estados son los de _estadosDelPunto.js.
 const leFalta = leFaltaAlPunto;
 /** Mientras no tenga el visto bueno del equipo ni esté cancelado, puede sumarle fotos de cómo quedó. */
 export const puedeSubirFoto = o => !!o && ["abierta", "en_proceso", "resuelta"].includes(o.estado);
@@ -210,7 +210,9 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
       id: r.id, fecha: r.fecha, cerrada: !!r.cerrada_at,
       // Cómo se llama la lista («Opción A»): con una lista y su copia, las dos son del mismo día (migración 525).
       nombre: String(r.nota || "").replace(/\s+/g, " ").trim(),
-      total: vivos.length, faltan: vivos.filter(leFalta).length,
+      // LA CUENTA DE LA LISTA (Hernán, 25/12/2026): FALTA lo que nadie marcó terminado; lo terminado que no está
+      // cerrado ESPERA EL VISTO BUENO. Es la misma cuenta de la pantalla del equipo y del correo.
+      total: vivos.length, faltan: vivos.filter(estaPorResolver).length, esperan: vivos.filter(esperaElVistoBueno).length,
       mios: misVivos.length, meFaltan: misVivos.filter(leFalta).length, porHacer: misVivos.filter(puedeMarcar).length,
       puntos: [
         ...[...suyos].sort((a, b) => (ORDEN_DE_LO_SUYO[a.estado] ?? 0) - (ORDEN_DE_LO_SUYO[b.estado] ?? 0) || porNumero(a, b)),

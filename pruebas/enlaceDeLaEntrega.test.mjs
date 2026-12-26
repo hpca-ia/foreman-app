@@ -24,7 +24,7 @@ import {
 import { rutaDeRecibido, esRutaDeEsteAcceso } from "../api/_externo.js";
 import {
   nombreLlano, nombraA, esCorreo, diaCorto, diaLargo, diaConBarras, enlaceDelExternoDice, aQuienesMandar, porQueNoPorCorreo, vaMarcado, cuantoLeFalta,
-  enlaceDe, mensajeConElEnlace, estadoParaElExterno, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, nombreParaSubir,
+  enlaceDe, mensajeConElEnlace, estadoParaElExterno, cuantoFaltaDeLaLista, estaCompleta, loSuyoDice, enQueQuedo, nombreParaSubir,
   devueltoDice, faltaLaFotoDice, diaDeUnMomento,
 } from "../src/modules/observaciones/entrega/responsablesDeEntrega.js";
 import { ENTREGA as ENTREGA_DE_LA_APP, numerosDeLaLista, tieneElPunchList, PERMISO_DEL_CDE, PERMISO_DEL_PUNCH_LIST } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
@@ -108,9 +108,10 @@ test("ve la lista entera, con lo suyo arriba: de los demás, lo que también ve 
   assert.ok(!lista.puntos.some(p => p.id === 103), "el del pintor que es solo para adentro no sale");
   assert.ok(!lista.puntos.some(p => p.id === 105), "el anulado de otro no sale");
   assert.ok(lista.puntos.some(p => p.id === 104), "lo suyo sale aunque el cliente no lo vea: lo tiene que arreglar él");
-  // Las cuentas son de lo que ve, sin lo cancelado. Falta todo lo que no está cerrado: el 101 tiene el visto bueno del equipo,
-  // pero el cliente dijo «todavía no».
-  assert.deepEqual({ total: lista.total, faltan: lista.faltan, mios: lista.mios, meFaltan: lista.meFaltan, porHacer: lista.porHacer }, { total: 4, faltan: 4, mios: 2, meFaltan: 2, porHacer: 1 });
+  // Las cuentas son de lo que ve, sin lo cancelado. FALTA lo que nadie marcó terminado; lo terminado que no está cerrado
+  // ESPERA EL VISTO BUENO (Hernán, 25/12/2026): el 101 tiene el visto bueno del equipo, pero el cliente dijo «todavía no».
+  // De lo suyo, `meFaltan` sigue siendo lo que no está cerrado: de ahí sale «ya los marcaste, falta el visto bueno».
+  assert.deepEqual({ total: lista.total, faltan: lista.faltan, esperan: lista.esperan, mios: lista.mios, meFaltan: lista.meFaltan, porHacer: lista.porHacer }, { total: 4, faltan: 2, esperan: 2, mios: 2, meFaltan: 2, porHacer: 1 });
   // Cada punto lleva su estado, uno de los cinco: el mismo que ve el equipo.
   assert.deepEqual(lista.puntos.map(p => [p.id, p.estadoDelPunto]), [[102, "abierta"], [104, "terminada"], [106, "cancelada"], [101, "terminada"], [107, "abierta"]]);
 });
@@ -367,8 +368,10 @@ const paraMandar = (mas = {}) => aQuienesMandar({ observaciones: deLaLista, resp
 
 test("a quién se le puede mandar: los del equipo, los externos que se llaman como quedó escrito, y los escritos a mano que no son de nadie", () => {
   const q = paraMandar();
-  assert.deepEqual(q.equipo.map(f => [f.id, f.nombre, f.puntos, f.faltan, f.porArreglar]), [[5, "Ana Mora", 1, 1, 1], [4, "Luis Paredes", 1, 1, 0]], "al de Luis no le queda nada por arreglar, pero falta: el cliente dijo «todavía no»");
-  assert.deepEqual(q.externos.map(f => [f.id, f.nombre, f.puntos, f.faltan, f.porArreglar]), [[31, "Carpintería Ruiz", 2, 2, 1], [32, "Ing. Pérez", 1, 1, 1]], "lo anulado no cuenta, y el mismo nombre escrito de dos maneras es uno");
+  // De cada uno: cuántos tiene, cuántos le FALTAN (nadie los marcó terminados), cuántos ESPERAN el visto bueno, cuántos están sin cerrar y cuántos tiene por arreglar.
+  const cuenta = f => [f.id, f.nombre, f.puntos, f.faltan, f.esperan, f.sinCerrar, f.porArreglar];
+  assert.deepEqual(q.equipo.map(cuenta), [[5, "Ana Mora", 1, 1, 0, 1, 1], [4, "Luis Paredes", 1, 0, 1, 1, 0]], "al de Luis no le falta ni le queda nada por arreglar: espera el visto bueno (el cliente dijo «todavía no»)");
+  assert.deepEqual(q.externos.map(cuenta), [[31, "Carpintería Ruiz", 2, 1, 1, 2, 1], [32, "Ing. Pérez", 1, 1, 0, 1, 1]], "lo anulado no cuenta, y el mismo nombre escrito de dos maneras es uno");
   assert.deepEqual(q.sueltos.map(f => [f.nombre, f.puntos, f.ids]), [["Pintor Gómez", 1, [103]]], "el pintor está escrito a mano y no es ningún externo");
   assert.equal(q.sinNadie, 0);
   assert.deepEqual(q.libres.map(a => a.id), [33], "el externo del proyecto que no figura en la lista queda para elegirlo");
@@ -423,6 +426,11 @@ test("de cada uno se ve cuánto le falta, y cuándo se le mandó por última vez
   assert.equal(vaMarcado({ ...deRuiz, mandadoEl: null }), true);
   assert.deepEqual([{ puntos: 3, faltan: 2 }, { puntos: 1, faltan: 1 }, { puntos: 1, faltan: 0 }, { puntos: 4, faltan: 0 }].map(cuantoLeFalta),
     ["faltan 2 de 3", "falta 1 de 1", "el suyo está cerrado", "sus 4 están cerrados"]);
+  // Lo que terminó y todavía no está cerrado no le falta: espera el visto bueno (Hernán, 25/12/2026).
+  assert.deepEqual([{ puntos: 3, faltan: 2, esperan: 1 }, { puntos: 4, faltan: 0, esperan: 3 }, { puntos: 1, faltan: 0, esperan: 1 }].map(cuantoLeFalta),
+    ["faltan 2 de 3 · 1 espera visto bueno", "todo terminado · 3 esperan visto bueno", "todo terminado · 1 espera visto bueno"]);
+  // En verde, recién con todo lo suyo cerrado.
+  assert.equal((leer("../src/modules/observaciones/entrega/MandarALosResponsables.jsx").match(/color: f\.sinCerrar \? colors\.inkSoft : colors\.success \}\}>\{cuantoLeFalta\(f\)\}<\/span>/g) || []).length, 2);
 });
 
 test("el servidor no le cree a la pantalla: de cada persona vuelve a contar sus puntos, y el enlace de un externo tiene que servir", () => {
@@ -440,12 +448,12 @@ test("el servidor no le cree a la pantalla: de cada persona vuelve a contar sus 
   assert.match(porQueNoSirveSuEnlace({ ...ruiz, token: "" }, "2026-12-16"), /No tiene enlace/);
   // El correo le dice a cada uno los mismos números que ve: el externo, los de su página; el del equipo, los de la lista entera.
   const [suPagina] = laDeRuiz();
-  assert.deepEqual(cuentaDeLaLista(deLaLista, ruiz), { total: suPagina.total, faltan: suPagina.faltan });
-  assert.deepEqual(cuentaDeLaLista(deLaLista, ruiz), { total: 4, faltan: 4 });
-  assert.deepEqual(cuentaDeLaLista(deLaLista), { total: 5, faltan: 5 }, "para el equipo cuenta también lo que es solo para adentro");
-  // Falta lo que no está cerrado: con el visto bueno del equipo y el del cliente, ese punto ya no falta.
+  assert.deepEqual(cuentaDeLaLista(deLaLista, ruiz), { total: suPagina.total, faltan: suPagina.faltan, esperan: suPagina.esperan });
+  assert.deepEqual(cuentaDeLaLista(deLaLista, ruiz), { total: 4, faltan: 2, esperan: 2 });
+  assert.deepEqual(cuentaDeLaLista(deLaLista), { total: 5, faltan: 3, esperan: 2 }, "para el equipo cuenta también lo que es solo para adentro");
+  // Falta lo que nadie marcó terminado; lo terminado espera el visto bueno hasta estar cerrado: con el del equipo y el del cliente, ese punto ya no espera.
   const conElVistoDelCliente = deLaLista.map(o => (o.id === 101 ? { ...o, cliente_visto_at: "2026-12-16T20:00:00Z", cliente_conforme: true } : o));
-  assert.deepEqual(cuentaDeLaLista(conElVistoDelCliente), { total: 5, faltan: 4 });
+  assert.deepEqual(cuentaDeLaLista(conElVistoDelCliente), { total: 5, faltan: 3, esperan: 1 });
 
   const aviso = sinComentarios(leer("../api/_avisoDeEntrega.js"));
   assert.match(aviso, /if \(!cuenta\) return res\.status\(401\)/, "mandar pide la sesión de alguien del equipo");
@@ -499,6 +507,12 @@ test("el correo: al externo, de usted y con su enlace; al del equipo, con la pue
   assert.equal(estadoEnElCorreo({ estado: "verificada", visible_cliente: false }), "Cerrada");
   assert.match(afuera.cuerpo, /puede subir la foto de cómo quedó y marcarlo terminado; después el equipo le da el visto bueno en obra\./);
   assert.match(afuera.cuerpo, /La lista tiene 11 puntos en total; faltan 8\./);
+  // El pie del correo dice la misma cuenta que la pantalla: lo que falta, y lo terminado que espera el visto bueno (25/12/2026).
+  const pie = cuenta => correoDeLaLista({ nombre: "Carpintería Ruiz", deAfuera: true, puntos, enlace, ...cuenta }).cuerpo.match(/La lista tiene [^<]*\./)[0];
+  assert.equal(pie({ total: 40, faltan: 25, esperan: 15 }), "La lista tiene 40 puntos en total; faltan 25 y 15 esperan visto bueno.");
+  assert.equal(pie({ total: 40, faltan: 1, esperan: 1 }), "La lista tiene 40 puntos en total; falta 1 y 1 espera visto bueno.");
+  assert.equal(pie({ total: 40, faltan: 0, esperan: 40 }), "La lista tiene 40 puntos en total: están todos terminados y 40 esperan visto bueno.");
+  assert.equal(pie({ total: 40, faltan: 0, esperan: 0 }), "La lista tiene 40 puntos en total: están todos cerrados.");
   assert.match(afuera.cuerpo, /El enlace es personal: no lo reenvíe\. Vale hasta el 15 de enero de 2027\./);
   assert.ok(afuera.cuerpo.includes("Puerta &lt;b&gt;roza&lt;/b&gt; el piso") && !afuera.cuerpo.includes("<b>roza</b>"), "el título va escapado");
   assert.ok(!afuera.cuerpo.includes("Abrir FOREMAN"));
@@ -535,6 +549,11 @@ test("el correo: al externo, de usted y con su enlace; al del equipo, con la pue
 test("al externo se le dice cuánto falta de la lista, cuánto de lo suyo, y en qué quedó cada punto", () => {
   assert.deepEqual([{ total: 11, faltan: 8 }, { total: 11, faltan: 1 }, { total: 3, faltan: 0 }, { total: 1, faltan: 0 }, { total: 0, faltan: 0 }].map(cuantoFaltaDeLaLista),
     ["Faltan 8 de 11", "Falta 1 de 11", "Los 3 puntos están cerrados.", "El único punto está cerrado.", ""]);
+  // Lo terminado que no está cerrado no falta: espera el visto bueno. Y la lista está completa, en verde, recién con todo cerrado.
+  assert.deepEqual([{ total: 11, faltan: 8, esperan: 2 }, { total: 11, faltan: 0, esperan: 11 }, { total: 11, faltan: 0, esperan: 1 }].map(cuantoFaltaDeLaLista),
+    ["Faltan 8 de 11 · 2 esperan visto bueno", "Todo terminado · 11 esperan visto bueno", "Todo terminado · 1 espera visto bueno"]);
+  assert.deepEqual([{ total: 3, faltan: 0, esperan: 0 }, { total: 3, faltan: 0, esperan: 1 }, { total: 3, faltan: 1, esperan: 0 }, { total: 0 }, null].map(estaCompleta), [true, false, false, false, false]);
+  assert.match(leer("../src/modules/observaciones/entrega/ListaDelExterno.jsx"), /color: estaCompleta\(l\) \? colors\.success : colors\.ink, lineHeight: 1\.25 \}\}>\{cuantoFaltaDeLaLista\(l\)\}<\/div>/);
   assert.equal(loSuyoDice({ mios: 3, meFaltan: 3, porHacer: 2 }), "Tenés 3 puntos a tu cargo: 2 por arreglar.");
   assert.equal(loSuyoDice({ mios: 2, meFaltan: 2, porHacer: 0 }), "Tenés 2 puntos a tu cargo: ya los marcaste, falta el visto bueno.");
   assert.equal(loSuyoDice({ mios: 1, meFaltan: 1, porHacer: 0 }), "Tenés 1 punto a tu cargo: ya lo marcaste, falta el visto bueno.");

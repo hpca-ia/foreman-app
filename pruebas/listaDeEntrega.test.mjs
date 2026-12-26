@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 import {
   ENTREGA, esEntrega, estaCerrada, laVeElCliente, TIPOS_QUE_VE_EL_CLIENTE, esDeUnaEntrega,
   numerosDeLaLista, avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, quienesLaArreglan, avancePorResponsable, SIN_RESPONSABLE,
-  loQueDijoElCliente, leFalta, pinesDeLaLista, hojasDeLaLista, avanceParaElCliente,
+  loQueDijoElCliente, leFalta, pinesDeLaLista, hojasDeLaLista, avanceParaElCliente, aCadaResponsableDice,
   loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, enLaListaDeProyectosDice, punchListPorProyecto, repartirLasMias,
   tieneElPunchList, PERMISO_DEL_CDE, PERMISO_DEL_PUNCH_LIST,
 } from "../src/modules/observaciones/entrega/listaDeEntrega.js";
@@ -83,23 +83,31 @@ test("cada observación tiene su número en la lista, en el orden en que se anot
 
 // ── Cuánto falta ──
 
-test("falta lo que no está CERRADO: «terminada» es que dicen que está, y todavía le falta el visto bueno; lo cancelado no cuenta", () => {
+test("FALTA lo que nadie marcó terminado; lo terminado que no está cerrado no falta: ESPERA EL VISTO BUENO; lo cancelado no cuenta", () => {
   const lista = [obs(1), obs(2, "abierta", { fecha_limite: "2026-12-27" }), obs(3, "en_proceso"), obs(4, "resuelta"), obs(5, "verificada"), cerrada(6), obs(7, "anulada")];
   // La 2 tiene su fecha y su hora de ingreso: se está ejecutando. La 3 no: sigue abierta, aunque alguien la haya tomado.
   const puntos = { 2: { hora_ingreso: "08:00:00" } };
-  assert.deepEqual(avanceDe(lista, puntos), { total: 6, abiertas: 2, ejecutando: 1, terminadas: 2, cerradas: 1, canceladas: 1, faltan: 5, conformes: 1, noConformes: 0 });
+  // Hernán, 25/12/2026: «dice 40 de 40, eso quiere decir que no se ha resuelto nada, lo que no es así». Faltan las
+  // tres sin terminar; las dos terminadas esperan el visto bueno; y `sinCerrar` son las cinco, lo que antes era «faltan».
+  assert.deepEqual(avanceDe(lista, puntos), { total: 6, abiertas: 2, ejecutando: 1, terminadas: 2, cerradas: 1, canceladas: 1, faltan: 3, esperan: 2, sinCerrar: 5, conformes: 1, noConformes: 0 });
   // Sin lo del punto no se sabe cuál está planificado: se cuentan abiertas. Lo que falta no cambia.
-  assert.deepEqual([avanceDe(lista).abiertas, avanceDe(lista).ejecutando, avanceDe(lista).faltan], [3, 0, 5]);
+  assert.deepEqual([avanceDe(lista).abiertas, avanceDe(lista).ejecutando, avanceDe(lista).faltan, avanceDe(lista).esperan], [3, 0, 3, 2]);
+  // SIN CERRAR (lo que se mira de entrada en la lista) sigue siendo todo lo que no está cerrado ni cancelado.
   assert.deepEqual([leFalta(obs(1)), leFalta(obs(1, "resuelta")), leFalta(obs(1, "verificada")), leFalta(cerrada(1)), leFalta(obs(1, "verificada", { visible_cliente: false })), leFalta(obs(1, "anulada")), leFalta(null)],
     [true, true, true, false, false, false, false]);
-  assert.deepEqual(avanceDe([]), { total: 0, abiertas: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, conformes: 0, noConformes: 0 });
+  assert.deepEqual(avanceDe([]), { total: 0, abiertas: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, esperan: 0, sinCerrar: 0, conformes: 0, noConformes: 0 });
   assert.equal(avanceDe(undefined).total, 0);
 });
 
-test("«Faltan 7 de 32»: cómo se dice cuánto falta", () => {
-  const de = (faltan, total) => fraseDelAvance({ total, faltan });
+test("«Faltan 5 de 32 · 2 esperan visto bueno»: cómo se dice cuánto falta y cuánto espera el visto bueno", () => {
+  const de = (faltan, total, esperan = 0) => fraseDelAvance({ total, faltan, esperan });
   assert.equal(de(7, 32), "Faltan 7 de 32");
   assert.equal(de(1, 32), "Falta 1 de 32");
+  assert.equal(de(25, 40, 15), "Faltan 25 de 40 · 15 esperan visto bueno");
+  assert.equal(de(1, 40, 1), "Falta 1 de 40 · 1 espera visto bueno");
+  // Con todo terminado ya no falta nada: queda el visto bueno. Hasta el 25/12/2026 decía «Faltan 40 de 40».
+  assert.equal(de(0, 40, 40), "Todo terminado · 40 esperan visto bueno");
+  assert.equal(de(0, 40, 3), "Todo terminado · 3 esperan visto bueno");
   assert.equal(de(0, 32), "Las 32 observaciones están cerradas.");
   assert.equal(de(0, 1), "La única observación está cerrada.");
   assert.equal(de(0, 0), "Todavía no hay nada anotado.");
@@ -107,7 +115,7 @@ test("«Faltan 7 de 32»: cómo se dice cuánto falta", () => {
   // Con la cuenta de verdad: 32 anotadas, 25 cerradas.
   const lista = Array.from({ length: 32 }, (_, i) => (i < 25 ? cerrada(i + 1) : obs(i + 1, i < 27 ? "resuelta" : "abierta", i < 29 ? { fecha_limite: "2026-12-27" } : {})));
   const puntos = { 28: { hora_ingreso: "08:00" }, 29: { hora_ingreso: "14:30" } };
-  assert.equal(fraseDelAvance(avanceDe(lista, puntos)), "Faltan 7 de 32");
+  assert.equal(fraseDelAvance(avanceDe(lista, puntos)), "Faltan 5 de 32 · 2 esperan visto bueno");
   assert.equal(detalleDelAvance(avanceDe(lista, puntos)), "3 abiertas · 2 se están ejecutando · 2 terminadas · 25 cerradas");
 });
 
@@ -165,16 +173,18 @@ test("por responsable: la de dos personas cuenta para las dos, el contratista es
     obs(9, "anulada", { responsable_externo: "Pintor" }),
   ];
   assert.deepEqual(avancePorResponsable(lista, responsables), [
-    { nombre: "Gasfitero López", total: 3, faltan: 3 },
-    { nombre: "Pedro", total: 3, faltan: 2 },
-    { nombre: "Johanna", total: 1, faltan: 1 },
-    { nombre: SIN_RESPONSABLE, total: 2, faltan: 1 },
+    { nombre: "Gasfitero López", total: 3, faltan: 3, esperan: 0, sinCerrar: 3 },
+    { nombre: "Pedro", total: 3, faltan: 1, esperan: 1, sinCerrar: 2 },
+    { nombre: "Johanna", total: 1, faltan: 1, esperan: 0, sinCerrar: 1 },
+    { nombre: SIN_RESPONSABLE, total: 2, faltan: 1, esperan: 0, sinCerrar: 1 },
   ]);
   assert.equal(SIN_RESPONSABLE, "Sin responsable");
   assert.deepEqual(avancePorResponsable([], {}), []);
   assert.deepEqual(avancePorResponsable([obs(1, "anulada")], {}), [], "lo cancelado no es de nadie");
-  // A quien ya terminó lo suyo le sigue faltando hasta que el punto se cierre: «falta» es lo mismo en toda la lista.
-  assert.deepEqual(avancePorResponsable([obs(1, "verificada", { responsable_externo: "Pintor" })], {}), [{ nombre: "Pintor", total: 1, faltan: 1 }]);
+  // A quien ya terminó lo suyo no le falta: espera el visto bueno hasta que el punto se cierre. «Falta» es lo mismo en toda la lista.
+  assert.deepEqual(avancePorResponsable([obs(1, "verificada", { responsable_externo: "Pintor" })], {}), [{ nombre: "Pintor", total: 1, faltan: 0, esperan: 1, sinCerrar: 1 }]);
+  assert.deepEqual([{ total: 5, faltan: 2, esperan: 1 }, { total: 5, faltan: 2 }, { total: 5, faltan: 0, esperan: 3 }, { total: 5 }, { total: 1 }].map(aCadaResponsableDice),
+    ["faltan 2 de 5 · 1 espera visto bueno", "faltan 2 de 5", "todo terminado · 3 esperan visto bueno", "sus 5 están cerradas", "la suya está cerrada"]);
 });
 
 // ── El PDF ──
@@ -286,9 +296,9 @@ test("el mensaje con la lista dice cuánto falta, y si es muy largo se corta en 
     "2. Zócalo suelto — Cerrada",
   ].join("\n"));
   const loQueFalta = resumenDeLaLista({ proyecto: "Casa Pérez", fecha: "2026-12-16", avance: avanceDe(lista), filas: filasDeLaLista(lista, { soloLoQueFalta: true }), soloLoQueFalta: true });
-  assert.ok(loQueFalta.includes("Recorrido del 16/12/2026 · solo lo que falta") && !loQueFalta.includes("Zócalo"));
+  assert.ok(loQueFalta.includes("Recorrido del 16/12/2026 · solo sin cerrar") && !loQueFalta.includes("Zócalo"));
   const todoListo = [cerrada(1)];
-  assert.ok(resumenDeLaLista({ avance: avanceDe(todoListo), filas: filasDeLaLista(todoListo, { soloLoQueFalta: true }), soloLoQueFalta: true }).endsWith("No falta nada."));
+  assert.ok(resumenDeLaLista({ avance: avanceDe(todoListo), filas: filasDeLaLista(todoListo, { soloLoQueFalta: true }), soloLoQueFalta: true }).endsWith("Está todo cerrado."));
   const muchas = Array.from({ length: 80 }, (_, i) => obs(i + 1, "abierta", { titulo: `Observación número ${i + 1} con un texto largo` }));
   const largo = resumenDeLaLista({ proyecto: "Casa Pérez", avance: avanceDe(muchas), filas: filasDeLaLista(muchas) });
   assert.ok(largo.length <= 1400 + 25 && largo.endsWith("\n… (sigue en el PDF)"));
@@ -466,7 +476,7 @@ test("el punch list tiene su entrada en el menú, en Gestión técnica y detrás
   // Es la pantalla de las observaciones, abierta con `punchList`: cada punto es una observación de obra, y
   // escribirla dos veces sería tener dos lugares donde arreglar lo mismo.
   const app = leer("../src/App.jsx");
-  assert.match(app, /\{conElPunchList && vista === "punchList" && \(\s+<ModuloObservaciones key="punchList" punchList currentUser=\{usuario\} users=\{users\} puede=\{puede\} nivelProyecto=\{nivelObra\}\s+abrir=\{punchListPedido\} onAbierto=\{\(\) => setPunchListPedido\(null\)\} \/>/);
+  assert.match(app, /\{conElPunchList && vista === "punchList" && \(\s+<ModuloObservaciones key="punchList" punchList currentUser=\{usuario\} users=\{users\} puede=\{puede\} nivelProyecto=\{nivelObra\}\s+abrir=\{punchListPedido\} onAbierto=\{\(\) => setPunchListPedido\(null\)\} onCambio=\{alCambiarElPunchList\} \/>/);
   assert.equal((app.match(/vista === "punchList"/g) || []).length, 1);
   const modulo = leer(MODULO);
   assert.match(modulo, /const enPunchList = !!punchList && conPunchList;/, "y adentro vuelve a mirar el permiso");
@@ -586,9 +596,10 @@ test("la lista de proyectos de «Punch list» dice cuáles tienen uno y cuánto 
   ];
   const de = punchListPorProyecto(listas, puntos);
   assert.deepEqual(Object.keys(de).sort(), ["11", "7", "9"], "un proyecto sin lista no está");
-  assert.deepEqual([de[7].listas, de[7].dice, de[7].completo], [2, "Faltan 2 de 3", false], "sus dos listas juntas; «terminada» todavía falta y lo cancelado no cuenta");
-  // Con nuestro visto bueno y sin el del cliente, todavía falta; si el punto no se le muestra al cliente, alcanza con el nuestro.
-  assert.equal(punchListPorProyecto([{ id: 1, lead_id: 7 }], [{ recorrida_id: 1, estado: "verificada", visible_cliente: true }])[7].dice, "Falta 1 de 1");
+  assert.deepEqual([de[7].listas, de[7].dice, de[7].completo], [2, "Falta 1 de 3 · 1 espera visto bueno", false], "sus dos listas juntas; lo terminado espera el visto bueno y lo cancelado no cuenta");
+  // Con nuestro visto bueno y sin el del cliente no está completo: espera el visto bueno. Si el punto no se le muestra al cliente, alcanza con el nuestro.
+  const sinElDelCliente = punchListPorProyecto([{ id: 1, lead_id: 7 }], [{ recorrida_id: 1, estado: "verificada", visible_cliente: true }])[7];
+  assert.deepEqual([sinElDelCliente.dice, sinElDelCliente.completo], ["Todo terminado · 1 espera visto bueno", false]);
   assert.equal(punchListPorProyecto([{ id: 1, lead_id: 7 }], [{ recorrida_id: 1, estado: "verificada", visible_cliente: false }])[7].dice, "Completo · 1 punto");
   assert.deepEqual([de[9].dice, de[9].completo], ["Completo · 1 punto", true]);
   assert.deepEqual([de[11].dice, de[11].completo], ["Sin puntos todavía", false]);
@@ -598,6 +609,9 @@ test("la lista de proyectos de «Punch list» dice cuáles tienen uno y cuánto 
   const dice = (faltan, total) => enLaListaDeProyectosDice({ total, faltan });
   assert.deepEqual([dice(7, 32), dice(1, 32), dice(0, 32), dice(0, 1), dice(0, 0), enLaListaDeProyectosDice(null)],
     ["Faltan 7 de 32", "Falta 1 de 32", "Completo · 32 puntos", "Completo · 1 punto", "Sin puntos todavía", "Sin puntos todavía"]);
+  // Lo que vio Hernán el 25/12/2026: 40 actividades, 15 ya terminadas, y decía «Faltan 40 de 40».
+  assert.equal(enLaListaDeProyectosDice({ total: 40, faltan: 25, esperan: 15 }), "Faltan 25 de 40 · 15 esperan visto bueno");
+  assert.equal(enLaListaDeProyectosDice({ total: 40, faltan: 0, esperan: 40 }), "Todo terminado · 40 esperan visto bueno");
 
   const modulo = leer(MODULO);
   // Arriba van los que ya tienen punch list; y hasta que llega la cuenta no se dice que ninguno tiene.
@@ -639,18 +653,20 @@ test("los puntos que alguien tiene a su cargo se cuentan en «Punch list» y no 
   assert.deepEqual(repartirLasMias(null, null, true), { observaciones: [], puntos: [] });
 
   // En el tablero son dos avisos, y cada uno lleva a donde se resuelve.
+  // (Acá, sin saber cuántas hay entre todos: se dicen las suyas. Con el total, punchListCuantoFalta.test.mjs.)
   const avisos = avisosDelTablero({ observaciones: con.observaciones, punchList: con.puntos });
   const deObservaciones = avisos.find(a => a.clave === "observaciones"), delPunchList = avisos.find(a => a.clave === "punch-list");
   assert.deepEqual([deObservaciones.cuenta, deObservaciones.vista], [2, "observaciones"]);
   assert.deepEqual([delPunchList.cuenta, delPunchList.vista, delPunchList.modulo, delPunchList.tono, delPunchList.texto, delPunchList.detalle],
-    [2, "punchList", "Punch list", "peligro", "puntos de punch list para arreglar", "1 urgente"]);
-  assert.deepEqual(avisosDelTablero({ punchList: [{ prioridad: "media" }] }).map(a => [a.texto, a.tono, a.detalle]), [["punto de punch list para arreglar", "atencion", ""]]);
+    [2, "punchList", "Punch list", "peligro", "actividades de punch list a tu cargo, por resolver", "1 urgente"]);
+  assert.deepEqual(avisosDelTablero({ punchList: [{ prioridad: "media" }] }).map(a => [a.texto, a.tono, a.detalle]), [["actividad de punch list a tu cargo, por resolver", "atencion", ""]]);
   assert.ok(!avisosDelTablero({ observaciones: [{}] }).some(a => a.clave === "punch-list"), "sin puntos no hay aviso");
 
   const app = leer("../src/App.jsx");
   assert.match(app, /const mias = repartirLasMias\(misObs, listasMias, conElPunchList\);/);
-  assert.match(app, /observaciones: puede\("observaciones\.ver"\) \? mias\.observaciones : \[\],\s+punchList: mias\.puntos,/);
-  assert.match(app, /punchList: mias\.puntos\.length,/, "el número al lado de «Punch list», en el menú");
+  assert.match(app, /observaciones: puede\("observaciones\.ver"\) \? mias\.observaciones : \[\],\s+punchList: mias\.puntos,\s+punchListPorResolver,/);
+  // El número al lado de «Punch list», en el menú: todas las que están por resolver; las suyas van al lado (25/12/2026).
+  assert.match(app, /punchList: numeroDelPunchList\(punchListPorResolver, mias\.puntos\.length\),/);
   // Cuáles de sus recorridos son un punch list se pregunta SOLO para quien tiene esa entrada y tiene algo a su cargo
   // en un recorrido: para los demás no hay un pedido más al entrar. Y va antes de la pantalla de ingreso.
   assert.match(app, /const conElPunchList = tieneElPunchList\(crearPuede\(usuario, permisos, permisosUsuario\)\);/);
@@ -665,7 +681,11 @@ test("en Observaciones, a quien tiene «Punch list» se le dice que el del proye
   // «cerrada» es un punto terminado, con nuestro visto bueno y con el del cliente.
   const p = (...estados) => estados.map((estado, i) => (estado === "cerrada" ? cerrada(i + 1) : { id: i + 1, estado }));
   assert.equal(elPunchListDeAcaDice([]), "Este proyecto tiene punch list, todavía sin puntos.");
-  assert.equal(elPunchListDeAcaDice(p("abierta", "resuelta", "cerrada", "anulada")), "El punch list de este proyecto tiene 3 puntos: faltan 2.");
+  assert.equal(elPunchListDeAcaDice(p("abierta", "resuelta", "cerrada", "anulada")), "El punch list de este proyecto tiene 3 puntos: falta 1 y 1 espera visto bueno.");
+  assert.equal(elPunchListDeAcaDice(p("abierta", "en_proceso", "resuelta", "resuelta")), "El punch list de este proyecto tiene 4 puntos: faltan 2 y 2 esperan visto bueno.");
+  // Con todo terminado no falta nada por resolver: lo que queda es el visto bueno.
+  assert.equal(elPunchListDeAcaDice(p("resuelta", "resuelta", "cerrada")), "El punch list de este proyecto tiene 3 puntos: están todos terminados y 2 esperan visto bueno.");
+  assert.equal(elPunchListDeAcaDice(p("resuelta")), "El punch list de este proyecto tiene 1 punto: está terminado y espera visto bueno.");
   assert.equal(elPunchListDeAcaDice(p("abierta", "cerrada")), "El punch list de este proyecto tiene 2 puntos: falta 1.");
   assert.equal(elPunchListDeAcaDice(p("abierta")), "El punch list de este proyecto tiene 1 punto: falta 1.");
   assert.equal(elPunchListDeAcaDice(p("cerrada", "cerrada")), "El punch list de este proyecto está completo: sus 2 puntos están cerrados.");
@@ -728,7 +748,7 @@ test("con solo el punch list se ve su entrada y nada más del CDE: ni Documentos
 
   // En la app: la vista del punch list y el paso desde Observaciones, con la regla nueva; lo demás del CDE, con `cde.ver`.
   const app = leer("../src/App.jsx");
-  assert.match(app, /import \{ repartirLasMias, tieneElPunchList \} from "\.\/modules\/observaciones\/entrega\/listaDeEntrega";/);
+  assert.match(app, /import \{ repartirLasMias, tieneElPunchList, punchListPorProyecto, porResolverEnTotal, numeroDelPunchList \} from "\.\/modules\/observaciones\/entrega\/listaDeEntrega";/);
   assert.match(app, /\{conElPunchList && vista === "punchList" && \(/);
   assert.match(app, /\{puede\("cde\.ver"\) && vista === "materiales" && \(/);
   assert.match(app, /\{puede\("cde\.ver"\) && vista === "documentos" && \(/);
@@ -745,7 +765,7 @@ test("con solo el punch list se ve su entrada y nada más del CDE: ni Documentos
   assert.match(modulo, /\{solapa === "planos" && conPlanos && \(/);
   assert.match(modulo, /if \(conPlanos && !enPunchList && r\.observaciones\.length\) \{/);
   // La regla que reparte lo de cada entrada recibe quién tiene la del punch list, no quién tiene los planos.
-  assert.match(modulo, /\}, \[lead\?\.id, conPlanos, conPunchList, enPunchList\]\);/);
+  assert.match(modulo, /\}, \[lead\?\.id, conPlanos, conPunchList, enPunchList, onCambio\]\);/);
 });
 
 test("quien tiene solo el punch list ve en cada punto el plano donde está marcado, y su panel no le nombra la pestaña «Planos»", () => {

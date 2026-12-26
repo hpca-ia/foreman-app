@@ -27,8 +27,8 @@ const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]
 
 /**
  * Las observaciones de la lista, como van escritas en el PDF y en el mensaje:
- * en el orden de su número. Con `soloLoQueFalta`, sin las cerradas ni las
- * canceladas; cada una conserva su número.
+ * en el orden de su número. Con `soloLoQueFalta` —en la pantalla, «Solo sin
+ * cerrar»—, sin las cerradas ni las canceladas; cada una conserva su número.
  * @param fotos   { [observacion_id]: [{ id, momento }] }: de cada una, la primera de cómo estaba y la primera de cómo quedó
  * @param puntos  { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, realizacion_fecha, … } }: lo que se quedó con el cliente sobre cada punto (migración 520), su horario (521) y su realización (523)
  * @returns [{ id, numero, falta, cancelada, que, detalle, donde, categoria, acuerdo, quien, ingreso, terminacion, terminacionSupuesta,
@@ -84,12 +84,12 @@ export function resumenDeLaLista({ proyecto = "", fecha = "", cerrada = false, a
     `Lista de entrega${proyecto ? ` · ${proyecto}` : ""}${nombre ? ` · ${nombre}` : ""}`,
     // La de un solo responsable lo dice arriba: lo que sigue —el avance y los puntos— es solo lo suyo.
     deQuien ? (deQuien === SIN_RESPONSABLE ? "Los puntos sin responsable" : `Los puntos a cargo de ${deQuien}`) : "",
-    [fecha ? `Recorrido del ${fechaCorta(fecha)}` : "", cerrada ? "lista cerrada" : "", soloLoQueFalta ? "solo lo que falta" : ""].filter(Boolean).join(" · "),
+    [fecha ? `Recorrido del ${fechaCorta(fecha)}` : "", cerrada ? "lista cerrada" : "", soloLoQueFalta ? "solo sin cerrar" : ""].filter(Boolean).join(" · "),
     avance ? fraseDelAvance(avance) : "",
   ].filter(Boolean);
   if (filas.length) lineas.push("");
   for (const f of filas) lineas.push(`${f.numero}. ${f.que} — ${f.estado}${f.quien ? ` — ${f.quien}` : ""}${f.donde ? ` — ${f.donde}` : ""}`);
-  if (!filas.length && soloLoQueFalta && avance?.total) lineas.push("", "No falta nada.");
+  if (!filas.length && soloLoQueFalta && avance?.total) lineas.push("", "Está todo cerrado.");
   const texto = lineas.join("\n");
   if (texto.length <= tope) return texto;
   return `${texto.slice(0, tope).replace(/\n[^\n]*$/, "")}\n… (sigue en el PDF)`;

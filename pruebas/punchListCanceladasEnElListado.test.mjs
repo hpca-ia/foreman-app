@@ -79,8 +79,8 @@ test("la pantalla suma las canceladas solo mirando «Lo que falta», y solo las 
   assert.match(suma, /: \[\];/, "mirando «Cancelada» o «Todos» ya están en la lista: no van dos veces");
 });
 
-test("la cuenta de «Lo que falta» sigue siendo la de lo que falta: las canceladas no la suben", () => {
-  assert.match(modulo, /\{ id: "faltan", dice: "Lo que falta", n: deEsos\.filter\(leFaltaAlPunto\)\.length, pista: "Todo lo que no está cerrado ni cancelado\. Lo cancelado va al final, aparte: no se hace\." \}/);
+test("la cuenta de «Sin cerrar» (hasta el 25/12/2026, «Lo que falta») sigue siendo la de lo que no está cerrado: las canceladas no la suben", () => {
+  assert.match(modulo, /\{ id: "faltan", dice: "Sin cerrar", n: deEsos\.filter\(leFaltaAlPunto\)\.length, pista: "Todo lo que no está cerrado ni cancelado: lo que falta terminar y lo terminado que espera el visto bueno\. Lo cancelado va al final, aparte: no se hace\." \}/);
   // Y la lista de lo que falta es la de siempre: las canceladas van en otra, al lado.
   assert.match(modulo, /queEstado === "faltan" \? leFaltaAlPunto\(o\) : estadoDe\(o\) === queEstado/);
 });

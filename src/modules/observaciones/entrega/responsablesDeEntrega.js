@@ -19,7 +19,7 @@
 //
 // Este archivo casi no trae nada de afuera: lo usan el panel de la lista y la
 // página del externo. Solo los cinco estados de un punto (estadosDelPunto.js).
-import { ESTADOS_DEL_PUNTO, leFaltaAlPunto } from "./estadosDelPunto.js";
+import { ESTADOS_DEL_PUNTO, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno, faltanYEsperanDice } from "./estadosDelPunto.js";
 
 const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 const prolijo = t => String(t || "").replace(/\s+/g, " ").trim();
@@ -83,10 +83,10 @@ export function enlaceDelExternoDice(acceso, hoy) {
   return { vale: true, dice: vence ? `enlace hasta el ${diaConBarras(vence)}` : "enlace sin vencimiento" };
 }
 
-// Lo cancelado no es de nadie; a un punto le falta mientras no esté cerrado (estadosDelPunto.js); y está por
-// arreglar mientras nadie lo marcó terminado.
+// Lo cancelado no es de nadie. A un punto le FALTA mientras nadie lo marcó terminado: está por arreglar. Terminado,
+// ESPERA EL VISTO BUENO hasta estar cerrado; y está sin cerrar mientras le pase una cosa o la otra
+// (estadosDelPunto.js; Hernán, 25/12/2026).
 const viva = o => !!o && o.estado !== "anulada";
-const leFalta = leFaltaAlPunto;
 const porArreglar = o => o.estado === "abierta" || o.estado === "en_proceso";
 
 /**
@@ -98,15 +98,18 @@ const porArreglar = o => o.estado === "abierta" || o.estado === "en_proceso";
  * @param accesos        los externos del proyecto: [{ id, nombre, empresa, email, token, vence_el, cortado_at, ultima_apertura_at }]
  * @param avisos         lo ya mandado de esta lista: [{ usuario_id, acceso_id, created_at }]
  * @returns { equipo, externos, sueltos, sinNadie, libres }
- *   equipo y externos: [{ tipo, id, nombre, empresa, email, puntos, faltan, porArreglar, mandadoEl, … }]
- *   sueltos: nombres escritos a mano que no son de ningún externo: [{ nombre, puntos, faltan, porArreglar, ids }]
+ *   equipo y externos: [{ tipo, id, nombre, empresa, email, puntos, faltan, esperan, sinCerrar, porArreglar, mandadoEl, … }]
+ *   sueltos: nombres escritos a mano que no son de ningún externo: [{ nombre, puntos, faltan, esperan, sinCerrar, porArreglar, ids }]
  *   sinNadie: cuántos puntos no tienen a nadie; libres: los externos del proyecto que no figuran en la lista
  */
 export function aQuienesMandar({ observaciones = [], responsables = {}, usuarios = [], accesos = [], avisos = [], hoy = "" } = {}) {
   const vivas = (Array.isArray(observaciones) ? observaciones : []).filter(viva);
   const ultimo = filtro => (Array.isArray(avisos) ? avisos : []).filter(filtro).map(a => String(a.created_at || "")).sort().pop() || null;
-  const cuenta = puntos => ({ puntos: puntos.length, faltan: puntos.filter(leFalta).length, porArreglar: puntos.filter(porArreglar).length });
-  const enOrden = filas => filas.sort((a, b) => b.porArreglar - a.porArreglar || b.faltan - a.faltan || b.puntos - a.puntos || a.nombre.localeCompare(b.nombre, "es"));
+  const cuenta = puntos => ({
+    puntos: puntos.length, faltan: puntos.filter(estaPorResolver).length, esperan: puntos.filter(esperaElVistoBueno).length,
+    sinCerrar: puntos.filter(leFaltaAlPunto).length, porArreglar: puntos.filter(porArreglar).length,
+  });
+  const enOrden = filas => filas.sort((a, b) => b.porArreglar - a.porArreglar || b.sinCerrar - a.sinCerrar || b.puntos - a.puntos || a.nombre.localeCompare(b.nombre, "es"));
 
   // Los del equipo: los de la lista de responsables; si no hay ninguno, el responsable de antes.
   const delEquipo = new Map();
@@ -182,11 +185,10 @@ export function porQueNoPorCorreo(fila) {
  */
 export const vaMarcado = fila => !!fila && fila.porArreglar > 0 && !fila.mandadoEl && !porQueNoPorCorreo(fila);
 
-/** «faltan 2 de 3», «falta 1 de 1», «sus 3 están cerrados». */
+/** «faltan 2 de 3 · 1 espera visto bueno», «falta 1 de 1», «todo terminado · 3 esperan visto bueno», «sus 3 están cerrados». */
 export function cuantoLeFalta(fila) {
-  const { puntos = 0, faltan = 0 } = fila || {};
-  if (!faltan) return puntos === 1 ? "el suyo está cerrado" : `sus ${puntos} están cerrados`;
-  return `${faltan === 1 ? "falta 1" : `faltan ${faltan}`} de ${puntos}`;
+  const { puntos = 0, faltan = 0, esperan = 0 } = fila || {};
+  return faltanYEsperanDice({ total: puntos, faltan, esperan }, { minuscula: true }) || (puntos === 1 ? "el suyo está cerrado" : `sus ${puntos} están cerrados`);
 }
 
 /** La dirección que se le manda a un externo: la de siempre, la de sus documentos. */
@@ -228,13 +230,18 @@ export function estadoParaElExterno(punto) {
   return { dice: e.label, tinta: e.tinta, pista: e.pista };
 }
 
-/** «Faltan 8 de 11», de la lista entera que ve. */
+/**
+ * «Faltan 8 de 11 · 2 esperan visto bueno», de la lista entera que ve. Falta lo que nadie marcó terminado; lo
+ * terminado espera el visto bueno (el servidor manda `faltan` y `esperan`: api/_entregaDelExterno.js).
+ */
 export function cuantoFaltaDeLaLista(lista) {
-  const { total = 0, faltan = 0 } = lista || {};
+  const { total = 0 } = lista || {};
   if (!total) return "";
-  if (!faltan) return total === 1 ? "El único punto está cerrado." : `Los ${total} puntos están cerrados.`;
-  return faltan === 1 ? `Falta 1 de ${total}` : `Faltan ${faltan} de ${total}`;
+  return faltanYEsperanDice(lista) || (total === 1 ? "El único punto está cerrado." : `Los ${total} puntos están cerrados.`);
 }
+
+/** ¿La lista que ve está completa? Todos sus puntos cerrados: ni falta ninguno ni espera el visto bueno. */
+export const estaCompleta = lista => !!lista && Number(lista.total) > 0 && !Number(lista.faltan) && !Number(lista.esperan);
 
 /** «Tenés 3 puntos a tu cargo: 2 por arreglar.» */
 export function loSuyoDice(lista) {

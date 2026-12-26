@@ -182,7 +182,7 @@ export default function MandarALosResponsables({ lead, recorrido, observaciones 
             <span style={{ fontSize: 10.5, color: colors.muted }}> · {externo ? "externo" : "equipo"}</span>
             {detalle && <span style={{ ...chico, display: "block", overflowWrap: "anywhere" }}>{detalle}</span>}
           </span>
-          <span style={{ fontSize: 12, whiteSpace: "nowrap", color: f.faltan ? colors.inkSoft : colors.success }}>{cuantoLeFalta(f)}</span>
+          <span className="cuanto-le-falta" style={{ fontSize: 12, textAlign: "right", color: f.sinCerrar ? colors.inkSoft : colors.success }}>{cuantoLeFalta(f)}</span>
         </label>
         <div style={{ paddingLeft: SANGRIA }}>
           {noSePuede && <div style={{ fontSize: 11.5, color: colors.warning, marginTop: 2, lineHeight: 1.45 }}>{noSePuede}</div>}
@@ -226,7 +226,7 @@ export default function MandarALosResponsables({ lead, recorrido, observaciones 
       <div key={clave(f)} className="fila-de-responsable" data-tipo="suelto" style={{ ...renglon, paddingLeft: SANGRIA }}>
         <div style={{ display: "flex", gap: 8, alignItems: "baseline" }}>
           <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, color: colors.ink, overflowWrap: "anywhere" }}>{f.nombre}</span>
-          <span style={{ fontSize: 12, whiteSpace: "nowrap", color: f.faltan ? colors.inkSoft : colors.success }}>{cuantoLeFalta(f)}</span>
+          <span className="cuanto-le-falta" style={{ fontSize: 12, textAlign: "right", color: f.sinCerrar ? colors.inkSoft : colors.success }}>{cuantoLeFalta(f)}</span>
         </div>
         <div style={{ fontSize: 11.5, color: colors.warning, lineHeight: 1.45, marginTop: 1 }}>Está escrito a mano y todavía no tiene enlace: no tiene por dónde ver la lista.</div>
         {!dandole && !buscandole && (

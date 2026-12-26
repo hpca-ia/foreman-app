@@ -6,7 +6,7 @@ import { comprimirImagen } from "../../../lib/imagenes";
 import { paraCuandoDice } from "./horario";
 import { loQuePasoDice } from "./realizacion";
 import { enOrdenDeNombre } from "./nombreDeLaLista";
-import { estadoParaElExterno, cuantoFaltaDeLaLista, loSuyoDice, enQueQuedo, devueltoDice, faltaLaFotoDice, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
+import { estadoParaElExterno, cuantoFaltaDeLaLista, estaCompleta, loSuyoDice, enQueQuedo, devueltoDice, faltaLaFotoDice, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
 
 // LA LISTA DE ENTREGA (EL PUNCH LIST), EN LA PÁGINA DE UN EXTERNO.
 //
@@ -234,6 +234,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
       {enOrdenDeNombre(listas, l => l.nombre).map(l => {
         const mios = l.puntos.filter(p => p.mio);
         const otros = l.puntos.filter(p => !p.mio);
+        // La barra: lo que ya se terminó. Falta lo que nadie marcó terminado; lo terminado espera el visto bueno (25/12/2026).
         const hecho = l.total ? Math.round(((l.total - l.faltan) / l.total) * 100) : 0;
         return (
           <div key={l.id} className="lista-de-entrega-del-externo" style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 14, marginBottom: 14 }}>
@@ -246,7 +247,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
                 </span>
               )}
             </div>
-            <div className="cuanto-falta" style={{ fontSize: 19, fontWeight: 700, color: l.total && !l.faltan ? colors.success : colors.ink, lineHeight: 1.25 }}>{cuantoFaltaDeLaLista(l)}</div>
+            <div className="cuanto-falta" style={{ fontSize: 19, fontWeight: 700, color: estaCompleta(l) ? colors.success : colors.ink, lineHeight: 1.25 }}>{cuantoFaltaDeLaLista(l)}</div>
             <div role="progressbar" aria-label="Avance de la lista" aria-valuemin={0} aria-valuemax={100} aria-valuenow={hecho}
               style={{ height: 7, background: colors.neutralSoft, borderRadius: 4, overflow: "hidden", margin: "7px 0 7px" }}>
               <div style={{ width: `${hecho}%`, height: "100%", background: colors.success }} />
@@ -264,7 +265,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
             )}
 
             <div style={{ fontSize: 11, color: colors.muted, marginTop: 12, lineHeight: 1.55 }}>
-              Es la misma lista para todos los que tienen puntos a cargo. Falta lo que todavía no está cerrado: un punto se cierra con el visto bueno del equipo y el del cliente.
+              Es la misma lista para todos los que tienen puntos a cargo. Falta lo que nadie marcó terminado. Lo terminado espera el visto bueno: un punto se cierra con el del equipo y el del cliente.
               En tus puntos, subí la foto de cómo quedó y marcalo terminado.
             </div>
           </div>

@@ -110,7 +110,7 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
   doc.setFontSize(15); doc.setTextColor(20, 20, 20);
   const anchoDeLaHoja = doc.internal.pageSize.getWidth();
   // La de un solo responsable lleva su nombre en el título: es lo primero que lee quien la recibe.
-  const elTitulo = `${soloLoQueFalta ? "Lista de entrega: lo que falta" : "Lista de entrega"}${deQuien ? ` · ${sinNadie ? "sin responsable" : papel(deQuien)}` : ""}`;
+  const elTitulo = `${soloLoQueFalta ? "Lista de entrega: sin cerrar" : "Lista de entrega"}${deQuien ? ` · ${sinNadie ? "sin responsable" : papel(deQuien)}` : ""}`;
   doc.text(doc.splitTextToSize(elTitulo, anchoDeLaHoja - m * 2)[0] || "", m, y);
   y += 3;
   // De qué lista es, a la izquierda; y a su derecha, si entra, cuánto le falta a cada responsable: así la matriz empieza más arriba.
@@ -155,17 +155,18 @@ export async function armarPdfDeLaEntrega({ proyecto = "", recorrido = null, obs
     }
     autoTable(doc, {
       startY: alCostado ? arribaDeLosDatos + 5.5 : y, margin: { left: izquierda, right: m }, tableWidth: ANCHO_POR_RESPONSABLE, styles: estilos, headStyles: cabeza, rowPageBreak: "avoid",
-      head: [["Quién la arregla", "Tiene", "Le faltan"]],
-      body: porQuien.map(g => [papel(g.nombre), String(g.total), String(g.faltan)]),
-      columnStyles: { 1: { cellWidth: 16, halign: "center" }, 2: { cellWidth: 20, halign: "center" } },
+      // «Le faltan»: lo que nadie marcó terminado. Lo terminado que no está cerrado va aparte: espera el visto bueno (25/12/2026).
+      head: [["Quién la arregla", "Tiene", "Le faltan", "Esperan visto bueno"]],
+      body: porQuien.map(g => [papel(g.nombre), String(g.total), String(g.faltan), String(g.esperan)]),
+      columnStyles: { 1: { cellWidth: 13, halign: "center" }, 2: { cellWidth: 17, halign: "center" }, 3: { cellWidth: 24, halign: "center" } },
     });
     y = Math.max(y, doc.lastAutoTable.finalY + 8);
   }
 
-  titulo(`${deQuien && !sinNadie ? (soloLoQueFalta ? "LO QUE LE FALTA" : "SUS PUNTOS") : soloLoQueFalta ? "LO QUE FALTA" : "LOS PUNTOS"} · ${filas.length}`);
+  titulo(`${deQuien && !sinNadie ? (soloLoQueFalta ? "SUS PUNTOS SIN CERRAR" : "SUS PUNTOS") : soloLoQueFalta ? "SIN CERRAR" : "LOS PUNTOS"} · ${filas.length}`);
   if (!filas.length) {
     doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(120, 120, 120);
-    doc.text(soloLoQueFalta && avance.total ? "No falta nada." : "Todavía no hay nada anotado.", m, y + 4);
+    doc.text(soloLoQueFalta && avance.total ? "Está todo cerrado." : "Todavía no hay nada anotado.", m, y + 4);
     y += 11;
   } else {
     // LA MATRIZ. La foto de una columna: la de cómo estaba o la de cómo quedó.

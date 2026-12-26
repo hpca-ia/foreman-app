@@ -10,7 +10,7 @@ import { unirProyectos } from "./lib/proyectos";
 import { nivelDeAcceso, nivelDeArea, veLaTarea } from "./lib/acceso";
 import { volvioAlVisto } from "./lib/estadoDeCompra";
 import { misObservaciones } from "./modules/observaciones/observaciones";
-import { repartirLasMias, tieneElPunchList } from "./modules/observaciones/entrega/listaDeEntrega";
+import { repartirLasMias, tieneElPunchList, punchListPorProyecto, porResolverEnTotal, numeroDelPunchList } from "./modules/observaciones/entrega/listaDeEntrega";
 import { misConsultas } from "./modules/consultas/datos";
 import { claseDe } from "./theme/constants";
 import { esAvisoDePago } from "./modules/controlObra/pagosAutorizados.js";
@@ -31,7 +31,7 @@ import BlocDeNotas from "./components/BlocDeNotas";
 import { useProyectoALaVista } from "./lib/useProyectoALaVista";
 import { anotarPantalla } from "./lib/avisoDeErrores";
 import { adondeVolver, recargar, hayUnaNuevaConocida, nadaAMedias, loQueHayAbierto } from "./lib/versionNueva";
-import { avisosDelPipeline, esMiAviso, diaCorto, etapaAlCrear } from "./modules/leads/pipeline";
+import { avisosDelPipeline, esMiAviso, diaCorto, etapaAlCrear, esProyecto } from "./modules/leads/pipeline";
 import { aprobacionesVencidas, esMiAprobacion } from "./modules/leads/aprobaciones.js";
 import { anotar as anotarEnProyecto, anotarEnLaTarea } from "./modules/leads/proyecto";
 import TareasCalendario from "./components/TareasCalendario";
@@ -234,6 +234,27 @@ export default function App() {
       .catch(() => {});
     return () => { vivo = false; };
   }, [conElPunchList, misObs]);
+  // EL NÚMERO DE «PUNCH LIST» SON TODAS LAS ACTIVIDADES POR RESOLVER (Hernán, 25/12/2026: «el (1) engaña: deberíamos
+  // saber cuántas están por resolver… todos; de ahí cada usuario puede saber cuántas le faltan»). Hasta ese día era
+  // solo lo que esa persona tenía a su cargo: con 25 sin terminar, quien tenía una veía «1». Se cuenta al entrar, al
+  // ir al tablero o salir de él, y cada vez que algo cambia adentro de «Punch list» (ahí se vuelven a leer también
+  // las suyas). SOLO para quien tiene esa entrada. Si no se puede leer queda sin saberse, y el menú muestra las suyas.
+  const [punchListDeCada, setPunchListDeCada] = useState(null);
+  const contarPunchList = useCallback((conLasMias = false) => {
+    if (!miId || !conElPunchList) { setPunchListDeCada(null); return; }
+    import("./modules/observaciones/entrega/datosDelPunchList")
+      .then(m => m.punchListsDeTodos())
+      .then(r => setPunchListDeCada(r.sinLeer || r.sinPuntos ? null : punchListPorProyecto(r.listas, r.puntos)))
+      .catch(() => {});
+    if (conLasMias === true) misObservaciones(miId).then(setMisObs).catch(() => {});
+  }, [miId, conElPunchList]);
+  const enElTablero = vistaPedida === "tareas";
+  useEffect(() => { contarPunchList(); }, [contarPunchList, enElTablero]);
+  const alCambiarElPunchList = useCallback(() => contarPunchList(true), [contarPunchList]);
+  // Para saber en qué proyectos está cada punch list hacen falta los proyectos, que se traen al mirar el tablero:
+  // a quien entra por otra pantalla se le traen acá.
+  const sinProyectos = !proyectosPipeline.length;
+  useEffect(() => { if (miId && conElPunchList && !enElTablero && sinProyectos) cargarLeads(); }, [miId, conElPunchList, enElTablero, sinProyectos, cargarLeads]);
   useEffect(() => {
     if (!usuario) return;
     // Quién entra a cada proyecto del pipeline: es lo que antes decían los
@@ -589,6 +610,11 @@ export default function App() {
   const nivelPresupuesto = leadId => nivelEn(leadId, "presupuesto");
   const nivelLibro = leadId => nivelEn(leadId, "libro");
   const nivelObra = leadId => nivelEn(leadId, "obra");
+  // Las actividades de punch list que están POR RESOLVER en los proyectos que esta persona ve en «Punch list»: los
+  // mismos de su lista de proyectos (con obra, y a los que entra). null: no se sabe, o no tiene esa entrada.
+  const punchListPorResolver = conElPunchList
+    ? porResolverEnTotal(punchListDeCada, proyectosPipeline.filter(l => esProyecto(l) && !!nivelObra(l.id)))
+    : null;
   // Dónde está esta persona DE VERDAD: los proyectos que alguien le asignó en
   // Ajustes → Proyectos. No los que puede mirar.
   //
@@ -682,6 +708,7 @@ export default function App() {
     devueltas: puede("compras.ver") ? comprasQueMeTocan.filter(volvioAlVisto).length : 0,
     observaciones: puede("observaciones.ver") ? mias.observaciones : [],
     punchList: mias.puntos,
+    punchListPorResolver,
     modulos: avisosDeModulos,
     // Lo que el cliente no aprobó a tiempo, de los proyectos a los que llega.
     aprobaciones: verPipeline
@@ -747,7 +774,7 @@ export default function App() {
 
       <div className="app-shell-layout" style={{ display: "flex", flex: 1, maxWidth: 1600, margin: "0 auto", width: "100%" }}>
         <Sidebar puede={puede} usuario={usuario} empresa={empresa} vista={vista} setVista={irA} admin={admin} verPipeline={verPipeline}
-          pendientes={{ observaciones: mias.observaciones.length + (consultasEnObservaciones ? misCons.length : 0), punchList: mias.puntos.length,
+          pendientes={{ observaciones: mias.observaciones.length + (consultasEnObservaciones ? misCons.length : 0), punchList: numeroDelPunchList(punchListPorResolver, mias.puntos.length),
             compras: comprasQueMeTocan.length, oficina: puede("oficina.ver") ? deOficina : 0, consultas: misCons.length, materiales: misMats }} />
 
         <div className="app-content" style={{ flex: 1, overflowY: "auto", minHeight: "calc(100vh - 54px)" }}>
@@ -846,7 +873,7 @@ export default function App() {
                 o de su interruptor propio, `cde.punchList` (22/12/2026: para el residente, sin el resto del CDE). */}
             {conElPunchList && vista === "punchList" && (
               <ModuloObservaciones key="punchList" punchList currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra}
-                abrir={punchListPedido} onAbierto={() => setPunchListPedido(null)} />
+                abrir={punchListPedido} onAbierto={() => setPunchListPedido(null)} onCambio={alCambiarElPunchList} />
             )}
             {/* LA APROBACIÓN DE MATERIALES (CDE, módulo 4): detrás de `cde.ver`. Quien revisa se elige entre
                 los del equipo que tienen el CDE: a otro no le aparecería el material para responderlo. */}

@@ -26,14 +26,18 @@ async function todas(consulta) {
  * Las listas de entrega de todos los proyectos y el estado de cada punto: para
  * decir, en la lista de proyectos de «Punch list», cuáles tienen una y cuánto
  * les falta. Si no se puede leer, ninguna: la lista de proyectos sale igual.
- * De cada punto se trae lo que hace falta para saber si está CERRADO —terminado,
- * con nuestro visto bueno y con el del cliente (estadosDelPunto.js)—: falta
- * todo lo que no está cerrado ni cancelado.
- * @returns { listas: [{ id, lead_id }], puntos: [{ recorrida_id, estado, resuelta_at, visible_cliente, cliente_visto_at, cliente_conforme }] }
+ * De cada punto se trae lo que hace falta para saber si está por resolver,
+ * si espera el visto bueno o si está CERRADO —terminado, con nuestro visto
+ * bueno y con el del cliente (estadosDelPunto.js)—.
+ * Lo usa también el número de «Punch list» en el menú (App.jsx): todas las
+ * que están por resolver. `sinLeer`: no se pudieron leer las listas, y ese
+ * número no se sabe; `sinPuntos`: se leyeron las listas y no sus puntos.
+ * @returns { listas: [{ id, lead_id }], puntos: [{ recorrida_id, estado, resuelta_at, visible_cliente, cliente_visto_at, cliente_conforme }], sinLeer?, sinPuntos? }
  */
 export async function punchListsDeTodos() {
   const l = await todas(() => supabase.from("obra_recorridas").select("id,lead_id").eq("tipo", ENTREGA).order("id"));
-  if (l.error || !l.filas.length) return { listas: [], puntos: [] };
+  if (l.error) return { listas: [], puntos: [], sinLeer: true };
+  if (!l.filas.length) return { listas: [], puntos: [] };
   const puntos = [];
   for (const tanda of enTandas(l.filas.map(x => x.id), 100)) {
     const p = await todas(() => supabase.from("obra_observaciones").select("id,recorrida_id,estado,resuelta_at,visible_cliente,cliente_visto_at,cliente_conforme").in("recorrida_id", tanda).order("id"));

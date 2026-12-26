@@ -2189,3 +2189,89 @@ Sin migración y sin tocar `api/portal.js`: lo que le llega al cliente es lo mis
 **Sin comprobar.** Nadie lo usó antes de publicarlo, ni en PRUEBAS CDE ni en el FOREMAN de verdad: Claude no entra con el PIN, y Hernán eligió «Sí, publicá» y no «Primero lo miro». No se vio en un iPad ni en un teléfono de verdad, ni con fotos reales.
 
 **Las decisiones de Claude.** En el mensaje de la entrega se le dijeron el enlace que abre en el punch list, el lado a lado en el teléfono, que las visitas siguen con miniaturas y que el botón lo ve quien edita. El recorte de la foto (4 a 3) se le dijo recién al avisarle de la publicación. No comentó ninguna: siguen sin su confirmación expresa.
+
+## 36. Cuánto falta en el punch list, y el número del menú (25/12/2026)
+
+Hernán, 25/12/2026, a la mañana:
+
+> «Veo un (1) en el dashboard de punch list.
+> En el punch list dice 40 de 40, eso quiere decir que no se ha resuelto nada lo que no es asi»
+
+**Lo que había.** Eran dos cuentas, y cada una decía menos de lo que parecía:
+
+- **«Faltan 40 de 40».** Contaba todo lo que no estaba **cerrado**. Una actividad se cierra con tres cosas: que esté terminada, nuestro visto bueno y el del cliente, que lo da solo él, por su enlace (§30). Una actividad ya terminada seguía «faltando» hasta que el cliente contestara.
+- **El «(1)» del menú y del tablero** («1 punto de punch list para arreglar») eran solo las actividades que esa persona tenía **a su cargo** y sin terminar. No decía cuánto le faltaba al punch list.
+
+Claude no puede leer sus filas reales: se le explicó con un ejemplo inventado, 40 actividades con 15 terminadas, y se le preguntó «¿Cambio la cuenta del punch list para que diga «Faltan 25 de 40 · 15 esperan visto bueno»?». Contestó esa noche:
+
+> «Si..... y el (1 engaña) deberíamos saber cuantas están por resolver... todos, de ahi cada usuario puede saber cuantas le faltan.»
+
+Son dos cosas: el sí a la cuenta, y un pedido nuevo, con sus palabras, para el número del menú.
+
+### Lo que hace
+
+**La cuenta de la lista.**
+
+- **FALTA lo que nadie marcó terminado:** las abiertas y las que se están ejecutando.
+- **Lo terminado no falta: ESPERA EL VISTO BUENO.** Es el estado «Terminada» de siempre: terminada, y todavía sin los dos vistos buenos (o sin el nuestro, si la actividad no se le muestra al cliente).
+- Lo cancelado no cuenta, como antes.
+
+| La lista | Antes decía | Ahora dice |
+|---|---|---|
+| 40 actividades, 15 terminadas | Faltan 40 de 40 | Faltan 25 de 40 · 15 esperan visto bueno |
+| 40, todas terminadas | Faltan 40 de 40 | Todo terminado · 40 esperan visto bueno |
+| 40, 37 cerradas y 3 abiertas | Faltan 3 de 40 | Faltan 3 de 40 |
+| 40, todas cerradas | Las 40 observaciones están cerradas. | igual |
+
+- **Se dice igual en todos lados:** arriba de la lista, en «Por responsable» («falta 1 de 3 · 2 esperan visto bueno»), en la lista de proyectos de «Punch list», en Observaciones, en «Mandar a los responsables», en el pie del correo, en la página del Externo, en el mensaje para copiar y en el PDF, que en la tabla «Por responsable» lleva una columna más: «Esperan visto bueno».
+- **«Completo», en verde, recién con todo cerrado.** Con todo terminado y vistos buenos pendientes dice «Todo terminado · N esperan visto bueno», sin verde.
+- **La barra de la página del Externo** ahora marca lo terminado, no lo cerrado.
+- **El filtro «Lo que falta» se llama «Sin cerrar»**, y la casilla del PDF, «Solo sin cerrar». Muestran lo mismo que antes —lo que falta y lo terminado que espera el visto bueno, que es donde se lo da—; cambió el nombre, porque «lo que falta» ahora es otra cuenta.
+- La explicación chiquita de abajo, en la lista y en la página del Externo, dice la regla nueva.
+
+**El número de «Punch list» en el menú, y el aviso del tablero.**
+
+- **El número del menú son todas las actividades que están por resolver**, las de todos, en los punch lists de los proyectos que esa persona ve en «Punch list». Es la suma de los «Faltan» de su lista de proyectos.
+- **El aviso del tablero dice las dos cosas:** «**25** actividades de punch list por resolver» y, debajo, «2 a tu cargo, 1 urgente» o «Ninguna a tu cargo».
+- En ámbar, o en rojo si hay una urgente, solo cuando alguna es suya. Si ninguna es suya, va sin color.
+- **Se vuelve a contar** al entrar, al ir al tablero y cada vez que algo cambia adentro de «Punch list».
+- Si no se pudo leer cuántas hay entre todos, dice las suyas, y dice que son las suyas: «1 actividad de punch list a tu cargo, por resolver».
+
+### Decisiones de Claude, dichas a Hernán y sin confirmar
+
+- **Qué proyectos cuenta el número:** los de su lista de proyectos de «Punch list» —con obra, no perdidos y a los que esa persona entra—. Quien entra a un solo proyecto ve las de ese.
+- **Nunca menos que las suyas.** Si tiene una a su cargo en un proyecto que no ve, igual cuenta.
+- **El aviso le sale a todo el que tiene «Punch list»**, tenga o no algo a su cargo, y suma su número a «AVISOS · N».
+- **«Sin cerrar»** como nombre nuevo del filtro y de la casilla del PDF.
+- **«Completo» solo con todo cerrado.**
+- **Las palabras:** el aviso nuevo dice «actividades» y «por resolver», que son las suyas. Los textos que ya estaban siguen diciendo «puntos».
+
+### Lo que no hace
+
+- **No cambia ningún dato ni los cinco estados** (§30). Es otra manera de contar lo mismo: sin migración.
+- **No se actualiza solo con lo que hacen otros.** Si otra persona termina una actividad, el número cambia al volver a entrar, al pasar por el tablero o al tocar algo en «Punch list».
+- **No cambia quién da el visto bueno del cliente:** solo él, por su enlace. Si el equipo también lo puede anotar sigue sin decidirse.
+- **No cambia lo que ve cada Externo**, ni lo que ve el cliente en su enlace.
+- **A quien no tiene la entrada «Punch list» no le cambia nada.**
+- **Una página de Externo que ya estaba abierta** sigue con el texto viejo hasta que la recargue.
+- En `entrega_avisos`, lo anotado en `faltaban` al mandar la lista sigue siendo lo que estaba sin cerrar. Ninguna pantalla lo lee.
+
+### Dónde
+
+Sin migración, sin función nueva en el servidor y sin tocar `api/portal.js`.
+
+- `entrega/estadosDelPunto.js`, y su copia idéntica `api/_estadosDelPunto.js`: `estaPorResolver`, `esperaElVistoBueno` y `faltanYEsperanDice`, que es quien escribe la cuenta en todos lados.
+- `entrega/listaDeEntrega.js`: el avance lleva `faltan`, `esperan` y `sinCerrar`; `aCadaResponsableDice`; y para el menú, `porResolverEnTotal` y `numeroDelPunchList`.
+- `entrega/responsablesDeEntrega.js`, `filasDeEntrega.js`, `pdfDeEntrega.js`, `PanelDeEntrega.jsx`, `MandarALosResponsables.jsx`, `ListaDelExterno.jsx`: los textos.
+- `api/_entregaDelExterno.js` y `api/_avisoDeEntrega.js`: la página del Externo y el correo cuentan con la misma regla.
+- `entrega/datosDelPunchList.js`: `punchListsDeTodos` avisa cuando no pudo leer (`sinLeer`), para no confundirlo con cero.
+- `src/App.jsx`: cuenta para el menú y el tablero, solo a quien tiene «Punch list». `src/lib/avisos.js`: el aviso. `ModuloObservaciones.jsx`: avisa cuando algo cambió (`onCambio`), y el filtro «Sin cerrar».
+- Pruebas: `pruebas/punchListCuantoFalta.test.mjs` (12), y las que decían la regla vieja, puestas al día.
+
+### Probado (25/12/2026)
+
+- **En el simulador, con datos inventados y los módulos de verdad:** la lista dice «Faltan 6 de 11 · 3 esperan visto bueno», y lo mismo en la lista de proyectos; el menú marca 6 y el aviso dice «6 actividades de punch list por resolver · 1 a tu cargo». Al marcar terminada esa actividad, sin recargar: la lista pasa a «Faltan 5 de 11 · 4 esperan visto bueno», el menú a 5 y el aviso a «Ninguna a tu cargo», sin color.
+- **La página del Externo**, con el servidor de verdad sobre una base de mentira: «Faltan 7 de 12 · 3 esperan visto bueno».
+- **El PDF:** «Lista de entrega: sin cerrar», el avance con las dos cuentas y la tabla «Por responsable» con sus cuatro columnas.
+- **En 375 puntos de ancho** (un teléfono), la lista del equipo, la lista de proyectos y la página del Externo: el titular baja a dos renglones y nada se sale de la pantalla.
+- **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), con sus datos reales —no se pueden leer desde acá—, en un iPad ni en un teléfono de verdad, y el correo, que no se mandó: su texto se comprobó con las pruebas.

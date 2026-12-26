@@ -70,7 +70,7 @@ test("en el PDF de una persona cada punto lleva el número que tiene en la lista
   assert.deepEqual(filas.map(f => f.numero), suyos.map(o => String(numeros[o.id])));
   assert.notDeepEqual(filas.map(f => f.numero), ["1", "2", "3", "4"], "no se vuelven a numerar del 1 en adelante");
   assert.ok(filas.every(f => /gasfitero/i.test(f.quien)));
-  // Con «Solo lo que falta», sin el cerrado ni el cancelado.
+  // Con «Solo sin cerrar» (hasta el 25/12/2026, «Solo lo que falta»), sin el cerrado ni el cancelado.
   assert.deepEqual(filasDeLaLista(suyos, { responsables, numeros, soloLoQueFalta: true }).map(f => f.id), [3, 4]);
 });
 
@@ -98,7 +98,7 @@ test("el PDF de una persona no trae nada de los demás: ni la tabla por responsa
   const pdf = leer("../src/modules/observaciones/entrega/pdfDeEntrega.js");
   assert.match(pdf, /const porQuien = deQuien \? \[\] : avancePorResponsable\(observaciones, responsables\);/);
   assert.match(pdf, /const delCliente = deQuien \? "" : loQueDijoElClienteDeLaLista\(avance, \{ corto: true \}\);/);
-  assert.match(pdf, /const elTitulo = `\$\{soloLoQueFalta \? "Lista de entrega: lo que falta" : "Lista de entrega"\}\$\{deQuien \? ` · \$\{sinNadie \? "sin responsable" : papel\(deQuien\)\}` : ""\}`;/);
+  assert.match(pdf, /const elTitulo = `\$\{soloLoQueFalta \? "Lista de entrega: sin cerrar" : "Lista de entrega"\}\$\{deQuien \? ` · \$\{sinNadie \? "sin responsable" : papel\(deQuien\)\}` : ""\}`;/);
   assert.match(pdf, /deQuien && !sinNadie \? \["A cargo de", papel\(deQuien\)\] : null,/);
   // El avance que se escribe es el suyo: el panel le pasa solo sus puntos.
   assert.match(pdf, /\[deQuien \? \(sinNadie \? "Sin responsable" : "Lo suyo"\) : "Avance",/);

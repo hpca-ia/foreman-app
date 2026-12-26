@@ -31,6 +31,9 @@ const DEL_PIPELINE = {
  * @param observaciones  las observaciones de obra que tiene encima
  * @param punchList      los puntos de un punch list que tiene encima: van aparte,
  *                       porque se resuelven en su entrada del menú y no en Observaciones
+ * @param punchListPorResolver  cuántas actividades de punch list están por resolver, entre las de
+ *                       todos, en los proyectos que ve (listaDeEntrega.js → porResolverEnTotal);
+ *                       null si no se sabe, o si no tiene la entrada «Punch list»
  * @param modulos        lo que trae cargarAvisosDeModulos: órdenes de cambio,
  *                       las revisiones de Control, alquileres y actas
  * @param aprobaciones   lo que devuelve aprobacionesVencidas, ya filtrado a lo
@@ -38,7 +41,7 @@ const DEL_PIPELINE = {
  * @returns [{ clave, modulo, vista, tono, cuenta, texto, detalle }]
  *   `vista` es a dónde lleva tocarlo; `tono`, qué tan fuerte se pinta.
  */
-export function avisosDelTablero({ pipeline = [], compras = [], devueltas = 0, observaciones = [], punchList = [], modulos = null, aprobaciones = [] }) {
+export function avisosDelTablero({ pipeline = [], compras = [], devueltas = 0, observaciones = [], punchList = [], punchListPorResolver = null, modulos = null, aprobaciones = [] }) {
   const lista = [];
 
   // PRIMERO LA PLATA QUE NO CUADRA. Si el control dejó de decir lo mismo que
@@ -138,14 +141,26 @@ export function avisosDelTablero({ pipeline = [], compras = [], devueltas = 0, o
     });
   }
 
-  // LOS PUNTOS DE UN PUNCH LIST, aparte: tocar el aviso lleva a «Punch list», que es donde se resuelven.
-  if (punchList.length) {
+  // EL PUNCH LIST, aparte: tocar el aviso lleva a «Punch list», que es donde se resuelve. Dice TODAS las
+  // actividades que están por resolver, y al lado cuántas tiene a su cargo esta persona (Hernán, 25/12/2026: «el
+  // (1) engaña: deberíamos saber cuántas están por resolver… todos; de ahí cada usuario puede saber cuántas le
+  // faltan»). Hasta ese día decía solo las suyas. En ámbar o en rojo, solo cuando alguna es suya.
+  const suyas = punchList.length;
+  const todas = punchListPorResolver == null ? null : Math.max(Number(punchListPorResolver) || 0, suyas);
+  if (todas || suyas) {
     const urgentes = punchList.filter(o => o.prioridad === "urgente").length;
-    lista.push({
+    const deLasSuyas = urgentes ? `, ${urgentes} urgente${urgentes === 1 ? "" : "s"}` : "";
+    lista.push(todas == null ? {
+      // No se pudo saber cuántas hay entre todos: se dicen las suyas, que sí se saben.
       clave: "punch-list", modulo: "Punch list", vista: "punchList", tono: urgentes ? "peligro" : "atencion",
-      cuenta: punchList.length,
-      texto: punchList.length === 1 ? "punto de punch list para arreglar" : "puntos de punch list para arreglar",
+      cuenta: suyas,
+      texto: suyas === 1 ? "actividad de punch list a tu cargo, por resolver" : "actividades de punch list a tu cargo, por resolver",
       detalle: urgentes ? `${urgentes} urgente${urgentes === 1 ? "" : "s"}` : "",
+    } : {
+      clave: "punch-list", modulo: "Punch list", vista: "punchList", tono: urgentes ? "peligro" : suyas ? "atencion" : "normal",
+      cuenta: todas,
+      texto: todas === 1 ? "actividad de punch list por resolver" : "actividades de punch list por resolver",
+      detalle: suyas ? `${suyas} a tu cargo${deLasSuyas}` : "Ninguna a tu cargo",
     });
   }
 

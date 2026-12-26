@@ -9,7 +9,7 @@ import { abrirPlano } from "../planos/dibujoDePlano";
 import { fechaCorta, hoyLocal } from "../planos/marcas";
 import {
   avanceDe, fraseDelAvance, detalleDelAvance, loQueDijoElClienteDeLaLista, avancePorResponsable, numerosDeLaLista, estaCerrada, SIN_RESPONSABLE,
-  alBorrarLaListaDice, seBorroLaListaDice, losDe,
+  alBorrarLaListaDice, seBorroLaListaDice, losDe, aCadaResponsableDice,
 } from "./listaDeEntrega";
 import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, tantosDice } from "./estadosDelPunto";
 import { filasDeLaLista } from "./filasDeEntrega";
@@ -24,7 +24,7 @@ const MandarALosResponsables = lazy(() => import("./MandarALosResponsables"));
 // EL PANEL DE LA LISTA DE ENTREGA, O PUNCH LIST (Hernán, 16/12/2026: «Sí punch list»).
 //
 // Va arriba de cada lista, en «Punch list» —su entrada del menú—, y dice lo que
-// la lista sola no dice: cuánto falta —«faltan 7 de 32»—, a quién le falta, y
+// la lista sola no dice: cuánto falta —«faltan 7 de 32 · 3 esperan visto bueno»—, a quién le falta, y
 // deja sacarla en PDF, mandarla y cerrarla.
 //
 // FALTA lo que todavía no está CERRADO: «terminada» es que dicen que está, y en
@@ -117,9 +117,10 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
   const hecho = avance.total ? Math.round((avance.cerradas / avance.total) * 100) : 0;
   // Cuántos hay en cada uno de los cinco estados, para la barra y su leyenda.
   const porEstado = { abierta: avance.abiertas, ejecutando: avance.ejecutando, terminada: avance.terminadas, cerrada: avance.cerradas, cancelada: avance.canceladas };
-  const lista = avance.total > 0 && !avance.faltan;
+  // COMPLETA, en verde: recién cuando no queda nada sin cerrar. Con todo terminado todavía esperan el visto bueno.
+  const lista = avance.total > 0 && !avance.sinCerrar;
 
-  // El PDF de la lista: toda, o solo lo que falta. Con un nombre, el de esa persona: solo sus puntos, con los
+  // El PDF de la lista: toda, o solo lo que está sin cerrar. Con un nombre, el de esa persona: solo sus puntos, con los
   // números de la lista entera.
   async function armarElPdf(deEl = "") {
     if (mandando) return;
@@ -261,8 +262,9 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
               <div key={g.nombre} className="un-responsable" data-viendolo={viendolo ? "si" : undefined}
                 style={{ display: "flex", alignItems: "center", gap: "3px 10px", flexWrap: "wrap", fontSize: 12.5, padding: "5px 0", borderTop: `1px solid ${colors.neutralSoft}` }}>
                 <span style={{ flex: "1 1 150px", minWidth: 0, fontWeight: 600, overflowWrap: "anywhere", color: sinNadie ? colors.warning : colors.ink }}>{g.nombre}</span>
-                <span style={{ whiteSpace: "nowrap", color: g.faltan ? colors.inkSoft : colors.success }}>
-                  {g.faltan ? `${g.faltan === 1 ? "falta 1" : `faltan ${g.faltan}`} de ${g.total}` : g.total === 1 ? "la suya está cerrada" : `sus ${g.total} están cerradas`}
+                {/* Le FALTA lo que no terminó; lo que terminó y no está cerrado ESPERA EL VISTO BUENO (Hernán, 25/12/2026). */}
+                <span className="cuanto-le-falta-a-cada-uno" style={{ color: g.sinCerrar ? colors.inkSoft : colors.success }}>
+                  {aCadaResponsableDice(g)}
                 </span>
                 {/* SOLO LO DE ESTA PERSONA: verlo abajo, o sacarlo en un PDF para mandárselo. */}
                 <span style={{ display: "inline-flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
@@ -285,7 +287,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
       <div style={{ display: "flex", gap: "8px 10px", flexWrap: "wrap", alignItems: "center", marginTop: 11 }}>
         <Button variant="primary" size="sm" disabled={!observaciones.length || !!mandando} onClick={() => armarElPdf()}><FileText size={13} /> PDF de la lista</Button>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: 11.5, color: colors.inkSoft, cursor: "pointer" }}>
-          <input type="checkbox" checked={soloLoQueFalta} onChange={e => setSoloLoQueFalta(e.target.checked)} /> Solo lo que falta
+          <input type="checkbox" checked={soloLoQueFalta} onChange={e => setSoloLoQueFalta(e.target.checked)} /> Solo sin cerrar
         </label>
         {/* EL ENLACE DEL CLIENTE: lo otro que se le manda, además del PDF. */}
         {editable && (
@@ -397,7 +399,7 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
         {cerrada
           ? "La lista está cerrada: ya no recibe observaciones. Las que tiene se siguen terminando y cerrando."
           : `Cada cosa que se anote acá es un punto de la lista.${conPlanos ? " También se puede anotar desde un plano —en Observaciones, pestaña «Planos»—, eligiendo esta lista en «De qué recorrida»." : ""}`}
-        {" "}Falta lo que todavía no está cerrado: un punto se cierra con nuestro visto bueno y el del cliente, que lo da en su enlace cuando el punto ya está terminado.
+        {" "}Falta lo que nadie marcó terminado. Lo terminado espera el visto bueno: un punto se cierra con el nuestro y el del cliente, que lo da en su enlace cuando el punto ya está terminado.
         {" "}Cada responsable la ve entera: el equipo, en FOREMAN; un externo, por su enlace.
         {porQuien.length > 0 && " Para mandarle a alguien solo lo suyo: «PDF de lo suyo», en «Por responsable»."}
       </div>
