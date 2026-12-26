@@ -2524,7 +2524,7 @@ Hernán, 26/12/2026, mientras se terminaba el §38:
 
 ## 40. El enlace del Externo en Liquidaciones: su contrato y sus planillas (26/12/2026)
 
-**Programado en la rama `cde-liq-externo`. Sin publicar, y todavía no está en PRUEBAS CDE:** esa base no tiene las tablas de Liquidaciones (la migración 237 de ADMIN, posterior a su foto del 9/12), y para tenerlas hay que refrescarla, que borra lo que Hernán cargó ahí. Eso se le pregunta antes. Con la migración **527**.
+**En PRUEBAS CDE desde el 26/12/2026,** con los datos de ese día (11:51) y un contrato inventado para probar (cómo se entregó está al final de esta sección). **Sin publicar.** Con la migración **527**, corrida solo en la base de PRUEBAS CDE: en producción la corre ADMIN, antes de publicar y cuando Hernán se lo pida.
 
 Hernán, 26/12/2026:
 
@@ -2606,7 +2606,8 @@ Las de después del diseño, sin confirmar:
 
 - **La revisión completa** (`npm run revisar`, sobre 67466d4): 3.581 pruebas, ninguna falla. **El armado con `CI=true`,** bien.
 - **Las pruebas del enlace:** 51, ninguna falla. Entre ellas: con lo que recibe el Externo, la hoja de liquidación sale igual que la del equipo; de un contrato o de una planilla no viaja ningún campo de la lista de los que no ve; no abre la planilla de otro contrato, ni una en borrador, ni una anulada; un contrato de otro proyecto o anulado no sale aunque haya quedado atado.
-- **La migración 527, ensayada en la base de PRUEBAS CDE** dentro de una transacción que se deshace entera: 28 comprobaciones, todas bien. Corre dos veces; sin el permiso no se muestra ni se deja de mostrar; un enlace de otro proyecto no se ata; desde la app la tabla no se escribe a mano; sin sesión no se puede ni llamar a la función; al borrar el enlace o el contrato, la fila se va sola. **Ojo:** esa base no tiene la 237, así que el permiso y la firma se ensayaron con piezas de reemplazo puestas para el ensayo. Con los de verdad se vuelve a ensayar cuando la base se refresque.
+- **La migración 527, ensayada en la base de PRUEBAS CDE** dentro de una transacción que se deshace entera: 28 comprobaciones, todas bien. Corre dos veces; sin el permiso no se muestra ni se deja de mostrar; un enlace de otro proyecto no se ata; desde la app la tabla no se escribe a mano; sin sesión no se puede ni llamar a la función; al borrar el enlace o el contrato, la fila se va sola. Primero se ensayó con piezas de reemplazo, porque la base no tenía la 237; con la base refrescada se repitió con el permiso y la firma de verdad, y dio lo mismo. Después se corrió.
+- **El servidor de verdad contra las funciones de verdad de la base,** con el rol del servidor y el contrato inventado (24 comprobaciones, todas bien, y deshecho al final): el Externo recibe su contrato con los totales de la base; las tres planillas enviadas y la cuarta solo como «en preparación»; cada planilla abierta da una hoja de liquidación igual a la del equipo; no viaja ningún campo de los que no ve; el borrador no se abre; quien no tiene el contrato no recibe nada.
 - **En el simulador, con un contrato inventado, los módulos de verdad y el servidor de verdad contra una base de mentira:**
   - la página del Externo en 390 puntos de ancho: su contrato, tres planillas (enviada, aprobada, pagada en parte) y la cuarta «en preparación»;
   - la planilla abierta, con sus cuentas, que cierran con el total; el PDF se arma con lo que recibe (dos páginas) y no trae nada de lo que no ve;
@@ -2614,4 +2615,18 @@ Las de después del diseño, sin confirmar:
   - pidiendo a mano la planilla de otro contrato contesta «no está entre las tuyas», igual que si no existiera;
   - la planilla del equipo (la pantalla de ADMIN, de verdad) con el botón; el panel muestra, deja de mostrar y crea un enlace nuevo, y ese enlace abre la página del Externo con el contrato;
   - sin el CDE o sin el visto de la oficina, el botón no sale; si la base lo rechaza, el panel dice por qué.
-- **Sin probar:** en PRUEBAS CDE (falta refrescar la base), con las funciones de verdad de la 237, adentro del FOREMAN de verdad, en un iPad ni en un teléfono de verdad, con un contrato real, y el PDF mirado en papel.
+- **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), en un iPad ni en un teléfono de verdad, con un contrato real, y el PDF mirado en papel.
+
+### En PRUEBAS CDE (26/12/2026)
+
+**Qué se le preguntó.** Con el enlace programado y tres imágenes del simulador: «¿Refresco la base de PRUEBAS CDE? Se pierde lo que cargaste ahí para probar.», con las opciones «Sí, refrescala» y «Todavía no». Contestó «Ok». Claude lo tomó como sí y se lo dijo antes de empezar.
+
+**Qué se hizo.**
+
+- **Se refrescó la base de PRUEBAS CDE** (`npm run refrescar-cde`): quedó con los datos del 26/12/2026 a las 11:51, 166 tablas y 22.714 filas, iguales a producción. Lo que había cargado ahí para probar se perdió, como se le avisó. En producción solo se leyó.
+- **Se corrió la 527** en esa base, con `npm run cde-en-pruebas`.
+- **Se cargó un contrato inventado,** porque en la copia no había ninguno: «PRUEBA · Paisajismo Paz», CT-01, «Jardines y riego (contrato inventado para probar)», en el proyecto de la copia que tiene el punch list. Tiene cuatro planillas: la N° 1 pagada en parte, la N° 2 lista para pago, la N° 3 enviada (con un trabajo adicional y un descuento) y la N° 4 en borrador. Las cuentas de la base dan lo mismo que las hechas a mano para el simulador.
+- **Se cargó con los botones de la app** (las funciones de la 237), con la sesión del Director: las aprobaciones y el pago de esas planillas llevan su nombre. Los rubros del contrato quedaron atados a rubros cualesquiera del presupuesto de ese proyecto, porque la base lo pide para enviar una planilla. El respaldo del trabajo adicional no tiene archivo detrás: en la base de pruebas no hay archivos, y su nombre lo dice.
+- **Quedaron seis tareas en la base de pruebas,** las que deja Liquidaciones al enviar y aprobar: cuatro cerradas y dos abiertas, para los residentes de ese proyecto. No salió ningún correo.
+
+**Qué tiene que tocar para verlo.** Liquidaciones → la planilla N° 3 de «PRUEBA · Paisajismo Paz» → «Enlace del Externo» → «Otro Externo…» → «Crear el enlace y mostrarle el contrato» → «Copiar el enlace», y abrir ese enlace en Safari. En la copia no hay ningún Externo con enlace: por eso se crea uno ahí.
