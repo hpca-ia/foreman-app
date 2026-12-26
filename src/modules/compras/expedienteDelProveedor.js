@@ -15,9 +15,15 @@
 // SU FACTURA, SI YA LA MANDÓ (Hernán, 17/12/2026: «la orden N° 92 tiene
 // factura y en el expediente para el proveedor no pone la factura… debería
 // subir el último documento válido, en orden de importancia: factura,
-// cotización»). Detrás va un solo papel suyo: la última factura (o nota de
-// venta, o recibo) que se subió a la orden y, si todavía no hay, su cotización.
-// Lo aprobado sigue saliendo de la cotización, que es donde se decidió.
+// cotización»).
+//
+// LAS DOS: SU PROFORMA Y SU FACTURA (Hernán, 25/12/2026: «en ODC el expediente
+// del proveedor debe mostrar la proforma y la factura; ahora muestra solo la
+// proforma… o el último documento»). Detrás va primero su cotización y después
+// la última factura (o nota de venta, o recibo) que se subió a la orden; la
+// última, porque cuando hay varias es la misma subida otra vez (25/12, en las
+// 3 órdenes aprobadas con más de una: mismo proveedor y mismo monto). Lo
+// aprobado sigue saliendo de la cotización, que es donde se decidió.
 //
 // Y NUNCA LA COTIZACIÓN DE OTRO. Una orden guarda las de todos los que
 // cotizaron: si no se sabe cuál es la suya, no va ninguna y se dice.
@@ -126,15 +132,16 @@ export function armarExpedienteDelProveedor({ orden, adjuntos = [], renglones = 
     titulo: "Lo aprobado", columnas: ["Qué", "Valor aprobado"],
     filas: [[limpio(orden.descripcion) || "Orden de compra", valor != null ? plata(valor) : "—"]],
     anchos: { 1: { cellWidth: 110, halign: "right" } },
-    nota: factura ? `El detalle está en su ${nombreDelPapel(papelDe(factura)).toLowerCase()}, que va detrás.`
+    nota: factura && papel ? `El detalle está en su cotización y en su ${nombreDelPapel(papelDe(factura)).toLowerCase()}, que van detrás.`
+      : factura ? `El detalle está en su ${nombreDelPapel(papelDe(factura)).toLowerCase()}, que va detrás.`
       : papel ? "El detalle está en su cotización, que va detrás." : "",
   };
 
   const papeles = [], vistos = new Set();
   const poner = (ruta, titulo, que) => { const r = limpio(ruta); if (!r || vistos.has(r)) return; vistos.add(r); papeles.push({ ruta: r, titulo, que }); };
-  // Un solo papel suyo: la factura, y si no hay, la cotización.
+  // Sus dos papeles, en el orden en que llegaron: la cotización y la factura.
+  if (papel) poner(papel.storage_path, tituloDeLaCotizacion(papel, compra), "cotizacion");
   if (factura) poner(factura.storage_path, tituloDeLaFactura(factura), "factura");
-  else if (papel) poner(papel.storage_path, tituloDeLaCotizacion(papel, compra), "cotizacion");
   (adjuntos || []).filter(a => a.tipo === "pago")
     .forEach(a => poner(a.storage_path, `Comprobante de pago${Number(a.monto) > 0 ? ` — ${plata(a.monto)}` : ""}`, "comprobante"));
   (pagos || []).filter(p => p.archivo_url && !p.nota_credito_id)
@@ -151,7 +158,8 @@ export function armarExpedienteDelProveedor({ orden, adjuntos = [], renglones = 
       ...(comprobantes ? [{ label: comprobantes === 1 ? "Comprobante de pago" : "Comprobantes de pago", valor: comprobantes === 1 ? "Va detrás" : `${comprobantes}, van detrás` }] : []),
     ],
     // A dónde va, antes que el listado: es lo primero que mira quien despacha.
-    bloques: [...(limpio(entrega) ? [{ titulo: "Lugar de entrega", columnas: ["Dónde y quién recibe"], filas: [[limpio(entrega)]] }] : []), bloque], papeles, sinCotizacion: factura ? null : porque || null,
+    bloques: [...(limpio(entrega) ? [{ titulo: "Lugar de entrega", columnas: ["Dónde y quién recibe"], filas: [[limpio(entrega)]] }] : []), bloque], papeles,
+    sinCotizacion: !porque || (factura && porque === PORQUE.ninguna()) ? null : porque,
     pie: { elemento: titulo, proyecto: "" },
   };
 }

@@ -22,6 +22,10 @@
 //  3. UNA FACTURA EN UNA ORDEN QUE TODAVÍA NO SE COMPRÓ PUEDE SER DE OTRA que
 //     ya tiene la cotización pagada y sin factura, en la misma agrupación:
 //     se pregunta «¿Es la factura de la orden N°…?».
+//  4. LA FACTURA SUBIDA QUE NO ENTRÓ AL CONTROL SE AVISA ARRIBA, en grande
+//     (Hernán, 25/12/2026: «En la 77, me sigue saliendo el valor de la
+//     cotización no de la factura»). Estaba subida como papel y solo lo decía
+//     un enlace chiquito al lado: la orden seguía en lo de la cotización.
 
 import { anticipoEscrito, PCT, plata } from "./anticipo.js";
 
@@ -89,4 +93,22 @@ export function deQueOrdenPuedeSer({ orden = {}, actividad = null, tieneFactura 
     .filter(c => actividad == null || String(c.actividad ?? "") === String(actividad))
     .sort((x, y) => n(y.id) - n(x.id))
     .slice(0, 3);
+}
+
+/**
+ * El aviso de arriba de la orden cuando la factura está subida pero no entró
+ * al control: hasta que entre, la orden sigue en lo de antes.
+ *
+ * @param factura  el papel marcado como factura que falta cargar ({ monto })
+ * @param monto    lo que dice la orden hoy
+ * @returns { titulo, detalle } o null
+ */
+export function avisoDeFacturaSinCargar({ factura, monto } = {}) {
+  if (!factura) return null;
+  const f = c2(factura.monto), m = c2(monto);
+  return {
+    titulo: `La factura${f > 0 ? ` de ${plata(f)}` : ""} está subida, pero no entró al control`,
+    detalle: `Hasta que entre, la orden sigue en ${m > 0 ? plata(m) : "lo de antes"} y lo que se debe se calcula sobre eso. `
+      + "Al cargarla, NOVA la lee y, antes de que entre, ves qué cambia.",
+  };
 }
