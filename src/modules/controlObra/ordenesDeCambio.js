@@ -1,7 +1,7 @@
 import { supabase } from "../../lib/supabase";
 import { rubrosDeLaOrden } from "./rubrosDeLaOrden.js";
 import { agruparOrdenesAprobadas } from "./agruparOrdenes.js";
-import { frenoPorGastos } from "./gastosPorAprobar.js";
+import { frenoPorGastos, facturasDeLasPartidas } from "./gastosPorAprobar.js";
 import { codigoDeLaRevision } from "./revisionesDeOrden.js";
 import { siguienteNumero, numeroDeModificacion, numeroPrincipal, huecosQueSeCierran, codigoPrincipal } from "./numeracionDeOrdenes.js";
 import { armarDirectorio } from "./directorioDelProyecto.js";
@@ -972,4 +972,24 @@ export async function enlacesDeSoportes(fotos = []) {
   const mapa = {};
   (data || []).forEach((x, i) => { if (x?.signedUrl) mapa[fotos[i].id] = x.signedUrl; });
   return mapa;
+}
+
+/**
+ * Las facturas cargadas a las partidas de estas órdenes, con su papel, para
+ * verlas debajo de cada adición (gastosPorAprobar.js → facturasDeLasPartidas).
+ * Sin la migración 236 no hay ninguna: se devuelve vacío.
+ */
+export async function facturasEnLasPartidas(lineaIds = []) {
+  const ids = [...new Set((lineaIds || []).map(Number).filter(Boolean))];
+  if (!ids.length) return {};
+  const { data: asignaciones, error } = await supabase.from("obra_asignaciones")
+    .select("id,factura_id,obra_rubro_id,obra_actividad_id,orden_cambio_linea_id,monto").in("orden_cambio_linea_id", ids);
+  if (error || !asignaciones?.length) return {};
+  const fids = [...new Set(asignaciones.map(a => a.factura_id).filter(x => x != null))];
+  const [{ data: facturas }, { data: ordenesDeCompra }] = await Promise.all([
+    supabase.from("obra_facturas")
+      .select("id,fecha,razon_social,numero_factura,clase,facturada_con_id,tr,archivo_url,archivo_nombre,caja_gasto_id,anulada_at,detalle").in("id", fids),
+    supabase.from("compras_solicitudes").select("id,factura_id").in("factura_id", fids),
+  ]);
+  return facturasDeLasPartidas({ lineaIds: ids, asignaciones, facturas: facturas || [], ordenesDeCompra: ordenesDeCompra || [] });
 }

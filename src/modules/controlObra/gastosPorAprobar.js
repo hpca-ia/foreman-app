@@ -252,3 +252,36 @@ export function gastosDeLaPartida(lineaId, { facturas = [], asignaciones = [] } 
     .filter(Boolean)
     .sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || "")));
 }
+
+/**
+ * LAS FACTURAS YA CARGADAS A CADA ADICIÓN, para verlas en la orden de cambio.
+ *
+ * Hernán, 25/12/2026: «las facturas o cotizaciones que arman la orden de
+ * cambio, por verlas en pantalla». Hasta acá lo cargado a una orden por
+ * aprobar se veía solo en el control; en la orden de cambio no estaba.
+ *
+ * @param lineaIds        las partidas de las órdenes que se muestran
+ * @param asignaciones    las de la base, con su partida
+ * @param facturas        las de esas asignaciones; las anuladas no cuentan
+ * @param ordenesDeCompra [{ id, factura_id }]: de qué orden de compra vino cada una
+ * @returns { [lineaId]: [{ id, fecha, proveedor, numero, de, monto, archivo, nombre }] }
+ */
+export function facturasDeLasPartidas({ lineaIds = [], asignaciones = [], facturas = [], ordenesDeCompra = [] } = {}) {
+  const vivas = (facturas || []).filter(f => f && !f.anulada_at);
+  const deCompra = new Map((ordenesDeCompra || []).filter(s => s?.factura_id != null).map(s => [Number(s.factura_id), s]));
+  const salida = {};
+  for (const id of lineaIds || []) {
+    const lista = gastosDeLaPartida(id, { facturas: vivas, asignaciones }).map(g => {
+      const f = g.factura;
+      const s = deCompra.get(Number(f.id));
+      return {
+        id: Number(f.id), fecha: String(f.fecha || "").slice(0, 10), proveedor: g.proveedor,
+        numero: g.numero || (g.anticipo ? "anticipo" : "sin número"),
+        de: [s ? `ODC N° ${s.id}` : f.caja_gasto_id != null ? "caja chica" : "", f.tr != null ? `TR${f.tr}` : ""].filter(Boolean).join(" · "),
+        monto: g.monto, archivo: f.archivo_url || null, nombre: f.archivo_nombre || "",
+      };
+    });
+    if (lista.length) salida[Number(id)] = lista;
+  }
+  return salida;
+}
