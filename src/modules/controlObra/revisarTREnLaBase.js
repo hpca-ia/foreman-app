@@ -1,5 +1,5 @@
 // «Revisar la TR» y la base: lo que la pantalla necesita y no trae Alertas, y
-// el guardado de un reparto. La cuenta está en revisarTR.js.
+// el guardado de un reparto. La cuenta está en cuentaDeRevisarTR.js.
 
 import { supabase } from "../../lib/supabase";
 import { anotarCambio } from "../../lib/cambiosDeTR";

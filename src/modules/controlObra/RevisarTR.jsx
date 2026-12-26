@@ -1,5 +1,5 @@
 // REVISAR LA TR, una por una, con su expediente a la vista y reasignando ahí
-// mismo (Hernán, 26/12/2026). Qué hace y por qué, en revisarTR.js.
+// mismo (Hernán, 26/12/2026). Qué hace y por qué, en cuentaDeRevisarTR.js.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X, ChevronLeft, ChevronRight, Trash2, PanelRight, Sparkles, Check } from "lucide-react";
 import { colors } from "../../theme/colors";
@@ -16,7 +16,7 @@ import { leerRenglones } from "./renglones";
 import {
   porFactura, colaDeRevision, siguienteParaMirar, comoEstaRepartida, repartosDeAsignaciones, repartoPorRenglones,
   destinoVigente, loQueSeGuarda, asignacionEnPalabras, nombreDeLaClave, claveParaEditar,
-} from "./revisarTR.js";
+} from "./cuentaDeRevisarTR.js";
 import { datosParaRevisar, guardarElReparto, renglonesDeLaFactura, marcarRevisada } from "./revisarTREnLaBase.js";
 
 const n = v => Number(v) || 0;

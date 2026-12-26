@@ -1,6 +1,9 @@
 // REVISAR LA TR: su papel a un lado y, al otro, sus renglones con a dónde va
 // cada uno, para reasignar ahí mismo.
 //
+// (Se llama así y no «revisarTR.js»: en la Mac ese nombre y el de la pantalla,
+// RevisarTR.jsx, son el mismo archivo, y armar la aplicación ahí fallaba.)
+//
 // Hernán, 26/12/2026: «abro el PDF, si algo está mal me toca cerrarlo y
 // regresar a asignar. ¿Puedo de alguna manera en una pantalla ver el PDF pero
 // también tener la posibilidad de reasignar ahí? Por rubro, por capítulo,
