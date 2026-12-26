@@ -179,7 +179,8 @@ test("en el resumen de TR: propuesto, confirmado y no coincide, cada uno con lo 
   // Sin número, y confirmada sin factura: no se pide el número.
   const sinNumero = resumenDeTR({ leadId: 28, facturas: [doc(5, { sin_factura_at: AHORA, papel_es: "transferencia", papel_revisado_at: AHORA })] });
   assert.deepEqual(sinNumero.trs[0].errores.map(e => e.clave), ["pagada_sin_factura"]);
-  assert.deepEqual(resumenDeTR({ leadId: 28, facturas: [doc(6)] }).trs[0].errores.map(e => e.clave), ["sin_numero"]);
+  // Sin número ni autorización y sin confirmar: es un pago a cuenta, le falta la factura (26/12/2026).
+  assert.deepEqual(resumenDeTR({ leadId: 28, facturas: [doc(6)] }).trs[0].errores.map(e => e.clave), ["a_cuenta"]);
   assert.deepEqual(de(3).errores.map(e => e.clave), ["papel_distinto"]);
   assert.deepEqual(de(4).errores, []);
   assert.equal(de(4).estado, "completa");

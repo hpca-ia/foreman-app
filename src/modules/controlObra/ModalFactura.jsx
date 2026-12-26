@@ -34,6 +34,7 @@ import BotonExpediente from "../../components/BotonExpediente";
 import { queCambio, enUnaLinea, asignacionEnTexto, CAMPOS_DEL_MONTO } from "../../lib/queCambio";
 import { anotarCambio } from "../../lib/cambiosDeTR";
 import AnexosDelGasto from "../../components/AnexosDelGasto";
+import { loQueCambiaConLaFactura } from "../compras/facturaManda.js";
 import { diferenciasConElGasto, loDelGasto } from "./papelDeCaja.js";
 import { comoQuedo, DICHO } from "../lectura/aritmetica.js";
 import { totalesDeLectura, renglonesDeLectura, revisionDeFactura, cuadraConIva } from "./cuadrarFactura.js";
@@ -49,7 +50,10 @@ const c2 = v => Math.round(n(v) * 100) / 100;
 
 const TIPO_PAPEL = { respaldo: "DOCUMENTO", cotizacion: "PROFORMA", pago: "COMPROBANTE DE PAGO" };
 
-export default function ModalFactura({ obra, rubros, actividades = [], planilla, factura, asignacionesFactura = [], control = {}, currentUser, onCerrar, onGuardado }) {
+// `paraLaOrden`: la orden con pago a cuenta de la que se sube la factura, ya
+// elegida (desde «Revisar la TR» → «Subir un papel» → «Es la factura», Hernán,
+// 26/12/2026). Su pago a cuenta pasa a ser esta factura, como en «Llegó la factura».
+export default function ModalFactura({ obra, rubros, actividades = [], planilla, factura, asignacionesFactura = [], control = {}, currentUser, onCerrar, onGuardado, paraLaOrden = null }) {
   const editando = !!factura;
   // Los pedidos de compra que todavía no tienen factura. Son los que están
   // pesando como "comprometido" en el control: engancharle uno a esta factura
@@ -68,7 +72,9 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   const [aCuenta, setACuenta] = useState([]);
   // Lo que contestó quien carga: nada todavía (undefined), «es un documento
   // suelto» (""), o un pedido. Mientras no conteste, decide la regla.
-  const [pedidoElegido, setPedidoElegido] = useState(undefined);
+  const [pedidoElegido, setPedidoElegido] = useState(paraLaOrden ?? undefined);
+  // Hasta que llegan las órdenes no se sabe cuál tiene el pago a cuenta.
+  const [conLasOrdenes, setConLasOrdenes] = useState(false);
   const [form, setForm] = useState(factura ? { ...factura } : {
     fecha: hoy(), tipo_documento: "FACTURA", clase: "factura", numero_factura: "", ruc: "", razon_social: "",
     detalle: "", justificacion: "", numero_cheque: "", tipo: "material",
@@ -142,8 +148,8 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
   useEffect(() => {
     let vivo = true;
     pedidosParaEnganchar(obra?.id, obra?.lead_id)
-      .then(r => { if (vivo) { setPedidos(r.pedidos); setAdjuntosDePedidos(r.adjuntos); setACuenta(r.aCuenta || []); } })
-      .catch(() => {});
+      .then(r => { if (vivo) { setPedidos(r.pedidos); setAdjuntosDePedidos(r.adjuntos); setACuenta(r.aCuenta || []); setConLasOrdenes(true); } })
+      .catch(() => { if (vivo) setConLasOrdenes(true); });
     return () => { vivo = false; };
   }, [obra?.id, obra?.lead_id]);
 
@@ -595,6 +601,14 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
       setError("Hay un pedido de Órdenes de compra que puede ser el de esta factura. Elegilo arriba, o marcá que es un documento suelto.");
       return;
     }
+    // LA FACTURA DE LA ORDEN CON PAGO A CUENTA NO ENTRA COMO OTRO DOCUMENTO:
+    // si su pago a cuenta no aparece, guardarla aparte la contaría dos veces.
+    if (!editando && paraLaOrden != null && String(pedidoElegido) === String(paraLaOrden) && !aCuentaElegido) {
+      setError(conLasOrdenes
+        ? `No encontré el pago a cuenta de la ODC${paraLaOrden}: así no se guarda, porque quedaría contada dos veces. Cerrá esta ventana y abrí el documento para subirle ahí la factura.`
+        : "Todavía estoy trayendo la orden y su pago a cuenta: esperá un momento y volvé a tocar Guardar.");
+      return;
+    }
     // Al guardar se revisa otra vez, con lo escrito ahora: la revisión del
     // campo puede no haber terminado cuando se toca Guardar.
     let d = dups;
@@ -973,6 +987,15 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
             }));
           }} />
       )}
+      {/* LO QUE LE CAMBIA A LA ORDEN, antes de guardar (26/12/2026): la factura manda. */}
+      {!editando && aCuentaElegido && Number(form.total) > 0 && (() => {
+        const c = loQueCambiaConLaFactura({ solicitud: aCuentaElegido.pedido, total: Number(form.total) });
+        return c.nota ? (
+          <div className="lo-que-cambia-en-la-orden" style={{ background: colors.warningSoft, color: colors.warning, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, marginBottom: 12 }}>
+            {c.nota}
+          </div>
+        ) : null;
+      })()}
 
       {/* De qué compra salió, si le falta algo y lo que se dijo
           (Hernán, 28/11/2026: «que lo vean en el thread de la factura»). */}

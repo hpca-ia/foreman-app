@@ -131,7 +131,7 @@ test("ES LA REGLA DE LA ALERTA: lo que acá se elige o se pregunta es lo que Ale
 test("la factura del control: el pedido se reconoce al cargarla, no se guarda con la pregunta sin contestar, y se engancha como «Es esta»", () => {
   const c = codigoDe("../src/modules/controlObra/ModalFactura.jsx");
   // Y las órdenes con un pago a cuenta (Hernán, 15/12/2026).
-  assert.match(c, /pedidosParaEnganchar\(obra\?\.id, obra\?\.lead_id\)\s+\.then\(r => \{ if \(vivo\) \{ setPedidos\(r\.pedidos\); setAdjuntosDePedidos\(r\.adjuntos\); setACuenta\(r\.aCuenta \|\| \[\]\); \} \}\)/);
+  assert.match(c, /pedidosParaEnganchar\(obra\?\.id, obra\?\.lead_id\)\s+\.then\(r => \{ if \(vivo\) \{ setPedidos\(r\.pedidos\); setAdjuntosDePedidos\(r\.adjuntos\); setACuenta\(r\.aCuenta \|\| \[\]\); setConLasOrdenes\(true\); \} \}\)/);
   assert.match(c, /const delPedido = editando \? \{ pedidoId: null, solo: false, falta: false \}\s+: queHacerConElPedido\(pedidoDelDocumento\(/);
   assert.match(c, /if \(delPedido\.falta\) \{\s+setError\("Hay un pedido de Órdenes de compra que puede ser el de esta factura\. Elegilo arriba, o marcá que es un documento suelto\."\);\s+return;/);
   // Antes de escribir nada: la pregunta va antes que la revisión de duplicados y que el guardado.
@@ -142,7 +142,8 @@ test("la factura del control: el pedido se reconoce al cargarla, no se guarda co
   assert.match(c, /<PedidoDelDocumento siempre que="esta factura"/);
   // La lista ya no arranca en «No» sin mirar nada.
   assert.doesNotMatch(c, /useState\(""\);\s+const \[form, setForm\]/);
-  assert.match(c, /const \[pedidoElegido, setPedidoElegido\] = useState\(undefined\);/);
+  // Sin contestar, salvo que se abra con la orden ya elegida («Revisar la TR» → «Es la factura», 26/12/2026).
+  assert.match(c, /const \[pedidoElegido, setPedidoElegido\] = useState\(paraLaOrden \?\? undefined\);/);
 });
 
 test("caja chica: lo mismo, y el recuadro solo aparece cuando hay un pedido que se le parece", () => {

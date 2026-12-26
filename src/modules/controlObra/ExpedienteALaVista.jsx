@@ -54,10 +54,13 @@ async function dibujar(doc) {
 const enlace = { background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font, fontSize: 11.5, color: colors.brand, textDecoration: "underline" };
 
 /**
- * @param tr       el número de la TR
- * @param version  sube cada vez que se guarda algo: el expediente se vuelve a armar
+ * @param tr        el número de la TR
+ * @param version   sube cada vez que se guarda algo: el expediente se vuelve a armar
+ * @param onArmado  ({ noCuadra, papeles }) => void, cada vez que se arma: lo que
+ *   falta o no cuadra (la lista de Alertas) y sus papeles, para la columna de
+ *   la derecha de «Revisar la TR» (26/12/2026). Sale de la misma consulta.
  */
-export default function ExpedienteALaVista({ tr, version = 0 }) {
+export default function ExpedienteALaVista({ tr, version = 0, onArmado = null }) {
   const [hojas, setHojas] = useState([]);
   const [estado, setEstado] = useState("armando");      // armando | listo | vacio | error
   const [actualizando, setActualizando] = useState(false);
@@ -68,7 +71,9 @@ export default function ExpedienteALaVista({ tr, version = 0 }) {
   const ancla = useRef(null);      // el punto que queda quieto al cambiar el zoom
   const area = useRef(null);       // lo que se desliza
   const deTr = useRef(null);       // la TR que se está mostrando
-  const papelesDe = useRef(null);  // la TR de los papeles que ya se trajeron
+  const papelesDe = useRef(null);  // la TR y las rutas de los papeles que ya se trajeron
+  const avisar = useRef(onArmado);
+  avisar.current = onArmado;
 
   useEffect(() => {
     if (!(Number(tr) > 0)) return undefined;
@@ -84,19 +89,23 @@ export default function ExpedienteALaVista({ tr, version = 0 }) {
       try {
         const r = await resumenDelExpediente(tr);
         if (!vivo) return;
+        avisar.current?.({ tr, noCuadra: r.noCuadra || [], papeles: r.papeles || [] });
         if (r.vacio) { setHojas([]); setEstado("vacio"); return; }
         const hs = await dibujar(r.doc);
         if (!vivo) return;
         // Las hojas viejas quedan hasta que las nuevas están listas: no salta.
         setHojas(hs); setEstado("listo"); setNoSeActualizo(false);
-        if (papelesDe.current !== tr) {
+        // Se vuelven a traer solo si cambiaron: un papel que se subió recién.
+        const cuales = `${tr}|${r.papeles.map(p => p.ruta).join("\n")}`;
+        if (papelesDe.current !== cuales) {
           const urls = await enlacesArchivos(r.papeles.map(p => p.ruta)).catch(() => []);
           if (!vivo) return;
-          papelesDe.current = tr;
+          papelesDe.current = cuales;
           setPapeles(r.papeles.map((p, i) => ({ ...p, url: urls[i] || null, tipo: tipoDelPapel("", p.ruta) })));
         }
       } catch {
         if (!vivo) return;
+        avisar.current?.({ tr, error: true });
         if (otra) setEstado("error"); else setNoSeActualizo(true);
       } finally {
         if (vivo) setActualizando(false);

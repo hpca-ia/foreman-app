@@ -23,13 +23,16 @@ test("la orden, el gasto de caja y la factura enganchados son una sola TR, y est
   assert.deepEqual(r.cuenta, { total: 1, completas: 1, enCurso: 0, conError: 0, anuladas: 0, porError: {} });
 });
 
-test("la ODC6: su factura no tiene papel ni número", () => {
+test("la ODC6: entró como factura sin número ni papel: es un pago a cuenta y le falta la factura (26/12/2026)", () => {
   const r = resumenDeTR({
     leadId: 15,
     facturas: [{ id: 52, tr: 22, planilla_id: 1, clase: "factura", total: 184.92, razon_social: "Tello Freire Grecia Irene", origen: "manual" }],
     solicitudes: [{ id: 6, tr: 22, estado: "recibida", factura_id: 52, descripcion: "CAMISAS" }],
   });
-  assert.deepEqual(errores(una(r, 22)), ["sin_papel", "sin_numero"]);
+  // Antes decía «Sin papel» y «Sin número»: la orden y Proveedores la contaban
+  // sin factura y el expediente, «cargada en el control». Una sola palabra.
+  assert.deepEqual(errores(una(r, 22)), ["a_cuenta"]);
+  assert.equal(una(r, 22).errores[0].dice, "ODC6: entró como factura, sin número ni autorización del SRI y sin papel");
   assert.equal(una(r, 22).estado, "con_error");
   assert.equal(una(r, 22).monto, 184.92);
   assert.equal(una(r, 22).montoEsEstimado, false);

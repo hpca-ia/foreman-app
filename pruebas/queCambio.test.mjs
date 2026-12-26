@@ -74,11 +74,12 @@ test("el expediente cuenta los cambios en la historia y dice que está anulada",
       { created_at: "2026-11-22T15:00:00Z", que: "Se cambió la asignación a rubros", nota: "de sin asignar a 3.2 Estructura $50,00", usuario_nombre: "Johanna" },
       { created_at: "2026-11-28T15:00:00Z", que: "Se anuló el documento", nota: "repetida de la TR52", usuario_nombre: "Hernan" },
     ] });
-  assert.deepEqual(e.bloques[0].filas.map(f => [f[1], f[2], f[3]]), [
+  // Primero va lo que falta o no cuadra (26/12/2026); después, la historia.
+  assert.deepEqual(e.bloques.find(b => b.titulo === "La historia").filas.map(f => [f[1], f[2], f[3]]), [
     ["Entró al control: factura", "—", "KYWI · N° 001 · $50,00"],
     ["Se cambió la asignación a rubros", "Johanna", "de sin asignar a 3.2 Estructura $50,00"],
     ["Se anuló el documento", "Hernan", "repetida de la TR52"],
   ]);
-  assert.equal(e.resumen[0].label, "Monto · ANULADA, no suma");
+  assert.equal(e.resumen.find(r => r.label.startsWith("Monto")).label, "Monto · ANULADA, no suma");
   assert.equal(e.bloques.find(b => b.titulo === "En el control de obra").filas[0][0], "Factura · ANULADA");
 });

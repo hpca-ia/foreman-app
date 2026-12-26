@@ -39,7 +39,16 @@ export async function historiaDeTR(tr) {
     idsOrden.length ? `solicitud_id.in.(${idsOrden.join(",")})` : "",
   ].filter(Boolean);
 
-  const [historial, adjuntos, pendientes, asignaciones, pagos, planillas, obras, cajas, cierres, anexos, renglones, facturaItems] = await Promise.all([
+  // LAS QUE PUEDEN SER EL MISMO PAPEL, en otra TR del proyecto: mismo número
+  // o mismo archivo. Con eso el expediente dice «Repetida» igual que Alertas
+  // (loQueNoCuadraDeLaTR.js, 26/12/2026).
+  const numeros = [...new Set(facturas.map(f => String(f.numero_factura || "").trim()).filter(Boolean))];
+  const hashes = [...new Set(facturas.map(f => f.archivo_hash).filter(Boolean))];
+  const COMO_REPETIDA = "id,tr,obra_id,ruc,numero_factura,archivo_hash,razon_social,total,fecha,created_at,duplicado_de";
+  const parecidasPor = (campo, valores) => (idsObra.length && valores.length
+    ? traer(supabase.from("obra_facturas").select(COMO_REPETIDA).in("obra_id", idsObra).in(campo, valores).is("anulada_at", null))
+    : Promise.resolve([]));
+  const [historial, adjuntos, pendientes, asignaciones, pagos, planillas, obras, cajas, cierres, anexos, renglones, facturaItems, porNumero, porArchivo] = await Promise.all([
     idsOrden.length ? traer(supabase.from("compras_historial").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
     idsOrden.length ? traer(supabase.from("compras_adjuntos").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
     idsOrden.length ? traer(supabase.from("compras_pendientes").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
@@ -57,7 +66,10 @@ export async function historiaDeTR(tr) {
     // Lo que dice el papel, renglón por renglón (lo leyó NOVA en el control).
     // Con «*»: el destino de cada renglón llega con la 239, y sin ella se lee igual.
     deEstos("obra_factura_items", "*", "factura_id", idsFactura),
+    parecidasPor("numero_factura", numeros),
+    parecidasPor("archivo_hash", hashes),
   ]);
+  const parecidas = [...new Map([...porNumero, ...porArchivo].map(f => [Number(f.id), f])).values()];
   const [rubros, actividades, lineasOC] = await Promise.all([
     deEstos("obra_rubros", "id,numero,descripcion", "id", unicos([...asignaciones, ...renglones].map(a => a.obra_rubro_id))),
     deEstos("obra_actividades", "id,nombre", "id", unicos([...asignaciones, ...renglones].map(a => a.obra_actividad_id).concat(agrupacionesDe(facturaItems)))),
@@ -77,7 +89,7 @@ export async function historiaDeTR(tr) {
   const rolesDePago = await deEstos("obra_roles", "id,numero,desde,hasta", "id", unicos(lineasDeRol.map(l => l.rol_id)));
   return { tr: numero, proyecto, ordenes, historial, adjuntos, pendientes, facturas, asignaciones, rubros, actividades,
     pagos, planillas, obras, gastos, cajas, cierres, anexos, renglones, lineasDeRol, rolesDePago, cambios: await cambiosDeTR(numero),
-    facturaItems, comprasItems: renglones, lineasOC, ordenesOC };
+    facturaItems, comprasItems: renglones, lineasOC, ordenesOC, parecidas };
 }
 
 /**
@@ -110,13 +122,14 @@ export async function abrirExpediente(tr, { onProgreso } = {}) {
  * de la historia sin los papeles detrás, que se vuelven a armar cada vez que se
  * cambia algo; los papeles se muestran aparte y se traen una sola vez.
  *
- * @returns { vacio } o { doc, papeles: [{ titulo, ruta }], nombreArchivo }
+ * @returns { vacio } o { doc, papeles: [{ titulo, ruta }], nombreArchivo, noCuadra }
+ *   — `noCuadra`: lo que falta o no cuadra, la misma lista que Alertas.
  */
 export async function resumenDelExpediente(tr) {
   const e = armarExpediente(await historiaDeTR(tr));
   if (e.vacio) return { vacio: true };
   const doc = await construirPDF({ titulo: e.titulo, subtitulo: e.subtitulo, resumen: e.resumen, bloques: e.bloques, pie: e.pie });
-  return { doc, papeles: e.papeles, nombreArchivo: e.nombreArchivo };
+  return { doc, papeles: e.papeles, nombreArchivo: e.nombreArchivo, noCuadra: e.noCuadra || [] };
 }
 
 // De a tantas, para que la dirección de cada consulta no sea demasiado larga.

@@ -181,7 +181,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
         onPapel={alPapel} onFecha={alFecha} delSri={empatesDelSri} onSri={alSri} ocupado={delPapel.ocupado} />
       {revisando && (
         <RevisarTR obra={obra} lista={revisando.lista} desdeFactura={revisando.desde} facturas={facturas} asignaciones={asignaciones}
-          solicitudes={solicitudes} rubros={rubros} actividades={actividades} porRubro={porRubro} currentUser={currentUser}
+          solicitudes={solicitudes} rubros={rubros} actividades={actividades} porRubro={porRubro} currentUser={currentUser} planillas={planillas}
           onCerrar={cambio => { setRevisando(null); if (cambio) onCambio?.(); }} />
       )}
       {laAbierta && (
