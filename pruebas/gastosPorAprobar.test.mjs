@@ -172,3 +172,30 @@ test("la lista de facturas dice que va a una orden por aprobar, y el control lis
   const g = gastosDeLaPartida(51, { facturas: [{ id: 3, fecha: "2026-12-01", razon_social: "PROVEEDOR INVENTADO", total: 40 }], asignaciones });
   assert.deepEqual(g.map(x => [x.proveedor, x.monto]), [["PROVEEDOR INVENTADO", 40]]);
 });
+
+test("LAS FACTURAS DE CADA ADICIÓN, para verlas en la orden de cambio: con su papel, de qué orden de compra vinieron, sin las anuladas", async () => {
+  const { facturasDeLasPartidas } = await import("../src/modules/controlObra/gastosPorAprobar.js");
+  // Datos inventados: la adición 501 recibió una factura de una orden de compra
+  // y un gasto de caja chica; la 502, una factura anulada; la 503, un rubro.
+  const asignaciones = [
+    { factura_id: 1, orden_cambio_linea_id: 501, obra_rubro_id: null, obra_actividad_id: null, monto: 460 },
+    { factura_id: 2, orden_cambio_linea_id: 501, obra_rubro_id: null, obra_actividad_id: null, monto: 9.8 },
+    { factura_id: 3, orden_cambio_linea_id: 502, obra_rubro_id: null, obra_actividad_id: null, monto: 50 },
+    { factura_id: 4, orden_cambio_linea_id: 503, obra_rubro_id: 9, obra_actividad_id: null, monto: 70 },
+  ];
+  const facturas = [
+    { id: 1, fecha: "2026-12-20T00:00:00", razon_social: "PROVEEDOR DE PRUEBA", numero_factura: "001-001-000000001", clase: "factura", tr: 12,
+      archivo_url: "compra-7/factura.pdf", archivo_nombre: "factura.pdf" },
+    { id: 2, fecha: "2026-12-22", razon_social: "FERRETERÍA DE PRUEBA", numero_factura: null, clase: "nota_venta", caja_gasto_id: 33 },
+    { id: 3, fecha: "2026-12-21", razon_social: "OTRO DE PRUEBA", numero_factura: "9", clase: "factura", anulada_at: "2026-12-23" },
+    { id: 4, fecha: "2026-12-21", razon_social: "UNO MÁS DE PRUEBA", numero_factura: "8", clase: "factura" },
+  ];
+  const r = facturasDeLasPartidas({ lineaIds: [501, 502, 503], asignaciones, facturas, ordenesDeCompra: [{ id: 7, factura_id: 1 }] });
+  assert.deepEqual(Object.keys(r), ["501"]);
+  assert.deepEqual(r[501], [
+    { id: 2, fecha: "2026-12-22", proveedor: "FERRETERÍA DE PRUEBA", numero: "sin número", de: "caja chica", monto: 9.8, archivo: null, nombre: "" },
+    { id: 1, fecha: "2026-12-20", proveedor: "PROVEEDOR DE PRUEBA", numero: "001-001-000000001", de: "ODC N° 7 · TR12", monto: 460,
+      archivo: "compra-7/factura.pdf", nombre: "factura.pdf" },
+  ]);
+  assert.deepEqual(facturasDeLasPartidas(), {});
+});

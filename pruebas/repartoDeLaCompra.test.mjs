@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   estadoDelReparto, enPartesIguales, aProrrata, porcentajeDe, montoDelPorcentaje, marcar, marcarTodos,
-  desdeLosRenglones, repartosParaElControl,
+  desdeLosRenglones, repartosParaElControl, partesDeLaOrden,
 } from "../src/modules/compras/repartoDeLaCompra.js";
 
 // Rubros inventados de una agrupación: uno grande, uno chico, y lo que quita una orden.
@@ -75,4 +75,26 @@ test("LOS RENGLONES DE NOVA, cada uno a su rubro, llevados al total con el IVA",
   // Dos renglones al mismo rubro se suman.
   assert.deepEqual(desdeLosRenglones([{ obra_rubro_id: 1, monto: 100 }, { obra_rubro_id: 1, monto: 100 }], 230, rubros).map(x => [x.id, x.monto]), [[1, 230]]);
   assert.deepEqual(desdeLosRenglones([{ obra_rubro_id: null, monto: 10 }], 11.5, rubros), []);
+});
+
+test("UN RENGLÓN A LA ADICIÓN DE UNA ORDEN DE CAMBIO POR APROBAR: viaja como su partida, no como un rubro", () => {
+  // Una factura inventada de 1.150: 600 al rubro 1 y 400 a la adición 3 de
+  // una orden de cambio que todavía no se aprueba (el mismo número que el
+  // rubro 3, a propósito: no son lo mismo).
+  const items = [{ obra_rubro_id: 1, monto: 600 }, { destino: "ocl:3", monto: 400 }];
+  const reparto = desdeLosRenglones(items, 1150, rubros);
+  assert.deepEqual(reparto.map(x => [x.tipo, x.id, x.monto]), [["rubro", 1, 690], ["linea", 3, 460]]);
+  const { repartos, sinAsignar } = repartosParaElControl(reparto, 1150, { obra_actividad_id: 7 });
+  assert.deepEqual(repartos, [{ obra_rubro_id: 1, monto: 690 }, { orden_cambio_linea_id: 3, monto: 460 }]);
+  assert.equal(sinAsignar, 0);
+  // Tocar el rubro 3 en el panel lo suma: no saca la partida que se llama igual.
+  const conRubro = marcar(reparto, 3);
+  assert.deepEqual(conRubro.map(x => [x.tipo, x.id]), [["rubro", 1], ["linea", 3], ["rubro", 3]]);
+  assert.deepEqual(marcar(conRubro, 3).map(x => [x.tipo, x.id]), [["rubro", 1], ["linea", 3]]);
+  assert.deepEqual(marcarTodos(reparto, [1, 3]).map(x => [x.tipo, x.id]), [["rubro", 1], ["linea", 3], ["rubro", 3]]);
+  // A prorrata se reparte entre los rubros lo que no fue a la partida.
+  const prorrata = aProrrata([...reparto, linea(3)], rubros, 1150);
+  assert.deepEqual(prorrata.find(x => x.tipo === "linea"), { tipo: "linea", id: 3, monto: 460 });
+  // Una orden viva contada en sus rubros: lo de la partida no es de ningún rubro todavía.
+  assert.deepEqual(partesDeLaOrden(1150, items, rubros), [{ obra_rubro_id: 1, monto: 690 }, { resto: true, monto: 460 }]);
 });

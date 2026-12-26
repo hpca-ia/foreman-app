@@ -23,8 +23,10 @@ import {
   pedirElVistoAlDirector, darVisto,
   subirSoporte, borrarSoporte, enlacesDeSoportes,
   guardarAprobador, borrarAprobador, aprobacionesDeOrdenes, confirmarEntregas, nombreDelArchivo, moverLinea, gentePara,
-  insistirConLaOrden, genteDeOtrosProyectos, enviosDeOrdenes,
+  insistirConLaOrden, genteDeOtrosProyectos, enviosDeOrdenes, facturasEnLasPartidas,
 } from "./ordenesDeCambio";
+import { esperaAprobacion } from "./gastosPorAprobar.js";
+import { abrirArchivo } from "../../lib/archivos";
 import { pdfDeOrden, pdfConsolidado, pdfLiquidacionInterna } from "./pdfOrdenCambio";
 import {
   leerConNova, guardarCotizacion, cotizacionesDe, borrarCotizacion, guardarProveedor,
@@ -111,6 +113,8 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
   const [nuevoGasto, setNuevoGasto] = useState(null);
   const [plazoAbierto, setPlazoAbierto] = useState(null);
   const [enlacesCot, setEnlacesCot] = useState({});
+  // Lo cargado a cada adición, por partida: { [lineaId]: [{ fecha, proveedor, monto, archivo, … }] }.
+  const [facturasPartida, setFacturasPartida] = useState({});
   // Los beneficios que dejaron las órdenes: la liquidación interna los usa
   // para saber qué partidas ya se compraron y a cuánto.
   const [beneficiosOC, setBeneficiosOC] = useState([]);
@@ -177,6 +181,7 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
     const g = await gastosDe((r.ordenes || []).map(o => o.id));
     setGastos(g.porOrden);
     setEnlacesCot(await enlacesDeCotizaciones(Object.values(c.porOrden).flat()));
+    setFacturasPartida(await facturasEnLasPartidas(Object.values(r.lineas || {}).flat().map(l => l.id)));
     const sync = await sincronizarBeneficios(obra.id);
     setAvisoCosto(c.error || sync.error || "");
     const { data: bs } = await supabase.from("obra_beneficios").select("*")
@@ -1522,10 +1527,15 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                       {cots.map(c => (
                         <div key={c.id} style={{ background: colors.bg, borderRadius: 7, padding: "6px 9px", marginBottom: 5, fontSize: 11.5 }}>
                           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                            {/* EN LA MISMA PANTALLA, con el visor de FOREMAN, y no en
+                                otra pestaña (Hernán, 25/12/2026: «por verlas en pantalla»). */}
                             {enlacesCot[c.id]
-                              ? <a href={enlacesCot[c.id]} target="_blank" rel="noreferrer" style={{ color: colors.brand, fontWeight: 600 }}>
-                                  <FileText size={11} style={{ verticalAlign: -1 }} /> {c.archivo_nombre || "Abrir la cotización"}
-                                </a>
+                              ? <button type="button" className="ver-cotizacion-de-la-orden"
+                                  onClick={() => abrirArchivo(c.archivo_path, { nombre: c.archivo_nombre || "cotizacion" })}
+                                  style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
+                                    fontSize: 11.5, color: colors.brand, fontWeight: 600, textAlign: "left" }}>
+                                  <FileText size={11} style={{ verticalAlign: -1 }} /> {c.archivo_nombre || "Ver la cotización"}
+                                </button>
                               : <span style={{ color: colors.muted }}>{c.archivo_nombre || "Sin archivo"}</span>}
                             {puedeEditar ? (
                               <input defaultValue={c.proveedor || ""} key={`pv${c.id}-${c.proveedor}`} placeholder="Proveedor"
@@ -1749,7 +1759,8 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                           <Fragment key={tipo}>
                             <tr><td colSpan={10} style={{ background: colors.neutralSoft, padding: "3px 6px", fontSize: 9.5, fontWeight: 700, letterSpacing: 0.4, color: colors.inkSoft }}>{titulo}</td></tr>
                             {suyas.filter(l => (tipo === "quita" ? l.tipo === "quita" : l.tipo !== "quita")).map((l, i, grupo) => (
-                              <tr key={l.id} style={{ borderTop: `1px solid ${colors.neutralSoft}` }}>
+                              <Fragment key={l.id}>
+                              <tr style={{ borderTop: `1px solid ${colors.neutralSoft}` }}>
                                 {/* SUBIRLA Y BAJARLA. El que aprueba la orden
                                     la lee en el orden del trabajo: primero lo
                                     que se demuele, después lo que se
@@ -1919,6 +1930,42 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                                   )}
                                 </td>
                               </tr>
+                              {/* LO QUE YA SE CARGÓ A ESTA ADICIÓN, con su papel para verlo
+                                  en pantalla (Hernán, 25/12/2026). Hasta acá se veía solo
+                                  en el control. Al aprobarse la orden, la base lo pasa al
+                                  rubro (236) y deja de estar acá. */}
+                              {tipo !== "quita" && (facturasPartida[l.id] || []).length > 0 && (
+                                <tr className="facturas-de-la-partida">
+                                  <td />
+                                  <td colSpan={9} style={{ padding: "0 6px 6px" }}>
+                                    <div style={{ background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 6,
+                                      padding: "5px 8px", display: "grid", gap: 3, fontSize: 11 }}>
+                                      <div style={{ fontSize: 9.5, fontWeight: 700, color: colors.warning, letterSpacing: 0.3 }}>
+                                        {esperaAprobacion(o) ? "CARGADO A ESTA ADICIÓN · ESPERA QUE SE APRUEBE LA ORDEN"
+                                          : "CARGADO A ESTA ADICIÓN · LA ORDEN YA NO ESPERA: HAY QUE REASIGNARLO EN EL CONTROL"}
+                                      </div>
+                                      {facturasPartida[l.id].map(f => (
+                                        <div key={f.id} className="factura-de-la-partida" style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+                                          <span style={{ color: colors.muted }}>{f.fecha}</span>
+                                          <span style={{ color: colors.ink, fontWeight: 500 }}>{f.proveedor}</span>
+                                          <span style={{ color: colors.muted }}>{f.numero}</span>
+                                          {f.de && <span style={{ color: colors.inkSoft }}>{f.de}</span>}
+                                          <span style={{ marginLeft: "auto", fontWeight: 700 }}>${fmt(f.monto)}</span>
+                                          {f.archivo
+                                            ? <button type="button" className="ver-factura-de-la-partida"
+                                                onClick={() => abrirArchivo(f.archivo, { nombre: f.nombre || "factura" })}
+                                                style={{ background: "none", border: "none", padding: 0, cursor: "pointer", fontFamily: colors.font,
+                                                  fontSize: 11, color: colors.brand, fontWeight: 600 }}>
+                                                <FileText size={11} style={{ verticalAlign: -1 }} /> Ver
+                                              </button>
+                                            : <span style={{ color: colors.muted, fontSize: 10.5 }}>sin papel</span>}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                              </Fragment>
                             ))}
                             <tr>
                               <td colSpan={7} style={{ padding: "4px 6px", textAlign: "right", fontSize: 11, fontWeight: 700, color: colors.inkSoft }}>SUBTOTAL {titulo}</td>

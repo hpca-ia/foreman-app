@@ -206,6 +206,76 @@ export function conMargen(lineas = [], pct) {
 /** El total de la cotización, sumado de sus renglones. */
 export const totalDeCotizacion = (items = []) => c2(items.reduce((t, x) => t + n(x.monto), 0));
 
+// ── EL DESCUENTO DEL PAPEL, EN EL COSTO DE CADA RENGLÓN ──────────────────────
+//
+// Hernán, 25/12/2026, al traer a una orden de cambio la factura de una orden de
+// compra: «Me está ingresando como que cada uno de los secadores de mano es
+// 999. Eso está mal porque hay un descuento». El lector trae los renglones a
+// precio de lista y el descuento del pie aparte (leerProforma.js); la orden de
+// cambio tomaba los renglones y el descuento se quedaba afuera, así que el
+// costo salía más alto que lo que se pagó y el margen, más bajo.
+//
+// Ahora el COSTO de cada renglón lleva su parte del descuento, por lo que vale
+// cada uno. El PRECIO al cliente no se toca: sale del precio de lista, como
+// siempre, y lo corrige quien arma la orden.
+
+const plataDelPapel = v => `$${c2(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * ¿El descuento que leyó NOVA falta en los renglones, o ya está adentro?
+ *
+ * A NOVA se le pide cada renglón a precio de lista y el descuento aparte, pero
+ * una factura del SRI trae el «total descuento» al pie aunque cada renglón ya
+ * venga descontado: restarlo otra vez lo contaría dos veces. Decide el papel:
+ * su total sin IVA (o, si no se leyó, su subtotal) cuadra mejor con los
+ * renglones menos el descuento, o con los renglones solos. Sin pie contra el
+ * que mirar, se le cree a la lectura.
+ *
+ * @returns lo que hay que descontar: el descuento, o 0
+ */
+export function descuentoQueFalta({ items = [], descuento = 0, totales = null, iva = 0 } = {}) {
+  const d = Math.abs(n(descuento));
+  if (!(d > 0)) return 0;
+  const suma = (items || []).reduce((t, x) => t + n(x.monto), 0);
+  if (!(suma > d)) return 0;
+  const total = n(totales?.total), sub = n(totales?.subtotal);
+  const pie = total > 0 ? total / (1 + Math.max(0, n(iva)) / 100) : sub > 0 ? sub : null;
+  if (pie == null) return d;
+  return Math.abs(suma - d - pie) <= Math.abs(suma - pie) ? d : 0;
+}
+
+/**
+ * El descuento repartido en el costo de las partidas, por lo que vale cada una.
+ *
+ * @param partidas  las de partidasDeCotizacion
+ * @param descuento lo que descuenta el papel, sin IVA
+ * @param sobre     sobre cuánto descuenta el papel; sin él, lo que suman estas
+ *                  partidas. Si se traen solo algunos renglones, el de todos:
+ *                  a estos les toca su parte, no el descuento entero.
+ * @returns { partidas, descontado } — `descontado`: lo que se les quitó a estas
+ */
+export function costoConDescuento(partidas = [], descuento = 0, sobre = null) {
+  const lista = partidas || [];
+  const suma = lista.reduce((t, p) => t + n(p.cantidad) * n(p.costo_unitario), 0);
+  const base = n(sobre) > 0 ? n(sobre) : suma;
+  const d = Math.abs(n(descuento));
+  if (!(d > 0) || !(suma > 0) || !(base > d)) return { partidas: lista, descontado: 0 };
+  const queda = 1 - d / base;
+  return {
+    partidas: lista.map(p => ({ ...p, costo_unitario: Math.round(n(p.costo_unitario) * queda * 10000) / 10000 })),
+    descontado: c2(suma * d / base),
+  };
+}
+
+/** Cómo se dice, al traer el papel, lo que se hizo con su descuento. */
+export function avisoDelDescuento(descuento, descontado) {
+  if (!(n(descontado) > 0)) return "";
+  const parte = Math.abs(c2(descuento) - c2(descontado)) >= 0.01
+    ? `El papel trae un descuento de ${plataDelPapel(descuento)}; a estos renglones les tocan ${plataDelPapel(descontado)}, y ya están en el costo de cada uno.`
+    : `El papel trae un descuento de ${plataDelPapel(descuento)}: ya está en el costo de cada renglón, repartido por lo que vale cada uno.`;
+  return `${parte} El precio al cliente sigue saliendo del precio de lista.`;
+}
+
 /**
  * Qué rubro del presupuesto creó cada partida al aprobarse la orden.
  *
