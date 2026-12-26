@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { anticipoQueQuedaFijo, diferenciaConLoAprobado, deQueOrdenPuedeSer, ANTES_DE_COMPRAR } from "../src/modules/compras/facturaManda.js";
+import { anticipoQueQuedaFijo, diferenciaConLoAprobado, deQueOrdenPuedeSer, ANTES_DE_COMPRAR, avisoDeFacturaSinCargar } from "../src/modules/compras/facturaManda.js";
 import { anticiposDeLaOrden } from "../src/modules/compras/anticipos.js";
 
 const leer = r => readFileSync(new URL(`../${r}`, import.meta.url), "utf8");
@@ -109,4 +109,27 @@ test("LA VENTANA: pregunta por la otra orden y la abre", () => {
   const compras = leer("src/modules/compras/compras.js");
   assert.match(compras, /export async function cotizacionesPagadasSinFactura\(\{ obraId, leadId \} = \{\}\)/);
   assert.match(compras, /\.filter\(x => Number\(x\.documento\?\.pagado\) > 0\.005\)/);
+});
+
+// Hernán, 25/12/2026: «En la 77, me sigue saliendo el valor de la cotización
+// no de la factura». La factura estaba subida y no había entrado al control.
+test("LA FACTURA SUBIDA SIN CARGAR se avisa arriba, con lo que la orden sigue diciendo", () => {
+  assert.deepEqual(avisoDeFacturaSinCargar({ factura: { monto: 977.5 }, monto: 920 }), {
+    titulo: "La factura de $977,50 está subida, pero no entró al control",
+    detalle: "Hasta que entre, la orden sigue en $920,00 y lo que se debe se calcula sobre eso. Al cargarla, NOVA la lee y, antes de que entre, ves qué cambia.",
+  });
+  assert.equal(avisoDeFacturaSinCargar({ factura: { monto: null }, monto: null }).titulo, "La factura está subida, pero no entró al control");
+  assert.match(avisoDeFacturaSinCargar({ factura: {}, monto: null }).detalle, /^Hasta que entre, la orden sigue en lo de antes/);
+  assert.equal(avisoDeFacturaSinCargar({ factura: null, monto: 920 }), null);
+
+  const modal = leer("src/modules/compras/ModalSolicitud.jsx");
+  // La misma regla que el enlace de su fila, ya con lo pagado leído y sin el cuadro abierto.
+  assert.match(modal, /const laFacturaSinCargar = loPagado != null && !llego\s+\? \[\.\.\.facturasDeLaOrden\.filter\(a => esDeVenta\(papelDe\(a\)\)\), \.\.\.documentosDeLaCompra\]\s+\.filter\(facturaSinCargar\)/);
+  assert.ok(modal.indexOf("const facturaSinCargar = a =>") < modal.indexOf("const laFacturaSinCargar ="), "la regla se define antes de usarla");
+  assert.match(modal, /className="factura-sin-cargar"/);
+  assert.match(modal, /onClick=\{\(\) => cargarLaFacturaSubida\(laFacturaSinCargar\)\}>\s+<FileText size=\{13\} \/> Cargar la factura al control/);
+  assert.match(modal, /const cargarLaFacturaSubida = a => \{ irAlCuadroDeLaFactura\.current = true; esLaFactura\(a\); \}/);
+  // Va arriba: después de «qué toca» y antes del cuerpo de la orden.
+  const arriba = modal.indexOf('className="factura-sin-cargar"');
+  assert.ok(arriba > modal.indexOf("{editando && queToca && (") && arriba < modal.indexOf('className="cuerpo-de-la-orden"'));
 });
