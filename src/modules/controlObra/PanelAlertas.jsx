@@ -24,6 +24,9 @@ import { empatarTodos } from "./recibidosDelSri.js";
 import { recibidosGuardados, usarLaDelSri } from "./recibidosEnLaBase.js";
 import { corregirLaFecha, laFechaEstaBien } from "./fechasEnLaBase.js";
 import ModalFactura from "./ModalFactura";
+import RevisarTR from "./RevisarTR";
+import { renglonesDeLasFacturas } from "./revisarTREnLaBase.js";
+import { revisionDeLaTR } from "../../lib/repartoDeLaTR.js";
 import AsignarElRol from "./AsignarElRol";
 import { puedeAnularse } from "../../lib/queCambio";
 import { anularFactura, pedirMotivo } from "./anular";
@@ -59,6 +62,9 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
   // editar desde ahí... asignar las no asignadas desde ahí y no buscarlas en
   // control, que es el camino largo»).
   const [abierta, setAbierta] = useState(null);
+  // «REVISAR LA TR» (Hernán, 26/12/2026): una pantalla entera, desde la que se
+  // tocó o desde la primera que no cuadra. { desde, lista }
+  const [revisando, setRevisando] = useState(null);
 
   // PARA EL RESUMEN DE LAS TR hacen falta dos cosas que la obra no trae: los
   // gastos de sus cajas chicas (uno devuelto o que no llegó al control es una
@@ -100,6 +106,30 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
   const resumen = resumenDeTR({ leadId: obra?.lead_id, facturas, solicitudes, gastos: deCaja.gastos, cajas: deCaja.cajas,
     alertas: a, pendientes: pendientesDeOrdenes, anuladas, renglones });
   const laAbierta = abierta ? facturas.find(f => Number(f.id) === Number(abierta)) || null : null;
+  // EL ✓ DE «REVISADA» en la lista (Hernán, 26/12/2026). Vale mientras la
+  // huella sea la de hoy, y para eso hacen falta los renglones: se traen solo
+  // los de los documentos que tienen el ✓.
+  const conCheck = facturas.filter(f => f.revisada_at).map(f => Number(f.id)).join(",");
+  const [renglonesConCheck, setRenglonesConCheck] = useState([]);
+  useEffect(() => {
+    let vivo = true;
+    if (!conCheck) { setRenglonesConCheck([]); return undefined; }
+    renglonesDeLasFacturas(conCheck.split(",").map(Number)).then(rs => { if (vivo) setRenglonesConCheck(rs); });
+    return () => { vivo = false; };
+  }, [conCheck, asignaciones]);
+  const revisadas = useMemo(() => {
+    const salida = new Map();
+    if (!conCheck) return salida;
+    const porId = new Map(facturas.map(f => [Number(f.id), f]));
+    resumen.trs.forEach(t => {
+      const suyas = (t.facturaIds || []).map(id => porId.get(Number(id))).filter(Boolean);
+      const ids = new Set(suyas.map(f => Number(f.id)));
+      const rev = revisionDeLaTR({ facturas: suyas, asignaciones: asignaciones.filter(a => ids.has(Number(a.factura_id))),
+        renglones: renglonesConCheck.filter(r => ids.has(Number(r.factura_id))) });
+      if (rev) salida.set(t.clave, rev);
+    });
+    return salida;
+  }, [conCheck, facturas, asignaciones, renglonesConCheck, resumen]);
   // LO QUE NOVA DIJO DEL PAPEL, confirmado o corregido con un toque (Hernán, 15/12/2026).
   const [delPapel, setDelPapel] = useState({ ocupado: null, error: "" });
   async function alPapel(accion, facturaId) {
@@ -143,11 +173,17 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
     <>
       {delPapel.error && <div className="error-del-papel" style={{ background: colors.dangerSoft, color: colors.danger, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, margin: "0 0 8px" }}>{delPapel.error}</div>}
       <ResumenDeTR resumen={resumen} proyecto={obra?.nombre || ""} onVerTR={onVerTR} onAbrir={setAbierta}
+        onRevisar={(desde, lista) => setRevisando({ desde, lista })} revisadas={revisadas}
         revisar={<>
           <EmpatarConElSri facturas={facturas} recibidos={delSri.recibidos} error={delSri.error} currentUser={currentUser} onSubido={cargarDelSri} />
           <RevisarLosPapeles facturas={facturas} onCambio={onCambio} />
         </>}
         onPapel={alPapel} onFecha={alFecha} delSri={empatesDelSri} onSri={alSri} ocupado={delPapel.ocupado} />
+      {revisando && (
+        <RevisarTR obra={obra} lista={revisando.lista} desdeFactura={revisando.desde} facturas={facturas} asignaciones={asignaciones}
+          solicitudes={solicitudes} rubros={rubros} actividades={actividades} porRubro={porRubro} currentUser={currentUser}
+          onCerrar={cambio => { setRevisando(null); if (cambio) onCambio?.(); }} />
+      )}
       {laAbierta && (
         <ModalFactura actividades={actividades} control={porRubro} obra={obra} rubros={rubros}
           planilla={planillas.find(p => p.id === laAbierta.planilla_id) || null}

@@ -15,6 +15,8 @@ import { cambiosDeTR } from "./cambiosDeTR";
 
 const unicos = xs => [...new Set((xs || []).filter(Boolean).map(Number))];
 const traer = async q => { const { data, error } = await q; return error ? [] : data || []; };
+// Las agrupaciones a las que va algún renglón entero («act:7»): su nombre no está en lo asignado, que va a sus rubros.
+const agrupacionesDe = renglones => (renglones || []).map(r => /^act:(\d+)$/.exec(String(r.destino || ""))?.[1]).filter(Boolean);
 const deEstos = (tabla, columnas, campo, ids) => (ids.length ? traer(supabase.from(tabla).select(columnas).in(campo, ids)) : Promise.resolve([]));
 
 /** Todo lo que FOREMAN sabe de una transacción. */
@@ -53,11 +55,12 @@ export async function historiaDeTR(tr) {
       .select("id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,unitario,monto,aprobado,obra_rubro_id,obra_actividad_id,capitulo")
       .in("solicitud_id", idsOrden).order("adjunto_id").order("orden")) : [],
     // Lo que dice el papel, renglón por renglón (lo leyó NOVA en el control).
-    deEstos("obra_factura_items", "id,factura_id,orden,cantidad,unidad,descripcion,precio_unitario,total", "factura_id", idsFactura),
+    // Con «*»: el destino de cada renglón llega con la 239, y sin ella se lee igual.
+    deEstos("obra_factura_items", "*", "factura_id", idsFactura),
   ]);
   const [rubros, actividades, lineasOC] = await Promise.all([
     deEstos("obra_rubros", "id,numero,descripcion", "id", unicos([...asignaciones, ...renglones].map(a => a.obra_rubro_id))),
-    deEstos("obra_actividades", "id,nombre", "id", unicos([...asignaciones, ...renglones].map(a => a.obra_actividad_id))),
+    deEstos("obra_actividades", "id,nombre", "id", unicos([...asignaciones, ...renglones].map(a => a.obra_actividad_id).concat(agrupacionesDe(facturaItems)))),
     deEstos("orden_cambio_lineas", "id,orden_id,descripcion", "id", unicos(asignaciones.map(a => a.orden_cambio_linea_id))),
   ]);
   const ordenesOC = await deEstos("ordenes_cambio", "id,codigo,numero", "id", unicos(lineasOC.map(l => l.orden_id)));
@@ -101,11 +104,39 @@ export async function abrirExpediente(tr, { onProgreso } = {}) {
   return { ok: true, papeles: adjuntos.length, sinPapel: e.papeles.length - adjuntos.length };
 }
 
+/**
+ * EL EXPEDIENTE A LA VISTA, en «Revisar la TR» (Hernán, 26/12/2026: «es el
+ * expediente, a ver en qué se asignó en control, y poder editar»). Las hojas
+ * de la historia sin los papeles detrás, que se vuelven a armar cada vez que se
+ * cambia algo; los papeles se muestran aparte y se traen una sola vez.
+ *
+ * @returns { vacio } o { doc, papeles: [{ titulo, ruta }], nombreArchivo }
+ */
+export async function resumenDelExpediente(tr) {
+  const e = armarExpediente(await historiaDeTR(tr));
+  if (e.vacio) return { vacio: true };
+  const doc = await construirPDF({ titulo: e.titulo, subtitulo: e.subtitulo, resumen: e.resumen, bloques: e.bloques, pie: e.pie });
+  return { doc, papeles: e.papeles, nombreArchivo: e.nombreArchivo };
+}
+
 // De a tantas, para que la dirección de cada consulta no sea demasiado larga.
 const TANDA = 150;
 async function enTandas(tabla, columnas, campo, ids) {
   const salida = [];
   for (let i = 0; i < ids.length; i += TANDA) salida.push(...await traer(supabase.from(tabla).select(columnas).in(campo, ids.slice(i, i + TANDA))));
+  return salida;
+}
+// Con columnas que pueden no estar todavía en la base (la 239, la 240): se
+// prueba con todas y, si falla, con las de antes, hasta sin ninguna.
+async function enTandasConLasNuevas(tabla, columnas, nuevas, campo, ids) {
+  const [estas, ...antes] = nuevas;
+  if (!estas) return enTandas(tabla, columnas, campo, ids);
+  const salida = [];
+  for (let i = 0; i < ids.length; i += TANDA) {
+    const { data, error } = await supabase.from(tabla).select(`${columnas},${estas}`).in(campo, ids.slice(i, i + TANDA));
+    if (error) return enTandasConLasNuevas(tabla, columnas, antes, campo, ids);
+    salida.push(...(data || []));
+  }
   return salida;
 }
 
@@ -121,7 +152,8 @@ export async function abrirTodasLasTR(lista = [], { proyecto = "", onProgreso } 
   if (!numeros.length) return { error: "En la lista no hay ninguna TR con número." };
   onProgreso?.(`Juntando ${numeros.length} TR…`);
   const [facturas, ordenes, gastos] = await Promise.all([
-    enTandas("obra_facturas", "id,tr,obra_id,clase,numero_factura,razon_social,detalle,fecha,total,subtotal_0,subtotal_5,subtotal_15,anulada_at,planilla_id,origen", "tr", numeros),
+    enTandasConLasNuevas("obra_facturas", "id,tr,obra_id,clase,numero_factura,razon_social,detalle,fecha,total,subtotal_0,subtotal_5,subtotal_15,anulada_at,planilla_id,origen",
+      ["renglones_asignados,revisada_at,revisada_por,revisada_huella", "renglones_asignados"], "tr", numeros),
     enTandas("compras_solicitudes", "id,tr,lead_id,proveedor,descripcion,factura_id,estado,monto,monto_estimado", "tr", numeros),
     enTandas("cajas_gastos", "id,tr,caja_id,proveedor,descripcion,monto", "tr", numeros),
   ]);
@@ -130,7 +162,7 @@ export async function abrirTodasLasTR(lista = [], { proyecto = "", onProgreso } 
   onProgreso?.("Trayendo los renglones y lo asignado…");
   const [asignaciones, facturaItems, comprasItems, adjuntos, pagos, planillas] = await Promise.all([
     enTandas("obra_asignaciones", "id,factura_id,obra_rubro_id,obra_actividad_id,capitulo,orden_cambio_linea_id,monto", "factura_id", idsFactura),
-    enTandas("obra_factura_items", "id,factura_id,orden,cantidad,unidad,descripcion,total", "factura_id", idsFactura),
+    enTandas("obra_factura_items", "*", "factura_id", idsFactura),
     enTandas("compras_items", "id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,monto,obra_rubro_id,obra_actividad_id,capitulo", "solicitud_id", idsOrden),
     enTandas("compras_adjuntos", "id,solicitud_id,tipo,es_factura,papel_es", "solicitud_id", idsOrden),
     enTandas("obra_pagos", "id,factura_id,monto", "factura_id", idsFactura),
@@ -138,7 +170,7 @@ export async function abrirTodasLasTR(lista = [], { proyecto = "", onProgreso } 
   ]);
   const [rubros, actividades, lineasOC] = await Promise.all([
     enTandas("obra_rubros", "id,numero,descripcion", "id", unicos([...asignaciones, ...comprasItems].map(a => a.obra_rubro_id))),
-    enTandas("obra_actividades", "id,nombre", "id", unicos([...asignaciones, ...comprasItems].map(a => a.obra_actividad_id))),
+    enTandas("obra_actividades", "id,nombre", "id", unicos([...asignaciones, ...comprasItems].map(a => a.obra_actividad_id).concat(agrupacionesDe(facturaItems)))),
     enTandas("orden_cambio_lineas", "id,orden_id,descripcion", "id", unicos(asignaciones.map(a => a.orden_cambio_linea_id))),
   ]);
   const ordenesOC = await enTandas("ordenes_cambio", "id,codigo,numero", "id", unicos(lineasOC.map(l => l.orden_id)));

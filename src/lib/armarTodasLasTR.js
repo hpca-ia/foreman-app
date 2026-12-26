@@ -15,7 +15,7 @@
 
 import { codigoODC, codigoCC, codigoPL } from "./trazabilidad.js";
 import { dia } from "./armarExpediente.js";
-import { repartoDeLaTR, cuentaEnTexto, filasDeRenglones, plata } from "./repartoDeLaTR.js";
+import { repartoDeLaTR, cuentaEnTexto, filasDeRenglones, plata, revisionDeLaTR, revisadaEnTexto } from "./repartoDeLaTR.js";
 
 const n = v => Number(v) || 0;
 const limpio = v => String(v ?? "").trim();
@@ -36,6 +36,7 @@ export function armarTodasLasTR(d = {}) {
   const plDe = new Map((d.planillas || []).map(p => [Number(p.id), p]));
 
   const conAlgo = [], sinDocumento = [], porTR = [];
+  let revisadas = 0;
   [...lista].sort((a, b) => n(a.tr) - n(b.tr)).forEach(t => {
     const tr = Number(t.tr);
     const facturas = (d.facturas || []).filter(f => Number(f.tr) === tr);
@@ -60,7 +61,10 @@ export function armarTodasLasTR(d = {}) {
         plata(ordenes.reduce((s, o) => s + n(o.monto || o.monto_estimado), 0) + gastos.reduce((s, g) => s + n(g.monto), 0))]);
       return;
     }
-    if (r.avisos.length) conAlgo.push([codigo, corto(proveedor, 34), r.avisos.join(" ")]);
+    // Con el ✓ de «Revisada» vigente, no está entre las para mirar: él dijo que está bien así.
+    const rev = revisionDeLaTR({ facturas, asignaciones: de(d.asignaciones, "factura_id", idsF), renglones: de(d.facturaItems, "factura_id", idsF) });
+    if (rev) revisadas += 1;
+    if (r.avisos.length && !rev) conAlgo.push([codigo, corto(proveedor, 34), r.avisos.join(" ")]);
     const pagado = (d.pagos || []).filter(p => idsF.has(Number(p.factura_id))).reduce((s, p) => s + n(p.monto), 0);
     const historia = vivas.map(f => {
       const pl = f.planilla_id ? plDe.get(Number(f.planilla_id)) : null;
@@ -69,12 +73,13 @@ export function armarTodasLasTR(d = {}) {
     }).join(" · ");
     const varios = r.reparto.length > 1 || !r.renglones.length;
     porTR.push({
-      titulo: `${codigo} · ${entro} · ${corto(proveedor)}`,
+      titulo: `${codigo} · ${entro} · ${corto(proveedor)}${rev ? " · REVISADA" : ""}`,
       columnas: ["Cant.", "Renglón", "Sin IVA", "Asignado a"],
       filas: r.renglones.length ? filasDeRenglones(r)
         : [["—", "Sin renglones leídos", plata(r.cuenta.base || r.cuenta.total), r.reparto.map(x => x.destino).join(" · ") || "SIN ASIGNAR"]],
       anchos: { 0: { cellWidth: 52 }, 2: { cellWidth: 62, halign: "right" }, 3: { cellWidth: 160 } },
       nota: [
+        rev ? `${revisadaEnTexto(rev)}: está bien así.` : "",
         `${historia} · pagado ${plata(pagado)}.`,
         varios && r.reparto.length ? `Asignada a: ${r.reparto.map(x => `${x.destino} ${plata(x.monto)}`).join(" · ")}.` : "",
         cuentaEnTexto(r),
@@ -108,6 +113,7 @@ export function armarTodasLasTR(d = {}) {
     resumen: [
       { label: "Transacciones", valor: String(lista.length) },
       { label: "Para mirar", valor: String(conAlgo.length) },
+      { label: "Revisadas", valor: String(revisadas) },
       { label: "Sin documento todavía", valor: String(sinDocumento.length) },
     ],
     bloques, pie: { elemento: titulo, proyecto },

@@ -288,3 +288,27 @@ export function repartoDeRenglones(items = [], total) {
     };
   });
 }
+
+/**
+ * LAS FILAS QUE SE GUARDAN en obra_asignaciones, de un reparto ya sin títulos
+ * ni órdenes enteras. Las usan la ventana de la factura y «Revisar la TR»: las
+ * dos tienen que guardar igual.
+ *
+ * La columna de la partida (236) va solo si hay una: todas las filas de un
+ * lote llevan las mismas columnas, y así lo demás se guarda igual que antes.
+ * Lo que queda en cero no se guarda.
+ */
+export function filasDeAsignacion(finales = [], facturaId) {
+  const conPartida = (finales || []).some(r => r?.tipo === "linea");
+  return (finales || []).filter(r => r && n(r.monto) !== 0).map(r => ({
+    factura_id: facturaId,
+    // Una agrupación solo llega acá si no tiene rubros: Oficina, Vivienda.
+    obra_actividad_id: r.tipo === "actividad" ? r.id : null,
+    obra_rubro_id: r.tipo === "rubro" ? r.id : null,
+    // Y un capítulo, solo si no tiene rubros que reciban gasto.
+    capitulo: r.tipo === "capitulo" ? r.id : null,
+    // Una partida de una orden por aprobar: sin rubro hasta que se apruebe.
+    ...(conPartida ? { orden_cambio_linea_id: r.tipo === "linea" ? r.id : null } : {}),
+    monto: n(r.monto),
+  }));
+}
