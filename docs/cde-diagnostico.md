@@ -2350,6 +2350,8 @@ Sin migración y sin nada del servidor.
 
 ## 38. «En espera de confirmación», un estado que se pone a mano (26/12/2026)
 
+**Publicado el 26/12/2026** (cómo se publicó está al final de esta sección). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
+
 Hernán, 26/12/2026, al contestar que sí a programar el enlace del Externo en Liquidaciones (eso va después de esto):
 
 > «Si.
@@ -2425,7 +2427,23 @@ No dijo qué se confirma ni quién lo confirma. El estado no lo supone: lleva el
 
 La 526 se corre **primero** en producción, desde ADMIN y cuando Hernán lo pida ahí; recién después el código pasa a `main`. Como pone un disparador en una tabla de ADMIN, se le avisa a ese chat.
 
+### Publicado el 26/12/2026 (Hernán: «Pública lo de pruebas» y «Pública a Main»)
+
+**Qué dijo.** Mientras Claude terminaba este §38, con esto como lo único que había en PRUEBAS CDE: «Pública lo de pruebas». Más tarde, cuando Claude ya estaba con el §39 y esto seguía esperando la 526: «Vas una hora en agregar un botón????» y «Pública a Main...... una hora en un boto....». Las dos veces se entendió lo mismo: publicar el botón, que era lo que había en PRUEBAS CDE. El §39 todavía no estaba ahí y no entró.
+
+**Qué se publicó.** Este §38, con la 526. `main` quedó en **7124c88**, un commit nuevo con el mismo contenido que `cde` 2f585e9: lo que estaba en PRUEBAS CDE (63cf9a1) con lo que ADMIN había publicado mientras tanto ya traído (19b565e, «Revisar la TR», que no toca ningún archivo de estos).
+
+**La 526.** La corrió ADMIN en producción el 26/12/2026, cuando Hernán se lo pidió en ese chat («Corre la 526»), tomándola de `origin/cde` 2f585e9 y sola (`--desde 526 --hasta 526`). Antes comparó «duplicar» con la 525 y «borrar» con la 524: solo agregan la columna nueva. Avisó que quedaron las cuatro columnas, las cuatro funciones y el disparador activo, con 44 puntos y ninguno en espera. Recién después se subió el código.
+
+**Cómo se comprobó.** `npm run revisar` sobre 2f585e9: 3.510 pruebas, ninguna falla. El armado con `CI=true` no se pudo hacer en esta Mac: falla por dos archivos de ADMIN que se llaman igual salvo por las mayúsculas (`RevisarTR.jsx` y `revisarTR.js`), y el disco de la Mac no las distingue; se le avisó a ese chat, que lo está arreglando. En Vercel, que sí las distingue, armó bien: 2f585e9 como Preview y 7124c88 como Production. Leyendo el programa público, la dirección real sirve 7124c88 y ya trae las piezas del botón («En espera de confirmación», «Ya se confirmó», la función `entrega_espera_confirmacion`).
+
+**Sin comprobar.** Claude no entra con el PIN: no vio el botón adentro del FOREMAN de verdad ni guardó nada con él ahí. En la base de PRUEBAS CDE, una actividad de la lista de prueba quedó puesta en espera desde la aplicación, después de decirle a Hernán dónde estaba el botón. No se vio en un iPad ni en un teléfono de verdad.
+
+**Las decisiones de Claude.** Las de este §38 se le dijeron al entregarlo. No comentó ninguna: siguen sin su confirmación expresa.
+
 ## 39. Terminada no es urgente ni está atrasada, y el listado va por número (26/12/2026)
+
+**En PRUEBAS CDE desde el 26/12/2026, sin publicar: espera el sí de Hernán.** Sin migración.
 
 Hernán, 26/12/2026, mientras se terminaba el §38:
 
@@ -2480,7 +2498,7 @@ Hernán, 26/12/2026, mientras se terminaba el §38:
 
 ### Probado (26/12/2026)
 
-- **Las pruebas de lo tocado:** 742, ninguna falla.
+- **Las pruebas de lo tocado:** 742, ninguna falla. **La revisión completa** (`npm run revisar`, sobre f1eba88): 3.529 pruebas, ninguna falla. El armado con `CI=true` no se puede hacer en esta Mac (ver el final del §38): lo arma Vercel.
 - **En el simulador, con datos inventados y los módulos de verdad** (una actividad de cada caso):
   - las tarjetas van 3, 4, 5… 12, con la cancelada (la 10) en su lugar y tachada; la matriz, igual, con «Sin cerrar» y con «Todos»;
   - una terminada marcada urgente y con la fecha pasada no muestra «URGENTE» ni «ATRASADA»; una cancelada, tampoco;
