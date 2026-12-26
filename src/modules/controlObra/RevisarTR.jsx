@@ -1,17 +1,14 @@
-// REVISAR LA TR, una por una, con su papel a la vista y reasignando ahí mismo
-// (Hernán, 26/12/2026). Qué hace y por qué, en revisarTR.js.
+// REVISAR LA TR, una por una, con su expediente a la vista y reasignando ahí
+// mismo (Hernán, 26/12/2026). Qué hace y por qué, en revisarTR.js.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { X, ChevronLeft, ChevronRight, Trash2, PanelRight, Sparkles } from "lucide-react";
+import { X, ChevronLeft, ChevronRight, Trash2, PanelRight, Sparkles, Check } from "lucide-react";
 import { colors } from "../../theme/colors";
-import { enlaceArchivo, abrirArchivo, tipoDelPapel } from "../../lib/archivos";
-import { esBaseDePruebas } from "../../lib/supabase";
-import HojasDelPdf from "../../components/HojasDelPdf";
 import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
-import BotonExpediente from "../../components/BotonExpediente";
+import ExpedienteALaVista from "./ExpedienteALaVista";
 import Traza from "../../components/Traza";
 import Presupuesto from "./PanelPresupuesto";
 import { recibeGasto } from "./calculos";
-import { repartoDeLaTR, plata } from "../../lib/repartoDeLaTR.js";
+import { repartoDeLaTR, plata, huellaDeRevision, revisadaEnTexto } from "../../lib/repartoDeLaTR.js";
 import { sinTitulos, prorratearEntreRubros } from "./repartoDeFactura.js";
 import { ordenesParaGastar, ivaDelControl, sinOrdenesEnteras, opcionesPorAprobar } from "./gastosPorAprobar.js";
 import { opcionesDeDestino } from "../compras/destinoDelRenglon.js";
@@ -20,7 +17,7 @@ import {
   porFactura, colaDeRevision, siguienteParaMirar, comoEstaRepartida, repartosDeAsignaciones, repartoPorRenglones,
   destinoVigente, loQueSeGuarda, asignacionEnPalabras, nombreDeLaClave, claveParaEditar,
 } from "./revisarTR.js";
-import { datosParaRevisar, papelDelGasto, guardarElReparto, renglonesDeLaFactura } from "./revisarTREnLaBase.js";
+import { datosParaRevisar, guardarElReparto, renglonesDeLaFactura, marcarRevisada } from "./revisarTREnLaBase.js";
 
 const n = v => Number(v) || 0;
 const c2 = v => Math.round(n(v) * 100) / 100;
@@ -45,7 +42,7 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
   const [datos, setDatos] = useState(null);           // lo que trae la base, o { error }
   // Lo de la base, que la pantalla va cambiando al guardar. En una referencia:
   // un guardado que espera turno tiene que leer lo último, no lo de cuando se tocó.
-  const base = useRef({ asigs: porFactura(asignaciones), its: new Map(), huellas: new Map() });
+  const base = useRef({ asigs: porFactura(asignaciones), its: new Map(), huellas: new Map(), revisadas: new Map() });
   const borr = useRef({ renglones: new Map(), repartos: new Map(), modo: new Map() });
   const [v, setV] = useState(0);
   const refrescar = () => setV(x => x + 1);
@@ -57,7 +54,9 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
   const [aviso, setAviso] = useState("");
   const [pregunta, setPregunta] = useState(false);    // pasar a renglones una factura repartida por montos
   const [leyendo, setLeyendo] = useState(false);
-  const [papel, setPapel] = useState(null);           // { estado: "buscando" | "listo" | "sin" | "no_abre", url, tipo, ruta, nombre }
+  // Sube cada vez que se guarda algo: el expediente de la izquierda se vuelve a armar.
+  const [version, setVersion] = useState(0);
+  const [marcando, setMarcando] = useState(false);
   const [ancho, setAncho] = useState(() => (typeof window === "undefined" ? 1280 : window.innerWidth));
   const turno = useRef(Promise.resolve(true));
   const hubo = useRef(false);
@@ -83,12 +82,20 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
 
   const nombres = useMemo(() => ({ rubros, actividades, lineasOC: datos?.lineasOC || [], ordenesOC: datos?.ordenesOC || [] }), [rubros, actividades, datos]);
   const porAprobar = useMemo(() => ordenesParaGastar(datos?.ordenesOC || [], datos?.lineasOC || [], ivaDelControl(rubros)), [datos, rubros]);
-  const facturasHoy = useMemo(() => facturas.map(f => (base.current.huellas.has(Number(f.id)) ? { ...f, renglones_asignados: base.current.huellas.get(Number(f.id)) } : f)), [facturas, v]);
+  const facturasHoy = useMemo(() => facturas.map(f => {
+    const id = Number(f.id);
+    return {
+      ...f,
+      ...(base.current.huellas.has(id) ? { renglones_asignados: base.current.huellas.get(id) } : {}),
+      ...(base.current.revisadas.get(id) || {}),
+    };
+  }), [facturas, v]);
   const cola = useMemo(() => (!datos || datos.error ? [] : colaDeRevision({
     trs: lista, facturas: facturasHoy, asignaciones: [...base.current.asigs.values()].flat(), renglones: [...base.current.its.values()].flat(),
     ordenes: solicitudes, adjuntos: datos.adjuntos, comprasItems: datos.comprasItems, ...nombres,
   })), [datos, lista, facturasHoy, solicitudes, nombres, v]);
   const cuantasParaMirar = cola.filter(x => x.paraMirar).length;
+  const cuantasRevisadas = cola.filter(x => x.revisada).length;
 
   // Por dónde empieza: la que se tocó, o la primera para mirar.
   useEffect(() => {
@@ -102,26 +109,6 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
   const factura = fid != null ? facturasHoy.find(f => Number(f.id) === fid) || null : null;
   const asig = fid != null ? base.current.asigs.get(fid) || [] : [];
   const its = fid != null ? base.current.its.get(fid) || [] : [];
-
-  // EL PAPEL, el del control; si no tiene, el de su gasto de caja chica.
-  useEffect(() => {
-    if (!factura) return undefined;
-    let vivo = true;
-    setPapel({ estado: "buscando" });
-    (async () => {
-      let ruta = factura.archivo_url || "", nombre = factura.archivo_nombre || "";
-      if (!ruta && factura.caja_gasto_id != null) {
-        const g = await papelDelGasto(factura.caja_gasto_id);
-        if (g) { ruta = g.archivo_url; nombre = g.archivo_nombre || ""; }
-      }
-      if (!vivo) return;
-      if (!ruta) { setPapel({ estado: "sin" }); return; }
-      const url = await enlaceArchivo(ruta, 3600).catch(() => null);
-      if (!vivo) return;
-      setPapel(url ? { estado: "listo", url, tipo: tipoDelPapel(nombre, ruta), ruta, nombre } : { estado: "no_abre", ruta, nombre });
-    })();
-    return () => { vivo = false; };
-  }, [fid]);
 
   // CERRAR GUARDA, y pasar a otra también: lo escrito se guarda antes de irse.
   async function soltar() {
@@ -209,7 +196,27 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
     if (r.huella) base.current.huellas.set(facturaId, g.huella);
     if (r.aviso) setAviso(r.aviso);
     refrescar();
+    setVersion(x => x + 1);
     return true;
+  }
+
+  // ── EL ✓ DE «REVISADA» (Hernán, 26/12/2026) ────────────────────────────────
+  // Con cómo quedó guardada: lo escrito se guarda antes. Si después alguien le
+  // cambia algo, la huella ya no es la misma y el ✓ se va solo.
+  async function marcar(quitar = false) {
+    const id = fid;
+    if (marcando || !(await soltar())) return;
+    const f = facturasHoy.find(x => Number(x.id) === id);
+    if (!f) return;
+    const huella = huellaDeRevision({ factura: f, asignaciones: base.current.asigs.get(id) || [], renglones: base.current.its.get(id) || [] });
+    setMarcando(true); setError("");
+    const r = await marcarRevisada({ factura: f, huella, quien: currentUser, quitar });
+    setMarcando(false);
+    if (r.error) { setError(r.error); return; }
+    hubo.current = true;
+    base.current.revisadas.set(id, r.fila);
+    refrescar();
+    setVersion(x => x + 1);
   }
 
   // ── POR RENGLONES ──────────────────────────────────────────────────────────
@@ -316,25 +323,9 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
 
   // ── LO QUE SE VE ───────────────────────────────────────────────────────────
   const anterior = siguienteParaMirar(cola, pos, -1), siguiente = siguienteParaMirar(cola, pos, 1);
-  const elPapel = (
-    <div className="papel-de-la-tr-revisada" style={{ flex: "1 1 0", minWidth: 0, overflow: "auto", background: colors.neutralSoft, borderRight: angosta ? "none" : `1px solid ${colors.border}`, ...(angosta ? { maxHeight: "45vh" } : {}) }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 12px", background: colors.surface, borderBottom: `1px solid ${colors.border}`, position: "sticky", top: 0, zIndex: 1 }}>
-        <span style={{ fontSize: 11.5, fontWeight: 600, color: colors.ink, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          El papel{papel?.nombre ? ` · ${papel.nombre}` : ""}
-        </span>
-        {papel?.ruta && !(papel.estado === "no_abre" && esBaseDePruebas) && <button onClick={() => abrirArchivo(papel.ruta, { nombre: papel.nombre, aparte: true })} style={enlace}>abrir aparte</button>}
-      </div>
-      {papel?.estado === "listo" && papel.tipo === "imagen" && (
-        <img src={papel.url} alt="El papel de la TR" style={{ display: "block", width: "100%", objectFit: "contain", background: "#fff" }} />
-      )}
-      {papel?.estado === "listo" && papel.tipo === "pdf" && <HojasDelPdf url={papel.url} onAbrirAparte={() => abrirArchivo(papel.ruta, { nombre: papel.nombre, aparte: true })} />}
-      {papel?.estado === "listo" && !["imagen", "pdf"].includes(papel.tipo) && <Nota>Este archivo no se puede mostrar acá: tocá «abrir aparte».</Nota>}
-      {papel?.estado === "buscando" && <Nota>Buscando el papel…</Nota>}
-      {papel?.estado === "sin" && <Nota>Este documento no tiene papel subido.</Nota>}
-      {/* La base de pruebas es una copia sin los archivos: el papel existe, pero en el FOREMAN de verdad. */}
-      {papel?.estado === "no_abre" && <Nota>{esBaseDePruebas
-        ? "Este documento tiene papel, pero la base de pruebas no tiene los archivos: se ve en el FOREMAN de verdad."
-        : "No se pudo abrir el papel. Probá con «abrir aparte»."}</Nota>}
+  const elExpediente = (
+    <div className="expediente-de-la-tr-revisada" key={`exp-${actual.tr}`} style={{ flex: "1 1 0", minWidth: 0, overflow: "auto", background: colors.neutralSoft, borderRight: angosta ? "none" : `1px solid ${colors.border}`, ...(angosta ? { maxHeight: "45vh" } : {}) }}>
+      <ExpedienteALaVista tr={actual.tr} version={version} />
     </div>
   );
   const elPanel = alPanel && (
@@ -353,7 +344,6 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
         <div style={{ minWidth: 0, flex: "1 1 260px" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             {actual.traza ? <Traza t={actual.traza} estilo={{ fontSize: 12.5 }} /> : <b style={{ fontSize: 12.5 }}>TR{actual.tr}</b>}
-            {actual.tr && <BotonExpediente tr={actual.tr} />}
           </div>
           <div style={{ fontSize: 12, color: colors.inkSoft, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {[factura.razon_social, factura.numero_factura ? `Factura N° ${factura.numero_factura}` : "", fecha(factura.fecha)].filter(Boolean).join(" · ")}
@@ -361,7 +351,21 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
         </div>
         <span className="revisar-tr-cuenta" style={{ fontSize: 11.5, color: actual.paraMirar ? colors.warning : colors.success, fontWeight: 600 }}>
           {cuantasParaMirar ? `${cuantasParaMirar} para mirar en esta lista` : "Ninguna para mirar en esta lista"}
+          {cuantasRevisadas ? ` · ${cuantasRevisadas} ${cuantasRevisadas === 1 ? "revisada" : "revisadas"}` : ""}
         </span>
+        {actual.revisada ? (
+          <span className="tr-ya-revisada" style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 10px", borderRadius: 6, background: colors.successSoft, color: colors.success, fontSize: 12, fontWeight: 600 }}>
+            <Check size={13} /> {revisadaEnTexto(actual.revisada)}
+            <button className="quitar-revisada" onClick={() => marcar(true)} disabled={marcando}
+              style={{ ...enlace, fontSize: 11, color: colors.success }}>quitar el ✓</button>
+          </span>
+        ) : (
+          <button className="marcar-revisada" onClick={() => marcar(false)} disabled={marcando}
+            title="Queda con su ✓ y no vuelve a salir para mirar. Si alguien le cambia algo después, el ✓ se va solo."
+            style={{ ...boton(colors.surface, colors.success, colors.success), opacity: marcando ? 0.6 : 1 }}>
+            <Check size={13} /> {marcando ? "Guardando…" : "Revisada, está bien así"}
+          </button>
+        )}
         <button className="revisar-tr-anterior" disabled={anterior < 0} onClick={() => ir(anterior)}
           style={{ ...boton(colors.surface, anterior < 0 ? colors.muted : colors.brand, colors.border), opacity: anterior < 0 ? 0.6 : 1 }}>
           <ChevronLeft size={13} /> Anterior
@@ -373,7 +377,7 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
         </button>
       </>}>
       <div style={{ flex: 1, display: "flex", flexDirection: angosta ? "column" : "row", minHeight: 0 }}>
-        {alPanel && !tres ? elPanel : elPapel}
+        {alPanel && !tres ? elPanel : elExpediente}
 
         <div className="lo-asignado-de-la-tr" style={{ flex: "1 1 0", minWidth: 0, overflow: "auto", padding: 14 }}>
           {error && <div className="revisar-tr-error" style={{ background: colors.dangerSoft, color: colors.danger, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, marginBottom: 10 }}>{error}</div>}
@@ -384,6 +388,11 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
             {reparto?.avisos?.length
               ? reparto.avisos.map(a => <div key={a} style={{ fontSize: 12, color: colors.warning, fontWeight: 600, marginBottom: 2 }}>{a}</div>)
               : <div style={{ fontSize: 12, color: colors.success, fontWeight: 600 }}>Cuadra: está asignada entera{its.length ? " y los renglones suman la base del papel" : ""}.</div>}
+            {factura.revisada_at && !actual.revisada && (
+              <div className="revisada-se-fue" style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 6 }}>
+                {revisadaEnTexto({ cuando: factura.revisada_at, quien: factura.revisada_por })}, pero algo cambió después: el ✓ se fue y hay que volver a mirarla.
+              </div>
+            )}
             <div style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 6 }}>
               Base sin IVA {plata(reparto?.cuenta.base)} · total con IVA {plata(total)} · asignado {plata(asignado)}
               {falta > 0.009 ? ` · falta ${plata(falta)}` : falta < -0.009 ? ` · de más ${plata(-falta)}` : ""}
@@ -569,10 +578,6 @@ function filaDe(r) {
     obra_rubro_id: r.tipo === "rubro" ? r.id : null, obra_actividad_id: r.tipo === "actividad" ? r.id : null,
     capitulo: r.tipo === "capitulo" ? r.id : null, orden_cambio_linea_id: r.tipo === "linea" ? r.id : null,
   };
-}
-
-function Nota({ children }) {
-  return <div style={{ padding: 16, fontSize: 12, color: colors.inkSoft }}>{children}</div>;
 }
 
 function Pantalla({ arriba = null, onCerrar, children }) {

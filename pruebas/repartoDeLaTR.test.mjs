@@ -106,6 +106,6 @@ test("EL PDF DE TODAS: por número, primero las que no cuadran, y al final las q
   assert.match(e.bloques[1].nota, /^Factura N° 001-001-000000010 del 20\/12\/2026 · PL2 · pagado \$115,00\./);
   assert.deepEqual(e.bloques[2].filas, [["—", "Sin renglones leídos", "$20,00", "SIN ASIGNAR"]]);
   assert.deepEqual(e.bloques[3].filas, [["PR9-TR70", "ODC80", "TERCERO DE PRUEBA", "Algo por comprar", "$300,00"]]);
-  assert.deepEqual(e.resumen.map(r => r.valor), ["3", "1", "1"]);
+  assert.deepEqual(e.resumen.map(r => [r.label, r.valor]), [["Transacciones", "3"], ["Para mirar", "1"], ["Revisadas", "0"], ["Sin documento todavía", "1"]]);
   assert.deepEqual(armarTodasLasTR({ lista: [] }), { vacio: true });
 });

@@ -51,13 +51,6 @@ export async function renglonesDeLaFactura(facturaId) {
   return error ? { error: "No se pudieron traer los renglones: " + error.message } : { renglones: data || [] };
 }
 
-/** El papel de un gasto de caja chica, para la factura que no tiene el suyo. */
-export async function papelDelGasto(gastoId) {
-  if (gastoId == null) return null;
-  const { data } = await supabase.from("cajas_gastos").select("archivo_url,archivo_nombre").eq("id", gastoId).maybeSingle();
-  return data?.archivo_url ? data : null;
-}
-
 /**
  * GUARDAR UN REPARTO, sin perder el de antes si algo falla: primero entra lo
  * nuevo y después se va lo viejo. Si lo viejo no se puede sacar, se saca lo
@@ -110,4 +103,31 @@ export async function guardarElReparto({ factura, guardar, antes = [], texto = n
       que: "Se cambió la asignación a rubros", nota: `de ${texto.antes} a ${texto.despues} · en «Revisar la TR»`, quien });
   }
   return { asignaciones: nuevas, renglones, huella, aviso: !huella && guardar.renglones ? faltaLa239 : "" };
+}
+
+/**
+ * EL ✓ DE «REVISADA, ESTÁ BIEN ASÍ» (Hernán, 26/12/2026), o quitárselo.
+ * `huella` es cómo está hoy (huellaDeRevision): si después cambia, el ✓ se va solo.
+ *
+ * @returns { error } o { fila: { revisada_at, revisada_por, revisada_huella } }
+ */
+export async function marcarRevisada({ factura, huella = null, quien = null, quitar = false }) {
+  const fila = quitar
+    ? { revisada_at: null, revisada_por: null, revisada_huella: null }
+    : { revisada_at: new Date().toISOString(), revisada_por: quien?.name || null, revisada_huella: huella };
+  const { data, error } = await supabase.from("obra_facturas").update(fila).eq("id", factura.id).select("id");
+  if (error) {
+    return { error: /revisada_/.test(error.message || "") ? "El ✓ no se guardó: falta correr la migración 240." : "El ✓ no se guardó: " + error.message };
+  }
+  // Un update que la base no deja pasar vuelve sin error y sin filas.
+  if (!data?.length) return { error: "La base no dejó guardar el ✓." };
+  await anotarCambio({ tr: factura.tr, facturaId: factura.id, tabla: "obra_facturas", filaId: factura.id,
+    que: quitar ? "Se le quitó el ✓ de revisada" : "Se marcó como revisada", nota: "en «Revisar la TR»", quien });
+  return { fila };
+}
+
+/** Los renglones de estos documentos, para ver si su ✓ sigue valiendo. Si la base no contesta, ninguno. */
+export async function renglonesDeLasFacturas(ids = []) {
+  const r = await enTandas("obra_factura_items", "*", "factura_id", unicos(ids));
+  return r.error ? [] : r.data;
 }

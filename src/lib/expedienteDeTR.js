@@ -104,6 +104,21 @@ export async function abrirExpediente(tr, { onProgreso } = {}) {
   return { ok: true, papeles: adjuntos.length, sinPapel: e.papeles.length - adjuntos.length };
 }
 
+/**
+ * EL EXPEDIENTE A LA VISTA, en «Revisar la TR» (Hernán, 26/12/2026: «es el
+ * expediente, a ver en qué se asignó en control, y poder editar»). Las hojas
+ * de la historia sin los papeles detrás, que se vuelven a armar cada vez que se
+ * cambia algo; los papeles se muestran aparte y se traen una sola vez.
+ *
+ * @returns { vacio } o { doc, papeles: [{ titulo, ruta }], nombreArchivo }
+ */
+export async function resumenDelExpediente(tr) {
+  const e = armarExpediente(await historiaDeTR(tr));
+  if (e.vacio) return { vacio: true };
+  const doc = await construirPDF({ titulo: e.titulo, subtitulo: e.subtitulo, resumen: e.resumen, bloques: e.bloques, pie: e.pie });
+  return { doc, papeles: e.papeles, nombreArchivo: e.nombreArchivo };
+}
+
 // De a tantas, para que la dirección de cada consulta no sea demasiado larga.
 const TANDA = 150;
 async function enTandas(tabla, columnas, campo, ids) {
@@ -111,12 +126,15 @@ async function enTandas(tabla, columnas, campo, ids) {
   for (let i = 0; i < ids.length; i += TANDA) salida.push(...await traer(supabase.from(tabla).select(columnas).in(campo, ids.slice(i, i + TANDA))));
   return salida;
 }
-// Con una columna que puede no estar todavía en la base: si no está, sin ella.
-async function enTandasConLaNueva(tabla, columnas, nueva, campo, ids) {
+// Con columnas que pueden no estar todavía en la base (la 239, la 240): se
+// prueba con todas y, si falla, con las de antes, hasta sin ninguna.
+async function enTandasConLasNuevas(tabla, columnas, nuevas, campo, ids) {
+  const [estas, ...antes] = nuevas;
+  if (!estas) return enTandas(tabla, columnas, campo, ids);
   const salida = [];
   for (let i = 0; i < ids.length; i += TANDA) {
-    const { data, error } = await supabase.from(tabla).select(`${columnas},${nueva}`).in(campo, ids.slice(i, i + TANDA));
-    if (error) return enTandas(tabla, columnas, campo, ids);
+    const { data, error } = await supabase.from(tabla).select(`${columnas},${estas}`).in(campo, ids.slice(i, i + TANDA));
+    if (error) return enTandasConLasNuevas(tabla, columnas, antes, campo, ids);
     salida.push(...(data || []));
   }
   return salida;
@@ -134,7 +152,8 @@ export async function abrirTodasLasTR(lista = [], { proyecto = "", onProgreso } 
   if (!numeros.length) return { error: "En la lista no hay ninguna TR con número." };
   onProgreso?.(`Juntando ${numeros.length} TR…`);
   const [facturas, ordenes, gastos] = await Promise.all([
-    enTandasConLaNueva("obra_facturas", "id,tr,obra_id,clase,numero_factura,razon_social,detalle,fecha,total,subtotal_0,subtotal_5,subtotal_15,anulada_at,planilla_id,origen", "renglones_asignados", "tr", numeros),
+    enTandasConLasNuevas("obra_facturas", "id,tr,obra_id,clase,numero_factura,razon_social,detalle,fecha,total,subtotal_0,subtotal_5,subtotal_15,anulada_at,planilla_id,origen",
+      ["renglones_asignados,revisada_at,revisada_por,revisada_huella", "renglones_asignados"], "tr", numeros),
     enTandas("compras_solicitudes", "id,tr,lead_id,proveedor,descripcion,factura_id,estado,monto,monto_estimado", "tr", numeros),
     enTandas("cajas_gastos", "id,tr,caja_id,proveedor,descripcion,monto", "tr", numeros),
   ]);

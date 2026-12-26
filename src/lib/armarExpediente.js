@@ -13,7 +13,7 @@
 import { codigoTR, codigoODC, codigoCC, codigoPL, codigoROL, PUERTAS } from "./trazabilidad.js";
 import { compraDeLaOrden, cuadroDeLaCompra, dichoDeLoQueSeCompra, dichoDeLoQueNoSeCompra, tituloDeLaCotizacion } from "../modules/compras/porRenglones.js";
 import { montoDelVisto } from "../modules/compras/montoDelVisto.js";
-import { repartoDeLaTR, cuentaEnTexto, filasDeRenglones, filasDelReparto } from "./repartoDeLaTR.js";
+import { repartoDeLaTR, cuentaEnTexto, filasDeRenglones, filasDelReparto, revisionDeLaTR, revisadaEnTexto } from "./repartoDeLaTR.js";
 
 const n = v => Number(v) || 0;
 const plata = v => `$${n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -264,14 +264,17 @@ export function armarExpediente(h = {}) {
     });
     const sumaAsignada = (h.asignaciones || []).reduce((t, a) => t + n(a.monto), 0);
     const falta = Math.round((total - sumaAsignada) * 100) / 100;
+    // El ✓ de «Revisada» (26/12/2026), mientras nadie le haya cambiado nada después.
+    const rev = revisionDeLaTR({ facturas, asignaciones: h.asignaciones, renglones: h.facturaItems });
+    const notaDelReparto = [rev ? `${revisadaEnTexto(rev)}: está bien así.` : "", reparto && !reparto.renglones.length ? cuentaEnTexto(reparto) : ""].filter(Boolean).join(" ");
     bloques.push({
-      titulo: "Asignada a",
+      titulo: rev ? "Asignada a · REVISADA" : "Asignada a",
       columnas: ["Destino en el presupuesto", "Monto"],
       filas: reparto ? filasDelReparto(reparto) : asignado.length || Math.abs(falta) > 0.009
         ? [...asignado, ...(falta > 0.009 ? [["SIN ASIGNAR", plata(falta)]] : [])]
         : [["SIN ASIGNAR", plata(total)]],
       anchos: { 1: { cellWidth: 80, halign: "right" } },
-      ...(reparto && !reparto.renglones.length ? { nota: cuentaEnTexto(reparto) } : {}),
+      ...(notaDelReparto ? { nota: notaDelReparto } : {}),
     });
     bloques.push({
       titulo: "Pagos",

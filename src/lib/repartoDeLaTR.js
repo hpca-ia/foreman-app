@@ -69,6 +69,46 @@ export function huellaDelReparto(asignaciones = []) {
 }
 
 /**
+ * EL ✓ DE «REVISADA» (Hernán, 26/12/2026: «las TR ya revisadas poner un check
+ * que ya está así, no volver a revisar, a menos que se reingrese a la misma»).
+ * Al marcarla se guarda esta huella: el total, lo asignado y cada renglón con
+ * su destino. Si después alguien le cambia algo, la huella ya no es la misma y
+ * el ✓ se va solo (lo eligió él).
+ */
+export function huellaDeRevision({ factura, asignaciones = [], renglones = [] } = {}) {
+  const its = [...(renglones || [])].sort((a, b) => (n(a.orden) - n(b.orden)) || (n(a.id) - n(b.id)))
+    .map(r => `${c2(r.total).toFixed(2)}>${limpio(r.destino)}`).join(",");
+  return `${c2(factura?.total).toFixed(2)}#${huellaDelReparto(asignaciones)}#${its}`;
+}
+
+/** Quién la marcó y cuándo, si el ✓ sigue valiendo; si no, null. Con lo de ESA factura. */
+export function revisionVigente({ factura, asignaciones = [], renglones = [] } = {}) {
+  if (!factura?.revisada_at || !limpio(factura.revisada_huella)) return null;
+  if (factura.revisada_huella !== huellaDeRevision({ factura, asignaciones, renglones })) return null;
+  return { cuando: factura.revisada_at, quien: limpio(factura.revisada_por) };
+}
+
+/**
+ * La TR está revisada si lo está cada uno de sus documentos que cuentan (los
+ * anulados y los del rol no se revisan acá). Devuelve la última revisión.
+ */
+export function revisionDeLaTR({ facturas = [], asignaciones = [], renglones = [] } = {}) {
+  const vivas = (facturas || []).filter(f => !f.anulada_at && f.origen !== "rol");
+  if (!vivas.length) return null;
+  const de = (xs, f) => (xs || []).filter(x => Number(x.factura_id) === Number(f.id));
+  const rs = vivas.map(f => revisionVigente({ factura: f, asignaciones: de(asignaciones, f), renglones: de(renglones, f) }));
+  if (rs.some(r => !r)) return null;
+  return rs.sort((a, b) => String(b.cuando).localeCompare(String(a.cuando)))[0];
+}
+
+/** «Revisada por Ana el 26/12/2026», para la pantalla y los PDF. */
+export function revisadaEnTexto(r) {
+  if (!r) return "";
+  const d = String(r.cuando || "").slice(0, 10).split("-").reverse().join("/");
+  return `Revisada${r.quien ? ` por ${r.quien}` : ""}${d ? ` el ${d}` : ""}`;
+}
+
+/**
  * Los destinos guardados de los renglones de una factura, si todavía valen.
  * @returns null, o un destino (o null) por renglón, en el orden recibido
  */

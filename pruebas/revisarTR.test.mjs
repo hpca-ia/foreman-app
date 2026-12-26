@@ -3,7 +3,9 @@
 // o con porcentajes»). Nombres y montos inventados.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { repartoDeLaTR, huellaDelReparto, destinosGuardados, filasDeRenglones } from "../src/lib/repartoDeLaTR.js";
+import { repartoDeLaTR, huellaDelReparto, destinosGuardados, filasDeRenglones, huellaDeRevision, revisionVigente, revisionDeLaTR, revisadaEnTexto } from "../src/lib/repartoDeLaTR.js";
+import { armarTodasLasTR } from "../src/lib/armarTodasLasTR.js";
+import { armarExpediente } from "../src/lib/armarExpediente.js";
 import { filasDeAsignacion } from "../src/modules/controlObra/repartoDeFactura.js";
 import {
   colaDeRevision, siguienteParaMirar, comoEstaRepartida, repartoPorRenglones, repartosDeAsignaciones,
@@ -152,4 +154,52 @@ test("la cola: en orden de TR, sin el rol ni las anuladas, y marca las que no cu
   assert.equal(siguienteParaMirar(cola, -1, 1), 0);
   assert.equal(siguienteParaMirar(cola, 0, 1), -1);
   assert.equal(siguienteParaMirar(cola, 1, -1), 0);
+});
+
+// EL ✓ DE «REVISADA» (Hernán, 26/12/2026): «las TR ya revisadas poner un check
+// que ya está así, no volver a revisar, a menos que se reingrese a la misma».
+// Y si después alguien le cambia algo, «se va solo».
+test("el ✓ vale mientras no cambie lo asignado, un renglón o el total", () => {
+  const asig = [fila(2, 115)];
+  const its = [{ ...RENGLONES[0], destino: "rubro:2" }, { ...RENGLONES[1], destino: "rubro:2" }];
+  const huella = huellaDeRevision({ factura: FACTURA, asignaciones: asig, renglones: its });
+  // No depende del orden en que llegan.
+  assert.equal(huellaDeRevision({ factura: FACTURA, asignaciones: [...asig].reverse(), renglones: [...its].reverse() }), huella);
+  const marcada = { ...FACTURA, revisada_at: "2026-12-26T15:00:00Z", revisada_por: "PERSONA DE PRUEBA", revisada_huella: huella };
+  assert.deepEqual(revisionVigente({ factura: marcada, asignaciones: asig, renglones: its }), { cuando: "2026-12-26T15:00:00Z", quien: "PERSONA DE PRUEBA" });
+  assert.equal(revisadaEnTexto(revisionVigente({ factura: marcada, asignaciones: asig, renglones: its })), "Revisada por PERSONA DE PRUEBA el 26/12/2026");
+  // Se va solo: otro reparto, otro destino de un renglón, otro total.
+  assert.equal(revisionVigente({ factura: marcada, asignaciones: [fila(2, 100), fila(3, 15)], renglones: its }), null);
+  assert.equal(revisionVigente({ factura: marcada, asignaciones: asig, renglones: [its[0], { ...its[1], destino: "rubro:3" }] }), null);
+  assert.equal(revisionVigente({ factura: { ...marcada, total: 120 }, asignaciones: asig, renglones: its }), null);
+  assert.equal(revisionVigente({ factura: FACTURA, asignaciones: asig, renglones: its }), null);
+  // La TR: todos sus documentos que cuentan, revisados; el anulado no cuenta.
+  const anulada = { ...FACTURA, id: 99, anulada_at: "2026-12-01" };
+  assert.ok(revisionDeLaTR({ facturas: [marcada, anulada], asignaciones: asig, renglones: its }));
+  assert.equal(revisionDeLaTR({ facturas: [marcada, { ...FACTURA, id: 98 }], asignaciones: asig, renglones: its }), null);
+});
+
+test("la cola salta la revisada aunque no cuadre; y el PDF de todas no la pone entre las para mirar", () => {
+  const asig11 = [{ ...fila(2, 50), factura_id: 11 }];
+  const its11 = [{ ...RENGLONES[0], id: 201, factura_id: 11, total: 100 }];
+  const f11 = { ...FACTURA, id: 11, tr: 40, total: 115 };
+  const marcada = { ...f11, revisada_at: "2026-12-26T15:00:00Z", revisada_por: "PERSONA DE PRUEBA",
+    revisada_huella: huellaDeRevision({ factura: f11, asignaciones: asig11, renglones: its11 }) };
+  const cola = colaDeRevision({ trs: [{ tr: 40, facturaId: 11 }], facturas: [marcada], asignaciones: asig11, renglones: its11, ...nombres });
+  assert.deepEqual(cola.map(x => [x.paraMirar, !!x.revisada]), [[false, true]]);
+  assert.deepEqual(cola[0].avisos, ["Falta asignar $65,00."]);
+
+  const e = armarTodasLasTR({ ...nombres, lista: [{ tr: 40, codigo: "PR9-TR40" }], facturas: [marcada], asignaciones: asig11, facturaItems: its11 });
+  assert.deepEqual(e.bloques.map(b => b.titulo), ["PR9-TR40 · Directo en el control · sin proveedor · REVISADA"]);
+  assert.match(e.bloques[0].nota, /^Revisada por PERSONA DE PRUEBA el 26\/12\/2026: está bien así\./);
+  assert.deepEqual(e.resumen.map(r => [r.label, r.valor]), [["Transacciones", "1"], ["Para mirar", "0"], ["Revisadas", "1"], ["Sin documento todavía", "0"]]);
+
+  // El expediente de la TR también lo dice, donde está a dónde se asignó.
+  const x = armarExpediente({ tr: 40, facturas: [marcada], asignaciones: asig11, facturaItems: its11, ...nombres });
+  const asignada = x.bloques.find(b => b.titulo.startsWith("Asignada a"));
+  assert.equal(asignada.titulo, "Asignada a · REVISADA");
+  assert.match(asignada.nota, /^Revisada por PERSONA DE PRUEBA el 26\/12\/2026: está bien así\./);
+  // Si le cambian algo, el expediente deja de decirlo.
+  const y = armarExpediente({ tr: 40, facturas: [marcada], asignaciones: [{ ...fila(2, 115), factura_id: 11 }], facturaItems: its11, ...nombres });
+  assert.equal(y.bloques.find(b => b.titulo.startsWith("Asignada a")).titulo, "Asignada a");
 });

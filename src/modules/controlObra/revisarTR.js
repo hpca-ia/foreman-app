@@ -28,7 +28,7 @@
 //
 // Acá no se consulta nada: lo trae revisarTREnLaBase.js.
 
-import { repartoDeLaTR, destinosGuardados, huellaDelReparto, nombreDelDestino, asignacionDeClave } from "../../lib/repartoDeLaTR.js";
+import { repartoDeLaTR, destinosGuardados, huellaDelReparto, nombreDelDestino, asignacionDeClave, revisionVigente } from "../../lib/repartoDeLaTR.js";
 import { repartoDeRenglones, sinTitulos, sobraDelReparto, filasDeAsignacion } from "./repartoDeFactura.js";
 import { sinOrdenesEnteras } from "./gastosPorAprobar.js";
 import { asignacionEnTexto } from "../../lib/queCambio.js";
@@ -73,7 +73,11 @@ export function colaDeRevision({ trs = [], facturas = [], asignaciones = [], ren
       const r = repartoDeLaTR({ facturas: [f], facturaItems: its.get(id) || [], asignaciones: asig.get(id) || [],
         ordenes, adjuntos, comprasItems, rubros, actividades, lineasOC, ordenesOC });
       const avisos = r?.avisos || [];
-      salida.push({ facturaId: id, tr: t.tr ?? f.tr ?? null, clave: t.clave, traza: t.traza, que: t.que, avisos, paraMirar: avisos.length > 0 });
+      // Con el ✓ de «Revisada» vigente no se vuelve a mirar, aunque no cuadre:
+      // él dijo que está bien así (26/12/2026).
+      const revisada = revisionVigente({ factura: f, asignaciones: asig.get(id) || [], renglones: its.get(id) || [] });
+      salida.push({ facturaId: id, tr: t.tr ?? f.tr ?? null, clave: t.clave, traza: t.traza, que: t.que, avisos, revisada,
+        paraMirar: avisos.length > 0 && !revisada });
     });
   });
   return salida;
