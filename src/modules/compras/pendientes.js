@@ -19,6 +19,8 @@ export const TIPOS_PENDIENTE = {
   otro:       { label: "Otro",             corto: "pendiente", ayuda: "Se cierra a mano, diciendo cómo se resolvió." },
 };
 
+import { esACuenta } from "./anticipos.js";
+
 const texto = v => String(v ?? "").trim();
 const dinero = v => Math.round((Number(v) || 0) * 100);
 
@@ -94,10 +96,12 @@ export function diferenciaDeTotal(p, factura) {
  * Qué se hace con la factura que NOVA acaba de leer para un pendiente.
  *
  * - `nueva`: la compra no tiene documento en el control; entra como cualquier
- *   factura de compra.
- * - `completar`: la compra tiene uno sin papel o sin número —la N° 6—; se le
- *   pone el papel, el número y el RUC, y queda como leída por NOVA. El total y
- *   sus rubros no se tocan.
+ *   factura de compra, y la orden pasa a su total.
+ * - `reemplazar`: el que tiene es a cuenta —un anticipo, la proforma pagada o
+ *   uno sin número ni clave, como la N° 6—; la factura lo reemplaza, con lo ya
+ *   pagado, y la orden pasa a su total (facturaAlControl).
+ * - `completar`: tiene una factura con su número y sin papel; se le pone el
+ *   papel y queda como leída por NOVA. El total y sus rubros no se tocan.
  * - `misma`: ya tiene esa factura, con papel; solo queda dicho que se leyó.
  *
  * @returns { accion } o { error }
@@ -107,15 +111,20 @@ export function queHacerConLaFactura(leido, factura) {
   if (leido.clase === "proforma") return { error: "Eso es una proforma o cotización, no la factura." };
   if (!(Number(leido.monto) > 0)) return { error: "NOVA no leyó el total del papel. Probá con una foto más clara o el PDF." };
   if (!factura) return { accion: "nueva" };
-  if (factura.clase === "anticipo") {
-    return { error: "Esta compra entró al control como anticipo. La factura final se carga en el control de obra y se engancha desde Alertas." };
-  }
+  // A CUENTA —el anticipo, la proforma pagada o la «factura» sin número ni
+  // clave del SRI—: la que llega la reemplaza y la orden pasa a su total, igual
+  // que al subirla en la orden. Antes frenaba con más de $1 de diferencia, y
+  // el anticipo había que engancharlo desde Alertas (revisión del 26/12/2026:
+  // la factura manda, por cualquier camino).
+  if (esACuenta(factura)) return { accion: "reemplazar" };
   const numLeido = texto(leido.numero).replace(/\D/g, "");
   const numControl = texto(factura.numero_factura).replace(/\D/g, "");
   if (texto(factura.archivo_url) && numControl) {
     if (numLeido && numLeido === numControl) return { accion: "misma" };
     return { error: `Esta compra ya tiene la factura ${factura.numero_factura} con su papel en el control. Si esta es otra, cargala en el control de obra.` };
   }
+  // Una factura con su número y sin papel: se le pone el papel. Su total ya es
+  // el de esa factura: si el papel dice otra plata, no es esta.
   if (Math.abs(dinero(leido.monto) - dinero(factura.total)) > 1) {
     return { error: `El papel dice $${Number(leido.monto).toFixed(2)} y en el control está $${Number(factura.total).toFixed(2)}. Corregí el total de esa factura en el control de obra y volvé a subirla.` };
   }

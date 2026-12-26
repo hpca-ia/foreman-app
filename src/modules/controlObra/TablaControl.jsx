@@ -648,7 +648,8 @@ export default function TablaControl({ grupos, porRubro, totales, modo = "capitu
               background: colors.warningSoft, borderBottom: `1px solid ${colors.warningBorder}`,
               fontSize: 11.5, color: colors.warning, alignItems: "center" }}>
               <span style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}
-                title={comprometido.detalleComprado.map(d => `${d.descripcion}: $${fmt(d.monto)}`).join("\n")}>
+                title={comprometido.detalleComprado.map(d => `${d.descripcion}: $${fmt(d.monto)}${d.faltaDeLaOrden
+                  ? ` (lo que falta de la orden: lo pagado, $${fmt(d.documento)}, ya está en el control)` : ""}`).join("\n")}>
                 <AlertTriangle size={12} /> COMPRADO, FALTA LA FACTURA
                 <span style={{ fontWeight: 400 }}>
                   ({comprometido.compradas} {comprometido.compradas === 1 ? "compra" : "compras"})

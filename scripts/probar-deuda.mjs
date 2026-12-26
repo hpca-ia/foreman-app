@@ -13,14 +13,19 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const pg = createRequire(import.meta.url)("pg");
-const migracion = readFileSync(path.join(AQUI, "../supabase/migrations/225_deuda_con_proveedores.sql"), "utf8");
+// La función como quedó en la ÚLTIMA migración que la define (225, 227, 241…):
+// probar una vieja es probar una cuenta que la base ya no tiene.
+const MIGRACIONES = path.join(AQUI, "../supabase/migrations");
+const laUltima = readdirSync(MIGRACIONES).filter(n => /^\d+_.*\.sql$/.test(n)).sort()
+  .filter(n => readFileSync(path.join(MIGRACIONES, n), "utf8").includes("function public.deuda_con_proveedores(")).pop();
+const migracion = readFileSync(path.join(MIGRACIONES, laUltima), "utf8");
 
 // Solo la función, apuntando a las tablas temporales.
 const crear = migracion.slice(migracion.indexOf("create or replace function"), migracion.indexOf("$$;") + 3)
@@ -134,6 +139,36 @@ test("lo pagado como factura pero sin número, sin RUC y sin clave es a cuenta: 
   const r = sola(await deuda(o));
   assert.deepEqual(plata(r), { deuda: 73.44, con: 0, sin: 73.44, aFavor: 0 });
   assert.equal(r.falta_facturar, 563.04);
+});
+
+test("el RUC solo no hace factura (Hernán, 16/12; migración 241): sin número ni clave sigue a cuenta", async () => {
+  const o = await obraNueva();
+  const s = await orden(o, { monto: 1000 });
+  const f = await papel(o, { total: 1000, tr: s, ruc: "0990000000001", razon_social: "PROVEEDOR INVENTADO S.A." });
+  await enganchar(s, f); await pago(f, 1000);
+  const r = sola(await deuda(o));
+  assert.deepEqual(plata(r), { deuda: 0, con: 0, sin: 0, aFavor: 0 });
+  assert.equal(r.facturado, 0);
+  assert.equal(r.falta_facturar, 1000);
+});
+
+test("el mismo papel suelto (caja chica), con RUC y sin número: falta facturar", async () => {
+  const o = await obraNueva();
+  const f = await papel(o, { total: 40, ruc: "0990000000001", razon_social: "PROVEEDOR INVENTADO S.A." });
+  await pago(f, 40);
+  const r = sola(await deuda(o));
+  assert.equal(r.deuda, 0);
+  assert.equal(r.falta_facturar, 40);
+});
+
+test("con número sí es factura, tenga o no RUC", async () => {
+  const o = await obraNueva();
+  const s = await orden(o, { monto: 1000 });
+  const f = await papel(o, conDatos(1000, { tr: s }));
+  await enganchar(s, f); await pago(f, 400);
+  const r = sola(await deuda(o));
+  assert.deepEqual(plata(r), { deuda: 600, con: 600, sin: 0, aFavor: 0 });
+  assert.equal(r.falta_facturar, 0);
 });
 
 test("varios anticipos de una orden: se suman todos", async () => {

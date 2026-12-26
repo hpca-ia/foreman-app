@@ -17,7 +17,7 @@ import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
 import { loQuePasoAOficina } from "../controlObra/pasoAOficina";
 import { faltaPagarAhora, tituloDelAvisoDePago, esElAvisoDePago, quienRecibe } from "./avisoDePago.js";
 import { anticipoDe } from "./anticipo.js";
-import { anticipoQueQuedaFijo, diferenciaConLoAprobado } from "./facturaManda.js";
+import { loQueCambiaConLaFactura } from "./facturaManda.js";
 import { esDeVenta } from "./quePapelEs.js";
 import { quienMasTieneEseNombre } from "./proveedorDeLaOrden.js";
 import { loQueDicenSusRenglones } from "./repartoDeLaCompra.js";
@@ -656,11 +656,11 @@ export async function facturaAlControl(solicitud, datos, quien) {
   // LA FACTURA MANDA (Hernán, 25/12/2026): la orden pasa al total de la
   // factura, el anticipo que se aprobó en % queda en la plata que se aprobó, y
   // la diferencia con lo aprobado queda dicha en el historial (facturaManda.js).
-  const aprobado = Number(datos.antes) > 0 ? Number(datos.antes) : Number(solicitud.monto) > 0 ? Number(solicitud.monto) : null;
-  const fijo = anticipoQueQuedaFijo({ solicitud, antes: aprobado, total });
-  const diferencia = diferenciaConLoAprobado({ antes: aprobado, total });
-  const alOrden = { monto: total, ...(proveedor ? { proveedor } : {}), ...(fijo ? fijo.campos : {}) };
-  const loQueCambio = [diferencia?.texto, fijo?.nota].filter(Boolean).join(" ");
+  const manda = loQueCambiaConLaFactura({ solicitud, antes: datos.antes, total, proveedor });
+  const fijo = manda.anticipo ? { campos: manda.anticipo } : null;
+  const diferencia = manda.diferencia;
+  const alOrden = manda.campos;
+  const loQueCambio = manda.nota;
 
   if (!doc) {
     const r = await facturarCompra(alDia, { ...datos, total }, quien);
@@ -1312,9 +1312,12 @@ export async function enlacesDeAdjuntos(archivos = []) {
  * detrás. Queda escrito en el historial, que es lo que contesta seis meses
  * después por qué se le compró a ese y no al más barato.
  */
-export async function elegirProforma(solicitud, proforma, quien, comentario) {
+export async function elegirProforma(solicitud, proforma, quien, comentario, { anticipoFijo = null } = {}) {
   const campos = { proforma_id: proforma.id, proveedor: proforma.proveedor || solicitud.proveedor || null };
   if (proforma.monto) campos.monto = Number(proforma.monto);
+  // Con plata ya pagada, el anticipo aprobado en % queda en su plata: si no,
+  // con el monto de la otra cotización daba otra (revisión del 26/12/2026).
+  if (campos.monto && anticipoFijo?.campos) Object.assign(campos, anticipoFijo.campos);
   let { error } = await supabase.from("compras_solicitudes").update(campos).eq("id", solicitud.id);
   if (error && /column|schema cache/i.test(error.message)) {
     const { proforma_id, ...resto } = campos;
@@ -1328,7 +1331,7 @@ export async function elegirProforma(solicitud, proforma, quien, comentario) {
   const antes = eleccionesDeAntes(await historialDe(solicitud.id));
   if (antes.length) await supabase.from("compras_historial").delete().in("id", antes);
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien,
-    `Proforma elegida: ${proforma.proveedor || proforma.nombre}${proforma.monto ? ` · $${Number(proforma.monto).toFixed(2)}` : ""}${comentario ? ` · ${comentario}` : ""}`);
+    `Proforma elegida: ${proforma.proveedor || proforma.nombre}${proforma.monto ? ` · $${Number(proforma.monto).toFixed(2)}` : ""}${comentario ? ` · ${comentario}` : ""}${campos.monto && anticipoFijo?.nota ? ` · ${anticipoFijo.nota}` : ""}`);
   return null;
 }
 
@@ -1701,9 +1704,19 @@ export async function registrarPago(solicitud, { monto, quien, comentario, forma
   }
   // Sin documento en el control —un gasto de oficina— la marca del pedido es
   // todo lo que hay.
+  //
+  // CADA PAGO SE SUMA A LOS DE ANTES (revisión del 26/12/2026): el segundo
+  // pisaba al primero, y una orden pagada en dos partes decía solo la última.
+  // En blanco, como con documento, es lo que falta.
   if (pagado == null) {
-    pagaAhora = monto ? Number(monto) : (solicitud.monto ?? solicitud.monto_estimado ?? null);
-    pagado = pagaAhora;
+    const { data: hoy } = await supabase.from("compras_solicitudes").select("pagado_at,pagado_monto").eq("id", solicitud.id).maybeSingle();
+    const ya = hoy || solicitud;
+    const antes = ya.pagado_at ? Number(ya.pagado_monto) || 0 : 0;
+    const vale = Number(solicitud.monto ?? solicitud.monto_estimado) || 0;
+    pagaAhora = monto ? Number(monto)
+      : antes > 0.005 ? (vale > antes + 0.005 ? Math.round((vale - antes) * 100) / 100 : 0)
+        : (solicitud.monto ?? solicitud.monto_estimado ?? null);
+    pagado = pagaAhora == null && !(antes > 0) ? null : Math.round((antes + (Number(pagaAhora) || 0)) * 100) / 100;
   }
 
   const campos = {
@@ -1804,8 +1817,29 @@ export async function engancharYPonerAlDia(solicitud, factura, quien) {
     if (!solicitud.pagado_at) Object.assign(campos, { pagado_at: new Date().toISOString(), pagado_por: quien?.id ?? null, pagado_nombre: quien?.name || null });
   }
   if (!solicitud.proveedor && factura.razon_social) campos.proveedor = factura.razon_social;
-  if (solicitud.monto == null && factura.clase !== "anticipo") campos.monto = Number(factura.total) || null;
+  // LA FACTURA MANDA TAMBIÉN POR ACÁ (revisión del 26/12/2026). Enganchada
+  // desde el control, desde Alertas o desde caja chica, la orden seguía en lo
+  // de la cotización: solo la factura subida en la orden la cambiaba. Con una
+  // factura de verdad —con su número o su clave del SRI—, la orden pasa a su
+  // total, el anticipo aprobado en % queda en su plata y la diferencia se dice.
+  // Un anticipo o una proforma pagada no son la factura: ahí no cambia.
+  const { data: doc } = await supabase.from("obra_facturas")
+    .select("id, clase, total, numero_factura, clave_acceso, sin_factura_at, facturada_con_id, razon_social")
+    .eq("id", factura.id).maybeSingle();
+  // Si la misma factura es también de otra orden, no se sabe cuánto le toca a
+  // cada una: esta queda en lo que tenía (en los datos del 26/12, ninguna).
+  const { data: otras } = await supabase.from("compras_solicitudes").select("id")
+    .eq("factura_id", factura.id).neq("id", solicitud.id).limit(1);
+  let loQueCambio = "";
+  if (doc && !esACuenta(doc) && Number(doc.total) > 0 && !otras?.length) {
+    const manda = loQueCambiaConLaFactura({ solicitud, total: doc.total, proveedor: solicitud.proveedor || doc.razon_social });
+    Object.assign(campos, manda.campos);
+    loQueCambio = manda.nota;
+  } else if (solicitud.monto == null && (doc?.clase || factura.clase) !== "anticipo") {
+    campos.monto = Number(doc?.total ?? factura.total) || null;
+  }
   if (Object.keys(campos).length) await supabase.from("compras_solicitudes").update(campos).eq("id", solicitud.id);
+  if (loQueCambio) await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, loQueCambio);
 
   // Con el documento en el control la compra está hecha: le toca a quien la
   // pidió decir que llegó, si está en la obra.
