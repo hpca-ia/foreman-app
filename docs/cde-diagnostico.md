@@ -2524,7 +2524,7 @@ Hernán, 26/12/2026, mientras se terminaba el §38:
 
 ## 40. El enlace del Externo en Liquidaciones: su contrato y sus planillas (26/12/2026)
 
-**En PRUEBAS CDE desde el 26/12/2026,** con los datos de ese día (11:51) y un contrato inventado para probar (cómo se entregó está al final de esta sección). **Sin publicar.** Con la migración **527**, corrida solo en la base de PRUEBAS CDE: en producción la corre ADMIN, antes de publicar y cuando Hernán se lo pida.
+**Publicado el 26/12/2026** (cómo se publicó está al final de esta sección). Con la migración **527**, corrida en producción por ADMIN ese mismo día. Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
 
 Hernán, 26/12/2026:
 
@@ -2630,3 +2630,19 @@ Las de después del diseño, sin confirmar:
 - **Quedaron seis tareas en la base de pruebas,** las que deja Liquidaciones al enviar y aprobar: cuatro cerradas y dos abiertas, para los residentes de ese proyecto. No salió ningún correo.
 
 **Qué tiene que tocar para verlo.** Liquidaciones → la planilla N° 3 de «PRUEBA · Paisajismo Paz» → «Enlace del Externo» → «Otro Externo…» → «Crear el enlace y mostrarle el contrato» → «Copiar el enlace», y abrir ese enlace en Safari. En la copia no hay ningún Externo con enlace: por eso se crea uno ahí.
+
+### Publicado el 26/12/2026 (Hernán: «Si»)
+
+**Qué se le preguntó.** Al entregarle este §40 en PRUEBAS CDE (cde ce60f2e), con lo que había que tocar para verlo, las decisiones de Claude, lo que no hace y los dos pasos suyos para publicar: «¿Publico el enlace del Externo en el FOREMAN de verdad?», con las opciones «Sí, publicá» y «Todavía no». Contestó «Si». Claude lo tomó como sí y se lo dijo.
+
+**El paso que faltaba.** La 527 tenía que estar antes en producción, y ADMIN la corre solo cuando Hernán se lo pide en su chat. Al recibir el «Si», ADMIN confirmó que todavía no se la había pedido: no se publicó nada, y a Hernán se le dijo ese paso, solo y primero. Mientras tanto pidió «Trae lo de admin»: se trajo `main` 3d12836 (Órdenes de compra, de ADMIN, con su migración 241) a `cde` (f8bc428), sin choques, con la revisión completa sobre la unión (3.599 pruebas, ninguna falla), el armado con `CI=true` bien y PRUEBAS CDE armada con ese commit. Después le escribió a ADMIN «TAMBIEN corre la 527»: ADMIN la corrió sola en producción y avisó que la tabla `liq_contrato_accesos` (con sus reglas y sin filas) y la función `liq_enlace_del_externo` ya estaban.
+
+**Qué se publicó.** Este §40, con la migración 527. `main` quedó en **a355e15**, un commit nuevo con el mismo contenido que `cde` f8bc428. Al ir a publicar, `main` seguía en 3d12836, ya contenido en `cde`: recibió solo los 13 archivos de este cambio.
+
+**Cómo se comprobó.** Vercel armó a355e15 como Production y, leyendo el programa público, la dirección real sirve a355e15 y ya trae las piezas del enlace («Enlace del Externo», «Mostrarle este contrato», «Dejar de mostrarle este contrato», «Volver a las planillas», el pedido «liq-planilla» y la llamada a `liq_enlace_del_externo`).
+
+**Sin comprobar.** Claude no entra con el PIN, ni a PRUEBAS CDE ni al FOREMAN de verdad, y Hernán no dijo si lo había mirado antes de contestar. Que la 527 está en producción lo dijo ADMIN: Claude no lee esa base. En los datos reales no había, al 26/12, ningún contrato de Liquidaciones ni ningún Externo con enlace: el botón recién se va a ver con la primera planilla de un contrato de verdad. No se vio en un iPad ni en un teléfono de verdad, ni el PDF en papel.
+
+**Las decisiones de Claude.** Se le dijeron en la entrega (la lista primero si el Externo también tiene punch list; una observada deja de verse hasta que se envíe de nuevo; el enlace nuevo nace con 30 días, sin documentos y sin poder subir; el PDF con los nombres de quien aprobó). No comentó ninguna: siguen sin su confirmación expresa.
+
+**En PRUEBAS CDE** queda el contrato inventado «PRUEBA · Paisajismo Paz», hasta el próximo refresco. Esa base no tiene la 241 de ADMIN, que es posterior a su refresco del 26/12 a las 11:51.
