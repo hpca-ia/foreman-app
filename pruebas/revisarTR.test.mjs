@@ -10,7 +10,7 @@ import { filasDeAsignacion } from "../src/modules/controlObra/repartoDeFactura.j
 import {
   colaDeRevision, siguienteParaMirar, comoEstaRepartida, repartoPorRenglones, repartosDeAsignaciones,
   destinoVigente, loQueSeGuarda, asignacionEnPalabras, claveParaEditar,
-} from "../src/modules/controlObra/revisarTR.js";
+} from "../src/modules/controlObra/cuentaDeRevisarTR.js";
 
 // Dos capítulos: Pintura con dos rubros (uno pesa el triple) y Estructura con uno.
 const RUBROS = [
