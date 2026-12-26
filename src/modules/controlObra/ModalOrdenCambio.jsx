@@ -9,7 +9,7 @@ import { crearOrden, agregarLinea, subirSoporte, siguienteItem, subtotales, pedi
   guardarOrden, guardarLinea, borrarLinea } from "./ordenesDeCambio";
 import { ordenarArgumento } from "./ordenarArgumento.js";
 import { leerConNova, guardarCotizacion } from "./cotizacionesOrden";
-import { partidasDeCotizacion, totalDeCotizacion, margenDeOrden, conMargen } from "./cuentaOrdenCambio.js";
+import { partidasDeCotizacion, totalDeCotizacion, margenDeOrden, conMargen, costoConDescuento, descuentoQueFalta, avisoDelDescuento } from "./cuentaOrdenCambio.js";
 import { AFECTA, honorariosDe } from "./honorariosDeOrden.js";
 import { formularioDeLaOrden, partidasDeLaOrden, cambiosDeLaCabecera, planDePartidas, seTocoAlgo, loQueFaltaEnLaPartida } from "./seguirLaOrden.js";
 import { cotizacionesParaLaOrden, bajarCotizacion, renglonesDeLaCotizacion, renglonesQueSeTraen,
@@ -215,13 +215,19 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
     if (!original) return;
     setLeyendo("leyendo"); setErrorNova(""); setAvisoCot("");
     try {
-      const { proveedor, items, cortado, archivo, iva } = await leerConNova(original, rubros, p2 => setLeyendo(p2 || "leyendo"));
+      const { proveedor, items, cortado, archivo, iva, descuento, totales } = await leerConNova(original, rubros, p2 => setLeyendo(p2 || "leyendo"));
       // EL COSTO VA SIN IVA: la orden cobra sin IVA, y medir un precio sin IVA
       // contra un costo con IVA se come el margen entero sin que nada lo diga.
-      const partidas = partidasDeCotizacion(items, iva);
+      // Y CON EL DESCUENTO DEL PAPEL, si los renglones no lo traen (Hernán,
+      // 25/12/2026: los secadores entraban a $999,99 y se pagaron con descuento).
+      const descontar = descuentoQueFalta({ items, descuento, totales, iva });
+      const { partidas, descontado } = costoConDescuento(partidasDeCotizacion(items, iva), descontar);
       if (!partidas.length) throw new Error("NOVA no encontró renglones con precios en la cotización.");
       sumarCotizacion({ archivo, proveedor: proveedor || origen?.proveedor || "", items, iva, origen: origen?.codigo || "", esFactura: !!origen?.esFactura }, partidas);
-      if (origen?.codigo) setAvisoCot(`NOVA leyó ${origen.esFactura ? "la factura" : "la cotización"} de la ${origen.codigo}: ${partidas.length} renglones. Ajustá cantidad o precio.`);
+      const delDescuento = avisoDelDescuento(descontar, descontado);
+      if (origen?.codigo) setAvisoCot(`NOVA leyó ${origen.esFactura ? "la factura" : "la cotización"} de la ${origen.codigo}: ${partidas.length} renglones.`
+        + (delDescuento ? ` ${delDescuento}` : "") + " Ajustá cantidad o precio.");
+      else if (delDescuento) setAvisoCot(delDescuento);
       if (cortado) setErrorNova("La cotización era larga y NOVA se quedó sin espacio: revisá el final contra el papel.");
     } catch (err) {
       setErrorNova(err.message);
@@ -280,14 +286,17 @@ export default function ModalOrdenCambio({ obra, proyecto, rubros = [], currentU
       setErrorNova(`En la ${c.codigo} no se aprobó ningún renglón de esa cotización: no hay nada que traer.`);
       return;
     }
-    const partidas = partidasDeCotizacion(items);
+    // El descuento del pie va al costo de cada renglón (cuentaOrdenCambio.js).
+    // Es sobre todo el papel: si quedaron renglones afuera, a estos les toca su parte.
+    const todoElPapel = renglones.filter(r => String(r?.descripcion || "").trim()).reduce((t, r) => t + (Number(r.monto) || 0), 0);
+    const { partidas, descontado } = costoConDescuento(partidasDeCotizacion(items), c.descuento, todoElPapel);
     if (partidas.length) {
       sumarCotizacion({ archivo: b.file, proveedor: c.proveedor || "", items, iva: 0, origen: c.codigo }, partidas);
       setAvisoCot(`De la ${c.codigo}: ${partidas.length} ${partidas.length === 1 ? "renglón" : "renglones"} que NOVA ya había leído`
         + (fuera ? `. ${fuera} que no se ${fuera === 1 ? "aprobó" : "aprobaron"} en la orden de compra ${fuera === 1 ? "quedó" : "quedaron"} afuera` : "")
-        + ". Ajustá cantidad o precio."
-        // El descuento del pie no está en los renglones: se dice, no se reparte.
-        + (c.descuento ? ` Ojo: la cotización tiene un descuento de $${c.descuento.toFixed(2)} que no está en estos renglones.` : "")
+        + "."
+        + (descontado ? ` ${avisoDelDescuento(c.descuento, descontado)}` : "")
+        + " Ajustá cantidad o precio."
         + (c.yaLlegoLaFactura ? " Esa orden ya tiene su factura: es mejor traer la factura." : ""));
       setLeyendo("");
       return;

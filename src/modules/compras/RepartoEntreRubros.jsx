@@ -16,13 +16,18 @@ import {
 // LOS RUBROS SE ELIGEN EN EL PRESUPUESTO AL COSTADO, no en una lista desplegable
 // de agrupaciones (Hernán, 12/12/2026): `onElegirEnPresupuesto` lo abre, y cada
 // toque en un rubro lo suma o lo saca del reparto.
+//
+// Una línea puede ser la adición de una orden de cambio por aprobar (tipo
+// «linea»), si un renglón de la factura va ahí: `partidas` dice su nombre.
 export default function RepartoEntreRubros({ total, rubros = [], destino = {}, imputado = "",
-  reparto = [], onReparto, desdeRenglones = false, mini = {}, onElegirEnPresupuesto = null, eligiendo = false }) {
+  reparto = [], onReparto, desdeRenglones = false, mini = {}, onElegirEnPresupuesto = null, eligiendo = false, partidas = {} }) {
   const [abierto, setAbierto] = useState(reparto.length > 0);
 
   const T = Number(total) || 0;
   const { repartido, falta, sobra, cuadrado } = estadoDelReparto(reparto, T);
-  const nombreDe = id => rubros.find(r => Number(r.id) === Number(id));
+  const nombreDe = x => (x?.tipo === "linea"
+    ? { numero: "", descripcion: partidas[x.id] || "Una orden de cambio por aprobar", porAprobar: true }
+    : rubros.find(r => Number(r.id) === Number(x?.id)));
   const aDondeVaElResto = imputado || null;
   const esAgrupacion = !destino.obra_rubro_id && !!destino.obra_actividad_id;
 
@@ -66,10 +71,11 @@ export default function RepartoEntreRubros({ total, rubros = [], destino = {}, i
       )}
 
       {reparto.map((x, i) => {
-        const r = nombreDe(x.id);
+        const r = nombreDe(x);
         return (
-          <div key={x.id} className="linea-del-reparto" style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <span style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          <div key={`${x.tipo || "rubro"}-${x.id}`} className={r?.porAprobar ? "linea-del-reparto por-aprobar" : "linea-del-reparto"}
+            style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: r?.porAprobar ? colors.warning : colors.ink, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
               title={r?.descripcion}>
               <span style={{ color: colors.muted, marginRight: 4 }}>{r?.numero}</span>{r?.descripcion || "Rubro"}
             </span>

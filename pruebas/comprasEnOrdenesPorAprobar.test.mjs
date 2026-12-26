@@ -77,7 +77,9 @@ test("compras: la partida se guarda en la orden y viaja al control en todos los 
 
 test("la ventana de la orden: las órdenes por aprobar en el presupuesto al costado, en ámbar, sin «toda la orden»", () => {
   const s = leer("src/modules/compras/ModalSolicitud.jsx");
-  assert.match(s, /porAprobar=\{eligiendoEn\?\.tipo === "destino" \? porAprobar : \[\]\} ordenEntera=\{false\}/);
+  // Para el destino de la orden y, desde el 25/12/2026, para cada renglón de la factura que se carga.
+  assert.match(s, /porAprobar=\{eligiendoEn\?\.tipo === "destino" \|\| eligiendoEn\?\.tipo === "factura" \? porAprobar : \[\]\} ordenEntera=\{false\}/);
+  assert.match(s, /eligiendoEn\?\.tipo === "factura" \? \(tipo, id\) => \{ if \(tipo === "linea"\) elegirParaElRenglon\(`ocl:\$\{id\}`\); \}/);
   assert.match(s, /elegirDestino\(\{ obra_actividad_id: "", obra_rubro_id: "", capitulo: "", orden_cambio_linea_id: String\(id\) \}\)/);
   // Elegir un rubro o una agrupación borra la partida.
   assert.equal((s.match(/capitulo: rb\.capitulo \|\| "", orden_cambio_linea_id: "" \}/g) || []).length, 2);

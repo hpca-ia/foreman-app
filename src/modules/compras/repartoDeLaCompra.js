@@ -44,17 +44,21 @@ export const porcentajeDe = (linea, total) => (n(total) > 0 ? Math.round((n(line
 /** Escribir el porcentaje de una línea calcula su monto. */
 export const montoDelPorcentaje = (pct, total) => Math.round(n(total) * n(pct)) / 100;
 
+// Una línea del reparto que es la adición de una orden de cambio por aprobar
+// («linea») no es un rubro, aunque tenga el mismo número que uno.
+const esDeRubro = x => x?.tipo !== "linea";
+
 /** Marcar o desmarcar un rubro. Marcar no reparte: arranca en cero y lo pone quien sabe. */
 export function marcar(reparto = [], rubroId) {
   const id = Number(rubroId);
-  return (reparto || []).some(x => Number(x.id) === id)
-    ? reparto.filter(x => Number(x.id) !== id)
+  return (reparto || []).some(x => esDeRubro(x) && Number(x.id) === id)
+    ? reparto.filter(x => !(esDeRubro(x) && Number(x.id) === id))
     : [...(reparto || []), { tipo: "rubro", id, monto: 0 }];
 }
 
 /** Marcar todos los de una lista, sin repetir los ya marcados. */
 export function marcarTodos(reparto = [], ids = []) {
-  const ya = new Set((reparto || []).map(x => Number(x.id)));
+  const ya = new Set((reparto || []).filter(esDeRubro).map(x => Number(x.id)));
   return [...(reparto || []), ...ids.map(Number).filter(id => !ya.has(id)).map(id => ({ tipo: "rubro", id, monto: 0 }))];
 }
 
@@ -94,9 +98,15 @@ export const cotizacionRepartida = renglones => (renglones || []).some(x => dest
 export function desdeLosRenglones(items = [], total, rubros = []) {
   // A un rubro, a un capítulo entero o a una agrupación: los dos últimos se
   // reparten entre sus rubros por lo que pesa cada uno (sinTitulos).
+  //
+  // O A LA ADICIÓN DE UNA ORDEN DE CAMBIO POR APROBAR («ocl:», tipo «linea»).
+  // Hernán, 25/12/2026: en la factura de una orden de compra, el renglón del
+  // porcelanato de los mesones va a la adición de la orden de cambio que
+  // cambió esa especificación, y el resto a sus rubros. Queda ahí, en ámbar,
+  // y pasa a su rubro cuando la orden de cambio se aprueba (236 y 238).
   const conDestino = (items || []).map(x => ({ destino: destinoDe(x), monto: x.monto }));
   if (!conDestino.some(x => x.destino)) return [];
-  return sinTitulos(repartoDeRenglones(conDestino, total), rubros).filter(x => x.tipo === "rubro");
+  return sinTitulos(repartoDeRenglones(conDestino, total), rubros).filter(x => x.tipo === "rubro" || x.tipo === "linea");
 }
 
 /**
@@ -107,11 +117,13 @@ export function desdeLosRenglones(items = [], total, rubros = []) {
  * orden. Si la orden no tiene destino, lo que falta queda por asignar.
  *
  * @param destino  { obra_rubro_id } o { obra_actividad_id } de la orden, o null
- * @returns { repartos: [{ obra_rubro_id | obra_actividad_id, monto }], sinAsignar }
+ * @returns { repartos: [{ obra_rubro_id | obra_actividad_id | orden_cambio_linea_id, monto }], sinAsignar }
  */
 export function repartosParaElControl(reparto = [], total, destino = null) {
   const lineas = (reparto || []).filter(x => n(x.monto) > 0)
-    .map(x => ({ obra_rubro_id: Number(x.id), monto: c2(x.monto) }));
+    .map(x => (x.tipo === "linea"
+      ? { orden_cambio_linea_id: Number(x.id), monto: c2(x.monto) }
+      : { obra_rubro_id: Number(x.id), monto: c2(x.monto) }));
   if (!lineas.length) return { repartos: [], sinAsignar: 0 };
   const { falta } = estadoDelReparto(lineas.map(x => ({ monto: x.monto })), total);
   // O la adición de una orden de cambio por aprobar, si la orden va ahí (238).
@@ -161,7 +173,8 @@ export function partesDeLaOrden(monto, renglones = [], rubros = []) {
   const vivos = (renglones || []).filter(x => x.aprobado !== false);
   const reparto = vivos.length && n(monto) > 0 ? desdeLosRenglones(vivos, monto, rubros) : [];
   if (!reparto.length) return [];
-  const partes = reparto.filter(p => n(p.monto) > 0).map(p => ({ obra_rubro_id: Number(p.id), monto: c2(p.monto) }));
+  // Lo que va a una orden de cambio por aprobar no es de ningún rubro todavía.
+  const partes = reparto.filter(p => p.tipo === "rubro" && n(p.monto) > 0).map(p => ({ obra_rubro_id: Number(p.id), monto: c2(p.monto) }));
   const falta = c2(n(monto) - partes.reduce((t, p) => t + p.monto, 0));
   return falta >= 0.005 ? [...partes, { resto: true, monto: falta }] : partes;
 }

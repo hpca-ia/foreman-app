@@ -48,7 +48,7 @@ import { esDeOrden } from "../controlObra/agrupacionesDeOrdenes.js";
 import RepartoEntreRubros from "./RepartoEntreRubros";
 import { desdeLosRenglones, repartosParaElControl, renglonesLeidos, renglonesDeLaCotizacion, cotizacionRepartida, partesDeLaOrden, marcar } from "./repartoDeLaCompra.js";
 import { destinoDe, opcionesDeDestino, columnasDelDestino, plata as plataDelDestino } from "./destinoDelRenglon.js";
-import { ordenesParaGastar, ivaDelControl, laPartida } from "../controlObra/gastosPorAprobar.js";
+import { ordenesParaGastar, ivaDelControl, laPartida, opcionesPorAprobar } from "../controlObra/gastosPorAprobar.js";
 import DestinoEnElPresupuesto from "../../components/DestinoEnElPresupuesto";
 import VisorAdjuntos from "./VisorAdjuntos";
 import { CLASES_PEDIDO, vaABodega } from "./bodega";
@@ -367,6 +367,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // con los renglones de NOVA. Vacío, va entera al destino de la orden.
   const [reparto, setReparto] = useState([]);
   const [deRenglones, setDeRenglones] = useState(false);
+  // Los renglones de la cotización que en esta factura van a la adición de una
+  // orden de cambio por aprobar: { [id del renglón]: "ocl:185" }. Es de esta
+  // factura y no se guarda en la cotización, que guarda rubros.
+  const [aPorAprobar, setAPorAprobar] = useState({});
+  const conPorAprobar = lista => (Object.keys(aPorAprobar).length
+    ? (lista || []).map(x => (x.id != null && aPorAprobar[x.id] ? { ...x, destino: aPorAprobar[x.id], obra_rubro_id: null } : x))
+    : lista);
+  const sinPorAprobar = id => setAPorAprobar(m => { if (!(id in m)) return m; const r = { ...m }; delete r[id]; return r; });
   // Un renglón cambia de rubro o de monto: el reparto se rehace con todos.
   // El total es el del documento que se está cargando: el de la factura que
   // llegó, si está abierta, o el de la compra.
@@ -831,6 +839,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // anticipo y de la factura que llega después, aunque llegue en un renglón.
   const opcionesDeRubros = useMemo(() => opcionesDeDestino({ rubros,
     detalleDe: r => (r.total_base != null ? `presupuesto ${plataDelDestino(r.total_base)}` : "") }), [rubros]);
+  // Y las adiciones de las órdenes de cambio por aprobar, para que el renglón
+  // que va a una diga a cuál («OC-12 por aprobar · …»).
+  const opcionesDeRenglones = useMemo(() => [...opcionesDeRubros, ...opcionesPorAprobar(porAprobar)], [opcionesDeRubros, porAprobar]);
+  const partidasPorAprobar = useMemo(() => Object.fromEntries(porAprobar.flatMap(o =>
+    o.adiciones.map(a => [a.id, `${o.codigo} por aprobar · ${a.texto}`]))), [porAprobar]);
   // El papel cuyo reparto manda: la cotización elegida, o la única.
   const papelDelReparto = enJuego || null;
   const renglonesDelPedido = useMemo(() => (papelDelReparto ? renglonesDeLaCotizacion(renglones.items, papelDelReparto.id) : []),
@@ -879,13 +892,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // otro papel ni repartió a mano, el anticipo o la compra entran al control
   // con los rubros que se eligieron sobre la cotización.
   useEffect(() => {
-    if (!cotizacionRepartida(renglonesDelPedido)) {
+    const delPedido = conPorAprobar(renglonesDelPedido);
+    if (!cotizacionRepartida(delPedido)) {
       if (itemsFactura.length && itemsFactura.every(x => x.deLaCotizacion)) cambiarRenglones([]);
       return;
     }
     const soloDeLaCotizacion = itemsFactura.every(x => x.deLaCotizacion);
     if (!soloDeLaCotizacion || (!itemsFactura.length && reparto.length)) return;
-    cambiarRenglones(renglonesDelPedido);
+    cambiarRenglones(delPedido);
     // eslint-disable-next-line
   }, [renglonesDelPedido, compra.monto, llego?.datos?.total]);
 
@@ -943,7 +957,10 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       ? "Tocá el rubro contra el que va la orden, o abajo una agrupación entera o una orden de cambio por aprobar"
       : "Tocá el rubro contra el que va la orden, o abajo una agrupación entera" }
     : eligiendoEn.tipo === "reparto" ? { texto: "Tocá los rubros entre los que se reparte la factura; otro toque lo saca" }
-    : renglonEligiendo ? { texto: `¿A qué rubro va «${String(renglonEligiendo.descripcion || "este renglón").slice(0, 60)}»?` } : null;
+    : renglonEligiendo ? { texto: `¿A qué rubro va «${String(renglonEligiendo.descripcion || "este renglón").slice(0, 60)}»?`
+      + (!porAprobar.length ? ""
+        : eligiendoEn.tipo === "factura" ? " También puede ir abajo, a una orden de cambio por aprobar."
+          : " A una orden de cambio por aprobar se manda al cargar la factura al control.") } : null;
 
   /** Contra qué va la orden: se elige y, en una orden ya guardada, se guarda sola. */
   const elegirDestino = async campos => {
@@ -985,8 +1002,14 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     }
     const nuevos = itemsFactura.map(x => (x.k === eligiendoEn.k
       ? { ...x, destino, obra_rubro_id: destino?.startsWith("rubro:") ? Number(destino.slice(6)) : null } : x));
-    if (renglonEligiendo.deLaCotizacion && renglonEligiendo.id != null) ponerDestino(renglonEligiendo, destino);
-    else cambiarRenglones(nuevos);
+    // La adición de una orden de cambio por aprobar es de esta factura, no de
+    // la cotización: la cotización guarda rubros, agrupaciones y capítulos.
+    const vaAUnaPorAprobar = String(destino || "").startsWith("ocl:");
+    if (renglonEligiendo.deLaCotizacion && renglonEligiendo.id != null) {
+      const id = renglonEligiendo.id;
+      if (vaAUnaPorAprobar) { setAPorAprobar(m => ({ ...m, [id]: destino })); cambiarRenglones(nuevos); }
+      else { sinPorAprobar(id); ponerDestino(renglonEligiendo, destino); }
+    } else cambiarRenglones(nuevos);
     const sigue = siguienteSinRubro(nuevos, nuevos.find(x => x.k === eligiendoEn.k));
     setEligiendoEn(sigue ? { tipo: "factura", k: sigue.k } : null);
   };
@@ -2550,11 +2573,11 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               {/* EL BUSCADOR: todos los rubros, por capítulo, y el capítulo
                   entero a prorrata (Hernán, 11/12/2026). Lo de la cotización se
                   guarda en la cotización: es el reparto de la orden. */}
-              <DestinoEnElPresupuesto destino={destinoDe(it)} opciones={opcionesDeRubros} mini={mini}
+              <DestinoEnElPresupuesto destino={destinoDe(it)} opciones={opcionesDeRenglones} mini={mini}
                 eligiendo={eligiendoEn?.tipo === "factura" && eligiendoEn.k === it.k}
                 onElegir={() => abrirParaElegir({ tipo: "factura", k: it.k })}
                 onQuitar={() => {
-                  if (it.deLaCotizacion && it.id != null) { ponerDestino(it, null); return; }
+                  if (it.deLaCotizacion && it.id != null) { sinPorAprobar(it.id); ponerDestino(it, null); return; }
                   cambiarRenglones(itemsFactura.map((x, j) => (j === i ? { ...x, destino: null, obra_rubro_id: null } : x)));
                 }} />
             </div>
@@ -2582,7 +2605,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       {viva?.lead_id && rubros.length > 0 && (
         <RepartoEntreRubros total={total} rubros={rubros}
           destino={{ obra_actividad_id: viva.obra_actividad_id, obra_rubro_id: viva.obra_rubro_id, orden_cambio_linea_id: viva.orden_cambio_linea_id }}
-          imputado={imputado} reparto={reparto} onReparto={setReparto} mini={mini}
+          imputado={imputado} reparto={reparto} onReparto={setReparto} mini={mini} partidas={partidasPorAprobar}
           eligiendo={eligiendoEn?.tipo === "reparto"}
           onElegirEnPresupuesto={() => (eligiendoEn?.tipo === "reparto" ? setEligiendoEn(null) : abrirParaElegir({ tipo: "reparto" }))}
           desdeRenglones={deRenglones && itemsFactura.some(x => x.deLaCotizacion) ? "cotizacion" : deRenglones} />
@@ -3884,11 +3907,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             onElegirCapitulo={eligiendoEn?.tipo === "renglon" || eligiendoEn?.tipo === "factura" ? c => elegirParaElRenglon(`cap:${c}`) : null}
             agrupaciones={agrupacionesDelPanel} debajoDeAgrupacion={debajoDeCadaAgrupacion}
             onElegirAgrupacion={eligiendoEn?.tipo === "destino" ? a => elegirDestino({ obra_actividad_id: String(a.id), obra_rubro_id: "", capitulo: "", orden_cambio_linea_id: "" }) : null}
-            porAprobar={eligiendoEn?.tipo === "destino" ? porAprobar : []} ordenEntera={false}
+            porAprobar={eligiendoEn?.tipo === "destino" || eligiendoEn?.tipo === "factura" ? porAprobar : []} ordenEntera={false}
             onElegirPorAprobar={eligiendoEn?.tipo === "destino"
               ? (tipo, id) => { if (tipo === "linea") elegirDestino({ obra_actividad_id: "", obra_rubro_id: "", capitulo: "", orden_cambio_linea_id: String(id) }); }
-              : null}
-            marcasPorAprobar={form.orden_cambio_linea_id && !form.obra_rubro_id && !form.obra_actividad_id ? { [form.orden_cambio_linea_id]: { texto: "esta orden" } } : {}} />
+              // Un renglón de la factura, a la adición de una orden de cambio por aprobar (Hernán, 25/12/2026).
+              : eligiendoEn?.tipo === "factura" ? (tipo, id) => { if (tipo === "linea") elegirParaElRenglon(`ocl:${id}`); }
+                : null}
+            marcasPorAprobar={eligiendoEn?.tipo === "factura"
+              ? (String(elegidoEnElPanel || "").startsWith("ocl:") ? { [elegidoEnElPanel.slice(4)]: { texto: "este renglón" } } : {})
+              : form.orden_cambio_linea_id && !form.obra_rubro_id && !form.obra_actividad_id ? { [form.orden_cambio_linea_id]: { texto: "esta orden" } } : {}} />
         </div>
       )}
       </div>
