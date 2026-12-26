@@ -17,6 +17,7 @@ import { CON_VISTO, pagadoDeLasOrdenes } from "./enQueEsta.js";
 import { loQuePasoAOficina } from "../controlObra/pasoAOficina";
 import { faltaPagarAhora, tituloDelAvisoDePago, esElAvisoDePago, quienRecibe } from "./avisoDePago.js";
 import { anticipoDe } from "./anticipo.js";
+import { anticipoQueQuedaFijo, diferenciaConLoAprobado } from "./facturaManda.js";
 import { esDeVenta } from "./quePapelEs.js";
 import { quienMasTieneEseNombre } from "./proveedorDeLaOrden.js";
 import { loQueDicenSusRenglones } from "./repartoDeLaCompra.js";
@@ -652,12 +653,21 @@ export async function facturaAlControl(solicitud, datos, quien) {
   }
   const alDia = { ...solicitud, factura_id: facturaId ?? null };
   const proveedor = datos.proveedor?.trim() || solicitud.proveedor || null;
+  // LA FACTURA MANDA (Hernán, 25/12/2026): la orden pasa al total de la
+  // factura, el anticipo que se aprobó en % queda en la plata que se aprobó, y
+  // la diferencia con lo aprobado queda dicha en el historial (facturaManda.js).
+  const aprobado = Number(datos.antes) > 0 ? Number(datos.antes) : Number(solicitud.monto) > 0 ? Number(solicitud.monto) : null;
+  const fijo = anticipoQueQuedaFijo({ solicitud, antes: aprobado, total });
+  const diferencia = diferenciaConLoAprobado({ antes: aprobado, total });
+  const alOrden = { monto: total, ...(proveedor ? { proveedor } : {}), ...(fijo ? fijo.campos : {}) };
+  const loQueCambio = [diferencia?.texto, fijo?.nota].filter(Boolean).join(" ");
 
   if (!doc) {
     const r = await facturarCompra(alDia, { ...datos, total }, quien);
     if (r.error) return r;
-    await supabase.from("compras_solicitudes").update({ monto: total, ...(proveedor ? { proveedor } : {}) }).eq("id", solicitud.id);
-    return { factura: r.factura, convertido: false, sinDestino: r.sinDestino, antes: null };
+    await supabase.from("compras_solicitudes").update(alOrden).eq("id", solicitud.id);
+    if (loQueCambio) await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, loQueCambio);
+    return { factura: r.factura, convertido: false, sinDestino: r.sinDestino, antes: null, anticipo: fijo?.campos || null, diferencia };
   }
 
   if (!esACuenta(doc)) {
@@ -707,10 +717,10 @@ export async function facturaAlControl(solicitud, datos, quien) {
     despues: { ...campos, total }, quien });
 
   avisarSiElSriNoLaAcepta(doc.id, datos.sri);
-  await supabase.from("compras_solicitudes").update({ monto: total, ...(proveedor ? { proveedor } : {}) }).eq("id", solicitud.id);
+  await supabase.from("compras_solicitudes").update(alOrden).eq("id", solicitud.id);
   await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien,
-    `Llegó la factura${campos.numero_factura ? ` ${campos.numero_factura}` : ""} por $${total.toFixed(2)}: en el control, ${eraQue} de $${Number(doc.total).toFixed(2)} pasó a ser esta factura${pagado > 0.005 ? `, con $${pagado.toFixed(2)} ya pagados` : ""}${sinDestino ? " — falta asignarle el rubro a la diferencia" : ""}.`);
-  return { factura: { ...doc, ...campos, total }, convertido: true, sinDestino, antes: doc };
+    `Llegó la factura${campos.numero_factura ? ` ${campos.numero_factura}` : ""} por $${total.toFixed(2)}: en el control, ${eraQue} de $${Number(doc.total).toFixed(2)} pasó a ser esta factura${pagado > 0.005 ? `, con $${pagado.toFixed(2)} ya pagados` : ""}${sinDestino ? " — falta asignarle el rubro a la diferencia" : ""}.${loQueCambio ? ` ${loQueCambio}` : ""}`);
+  return { factura: { ...doc, ...campos, total }, convertido: true, sinDestino, antes: doc, anticipo: fijo?.campos || null, diferencia };
 }
 
 /**
@@ -1012,6 +1022,18 @@ export async function pedidoAhora(id) {
   if (!id) return null;
   const { data, error } = await supabase.from("compras_solicitudes")
     .select("id,estado,tarea_id,factura_id").eq("id", id).maybeSingle();
+  return error ? null : data || null;
+}
+
+/**
+ * Lo que dice si una orden aprobada todavía se puede reabrir para editarla
+ * (editarAprobada.js): su paso, lo pagado y su documento en el control, como
+ * están ahora. Un pago o una carga desde otra pantalla no llegan a la ventana.
+ */
+export async function pagoDeLaOrdenAhora(id) {
+  if (!id) return null;
+  const { data, error } = await supabase.from("compras_solicitudes")
+    .select("id,estado,tarea_id,factura_id,pagado_at,pagado_monto").eq("id", id).maybeSingle();
   return error ? null : data || null;
 }
 
@@ -1936,6 +1958,31 @@ async function ordenesConPagoACuenta(obraId, leadId) {
       const d = porId.get(Number(s.factura_id));
       return { pedido: s, documento: { ...d, pagado: Math.round((pagadoDe[d.id] || 0) * 100) / 100 } };
     });
+}
+
+/**
+ * LAS ÓRDENES DE ESTA OBRA CON LA COTIZACIÓN PAGADA Y SIN FACTURA, para
+ * preguntar si la factura que se subió en otra es de alguna de ellas
+ * (Hernán, 25/12/2026; facturaManda.js). Cada una con su agrupación: la suya,
+ * o la de su rubro.
+ *
+ * @returns [{ id, descripcion, proveedor, total, pagado, actividad }]
+ */
+export async function cotizacionesPagadasSinFactura({ obraId, leadId } = {}) {
+  if (!obraId) return [];
+  const lista = (await ordenesConPagoACuenta(obraId, leadId).catch(() => []))
+    .filter(x => Number(x.documento?.pagado) > 0.005);
+  if (!lista.length) return [];
+  const sinAgrupacion = [...new Set(lista.filter(x => !x.pedido.obra_actividad_id && x.pedido.obra_rubro_id).map(x => x.pedido.obra_rubro_id))];
+  const { data: rubros } = sinAgrupacion.length
+    ? await supabase.from("obra_rubros").select("id,actividad_id").in("id", sinAgrupacion)
+    : { data: [] };
+  const agrupacionDe = new Map((rubros || []).map(r => [String(r.id), r.actividad_id ?? null]));
+  return lista.map(({ pedido: p, documento: d }) => ({
+    id: p.id, descripcion: p.descripcion || "", proveedor: d.razon_social || p.proveedor || "",
+    total: Number(d.total) || 0, pagado: d.pagado,
+    actividad: p.obra_actividad_id ?? (p.obra_rubro_id ? agrupacionDe.get(String(p.obra_rubro_id)) ?? null : null),
+  }));
 }
 
 /**

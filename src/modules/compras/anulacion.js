@@ -17,9 +17,9 @@
 // REACTIVAR una anulada la devuelve a «Por aprobar»: siempre pasa de nuevo por
 // el visto, la reactive quien la reactive.
 //
-// Y una APROBADA QUE CAMBIÓ —otra cantidad, otro proveedor, otro precio— la
-// puede mandar de nuevo al visto quien la pidió, mientras no se haya comprado.
-// Compras ya podía («Cambió el precio: nuevo visto»); quien la pidió, no.
+// Una APROBADA QUE CAMBIÓ —otra cantidad, otro proveedor, otro precio— ya no
+// la reabre quien la pidió (Hernán, 25/12/2026): la reabren el Director o el
+// admin, y vuelve a «Por aprobar» (editarAprobada.js).
 //
 // Las reglas, sin base ni pantalla, para poder probarlas
 // (pruebas/anularOrden.test.mjs).
@@ -81,15 +81,6 @@ export function puedeReactivarAnulada({ solicitud, esMia = false, gestiona = fal
 }
 
 /**
- * QUIEN LA PIDIÓ MANDA DE NUEVO AL VISTO UNA APROBADA QUE CAMBIÓ. Solo
- * mientras no se haya comprado: después lo que cambia ya no es un pedido, es
- * una compra hecha, y eso lo corrigen compras y gerencia.
- */
-export function puedePedirElVistoDeNuevo({ solicitud, esMia = false } = {}) {
-  return !!esMia && solicitud?.estado === "aprobada";
-}
-
-/**
  * La última vez que se anuló, leída del historial.
  *
  * @param historial  las filas de `compras_historial` de la orden
@@ -115,6 +106,5 @@ export const AL_REACTIVAR_UNA_ANULADA = {
 };
 
 export const FALTA_EL_MOTIVO = "Para anularla hay que decir por qué: es lo que va a leer quien la encuentre después.";
-export const FALTA_QUE_CAMBIO = "Escribí en el comentario qué cambió: es lo que va a leer quien da el visto.";
 /** Lo que queda escrito al reactivar una anulada. */
 export const NOTA_AL_REACTIVAR_ANULADA = "Se reactivó la orden anulada: vuelve a esperar el visto.";

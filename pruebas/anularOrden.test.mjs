@@ -8,7 +8,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  SE_PUEDEN_ANULAR, puedeAnular, trabaParaAnular, avisoAlAnular, puedeReactivarAnulada, puedePedirElVistoDeNuevo,
+  SE_PUEDEN_ANULAR, puedeAnular, trabaParaAnular, avisoAlAnular, puedeReactivarAnulada,
   ultimaAnulacion, AL_REACTIVAR_UNA_ANULADA,
 } from "../src/modules/compras/anulacion.js";
 import { CATEGORIAS, YA_APROBADAS } from "../src/modules/compras/categorias.js";
@@ -72,12 +72,9 @@ test("REACTIVAR UNA ANULADA: quien la pidió, compras y gerencia; nadie más, y 
   assert.equal(puedeReactivarAnulada({ solicitud: orden("anulada"), ...OTRA_PERSONA }), false);
 });
 
-test("UNA APROBADA QUE CAMBIÓ: quien la pidió pide el visto de nuevo, mientras no se haya comprado", () => {
-  assert.equal(puedePedirElVistoDeNuevo({ solicitud: orden("aprobada"), esMia: true }), true);
-  assert.equal(puedePedirElVistoDeNuevo({ solicitud: orden("aprobada"), esMia: false }), false);
-  for (const estado of ["borrador", "pendiente_aprobacion", "requiere_info", "comprada", "recibida", "anulada"]) {
-    assert.equal(puedePedirElVistoDeNuevo({ solicitud: orden(estado), esMia: true }), false, estado);
-  }
+test("UNA APROBADA QUE CAMBIÓ ya no la reabre quien la pidió (25/12/2026): la reabren el Director o el admin", () => {
+  const modal = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
+  assert.doesNotMatch(modal, /pedirElVistoDeNuevo|Cambió algo: pedir el visto de nuevo/);
 });
 
 test("quién la anuló, cuándo y por qué sale del historial; vale la última, y un comentario sobre una anulada no es otra anulación", () => {
@@ -131,13 +128,9 @@ test("la ventana: el motivo va en su cuadro y son dos toques, sin ventanas del n
   const cuadro = modal.slice(modal.indexOf("{anulando && puedeAnularla"), modal.indexOf("{/* Solo el botón que le toca a quien está mirando. */}"));
   assert.doesNotMatch(cuadro, /window\.(confirm|prompt)/);
   // Reactivar una anulada siempre vuelve a esperar el visto.
-  const reactivar = modal.slice(modal.indexOf("const reactivarAnulada"), modal.indexOf("const pedirElVistoDeNuevo"));
+  const reactivar = modal.slice(modal.indexOf("const reactivarAnulada"), modal.indexOf("// EDITAR UNA ORDEN YA APROBADA"));
   assert.match(reactivar, /moverA\(viva, "pendiente_aprobacion"/);
   assert.match(reactivar, /extra: AL_REACTIVAR_UNA_ANULADA/);
-  // Y pedir el visto de nuevo exige decir qué cambió.
-  const deNuevo = modal.slice(modal.indexOf("const pedirElVistoDeNuevo"), modal.indexOf("* Compras devuelve el pedido"));
-  assert.match(deNuevo, /if \(!comentario\.trim\(\)\) return \{ error: FALTA_QUE_CAMBIO \}/);
-  assert.match(deNuevo, /"pendiente_aprobacion"/);
 });
 
 test("el correo de una anulada dice que se anuló, no que es un comentario", () => {

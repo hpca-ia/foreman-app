@@ -658,10 +658,13 @@ export default function ModuloCompras({ currentUser, puede, leToca = null, hayQu
           onCerrar={() => setPagoAbierto(null)} onCambio={() => { cargar(); }} />
       )}
 
+      {/* «¿Es la factura de la orden N°…?» (facturaManda.js): con onAbrirOtra
+          se cierra esta y se abre aquella; la `key` la arma de cero. */}
       {(abierta || nueva) && (
-        <ModalSolicitud solicitud={abierta} proyectos={misProyectos} users={users} currentUser={currentUser} puede={puede}
+        <ModalSolicitud key={abierta?.id ?? "nueva"} solicitud={abierta} proyectos={misProyectos} users={users} currentUser={currentUser} puede={puede}
           onCerrar={() => { setAbierta(null); setNueva(false); }}
-          onCambio={() => { cargar(); }} />
+          onCambio={() => { cargar(); }}
+          onAbrirOtra={id => { const s = solicitudes.find(x => String(x.id) === String(id)); if (s) setAbierta(s); }} />
       )}
     </div>
   );

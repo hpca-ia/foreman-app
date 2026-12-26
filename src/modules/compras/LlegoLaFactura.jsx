@@ -4,6 +4,7 @@ import Button from "../../components/ui/Button";
 import { CLASES_DOC } from "../controlObra/pagos";
 import LoQueDijoElSri from "./LoQueDijoElSri";
 import FechaEnLetras from "../../components/FechaEnLetras";
+import { diferenciaConLoAprobado } from "./facturaManda.js";
 
 // LLEGÓ LA FACTURA DE UNA COMPRA QUE YA SE HIZO (Hernán, 8/12/2026: «cuando es
 // factura puede ir directo a control, como en caja chica»).
@@ -24,14 +25,17 @@ const DEFINITIVOS = ["factura", "nota_venta", "recibo"];
  * @param sri        lo que contestó el SRI con el número de autorización (sriDelPapel.js), o null
  * @param enControl  lo que la orden ya tiene en el control: { clase, total, aCuenta } o null
  * @param pagado     lo ya pagado de la orden
+ * @param aprobado   lo que se aprobó (la cotización), para decir la diferencia con la factura
  * @param ocupado    la ventana está guardando algo
  * @param children   los renglones de la factura, cada uno a su rubro, y el reparto
  */
-export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso = "", sri = null, enControl = null, pagado = 0, ocupado = false, onCargar, onCancelar, mini = {}, children = null }) {
+export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso = "", sri = null, enControl = null, pagado = 0, aprobado = null, ocupado = false, onCargar, onCancelar, mini = {}, children = null }) {
   const pone = campos => onDatos?.({ ...datos, ...campos });
   // La orden ya tiene su factura definitiva: esta no la reemplaza.
   const yaTiene = !!enControl && !enControl.aCuenta;
   const eraQue = enControl?.clase === "anticipo" ? "el anticipo" : enControl?.clase === "proforma" ? "la proforma" : "el documento";
+  // LA FACTURA MANDA, Y SE DICE CUÁNTO CAMBIÓ (Hernán, 25/12/2026): no frena.
+  const diferencia = yaTiene ? null : diferenciaConLoAprobado({ antes: aprobado, total: datos?.total });
   return (
     <div className="llego-la-factura" style={{ background: colors.brandSoft, borderRadius: colors.radiusMd, padding: 10, display: "grid", gap: 8 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 700, color: colors.brand }}>
@@ -54,6 +58,11 @@ export default function LlegoLaFactura({ datos, onDatos, leyendo = false, aviso 
           <FechaEnLetras fecha={datos.fecha} onCambiar={f => pone({ fecha: f })} />
           {aviso && <div style={{ fontSize: 11, color: colors.warning, lineHeight: 1.45 }}>{aviso}</div>}
           {sri && <LoQueDijoElSri respuesta={sri} />}
+          {diferencia && (
+            <div className="diferencia-con-lo-aprobado" role="alert" style={{ fontSize: 11.5, fontWeight: 600, color: colors.warning, background: colors.warningSoft, borderRadius: 6, padding: "6px 8px", lineHeight: 1.45 }}>
+              {diferencia.texto}
+            </div>
+          )}
           <div className="que-pasa-en-el-control" style={{ fontSize: 11.5, color: colors.ink, lineHeight: 1.5 }}>
             {enControl?.aCuenta
               ? <>En el control, {eraQue} de <strong>{plata(enControl.total)}</strong> pasa a ser esta factura. {pagado > 0.005 ? `Lo ya pagado, ${plata(pagado)}, queda como abono` : "No se carga un documento más"}
