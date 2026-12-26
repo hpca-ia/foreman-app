@@ -2443,7 +2443,7 @@ La 526 se corre **primero** en producción, desde ADMIN y cuando Hernán lo pida
 
 ## 39. Terminada no es urgente ni está atrasada, y el listado va por número (26/12/2026)
 
-**En PRUEBAS CDE desde el 26/12/2026, sin publicar: espera el sí de Hernán.** Sin migración.
+**Publicado el 26/12/2026** (cómo se publicó está al final de esta sección). Sin migración. Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
 
 Hernán, 26/12/2026, mientras se terminaba el §38:
 
@@ -2509,3 +2509,15 @@ Hernán, 26/12/2026, mientras se terminaba el §38:
   - en 375 puntos de ancho nada se sale de la pantalla;
   - el enlace del Externo, en 375 puntos y con el servidor de verdad contra una base de mentira: sus puntos van 3, 8, 13, 15 (antes 8, 13, 3, 15), lo terminado sin «Urgente» ni «Atrasado», y lo que espera confirmación con la fecha pasada con los dos.
 - **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), en un iPad ni en un teléfono de verdad, y con sus filas reales.
+
+### Publicado el 26/12/2026 (Hernán: «S»)
+
+**Qué se le preguntó.** Al entregarle este §39 en PRUEBAS CDE (cde a1bf36c), con la tabla de antes y ahora, lo que había que tocar para verlo, las decisiones de Claude y lo que no hace: «¿Publico los tres arreglos del punch list en el FOREMAN de verdad?», con las opciones «Sí, publicá» y «Todavía no». Contestó «S». Claude lo tomó como «Sí» y se lo dijo antes de publicar.
+
+**Qué se publicó.** Este §39, sin migración. `main` quedó en **3ff6a36**, un commit nuevo con el mismo contenido que `cde` 15af883. Al ir a publicar, `main` se había movido: ADMIN había publicado 0aa5315 (el archivo `revisarTR.js` pasó a llamarse `cuentaDeRevisarTR.js`, para que la aplicación se arme también en la Mac), que no toca ningún archivo de estos. Se trajo a `cde` (15af883) y sobre eso se corrió todo de nuevo.
+
+**Cómo se comprobó.** `npm run revisar` sobre 15af883: 3.529 pruebas, ninguna falla, y el armado con `CI=true` bien. Después: Vercel armó 3ff6a36 como Production y, leyendo el programa público, la dirección real sirve 3ff6a36 y ya trae las piezas de los tres arreglos («ATRASADA», «sin terminarse», «Atrasado», «tachado y en el lugar de su número»).
+
+**Sin comprobar.** Claude no entra con el PIN, ni a PRUEBAS CDE ni al FOREMAN de verdad, y Hernán no dijo si lo había mirado antes de contestar. En PRUEBAS CDE la lista de prueba no tenía ninguna actividad urgente ni atrasada: había que tocar algo para verlo. No se vio en un iPad ni en un teléfono de verdad, ni con sus filas reales.
+
+**Las decisiones de Claude.** Se le dijeron en la entrega (la «Abierta» con fecha pasada y sin hora no sale atrasada; el día que cuenta; las canceladas en el lugar de su número; la marca de urgente no se borra; el Externo, lo suyo arriba y por número). No comentó ninguna: siguen sin su confirmación expresa.
