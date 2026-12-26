@@ -23,6 +23,7 @@
 // directamente, que también se permite.
 
 import { esNotaDeCredito, creditoDisponible } from "./cuentasProveedor.js";
+import { esACuenta } from "../compras/anticipos.js";
 
 const n = v => Number(v) || 0;
 
@@ -345,7 +346,11 @@ const BLANDAS = ["pendiente_aprobacion"];
 // Compras y no en el control. Se cuenta solo para poder decir que existe.
 const DEVUELTAS = ["requiere_info"];
 
-export function comprometidoPorGrupo(solicitudes = [], rubros = [], adjuntos = []) {
+export function comprometidoPorGrupo(solicitudes = [], rubros = [], adjuntos = [], facturas = []) {
+  // Los documentos del control, para ver si el de una orden comprada es «a
+  // cuenta» (un anticipo o la proforma pagada): lo que le falta a esa orden no
+  // está en ningún documento todavía (Hernán, 26/12/2026).
+  const docDe = new Map((facturas || []).map(f => [Number(f.id), f]));
   const capituloDeRubro = new Map(rubros.map(r => [r.id, r.capitulo || SIN_CAPITULO]));
   const actividadDeRubro = new Map(rubros.map(r => [r.id, r.actividad_id ?? null]));
   const porCapitulo = {}, porActividad = {}, porRubro = {};
@@ -367,11 +372,14 @@ export function comprometidoPorGrupo(solicitudes = [], rubros = [], adjuntos = [
     }
     // Comprado y sin factura: su propio cajón. Con factura ya es planillado y
     // no se cuenta acá, que es lo que evita el doble conteo.
-    if (COMPRADAS.includes(s.estado) && !s.factura_id) {
-      const m = montoDeSolicitud(s, adjuntos).monto;
-      comprado += m;
-      compradas += 1;
-      detalleComprado.push({ id: s.id, monto: m, descripcion: s.descripcion || "", estado: s.estado });
+    if (COMPRADAS.includes(s.estado)) {
+      const m = loQueFaltaDeLaComprada(s, adjuntos, docDe);
+      if (m > 0 || !s.factura_id) {
+        comprado += m;
+        compradas += 1;
+        detalleComprado.push({ id: s.id, monto: m, descripcion: s.descripcion || "", estado: s.estado,
+          ...(s.factura_id ? { faltaDeLaOrden: true, documento: n(docDe.get(Number(s.factura_id))?.total) } : {}) });
+      }
     }
     if (!VIVAS.includes(s.estado) || s.factura_id) return;
     // UNA ORDEN CONTRA UNA ORDEN DE CAMBIO POR APROBAR (Hernán, 23/12/2026;
@@ -835,8 +843,13 @@ export function repartirSolicitudes(filas = [], obra = {}) {
  * total. Sumarlas inventaría plata que nadie va a gastar.
  */
 export function montoDeSolicitud(s = {}, adjuntos = []) {
+  // SOLO LAS COTIZACIONES. Un comprobante de pago o un respaldo también tienen
+  // monto, y tomados como proforma la orden valía lo del anticipo pagado: una
+  // de $787,75 con un comprobante de $500 valía «la más barata de 2
+  // proformas», $500 (revisión del 26/12/2026: cuatro órdenes así). Es la regla
+  // de la cuenta de Proveedores (migración 227/241: sin tipo, es cotización).
   const mios = (adjuntos || [])
-    .filter(a => Number(a.solicitud_id) === Number(s.id) && n(a.monto) > 0);
+    .filter(a => Number(a.solicitud_id) === Number(s.id) && n(a.monto) > 0 && esCotizacion(a));
 
   if (s.monto != null && n(s.monto) !== 0) return { monto: n(s.monto), de: "acordado" };
 
@@ -859,6 +872,31 @@ export function montoDeSolicitud(s = {}, adjuntos = []) {
   // cuánto cuesta", que para un control son cosas opuestas.
   return { monto: 0, de: "sin monto" };
 }
+
+/**
+ * LO QUE FALTA EN EL CONTROL DE UNA ORDEN COMPRADA: «Comprado, falta la factura».
+ *
+ *   · sin documento en el control → la orden entera (como siempre);
+ *   · con un documento «a cuenta» (el anticipo o la proforma pagada) → lo que
+ *     la orden vale de más que ese documento. Antes no estaba en ninguna
+ *     columna: ni comprometido —ya se compró—, ni acá —tiene documento—, ni por
+ *     pagar —el anticipo está pagado—, y Proveedores sí lo debía. Hernán,
+ *     26/12/2026: va acá, y baja lo disponible del rubro;
+ *   · con su factura → nada: lo que vale está en el control.
+ *
+ * @param docDe  Map id → documento del control (obra_facturas)
+ */
+export function loQueFaltaDeLaComprada(s = {}, adjuntos = [], docDe = null) {
+  if (!COMPRADAS.includes(s.estado)) return 0;
+  if (!s.factura_id) return montoDeSolicitud(s, adjuntos).monto;
+  const doc = docDe ? docDe.get(Number(s.factura_id)) : null;
+  if (!doc || doc.anulada_at || !esACuenta(doc)) return 0;
+  const falta = Math.round((montoDeSolicitud(s, adjuntos).monto - n(doc.total)) * 100) / 100;
+  return falta > 0.005 ? falta : 0;
+}
+
+/** Un papel de la orden que es una cotización: lo dice su tipo, y sin tipo lo es (los de antes). */
+export const esCotizacion = a => !!a && (a.tipo || "cotizacion") === "cotizacion";
 
 /**
  * Qué gastos cayeron en un rubro, en un capítulo o en una agrupación.

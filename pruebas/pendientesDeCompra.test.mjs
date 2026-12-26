@@ -55,15 +55,25 @@ test("devolución: con el papel leído, sí; sin él, no. Otro: a mano", () => {
 
 test("la factura leída: a la N° 6 se le completa la que tiene; sin documento, entra nueva", () => {
   const leido = { clase: "factura", numero: "001-001-000000123", monto: 184.92 };
-  assert.deepEqual(queHacerConLaFactura(leido, F52), { accion: "completar" });
+  // La N° 6 tenía una «factura» sin número ni clave: es a cuenta, y la que llega la reemplaza (26/12/2026).
+  assert.deepEqual(queHacerConLaFactura(leido, F52), { accion: "reemplazar" });
   assert.deepEqual(queHacerConLaFactura(leido, null), { accion: "nueva" });
+  // Con su número y sin papel: se le pone el papel.
+  assert.deepEqual(queHacerConLaFactura(leido, { ...F52, numero_factura: "001-001-000000123" }), { accion: "completar" });
 });
 
-test("la factura leída: proforma, sin total, monto distinto, anticipo u otra factura ya cargada → no", () => {
+test("la factura manda (26/12/2026): con un documento a cuenta, la diferencia de plata ya no frena", () => {
+  assert.deepEqual(queHacerConLaFactura({ clase: "factura", monto: 190 }, F52), { accion: "reemplazar" });
+  assert.deepEqual(queHacerConLaFactura({ clase: "factura", monto: 10 }, { clase: "anticipo", total: 4 }), { accion: "reemplazar" });
+  assert.deepEqual(queHacerConLaFactura({ clase: "factura", monto: 10 }, { clase: "proforma", total: 8, archivo_url: "p.pdf" }), { accion: "reemplazar" });
+  // Con RUC y sin número sigue siendo a cuenta: el RUC solo no la hace factura.
+  assert.deepEqual(queHacerConLaFactura({ clase: "factura", monto: 10 }, { ...F52, ruc: "0990000000001" }), { accion: "reemplazar" });
+});
+
+test("la factura leída: proforma, sin total, otra plata que la factura con número u otra factura ya cargada → no", () => {
   assert.match(queHacerConLaFactura({ clase: "proforma", monto: 10 }, null).error, /proforma/);
   assert.match(queHacerConLaFactura({ clase: "factura", monto: null }, null).error, /total/);
-  assert.match(queHacerConLaFactura({ clase: "factura", monto: 190 }, F52).error, /\$190\.00/);
-  assert.match(queHacerConLaFactura({ clase: "factura", monto: 10 }, { clase: "anticipo", total: 10 }).error, /anticipo/);
+  assert.match(queHacerConLaFactura({ clase: "factura", monto: 190 }, { ...F52, numero_factura: "001-001-000000123" }).error, /\$190\.00/);
   const completa = { ...F52, archivo_url: "a.pdf", numero_factura: "001-001-000000123" };
   assert.deepEqual(queHacerConLaFactura({ clase: "factura", numero: "001-001-123".replace("123", "000000123"), monto: 184.92 }, completa), { accion: "misma" });
   assert.match(queHacerConLaFactura({ clase: "factura", numero: "002-001-9", monto: 184.92 }, completa).error, /ya tiene la factura/);

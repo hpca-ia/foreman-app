@@ -1,5 +1,5 @@
 import { supabase } from "../../lib/supabase";
-import { anotar, subirAdjunto, facturarCompra, pedidoAhora, guardarSriDelPapel } from "./compras";
+import { anotar, subirAdjunto, facturaAlControl, pedidoAhora, guardarSriDelPapel } from "./compras";
 import { preguntarAlSri, sriParaElControl } from "./sriDelPapel.js";
 import { buscarDuplicados } from "../controlObra/duplicados";
 import { numeroDeCompra } from "./devueltas.js";
@@ -166,8 +166,10 @@ export async function registrarPapel(solicitud, p, { archivo, leido }, quien) {
     if (error) return { error: `El papel quedó en la compra, pero la factura del control no se completó: ${error.message}` };
     await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien,
       `Factura${leido.numero ? ` ${leido.numero}` : ""} leída por NOVA: se le puso el papel a la que estaba en el control por $${Number(factura.total).toFixed(2)}`);
-  } else if (decision?.accion === "nueva") {
-    const r = await facturarCompra(solicitud, {
+  } else if (decision?.accion === "nueva" || decision?.accion === "reemplazar") {
+    // Por el mismo camino que la factura subida en la orden: la orden pasa al
+    // total de la factura y el anticipo aprobado queda en su plata.
+    const r = await facturaAlControl(solicitud, {
       clase: leido.clase, proveedor: leido.proveedor || solicitud.proveedor || "", ruc: leido.ruc, numero: leido.numero,
       fecha: leido.fecha, total: leido.monto, archivo_url: ruta, archivo_nombre: archivo.name, origen: "nova", sri,
     }, quien);

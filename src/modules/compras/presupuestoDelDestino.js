@@ -16,7 +16,7 @@
 // (`ordenesPorRenglones`), igual que en el control. Sin `renglones`, como antes:
 // cada orden entera en su destino.
 
-import { calcularControl, comprometidoPorGrupo, agrupar, montoDeSolicitud } from "../controlObra/calculos.js";
+import { calcularControl, comprometidoPorGrupo, agrupar, montoDeSolicitud, loQueFaltaDeLaComprada } from "../controlObra/calculos.js";
 import { ordenesPorRenglones } from "./repartoDeLaCompra.js";
 
 const n = v => Number(v) || 0;
@@ -37,7 +37,11 @@ function cuentasDelControl({ solicitud = {}, rubros = [], actividades = [], fact
   const porRubro = calcularControl({ rubros, facturas, asignaciones, pagos, planillaNumero: null });
   const enteros = (solicitudes || []).filter(s => !mismo(s.id, solicitud.id));
   const otros = ordenesPorRenglones(enteros, adjuntos, renglones, rubros);
-  const comprometido = comprometidoPorGrupo(otros, rubros, adjuntos);
+  const comprometido = comprometidoPorGrupo(otros, rubros, adjuntos, facturas);
+  // Lo comprado que todavía no está entero en el control: la orden sin
+  // documento, o lo que le falta a la que se pagó con el anticipo (26/12/2026).
+  const docDe = new Map((facturas || []).map(f => [Number(f.id), f]));
+  const falta = s => loQueFaltaDeLaComprada(s, adjuntos, docDe);
   const grupos = agrupar(rubros, porRubro, "actividad", actividades, comprometido);
   const actividadDe = s => {
     if (s.obra_rubro_id) return rubros.find(r => mismo(r.id, s.obra_rubro_id))?.actividad_id ?? null;
@@ -46,7 +50,7 @@ function cuentasDelControl({ solicitud = {}, rubros = [], actividades = [], fact
   const cuenta = ({ tipo, id, nombre, base, invertido, deOtros, comprados, estePedido }) => {
     const firmes = deOtros.filter(d => d.firme);
     const blandos = deOtros.filter(d => !d.firme);
-    const yaComprado = comprados.reduce((t, s) => t + montoDeSolicitud(s, adjuntos).monto, 0);
+    const yaComprado = comprados.reduce((t, s) => t + falta(s), 0);
     const hablado = r2(firmes.reduce((t, d) => t + d.monto, 0) + yaComprado);
     const saldo = r2(base - invertido);
     const disponible = r2(saldo - hablado);
@@ -68,7 +72,7 @@ function cuentasDelControl({ solicitud = {}, rubros = [], actividades = [], fact
     base: rubro.anulado_por_oc ? 0 : n(rubro.total_base),
     invertido: n(porRubro[rubro.id]?.acumulado),
     deOtros: comprometido.detalle.filter(d => mismo(d.rubroId, rubro.id)),
-    comprados: enteros.filter(s => COMPRADAS.includes(s.estado) && !s.factura_id && mismo(s.obra_rubro_id, rubro.id)),
+    comprados: enteros.filter(s => COMPRADAS.includes(s.estado) && (!s.factura_id || falta(s) > 0) && mismo(s.obra_rubro_id, rubro.id)),
     estePedido,
   });
   const deLaAgrupacion = (actividad, estePedido = 0) => {
@@ -78,7 +82,7 @@ function cuentasDelControl({ solicitud = {}, rubros = [], actividades = [], fact
       nombre: actividad.nombre || "Agrupación",
       base: n(grupo?.base), invertido: n(grupo?.acumulado),
       deOtros: comprometido.detalle.filter(d => d.claveAct === `a${actividad.id}`),
-      comprados: enteros.filter(s => COMPRADAS.includes(s.estado) && !s.factura_id && mismo(actividadDe(s), actividad.id)),
+      comprados: enteros.filter(s => COMPRADAS.includes(s.estado) && (!s.factura_id || falta(s) > 0) && mismo(actividadDe(s), actividad.id)),
       estePedido,
     });
   };

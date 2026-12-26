@@ -186,6 +186,12 @@ export function cuentaDeLoAprobado({ items = [], fuera = new Set(), pie = null, 
   const corregidos = si.filter(x => delPapelDe(x, pie)).length;
   if (!no.length && !corregidos) return { parcial: false, si, no, subtotal, iva: null, pct: null, total: num(montoDelPapel), comoVa: "entera" };
   const elIva = ivaDelPapel(pie);
+  if (elIva.tipo === "parejo" && renglonesConElIvaAdentro(items, pie)) {
+    // LOS RENGLONES YA TRAEN EL IVA (revisión del 26/12/2026): todos juntos
+    // suman el total del papel, no su subtotal. Sumarles el IVA lo cobraba dos
+    // veces: un renglón de $115 se aprobaba por $132,25.
+    return { parcial: true, si, no, corregidos, subtotal, iva: null, pct: null, total: subtotal, comoVa: "iva-adentro" };
+  }
   if (elIva.tipo === "parejo") {
     const iva = c2(subtotal * elIva.pct / 100);
     return { parcial: true, si, no, corregidos, subtotal, iva, pct: elIva.pct, total: c2(subtotal + iva), comoVa: "con-iva" };
@@ -193,6 +199,20 @@ export function cuentaDeLoAprobado({ items = [], fuera = new Set(), pie = null, 
   return { parcial: true, si, no, corregidos, subtotal, iva: null, pct: null, total: subtotal,
     comoVa: elIva.tipo === "no-se-reparte" ? `sin-repartir-${elIva.porque}` : elIva.tipo,
     ...(elIva.descuento ? { descuento: elIva.descuento } : {}) };
+}
+
+/**
+ * ¿Los renglones leídos ya traen el IVA adentro? Todos juntos, como dice el
+ * papel (sin las cantidades corregidas), suman su total y no su subtotal.
+ */
+export function renglonesConElIvaAdentro(items = [], pie = null) {
+  const sub = num(pie?.subtotal), tot = num(pie?.total);
+  if (sub == null || tot == null || !(tot - sub > 0.02) || !(items || []).length) return false;
+  const suman = c2((items || []).reduce((t, x) => {
+    const papel = delPapelDe(x, pie);
+    return t + (Number(papel ? papel.monto : x.monto) || 0);
+  }, 0));
+  return Math.abs(suman - tot) <= 0.02 && Math.abs(suman - sub) > 0.02;
 }
 
 /** La cuenta, dicha debajo de los renglones mientras se marca. */
@@ -206,6 +226,7 @@ export function dichoDeLaCuenta(cuenta) {
   if (cuenta.comoVa === "sin-repartir-iva") return `${cabeza}: ${plata(cuenta.subtotal)}, sin IVA. El IVA de este papel no es parejo y no se puede sacar por renglón.`;
   if (cuenta.comoVa === "sin-repartir-descuento") return `${cabeza}: ${plata(cuenta.subtotal)}, a precio de lista y sin IVA. El papel trae un descuento de ${plata(cuenta.descuento)} sobre el total, que no se reparte por renglón.`;
   if (cuenta.comoVa === "sin-pie") return `${cabeza}: ${plata(cuenta.subtotal)}, la suma de esos renglones.`;
+  if (cuenta.comoVa === "iva-adentro") return `${cabeza}: ${plata(cuenta.total)}, con el IVA que ya traen los renglones.`;
   return `${cabeza}: ${plata(cuenta.total)}.`;
 }
 
@@ -235,7 +256,8 @@ export function notaDeLaAprobacion({ cuenta, proveedor = "", comentario = "" }) 
   const n = cuenta.si.length + cuenta.no.length;
   const plataDe = cuenta.comoVa === "con-iva"
     ? `${plata(cuenta.total)} (${plata(cuenta.subtotal)} + IVA ${cuenta.pct} %)`
-    : cuenta.comoVa.startsWith("sin-repartir") ? `${plata(cuenta.total)} sin IVA` : plata(cuenta.total);
+    : cuenta.comoVa.startsWith("sin-repartir") ? `${plata(cuenta.total)} sin IVA`
+      : cuenta.comoVa === "iva-adentro" ? `${plata(cuenta.total)}, IVA incluido en los renglones` : plata(cuenta.total);
   return [
     `Aprobada ${cuenta.no.length ? "por renglones" : "con las cantidades corregidas"}: ${cuenta.si.length} de ${n}${proveedor ? ` de la cotización de ${proveedor}` : ""}, por ${plataDe}.`,
     `Se aprueba: ${lista(cuenta.si)}.`,
@@ -353,6 +375,7 @@ function totalesDeLoQueSeCompra(cuenta, pie = null) {
       nota: `La cotización trae un descuento de ${plata(cuenta.descuento)} sobre su total, que no se reparte por renglón.` };
   }
   if (cuenta.comoVa === "sin-pie") return { totales: [["Suma de estos renglones", cuenta.subtotal]], nota: "" };
+  if (cuenta.comoVa === "iva-adentro") return { totales: [["Total, con el IVA que traen los renglones", cuenta.total]], nota: "" };
   return { totales: [["Total", cuenta.total]], nota: "" };
 }
 

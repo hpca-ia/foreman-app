@@ -10,8 +10,9 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara,
   hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud, pagoDeLaOrdenAhora,
   anticiposDe, pedirAnticipo, resolverAnticipo, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura,
-  ponerProveedor, avisarElPago, cerrarElAvisoDePago, avisosDePagoAbiertos, aQuienLeLlega, guardarSriDelPapel, marcarPapel, cotizacionesPagadasSinFactura } from "./compras";
-import { deQueOrdenPuedeSer, ANTES_DE_COMPRAR, avisoDeFacturaSinCargar } from "./facturaManda.js";
+  ponerProveedor, avisarElPago, cerrarElAvisoDePago, avisosDePagoAbiertos, aQuienLeLlega, guardarSriDelPapel, marcarPapel, cotizacionesPagadasSinFactura,
+  anotar } from "./compras";
+import { deQueOrdenPuedeSer, ANTES_DE_COMPRAR, avisoDeFacturaSinCargar, loQueCambiaConLaFactura, anticipoQueQuedaFijo } from "./facturaManda.js";
 import { PAPELES, papelDe, nombreDelPapel, papelConArticulo, esDeVenta, papelAlSubir } from "./quePapelEs.js";
 import { preguntarAlSri, elSriConfirmaFactura, sriDelPapel, queDijoElSri, datosDelSri } from "./sriDelPapel.js";
 import LoQueDijoElSri from "./LoQueDijoElSri";
@@ -447,10 +448,19 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     eligiendoRef.current = true;
     setEligiendo(a.id); setNoSeEligio("");
     try {
-      const err = await elegirProforma(viva, a, currentUser, comentario);
+      // Con plata ya pagada, el anticipo aprobado en % queda en lo que se
+      // aprobó: con el monto de esta cotización daría otra (26/12/2026).
+      const anticipoFijo = a.monto && (Number(loPagado?.pagado) || 0) > 0.005
+        ? anticipoQueQuedaFijo({ solicitud: viva, antes: delVisto?.monto ?? viva.monto, total: a.monto }) : null;
+      const err = await elegirProforma(viva, a, currentUser, comentario, { anticipoFijo });
       if (err) { setNoSeEligio(`No se pudo elegir esa cotización: ${err}`); return; }
       // Lo mismo que quedó en la base: la cotización, su proveedor y su monto.
-      const suMonto = a.monto ? { monto: Number(a.monto) } : {};
+      const suMonto = a.monto ? { monto: Number(a.monto), ...(anticipoFijo?.campos || {}) } : {};
+      if (a.monto && anticipoFijo) {
+        const e = anticipoEscrito(anticipoFijo.campos);
+        setAnticipoForm({ tipo: e.tipo, valor: e.valor == null ? "" : String(e.valor) });
+        anticipoYaGuardado.current = { id: viva.id, campos: anticipoFijo.campos };
+      }
       setViva(v => ({ ...v, proforma_id: a.id, proveedor: a.proveedor || v.proveedor || null, ...suMonto }));
       setCompra(c => ({ ...c, proveedor: a.proveedor || c.proveedor, ...suMonto }));
       historialDe(viva.id).then(setHistorial);
@@ -1824,17 +1834,34 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     // moverse de estado: solo le falta el documento.
     let s = viva;
     if (estado === "aprobada") {
+      // EL ANTICIPO APROBADO EN % QUEDA EN SU PLATA (revisión del 26/12/2026).
+      // Con un documento de otro total la orden cambia de monto, y el % daba
+      // otra plata que la que se aprobó. Con una factura, además, la
+      // diferencia con lo aprobado queda dicha: la factura manda.
+      const antesDelDoc = delVisto?.monto ?? viva.monto ?? null;
+      const cambia = claseQueEntra === "anticipo" ? null
+        : ["factura", "nota_venta", "recibo"].includes(claseQueEntra)
+          ? loQueCambiaConLaFactura({ solicitud: viva, antes: antesDelDoc, total })
+          : (fijo => (fijo ? { anticipo: fijo.campos, nota: fijo.nota } : null))(anticipoQueQuedaFijo({ solicitud: viva, antes: antesDelDoc, total }));
       const r = await moverA(viva, "comprada", {
         // A quien la pidió, si está en la obra. Al Director no le llega «Recibir»: no es una tarea suya.
         quien: currentUser, comentario: comentario || null, paraQuien: await aQuienLeLlega(viva, currentUser),
         titulo: tituloDelPaso("Recibir", viva),
-        extra: { proveedor: compra.proveedor.trim(), monto: claseQueEntra === "anticipo" ? (viva.monto ?? null) : total },
+        extra: { proveedor: compra.proveedor.trim(), monto: claseQueEntra === "anticipo" ? (viva.monto ?? null) : total,
+          ...(cambia?.anticipo || {}) },
       });
       if (r?.error) return r;
       // Si lo que sigue falla, la ventana ya sabe que el pedido quedó
       // «comprada»: apretar de nuevo no lo vuelve a mover ni crea otra tarea.
       s = { ...viva, ...r.campos };
       setViva(s);
+      // El casillero del anticipo pasa a la plata, y al cerrar no se vuelve a guardar el %.
+      if (cambia?.anticipo) {
+        const e = anticipoEscrito(cambia.anticipo);
+        setAnticipoForm({ tipo: e.tipo, valor: e.valor == null ? "" : String(e.valor) });
+        anticipoYaGuardado.current = { id: viva.id, campos: cambia.anticipo };
+      }
+      if (cambia?.nota) await anotar(viva.id, "comprada", "comprada", currentUser, cambia.nota);
     }
     // Un gasto de oficina no entra al control de ninguna obra.
     if (!viva.lead_id) return {};

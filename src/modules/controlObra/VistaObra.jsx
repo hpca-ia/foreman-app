@@ -320,7 +320,7 @@ export default function VistaObra({ obra, currentUser, puede, onVolver, entrarEn
   // El comprometido PRIMERO: los grupos lo necesitan para poder dibujar el
   // bloque de gasto fuera del presupuesto cuando lo único que hay ahí todavía
   // es una compra aprobada sin factura.
-  const comprometido = comprometidoPorGrupo(ordenesPorRenglones(solicitudes, adjuntos, renglonesDeCompras, rubrosControl), rubrosControl, adjuntos);
+  const comprometido = comprometidoPorGrupo(ordenesPorRenglones(solicitudes, adjuntos, renglonesDeCompras, rubrosControl), rubrosControl, adjuntos, facturas);
   const grupos = agrupar(rubrosControl, porRubro, agruparPor, actividades, comprometido);
   /**
    * Cuánto de un rubro está ejecutado en obra.

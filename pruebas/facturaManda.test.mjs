@@ -71,16 +71,29 @@ test("¿ES LA FACTURA DE OTRA ORDEN? Solo las de la misma agrupación con la cot
 test("AL CARGAR LA FACTURA, la orden toma su total, el anticipo fijo y la nota, por los dos caminos", () => {
   const src = leer("src/modules/compras/compras.js");
   const f = src.slice(src.indexOf("export async function facturaAlControl"), src.indexOf("export async function pagadoDeLaCompra") > 0 ? src.indexOf("export async function pagadoDeLaCompra") : undefined);
-  assert.match(f, /const fijo = anticipoQueQuedaFijo\(\{ solicitud, antes: aprobado, total \}\)/);
-  assert.match(f, /const diferencia = diferenciaConLoAprobado\(\{ antes: aprobado, total \}\)/);
-  assert.match(f, /const alOrden = \{ monto: total, \.\.\.\(proveedor \? \{ proveedor \} : \{\}\), \.\.\.\(fijo \? fijo\.campos : \{\}\) \}/);
+  // La cuenta es la de todos los caminos (facturaManda.js, loQueCambiaConLaFactura: 26/12/2026).
+  assert.match(f, /const manda = loQueCambiaConLaFactura\(\{ solicitud, antes: datos\.antes, total, proveedor \}\)/);
+  assert.match(f, /const alOrden = manda\.campos;/);
+  assert.match(f, /const loQueCambio = manda\.nota;/);
   assert.equal((f.match(/\.update\(alOrden\)/g) || []).length, 2, "sin documento y con el documento a cuenta");
   assert.doesNotMatch(f, /update\(\{ monto: total/);
   assert.match(f, /if \(loQueCambio\) await anotar\(/);
   assert.match(f, /pasó a ser esta factura.*\$\{loQueCambio \? ` \$\{loQueCambio\}` : ""\}/);
   assert.equal((f.match(/anticipo: fijo\?\.campos \|\| null, diferencia/g) || []).length, 2);
   // Lo aprobado viene de la ventana; desde el control, el monto de la orden.
-  assert.match(f, /Number\(datos\.antes\) > 0 \? Number\(datos\.antes\) : Number\(solicitud\.monto\) > 0/);
+  const manda = leer("src/modules/compras/facturaManda.js");
+  assert.match(manda, /const aprobado = n\(antes\) > 0 \? c2\(antes\) : n\(solicitud\?\.monto\) > 0 \? c2\(solicitud\.monto\) : null;/);
+});
+
+test("POR LOS DEMÁS CAMINOS TAMBIÉN (26/12/2026): enganchar desde el control, Alertas o caja chica, y Pendientes", () => {
+  const src = leer("src/modules/compras/compras.js");
+  const f = src.slice(src.indexOf("export async function engancharYPonerAlDia"), src.indexOf("export async function deshacerPago"));
+  assert.match(f, /if \(doc && !esACuenta\(doc\) && Number\(doc\.total\) > 0 && !otras\?\.length\)/);
+  assert.match(f, /loQueCambiaConLaFactura\(\{ solicitud, total: doc\.total/);
+  const pend = leer("src/modules/compras/datosDePendientes.js");
+  assert.match(pend, /decision\?\.accion === "nueva" \|\| decision\?\.accion === "reemplazar"\) \{[\s\S]{0,200}await facturaAlControl\(solicitud/);
+  const ventana = leer("src/modules/compras/ModalSolicitud.jsx");
+  assert.match(ventana, /\.\.\.\(cambia\?\.anticipo \|\| \{\}\) \},/);
 });
 
 test("LA VENTANA: manda lo aprobado, muestra la diferencia y no vuelve a escribir el % encima", () => {

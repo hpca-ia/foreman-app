@@ -77,6 +77,35 @@ export function diferenciaConLoAprobado({ antes, total } = {}) {
 }
 
 /**
+ * LO QUE LE CAMBIA A LA ORDEN CUANDO LE LLEGA SU FACTURA, por cualquier camino:
+ * subida en la orden, enganchada desde el control, desde Alertas («Es esta»),
+ * desde caja chica o desde Pendientes (revisión del 26/12/2026: solo la orden
+ * lo hacía, y por los demás caminos la orden seguía en lo de la cotización).
+ *
+ * @param solicitud  la orden, como está antes de la factura
+ * @param antes      lo aprobado; sin esto, el monto de la orden
+ * @param total      el de la factura
+ * @param proveedor  el de la factura, si se sabe
+ * @returns { campos, nota, anticipo, diferencia }: campos para la orden (monto,
+ *   proveedor, el anticipo fijo), la nota para el historial ("" si no cambia
+ *   nada), el anticipo fijo y la diferencia (o null)
+ */
+export function loQueCambiaConLaFactura({ solicitud = {}, antes = null, total = 0, proveedor = null } = {}) {
+  const t = c2(total);
+  if (!(t > 0)) return { campos: {}, nota: "", anticipo: null, diferencia: null };
+  const aprobado = n(antes) > 0 ? c2(antes) : n(solicitud?.monto) > 0 ? c2(solicitud.monto) : null;
+  const fijo = anticipoQueQuedaFijo({ solicitud, antes: aprobado, total: t });
+  const diferencia = diferenciaConLoAprobado({ antes: aprobado, total: t });
+  const prov = String(proveedor || "").trim();
+  return {
+    campos: { monto: t, ...(prov ? { proveedor: prov } : {}), ...(fijo ? fijo.campos : {}) },
+    nota: [diferencia?.texto, fijo?.nota].filter(Boolean).join(" "),
+    anticipo: fijo?.campos || null,
+    diferencia,
+  };
+}
+
+/**
  * Las órdenes de las que puede ser la factura que se subió en esta.
  *
  * @param orden       esta orden: { id, estado }
