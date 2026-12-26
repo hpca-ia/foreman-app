@@ -2604,6 +2604,7 @@ Las de después del diseño, sin confirmar:
 
 ### Probado (26/12/2026)
 
+- **La revisión completa** (`npm run revisar`, sobre 67466d4): 3.581 pruebas, ninguna falla. **El armado con `CI=true`,** bien.
 - **Las pruebas del enlace:** 51, ninguna falla. Entre ellas: con lo que recibe el Externo, la hoja de liquidación sale igual que la del equipo; de un contrato o de una planilla no viaja ningún campo de la lista de los que no ve; no abre la planilla de otro contrato, ni una en borrador, ni una anulada; un contrato de otro proyecto o anulado no sale aunque haya quedado atado.
 - **La migración 527, ensayada en la base de PRUEBAS CDE** dentro de una transacción que se deshace entera: 28 comprobaciones, todas bien. Corre dos veces; sin el permiso no se muestra ni se deja de mostrar; un enlace de otro proyecto no se ata; desde la app la tabla no se escribe a mano; sin sesión no se puede ni llamar a la función; al borrar el enlace o el contrato, la fila se va sola. **Ojo:** esa base no tiene la 237, así que el permiso y la firma se ensayaron con piezas de reemplazo puestas para el ensayo. Con los de verdad se vuelve a ensayar cuando la base se refresque.
 - **En el simulador, con un contrato inventado, los módulos de verdad y el servidor de verdad contra una base de mentira:**
