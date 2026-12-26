@@ -1973,6 +1973,8 @@ En la ficha de un punto, una foto entra ahora de cuatro maneras: la cámara, la 
 
 **Publicado el 23/12/2026**, junto con los §33 y §34 (cómo se publicó está al final del §34). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
 
+**Desde el 26/12/2026 cada cancelada va en el lugar de su número, y ya no al final y aparte** (§39: «Poner el listado en el mismo orden siempre»). Lo demás de esta sección sigue igual.
+
 Hernán, 23/12/2026, mientras se subía lo de la sección 31:
 
 > «mostrar las actividades canceladas tambien en el listado»
@@ -2422,3 +2424,70 @@ No dijo qué se confirma ni quién lo confirma. El estado no lo supone: lleva el
 ### Para publicarlo
 
 La 526 se corre **primero** en producción, desde ADMIN y cuando Hernán lo pida ahí; recién después el código pasa a `main`. Como pone un disparador en una tabla de ADMIN, se le avisa a ese chat.
+
+## 39. Terminada no es urgente ni está atrasada, y el listado va por número (26/12/2026)
+
+Hernán, 26/12/2026, mientras se terminaba el §38:
+
+> «Una actividad si ya está terminada ya no es urgente. Así mismo si ya esta terminada ya no esta atrasada, solo esta atrasada si es que sigue en ejecutando o a la espera de confirmación.
+>
+> Poner el listado en el mismo orden siempre, debería ser en su orden numérico»
+
+**Lo que había.**
+
+- **«URGENTE» salía mirando solo la marca guardada.** Una actividad terminada, cerrada o cancelada la seguía mostrando en su tarjeta, y en la ficha el botón «Urgente» seguía encendido. Al Externo le salía «Urgente» en lo terminado que esperaba el visto bueno.
+- **«VENCIÓ» (así se llamaba) salía también en una actividad terminada que esperaba el visto bueno,** y el aviso de arriba de la lista la contaba entre las que «pasaron la fecha». Miraba el estado de la observación por dentro, no el de la actividad: para Observaciones, lo terminado sin verificar todavía «pesa». Salía también en una «Abierta» sin hora, y miraba solo la fecha de ingreso.
+- **Las tarjetas iban por apuro:** lo vencido y lo urgente primero, lo más viejo después, lo terminado al fondo. Al terminar una actividad o marcarla urgente, cambiaba de lugar. La matriz y el PDF ya iban por número. Al Externo, sus puntos le llegaban por estado: primero lo que tenía que hacer.
+- **Las canceladas, mirando «Sin cerrar», iban al final y aparte** (§32).
+
+### Lo que hace
+
+- **Urgente, solo mientras está por resolver:** abierta, en espera de confirmación o ejecutándose. Terminada, cerrada o cancelada ya no lleva la etiqueta, y en la ficha el botón «Urgente» no se ve.
+- **Atrasada, solo si se está ejecutando o está en espera de confirmación, y ya pasó su día.** Terminada, cerrada o cancelada, nunca.
+- **Su día es la terminación que se le escribió; si no tiene, su ingreso.** Un trabajo que entra el 24 y termina el 27 no está atrasado el 26. Se atrasa al día siguiente, no el mismo día.
+- **La etiqueta dice «ATRASADA · 24 dic»,** con su palabra; antes decía «VENCIÓ». El aviso de arriba de la lista dice «2 están atrasadas: ya pasó su fecha y siguen sin terminarse.» Al Externo le dice «Atrasado».
+- **«para el 27 dic», en la tarjeta, es ese mismo día,** y se lee solo mientras la actividad está por resolver: una terminada ya no dice para cuándo era.
+- **El listado va siempre por número:** las tarjetas, la matriz y, en el enlace del Externo, sus puntos y después los demás. Terminar una actividad, marcarla urgente o que se atrase no la mueve.
+- **Las canceladas van en el lugar de su número,** tachadas, entre las demás. Ya no hay un renglón que las separe al final. Siguen sin contar entre lo que falta.
+- **Las flechas de la ficha** (anterior y siguiente) pasan por todo lo que se ve, también por las canceladas.
+
+### Decisiones de Claude, dichas a Hernán y sin confirmar
+
+- **Una «Abierta» con fecha pasada y sin hora ya no sale atrasada.** Él dijo «solo» ejecutando o en espera de confirmación, y una «Abierta» todavía no está coordinada. Antes salía «VENCIÓ». Su fecha se sigue viendo en la tarjeta («para el 20 dic»).
+- **El día que cuenta es la terminación escrita y, si no hay, el ingreso.** Con las dos, la que cae más tarde.
+- **La marca de urgente no se borra al terminar.** Si la actividad vuelve a abrirse («No quedó bien»), vuelve a ser urgente.
+- **Las canceladas, en el lugar de su número.** «El mismo orden siempre» no deja lugar para un grupo aparte al final.
+- **Al Externo, lo suyo sigue arriba** (lo eligió el 16/12, la «A»); cada grupo, por número.
+- **El día de hoy es el de Ecuador, también de noche.** Antes, pasadas las siete de la tarde, la pantalla ya contaba el día siguiente.
+- **Observaciones, fuera del punch list, queda como estaba:** su orden por apuro, «VENCIÓ» y «URGENTE».
+
+### Lo que no hace
+
+- **No borra ni cambia ninguna marca guardada:** solo cambia lo que se muestra.
+- **No agrega «atrasada» a la matriz, a la ficha, al PDF, al correo ni al enlace del cliente:** ahí no estaba, y no se pidió.
+- **No avisa a nadie** cuando una actividad se atrasa.
+- **No hay cómo ordenar el listado de otra manera.**
+
+### Dónde
+
+- `entrega/estadosDelPunto.js`, copiado igual en `api/_estadosDelPunto.js`: `esUrgente`, `estaAtrasada`, `hastaCuando`, `hoyEnEcuador` y `atrasadasDice`.
+- `entrega/listaDeEntrega.js`: `enOrdenDeNumero`.
+- `ModuloObservaciones.jsx`: el orden de las tarjetas, las etiquetas y el aviso de arriba.
+- `entrega/TablaParaCompletar.jsx`: las canceladas en su lugar. `entrega/canceladas.js`: ya no existe el texto del renglón que las separaba.
+- `entrega/FichaDelPunto.jsx`: el botón «Urgente».
+- Servidor: `api/_entregaDelExterno.js` (urgente, atrasado y el orden), y la página `entrega/ListaDelExterno.jsx`. Sin migración y sin función nueva en el servidor.
+- Pruebas: `pruebas/punchListUrgenteAtrasadaYOrden.test.mjs` (19), y cinco archivos de pruebas viejas puestos al día. Las de las canceladas pasaron de «al final y aparte» a «en el lugar de su número».
+
+### Probado (26/12/2026)
+
+- **Las pruebas de lo tocado:** 742, ninguna falla.
+- **En el simulador, con datos inventados y los módulos de verdad** (una actividad de cada caso):
+  - las tarjetas van 3, 4, 5… 12, con la cancelada (la 10) en su lugar y tachada; la matriz, igual, con «Sin cerrar» y con «Todos»;
+  - una terminada marcada urgente y con la fecha pasada no muestra «URGENTE» ni «ATRASADA»; una cancelada, tampoco;
+  - «ATRASADA» sale en la que se está ejecutando desde ayer y en la que espera confirmación con la fecha pasada; no sale en la «Abierta» con fecha pasada y sin hora, ni en la que entró hace dos días y termina mañana;
+  - al marcar terminada una urgente, pierde la etiqueta y no cambia de lugar; con «No quedó bien» vuelve a ser urgente;
+  - al terminar las atrasadas, el aviso de arriba pasa de «2 están atrasadas» a «1 está atrasada» y después desaparece;
+  - en la ficha, «Urgente» no se ve en una terminada ni en una cancelada, y las flechas pasan por la cancelada;
+  - en 375 puntos de ancho nada se sale de la pantalla;
+  - el enlace del Externo, en 375 puntos y con el servidor de verdad contra una base de mentira: sus puntos van 3, 8, 13, 15 (antes 8, 13, 3, 15), lo terminado sin «Urgente» ni «Atrasado», y lo que espera confirmación con la fecha pasada con los dos.
+- **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), en un iPad ni en un teléfono de verdad, y con sus filas reales.

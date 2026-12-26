@@ -145,7 +145,7 @@ export default function ListaDelExterno({ entregas = [], pedir }) {
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
             {sello(estado)}
             {p.urgente && chip("Urgente", "danger")}
-            {p.vencido && chip("Vencido", "warning")}
+            {p.vencido && chip("Atrasado", "warning")}
           </div>
         </div>
         {p.detalle && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 6, lineHeight: 1.5, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{p.detalle}</div>}

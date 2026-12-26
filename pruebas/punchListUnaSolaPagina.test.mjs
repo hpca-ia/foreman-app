@@ -227,8 +227,10 @@ test("LO SOLICITADO es qué falta y dónde; «Urgente» es un solo toque. El det
   assert.match(ficha, /placeholder="¿Qué falta\? Ej: falta sellar la mesada del baño 2"/);
   assert.match(ficha, /placeholder="¿Dónde\? Planta baja, eje 3…" onGuardar=\{guardarDonde\} \/>/);
   assert.match(ficha, /\{existe && !nuevo && \(\s+<Casillero largo=\{4000\} valor=\{o\.detalle \|\| ""\} dice="Detalle"/);
-  // Lo urgente va primero en la lista y quien lo arregla lo ve marcado: en vez de cuatro prioridades, sí o no.
-  assert.match(ficha, /const urgente = o\.prioridad === "urgente";/);
+  // Lo urgente se ve marcado en la lista y quien lo arregla también lo ve: en vez de cuatro prioridades, sí o no.
+  // (Desde el 26/12/2026 ya no va primero —la lista va por número— y se marca solo mientras el punto está por resolver:
+  // punchListUrgenteAtrasadaYOrden.test.mjs.)
+  assert.match(ficha, /const urgente = esUrgente\(o\), sePuedeApurar = estaPorResolver\(o\);/);
   assert.match(ficha, /onClick=\{\(\) => guardar\.enLaObservacion\(o, \{ prioridad: urgente \? "media" : "urgente" \}, "si es urgente"\)\}/);
   // Enter pasa al casillero que sigue: salir del anterior es lo que lo guarda.
   assert.match(ficha, /<div className="los-textos" style=\{\{ display: "grid", gap: 6 \}\} onKeyDown=\{alEnter\}>/);

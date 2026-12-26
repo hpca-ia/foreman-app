@@ -9,7 +9,7 @@ import { comentariosDe, sumarComentario, entraOtroComentario, LARGO_DE_UN_COMENT
 import { categoriaDe } from "./categorias";
 import ElegirCategoria from "./ElegirCategoria";
 import { quienesLaArreglan } from "./listaDeEntrega";
-import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, estaTerminado, queLeFaltaDice, motivoDeLaCancelacion } from "./estadosDelPunto";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, estaTerminado, estaPorResolver, esUrgente, queLeFaltaDice, motivoDeLaCancelacion } from "./estadosDelPunto";
 import { cancelarElPunto, volverAAbrirElPunto } from "./datosDeEstados";
 import { LADOS, imagenesDe, imagenesDelPortapapeles, traeArchivos, traeTexto, cuantasDice, sinImagenDice, PEGAR_A_MANO } from "./fotosPegadas";
 import { fechaCorta, hoyLocal } from "../planos/marcas";
@@ -254,7 +254,8 @@ function LaFicha({
   // El estado se lee de lo que el punto tiene (estadosDelPunto.js): no se guarda aparte.
   const estado = estadoDelPunto(o, punto || {}), vistos = vistosBuenos(o);
   const leFalta = queLeFaltaDice(o, punto || {}), motivo = motivoDeLaCancelacion(o);
-  const urgente = o.prioridad === "urgente";
+  // Urgente se marca solo mientras está por resolver (Hernán, 26/12/2026: «si ya está terminada ya no es urgente»).
+  const urgente = esUrgente(o), sePuedeApurar = estaPorResolver(o);
   const elDia = cuando => fechaCorta(enEcuador(cuando)?.fecha);
   const cancelar = async () => { if (await onHacer?.(() => cancelarElPunto(o, quien, cancelando))) setCancelando(null); };
   // «En espera de confirmación» (Hernán, 26/12/2026) se pone y se saca a mano. Al marcarla terminada o cancelarla, la base la saca sola.
@@ -448,8 +449,8 @@ function LaFicha({
             )}
             {existe && (
               <div style={{ display: "flex", gap: "4px 8px", flexWrap: "wrap", alignItems: "center", marginTop: 7, fontSize: 11, color: colors.muted }}>
-                {completa
-                  ? <button className="urgente" aria-pressed={urgente} title="Lo urgente va primero en la lista, y quien lo arregla lo ve marcado"
+                {completa && sePuedeApurar
+                  ? <button className="urgente" aria-pressed={urgente} title="Lo urgente se ve marcado en la lista, y quien lo arregla también lo ve"
                       onClick={() => guardar.enLaObservacion(o, { prioridad: urgente ? "media" : "urgente" }, "si es urgente")}
                       style={{ ...pastilla(urgente), ...(urgente ? { border: `1px solid ${colors.danger}`, background: colors.danger } : {}) }}>
                       Urgente

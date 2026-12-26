@@ -152,6 +152,45 @@ export const estaPorResolver = observacion => !!observacion && observacion.estad
 /** ¿Espera el visto bueno? Terminada, y le falta el nuestro, el del cliente o los dos. */
 export const esperaElVistoBueno = observacion => !!observacion && estadoDelPunto(observacion) === "terminada";
 
+// URGENTE Y ATRASADA (Hernán, 26/12/2026: «Una actividad si ya está terminada ya no es urgente. Así mismo si ya está
+// terminada ya no está atrasada, solo está atrasada si es que sigue en ejecutando o a la espera de confirmación»).
+// Las dos se LEEN de lo que el punto tiene: no se guarda nada aparte, y a lo guardado no se le toca nada.
+
+/**
+ * ¿Se marca URGENTE? Solo mientras está por resolver. Terminada, cerrada o cancelada ya no lo es. La marca queda
+ * guardada: si el punto vuelve a abrirse («No quedó bien»), vuelve a ser urgente.
+ */
+export const esUrgente = observacion => estaPorResolver(observacion) && observacion.prioridad === "urgente";
+
+/** «2026-12-26», o vacío si no es una fecha así. */
+const elDia = fecha => (/^\d{4}-\d{2}-\d{2}/.test(String(fecha ?? "").trim()) ? String(fecha).trim().slice(0, 10) : "");
+
+/**
+ * Hasta qué día tenía el punto: su terminación, si alguien la escribió —un trabajo puede entrar un día y terminar
+ * otro—; si no, su ingreso. Con las dos, la que cae más tarde. Sin ninguna, vacío.
+ * @param punto  lo del punto (entrega_puntos); si no se pasa, se busca en la misma observación
+ */
+export function hastaCuando(observacion, punto = observacion) {
+  return [elDia(observacion?.fecha_limite), elDia((punto || observacion)?.culmino_fecha)].filter(Boolean).sort().pop() || "";
+}
+
+/** El día de hoy en Ecuador («2026-12-26»): siempre cinco horas menos que la hora universal, sin cambio de hora en el año. */
+export const hoyEnEcuador = (ahora = new Date()) => new Date(ahora.getTime() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+
+/**
+ * ¿Está ATRASADA? Solo si se está ejecutando o está en espera de confirmación, y ya pasó el día hasta el que tenía.
+ * Terminada, cerrada o cancelada, nunca. Una «Abierta» tampoco: todavía no está coordinada.
+ * @param hoy  «2026-12-26», el día de hoy en la obra; si no se pasa, el de Ecuador. Con uno vacío, nada está atrasado.
+ */
+export function estaAtrasada(observacion, punto = observacion, hoy = hoyEnEcuador()) {
+  if (!observacion || !["ejecutando", "confirmar"].includes(estadoDelPunto(observacion, punto || observacion))) return false;
+  const hasta = hastaCuando(observacion, punto || observacion);
+  return !!hasta && !!elDia(hoy) && hasta < elDia(hoy);
+}
+
+/** El aviso de arriba de la lista: «1 está atrasada: …» / «3 están atrasadas: …». Sin ninguna, nada. */
+export const atrasadasDice = n => (n > 0 ? `${n} ${n === 1 ? "está atrasada" : "están atrasadas"}: ya pasó su fecha y ${n === 1 ? "sigue" : "siguen"} sin terminarse.` : "");
+
 /**
  * La cuenta, en una línea: «Faltan 25 de 40 · 15 esperan visto bueno»; sin nada esperando, «Faltan 3 de 40»; con todo
  * terminado, «Todo terminado · 40 esperan visto bueno». Con todo cerrado, o sin puntos, no dice nada: eso lo dice

@@ -18,10 +18,10 @@ import PanelAvance from "./PanelAvance";
 import PanelEntregas from "./PanelEntregas";
 import EnlaceDelCliente from "./EnlaceDelCliente";
 import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
-import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, vecinosDeLaFicha, esDe, losDe, SIN_RESPONSABLE, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
+import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, enOrdenDeNumero, vecinosDeLaFicha, esDe, losDe, SIN_RESPONSABLE, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
 import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
-import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado, enElSello } from "./entrega/estadosDelPunto";
-import { seVeEnLoQueFalta, lasCanceladas, canceladasDice } from "./entrega/canceladas";
+import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado, enElSello, estaPorResolver, esUrgente, estaAtrasada, hastaCuando, atrasadasDice } from "./entrega/estadosDelPunto";
+import { seVeEnLoQueFalta, lasCanceladas } from "./entrega/canceladas";
 import { conSuNombre, enOrdenDeNombre } from "./entrega/nombreDeLaLista";
 import { seBusca, tieneEseNombre, alBuscar, encontradasDice } from "./entrega/buscarActividades";
 import { categoriaDe, categoriasDeLaLista, esDeLaCategoria, categoriaDice } from "./entrega/categorias";
@@ -87,8 +87,6 @@ const NUEVA = {
   fotos: [],
 };
 
-/** El renglón que separa, al final de las tarjetas, las canceladas que se muestran con lo que falta. */
-const APARTE_LAS_CANCELADAS = { id: "aparte-las-canceladas" };
 const fichaRec = (puesta, color) => ({
   border: `1px solid ${puesta ? color : colors.border}`,
   background: puesta ? color : "#fff", color: puesta ? "#fff" : colors.inkSoft,
@@ -608,16 +606,20 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
     ? (queEstado === "todos" || (queEstado === "faltan" ? leFaltaAlPunto(o) : estadoDe(o) === queEstado)) && (!deQuien || esDe(o, responsables, deQuien))
       && esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria) && tieneEseNombre(o, busca.texto)
     : verCerradas || ABIERTAS_OBS.includes(o.estado));
-  const lista = ordenarObservaciones(observaciones)
+  // EL PUNCH LIST VA SIEMPRE EN EL ORDEN DE SUS NÚMEROS (Hernán, 26/12/2026: «Poner el listado en el mismo orden
+  // siempre, debería ser en su orden numérico»). Observaciones sigue con lo que más aprieta primero.
+  const lista = (enPunchList ? enOrdenDeNumero(observaciones) : ordenarObservaciones(observaciones))
     .filter(seVe)
     .filter(o => !recorridaSel || o.recorrida_id === recorridaSel);
   // LAS CANCELADAS, TAMBIÉN EN EL LISTADO (Hernán, 23/12/2026: «mostrar las actividades canceladas también en el
-  // listado»). Mirando «Sin cerrar» van al final y aparte: no se hacen y no cuentan, pero no se pierden de vista.
-  // Son las de lo mismo que se mira: esta lista, esa persona, esa categoría.
-  const canceladasAlFinal = enPunchList && queEstado === "faltan"
-    ? lasCanceladas(ordenarObservaciones(observaciones)).filter(o => (!recorridaSel || o.recorrida_id === recorridaSel)
+  // listado»). Mirando «Sin cerrar» se ven igual, cada una en el lugar de su número y tachada: no se hacen y no
+  // cuentan, pero no se pierden de vista. Son las de lo mismo que se mira: esta lista, esa persona, esa categoría.
+  const canceladasTambien = enPunchList && queEstado === "faltan"
+    ? lasCanceladas(observaciones).filter(o => (!recorridaSel || o.recorrida_id === recorridaSel)
       && (!deQuien || esDe(o, responsables, deQuien)) && esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria) && tieneEseNombre(o, busca.texto))
     : [];
+  // Todo lo que se ve, por número: lo de la lista y, entre medio, esas canceladas.
+  const loQueSeVe = canceladasTambien.length ? enOrdenDeNumero([...lista, ...canceladasTambien]) : lista;
   // Las que no están acá porque se ven en la lista de su plano: las mismas que esta lista mostraría.
   const sinPinEnPlanos = enSuPlano
     .filter(seVe)
@@ -641,10 +643,12 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   const fichaNueva = conFicha && puntoNuevo != null;
   // El anterior y el siguiente, entre los que se están viendo y en el orden de sus números. Si el punto abierto ya no
   // está entre ellos (se acaba de cerrar o de cancelar), son sus vecinos por número: se sigue de largo sin cerrar la ficha.
-  const { anterior: anteriorDeLaFicha, siguiente: siguienteDeLaFicha, lugar: lugarDeLaFicha } = vecinosDeLaFicha(fichaDe ? lista : [], numeroEnLaLista, fichaDe?.id);
+  const { anterior: anteriorDeLaFicha, siguiente: siguienteDeLaFicha, lugar: lugarDeLaFicha } = vecinosDeLaFicha(fichaDe ? loQueSeVe : [], numeroEnLaLista, fichaDe?.id);
   // Las cuentas de arriba. En «Punch list» son las de la lista que se mira: las de otra lista del mismo
   // proyecto no tienen por qué avisar acá.
   const r = resumenObservaciones(enPunchList ? deLaEntrega : observaciones);
+  // ATRASADA, en el punch list, es solo la que se está ejecutando o espera confirmación y ya pasó su fecha (Hernán, 26/12/2026).
+  const atrasadas = enPunchList ? deLaEntrega.filter(o => estaAtrasada(o, deLosPuntos.puntos[o.id] || {})).length : r.vencidas;
   // Cómo se llama cada cosa en cada entrada del menú.
   const dice = enPunchList
     ? { volver: "Punch list", anotar: "Punto", empezar: "Empezar el punch list", verCerradas: "" }
@@ -731,10 +735,10 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         )}
       </div>}
 
-      {r.vencidas > 0 && (
-        <div style={{ display: "flex", alignItems: "center", gap: 6, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`,
+      {atrasadas > 0 && (
+        <div className="aviso-de-atrasadas" style={{ display: "flex", alignItems: "center", gap: 6, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`,
           borderRadius: colors.radiusMd, padding: "8px 11px", marginBottom: 10, fontSize: 12, color: colors.warning, fontWeight: 600 }}>
-          <AlertTriangle size={13} /> {r.vencidas} {r.vencidas === 1 ? "pasó" : "pasaron"} la fecha que se había comprometido.
+          <AlertTriangle size={13} /> {enPunchList ? atrasadasDice(atrasadas) : `${atrasadas} ${atrasadas === 1 ? "pasó" : "pasaron"} la fecha que se había comprometido.`}
         </div>
       )}
 
@@ -1029,7 +1033,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
       )}
       {enPunchList && entregaSel && seBusca(busca.texto) && (
         <div role="status" className="lo-encontrado" style={{ fontSize: 12, color: colors.inkSoft, marginBottom: 8 }}>
-          {encontradasDice({ texto: busca.texto, aLaVista: lista.length + canceladasAlFinal.length, conEseNombre: deLaEntrega.filter(o => tieneEseNombre(o, busca.texto)).length })}
+          {encontradasDice({ texto: busca.texto, aLaVista: loQueSeVe.length, conEseNombre: deLaEntrega.filter(o => tieneEseNombre(o, busca.texto)).length })}
         </div>
       )}
 
@@ -1044,7 +1048,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         const deEsos = losDe(deLaEntrega, responsables, deQuien).filter(o => esDeLaCategoria(deLosPuntos.puntos[o.id], deCategoria));
         const cuantos = cuantosPorEstado(deEsos, deLosPuntos.puntos);
         const opciones = [
-          { id: "faltan", dice: "Sin cerrar", n: deEsos.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado: lo que falta terminar y lo terminado que espera el visto bueno. Lo cancelado va al final, aparte: no se hace." },
+          { id: "faltan", dice: "Sin cerrar", n: deEsos.filter(leFaltaAlPunto).length, pista: "Todo lo que no está cerrado ni cancelado: lo que falta terminar y lo terminado que espera el visto bueno. Lo cancelado se ve igual, tachado y en el lugar de su número: no se hace." },
           ...ORDEN_DE_LOS_ESTADOS.map(e => ({ id: e, dice: ESTADOS_DEL_PUNTO[e].label, n: cuantos[e], pista: ESTADOS_DEL_PUNTO[e].pista, color: ESTADOS_DEL_PUNTO[e].tinta })),
           { id: "todos", dice: "Todos", n: deEsos.length, pista: "Todos los puntos de la lista, también los cerrados y los cancelados." },
         ];
@@ -1130,23 +1134,22 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
         </div>
       )}
 
-      {enPunchList && enTabla && entregaSel && (lista.length > 0 || canceladasAlFinal.length > 0) && (
+      {enPunchList && enTabla && entregaSel && loQueSeVe.length > 0 && (
         <Suspense fallback={<div style={{ fontSize: 12, color: colors.muted, padding: "4px 0 10px" }}>Cargando…</div>}>
-          <TablaParaCompletar observaciones={lista} canceladas={canceladasAlFinal} numeros={numeroEnLaLista} puntos={deLosPuntos.puntos} responsables={responsables} documentos={deLosPuntos.documentos}
+          <TablaParaCompletar observaciones={lista} canceladas={canceladasTambien} numeros={numeroEnLaLista} puntos={deLosPuntos.puntos} responsables={responsables} documentos={deLosPuntos.documentos}
             fotos={fotos} enlaces={enlaces} users={users} editable={editable} quien={currentUser} onCambio={cargar} onPunto={deLosPuntos.ponerPunto} onVer={verPagina}
             onAbrir={setAbierta} />
         </Suspense>
       )}
 
-      {!(enPunchList && enTabla) && [...lista, ...(canceladasAlFinal.length ? [APARTE_LAS_CANCELADAS] : []), ...canceladasAlFinal].map(o => {
-        if (o === APARTE_LAS_CANCELADAS) {
-          return <div key="canceladas" className="aparte-las-canceladas" role="note" style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: 0.4, color: colors.muted, margin: "12px 2px 6px" }}>{canceladasDice(canceladasAlFinal.length)}</div>;
-        }
+      {!(enPunchList && enTabla) && loQueSeVe.map(o => {
         // En «Punch list» el punto no se abre acá: se abre su ficha (más abajo).
         const esta = abierta === o.id && !conFicha;
         // En «Punch list», uno de sus cinco estados; en Observaciones, los de siempre.
         const e = enPunchList ? ESTADOS_DEL_PUNTO[estadoDe(o)] : ESTADOS_OBS[o.estado] || ESTADOS_OBS.abierta;
-        const vencida = o.fecha_limite && o.fecha_limite < hoyISO && ABIERTAS_OBS.includes(o.estado);
+        // En «Punch list», ni urgente ni atrasada si ya está terminada (estadosDelPunto.js); en Observaciones, lo de siempre.
+        const delPunto = deLosPuntos.puntos[o.id] || {}, hasta = enPunchList ? hastaCuando(o, delPunto) : "";
+        const vencida = enPunchList ? estaAtrasada(o, delPunto) : o.fecha_limite && o.fecha_limite < hoyISO && ABIERTAS_OBS.includes(o.estado);
         const suyas = fotos[o.id] || [];
         const delProblema = suyas.filter(f => f.momento === "problema");
         const deLaSolucion = suyas.filter(f => f.momento === "solucion");
@@ -1171,15 +1174,15 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                   {o.ubicacion ? `${o.ubicacion} · ` : ""}vista el {dia(o.fecha_visto)}
                   {ABIERTAS_OBS.includes(o.estado) && dias > 0 && ` · ${dias} ${dias === 1 ? "día" : "días"}`}
                   {o.responsable_nombre || o.responsable_externo ? ` · ${o.responsable_nombre || o.responsable_externo}` : ""}
-                  {/* En el punch list la fecha se pone en la matriz o en la ficha: acá se ve. Si ya pasó, lo dice la etiqueta. */}
-                  {enPunchList && o.fecha_limite && !vencida && ABIERTAS_OBS.includes(o.estado) ? ` · para el ${dia(o.fecha_limite)}` : ""}
+                  {/* En el punch list la fecha se pone en la matriz o en la ficha: acá se ve, mientras el punto está por resolver, el día hasta el que tiene. Si está atrasado, lo dice la etiqueta. */}
+                  {hasta && !vencida && estaPorResolver(o) ? ` · para el ${dia(hasta)}` : ""}
                   {enPunchList && categoriaDe(deLosPuntos.puntos[o.id]) ? ` · ${categoriaDe(deLosPuntos.puntos[o.id])}` : ""}
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
                 {chip(enElSello(e.label), e.tinta || e.color, e.pista)}
-                {o.prioridad === "urgente" && chip("URGENTE", "danger")}
-                {vencida && chip(`VENCIÓ ${dia(o.fecha_limite)}`, "warning")}
+                {(enPunchList ? esUrgente(o) : o.prioridad === "urgente") && chip("URGENTE", "danger")}
+                {vencida && chip(enPunchList ? `ATRASADA · ${dia(hasta)}` : `VENCIÓ ${dia(o.fecha_limite)}`, "warning")}
                 {consultada && chip(consultada.dice.toUpperCase(), consultada.tono === "respondida" ? "brand" : "inkSoft", consultada.pista)}
               </div>
             </div>

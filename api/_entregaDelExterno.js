@@ -41,7 +41,7 @@
 
 import { rest, deposito, SUPABASE_URL, llaveSecreta } from "./_supabase.js";
 import { acuerdosDe, horariosDe, realizadosDe, realizadoDe, enEsperaDe } from "./_acuerdosDeEntrega.js";
-import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno, queLeFaltaDice, motivoDeLaCancelacion } from "./_estadosDelPunto.js";
+import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno, esUrgente, estaAtrasada, queLeFaltaDice, motivoDeLaCancelacion } from "./_estadosDelPunto.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const DEPOSITO = "task-files";
@@ -147,9 +147,6 @@ export function puntosQueSalen(acceso, deLaLista = []) {
   return { suyos, salen: deLaLista.filter(o => ids.has(o.id) || (o.visible_cliente === true && o.estado !== "anulada")) };
 }
 
-// En qué orden van los suyos: primero lo que tiene que hacer, al final lo cancelado.
-const ORDEN_DE_LO_SUYO = { abierta: 0, en_proceso: 0, resuelta: 1, verificada: 2, anulada: 3 };
-
 /**
  * Lo que ve el externo de las listas de entrega, armado. Sin red: para probarlo.
  * Ni quién anotó qué, ni lo que es solo para adentro. De cada foto sale solo su
@@ -181,8 +178,9 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
       const despues = fotosDe(o, "solucion");
       // Solo mientras lo tiene que arreglar: si el equipo se lo devolvió, cuándo y por qué.
       const devuelto = mio && puedeMarcar(o) ? devueltas[o.id] || null : null;
-      // Lo del punto de lo que sale su estado: el horario y si alguien lo puso en espera de confirmación.
-      const delPunto = { ...(horarios[o.id] || {}), espera_confirmacion: enEspera[o.id] === true };
+      // Lo del punto de lo que sale su estado: el horario, si alguien lo puso en espera de confirmación y, para saber
+      // si está atrasado, la terminación que se haya escrito.
+      const delPunto = { ...(horarios[o.id] || {}), espera_confirmacion: enEspera[o.id] === true, culmino_fecha: realizadoDe(realizados, o.id).culmino_fecha };
       return {
         id: o.id, numero: numeros[o.id], mio, titulo: o.titulo || "", detalle: o.detalle || "", ubicacion: o.ubicacion || "",
         acuerdo: acuerdos[o.id] || "",
@@ -191,8 +189,10 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
         ...realizadoDe(realizados, o.id), resuelta_at: o.resuelta_at || null,
         // Cuál de los seis estados es (abierta, confirmar, ejecutando, terminada, cerrada, cancelada): el mismo que ve el equipo.
         estadoDelPunto: estadoDelPunto(o, delPunto),
-        estado: o.estado, urgente: o.prioridad === "urgente" && leFalta(o), limite: o.fecha_limite || null,
-        vencido: !!o.fecha_limite && !!hoy && String(o.fecha_limite).slice(0, 10) < hoy && ["abierta", "en_proceso"].includes(o.estado),
+        // URGENTE Y ATRASADO (Hernán, 26/12/2026): terminado, ni lo uno ni lo otro; atrasado, solo si se está ejecutando
+        // o espera confirmación y ya pasó su día. La regla es la de la pantalla del equipo (_estadosDelPunto.js).
+        estado: o.estado, urgente: esUrgente(o), limite: o.fecha_limite || null,
+        vencido: estaAtrasada(o, delPunto, hoy || ""),
         quienes: quienesLoArreglan(o, responsables), antes: fotosDe(o, "problema"), despues,
         // Lo que sigue, solo en lo suyo.
         ...(mio ? {
@@ -217,10 +217,9 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
       // cerrado ESPERA EL VISTO BUENO. Es la misma cuenta de la pantalla del equipo y del correo.
       total: vivos.length, faltan: vivos.filter(estaPorResolver).length, esperan: vivos.filter(esperaElVistoBueno).length,
       mios: misVivos.length, meFaltan: misVivos.filter(leFalta).length, porHacer: misVivos.filter(puedeMarcar).length,
-      puntos: [
-        ...[...suyos].sort((a, b) => (ORDEN_DE_LO_SUYO[a.estado] ?? 0) - (ORDEN_DE_LO_SUYO[b.estado] ?? 0) || porNumero(a, b)),
-        ...salen.filter(o => !esSuyo.has(o.id)).sort(porNumero),
-      ].map(punto),
+      // LOS SUYOS Y LOS DEMÁS, CADA GRUPO EN EL ORDEN DE SUS NÚMEROS (Hernán, 26/12/2026: «Poner el listado en el mismo
+      // orden siempre, debería ser en su orden numérico»): terminar un punto no lo mueve de lugar.
+      puntos: [...[...suyos].sort(porNumero), ...salen.filter(o => !esSuyo.has(o.id)).sort(porNumero)].map(punto),
     };
   }).filter(Boolean).sort((a, b) => String(b.fecha || "").localeCompare(String(a.fecha || "")) || Number(b.id) - Number(a.id));
 }

@@ -126,7 +126,12 @@ test("cada punto lleva el mismo número que en la pantalla y en el PDF, aunque �
 test("de cada punto ve lo que se anotó en el recorrido: qué, dónde, para cuándo, quién lo arregla, en qué está y sus fotos", () => {
   const [lista] = laDeRuiz();
   const suyo = lista.puntos.find(p => p.id === 102);
-  assert.deepEqual({ titulo: suyo.titulo, ubicacion: suyo.ubicacion, limite: suyo.limite, vencido: suyo.vencido, estado: suyo.estado }, { titulo: "Punto 102", ubicacion: "Dormitorio 2", limite: "2026-12-10", vencido: true, estado: "abierta" });
+  // ATRASADO (Hernán, 26/12/2026: «solo está atrasada si es que sigue en ejecutando o a la espera de confirmación»). El 102
+  // tiene fecha pero no hora de ingreso: sigue «Abierta», y no sale atrasado aunque su fecha ya pasó.
+  assert.deepEqual({ titulo: suyo.titulo, ubicacion: suyo.ubicacion, limite: suyo.limite, vencido: suyo.vencido, estado: suyo.estado }, { titulo: "Punto 102", ubicacion: "Dormitorio 2", limite: "2026-12-10", vencido: false, estado: "abierta" });
+  // Con su hora de ingreso ya se está ejecutando: pasó su día y sigue sin terminarse, así que está atrasado.
+  const [conHora] = listasQueVe({ acceso: ruiz, recorridos, observaciones, fotos, responsables, firmadas, horarios: { 102: { hora_ingreso: "08:00" } }, hoy: "2026-12-16" });
+  assert.deepEqual([conHora.puntos.find(p => p.id === 102).estadoDelPunto, conHora.puntos.find(p => p.id === 102).vencido], ["ejecutando", true]);
   assert.deepEqual(suyo.quienes, ["Ana Mora", "carpinteria ruiz"], "los del equipo y el contratista, como quedó escrito");
   assert.deepEqual(suyo.antes, [{ id: 1, url: "https://deposito.test/f1" }], "solo las fotos que se pudieron firmar");
   const deOtro = lista.puntos.find(p => p.id === 107);

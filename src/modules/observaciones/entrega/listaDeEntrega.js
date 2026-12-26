@@ -70,6 +70,15 @@ export function numerosDeLaLista(observaciones = []) {
 }
 
 /**
+ * Los puntos EN EL ORDEN DE SUS NÚMEROS, que es el orden en que se anotaron (Hernán, 26/12/2026: «Poner el listado en
+ * el mismo orden siempre, debería ser en su orden numérico»). Ni el apuro ni el estado mueven a nadie: el 7 va después
+ * del 6, esté como esté. No toca la lista que recibe.
+ */
+export function enOrdenDeNumero(observaciones = []) {
+  return (Array.isArray(observaciones) ? observaciones : []).filter(o => o && o.id != null).sort((a, b) => Number(a.id) - Number(b.id));
+}
+
+/**
  * Entre qué puntos está el que se mira en su ficha, para sus flechas de anterior y siguiente: entre los que se están
  * viendo, en el orden de sus números. Si el punto ya no está entre ellos (se acaba de cerrar o de cancelar y se mira
  * «lo que falta»), son sus vecinos por número: así se sigue de largo, sin tener que cerrar la ficha y abrir la otra.

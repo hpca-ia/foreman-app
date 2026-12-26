@@ -113,17 +113,19 @@ test("El buscador está en el punch list, junto a «Matriz · Tarjetas», y dice
   assert.match(modulo, /\{enPunchList && deLaEntrega\.length > 0 && !deLosPuntos\.sinTablas && \(\s+<div className="como-se-ve"/);
 });
 
-test("Lo buscado vale en la matriz y en las tarjetas, y también para las canceladas que van al final", () => {
+test("Lo buscado vale en la matriz y en las tarjetas, y también para las canceladas que se ven con lo que falta", () => {
   assert.match(modulo, /&& esDeLaCategoria\(deLosPuntos\.puntos\[o\.id\], deCategoria\) && tieneEseNombre\(o, busca\.texto\)\s+: verCerradas \|\| ABIERTAS_OBS\.includes\(o\.estado\)\);/);
-  const canceladas = modulo.slice(modulo.indexOf("const canceladasAlFinal = "), modulo.indexOf("const sinPinEnPlanos"));
+  const canceladas = modulo.slice(modulo.indexOf("const canceladasTambien = "), modulo.indexOf("const sinPinEnPlanos"));
   assert.match(canceladas, /esDeLaCategoria\(deLosPuntos\.puntos\[o\.id\], deCategoria\) && tieneEseNombre\(o, busca\.texto\)\)/);
   // La matriz y las tarjetas muestran esa misma lista.
-  assert.match(modulo, /<TablaParaCompletar observaciones=\{lista\} canceladas=\{canceladasAlFinal\}/);
-  assert.match(modulo, /\{!\(enPunchList && enTabla\) && \[\.\.\.lista, /);
+  assert.match(modulo, /<TablaParaCompletar observaciones=\{lista\} canceladas=\{canceladasTambien\}/);
+  assert.match(modulo, /const loQueSeVe = canceladasTambien\.length \? enOrdenDeNumero\(\[\.\.\.lista, \.\.\.canceladasTambien\]\) : lista;/);
+  assert.match(modulo, /\{!\(enPunchList && enTabla\) && loQueSeVe\.map\(o => \{/);
 });
 
 test("En «Observaciones», fuera del punch list, no se filtra nada por nombre", () => {
-  const seVe = modulo.slice(modulo.indexOf("const seVe = o => (enPunchList"), modulo.indexOf("const lista = ordenarObservaciones(observaciones)"));
+  const seVe = modulo.slice(modulo.indexOf("const seVe = o => (enPunchList"), modulo.indexOf("const lista = (enPunchList ? enOrdenDeNumero(observaciones) : ordenarObservaciones(observaciones))"));
+  assert.ok(seVe.length > 100, "se encontró dónde se decide qué se ve");
   const [delPunchList, deObservaciones] = seVe.split(": verCerradas");
   assert.match(delPunchList, /tieneEseNombre/);
   assert.doesNotMatch(deObservaciones, /tieneEseNombre/);
@@ -136,7 +138,7 @@ test("Al escribir, la pantalla pasa a «Todos» y al borrar vuelve: lo decide la
 
 test("Lo que se cuenta es de la lista que se mira: las que tienen ese nombre, se vean o no", () => {
   assert.match(modulo, /\{enPunchList && entregaSel && seBusca\(busca\.texto\) && \(\s+<div role="status" className="lo-encontrado"/);
-  assert.match(modulo, /encontradasDice\(\{ texto: busca\.texto, aLaVista: lista\.length \+ canceladasAlFinal\.length, conEseNombre: deLaEntrega\.filter\(o => tieneEseNombre\(o, busca\.texto\)\)\.length \}\)/);
+  assert.match(modulo, /encontradasDice\(\{ texto: busca\.texto, aLaVista: loQueSeVe\.length, conEseNombre: deLaEntrega\.filter\(o => tieneEseNombre\(o, busca\.texto\)\)\.length \}\)/);
   assert.match(modulo, /seBusca\(busca\.texto\) \? "No se ve ninguna actividad con ese nombre\." : deQuien \?/);
 });
 
