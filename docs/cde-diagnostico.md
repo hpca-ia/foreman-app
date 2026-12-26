@@ -2146,7 +2146,7 @@ Se le contestó eso y se le propuso: un botón «Enlace del cliente» en la pant
 
 - **Que el enlace abra en el punch list.** No estaba en lo que se le propuso con esas palabras: sin eso, el cliente llegaba a las fotos de avance y tenía que encontrar su lista en «Recorridas».
 - **Lado a lado también en el teléfono.** En 375 puntos cada foto queda de unos 155 (antes, 72). Apilarlas las haría más grandes, pero ya no estarían una al lado de la otra.
-- **La foto se recorta para llenar su cuadro (4 a 3).** Entera se ve al tocarla. Es como las recorta la ficha del equipo.
+- **La foto se recorta para llenar su cuadro (4 a 3).** Entera se ve al tocarla. Es como las recorta la ficha del equipo. *(Desde el 25/12/2026 ya no se recorta, ni acá ni en la ficha: entra entera en su cuadro. Ver el §37.)*
 - **Solo en los puntos del punch list.** Las observaciones de una visita siguen con sus miniaturas.
 - **El botón, solo para quien edita el proyecto.**
 
@@ -2191,6 +2191,8 @@ Sin migración y sin tocar `api/portal.js`: lo que le llega al cliente es lo mis
 **Las decisiones de Claude.** En el mensaje de la entrega se le dijeron el enlace que abre en el punch list, el lado a lado en el teléfono, que las visitas siguen con miniaturas y que el botón lo ve quien edita. El recorte de la foto (4 a 3) se le dijo recién al avisarle de la publicación. No comentó ninguna: siguen sin su confirmación expresa.
 
 ## 36. Cuánto falta en el punch list, y el número del menú (25/12/2026)
+
+**Publicado el 25/12/2026**, junto con el §37 (cómo se publicó está al final del §37). Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «sin probar», así estaba al escribirlo.
 
 Hernán, 25/12/2026, a la mañana:
 
@@ -2278,6 +2280,8 @@ Sin migración, sin función nueva en el servidor y sin tocar `api/portal.js`.
 
 ## 37. Las fotos se ven enteras (25/12/2026)
 
+**Publicado el 25/12/2026** con el «Pública» de Hernán, junto con el §36. `main` quedó en eeb4e85. Cómo se hizo, al final de esta sección. Donde más abajo dice «sin probar», así estaba al escribirlo.
+
 Hernán, 25/12/2026, por la noche, después de recibir el §36 en PRUEBAS CDE (no contestó ahí la pregunta de publicar):
 
 > «Las fotos que se ven en lo que se carga no se ven bien, por el tamaño se cortan, seria ideal que se vean competas, no tiene que ser grandes»
@@ -2329,3 +2333,15 @@ Sin migración y sin nada del servidor.
 - **En el simulador, con datos inventados y los módulos de verdad**, con fotos paradas (3 por 4) y acostadas (4 por 3): la ficha, en pantalla ancha y en 375 puntos; la matriz; las tarjetas; el punch list del cliente y la página del Externo, los dos en 375 puntos. En ninguna quedó una foto recortada, y nada se sale de la pantalla.
 - **Sin abrir en el simulador:** las fotos de avance, lo que se trae de un documento, lo que se está por subir y la observación vista desde su plano. Es el mismo cambio de un renglón, y lo miran las pruebas.
 - **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), en un iPad ni en un teléfono de verdad, y con fotos reales: las del simulador son dibujos.
+
+### Publicado el 25/12/2026 (Hernán: «Pública»)
+
+**Qué se le preguntó.** Al entregarle este §37 en PRUEBAS CDE: «¿Publico ya en el FOREMAN de verdad lo de PRUEBAS CDE: la cuenta nueva y las fotos enteras?». Contestó «Pública».
+
+**Qué se publicó.** Los §36 y §37, sin migración. `main` quedó en **eeb4e85**, un commit nuevo con el mismo contenido que `cde` ac6b977. Al ir a publicar, `main` se había movido: ADMIN había publicado dos cambios de órdenes de compra y de cambio (67ff9e2 y e11a1c9), que no tocan ningún archivo de estos. Se trajeron a `cde` con `npm run traer-admin` (ac6b977), se corrió otra vez la revisión completa y recién entonces se subió: mirando el remoto justo antes, y sin `--force`.
+
+**Cómo se comprobó.** `npm run revisar` sobre ac6b977: 3.472 pruebas, ninguna falla, y el armado con `CI=true` bien. Después: Vercel armó eeb4e85 como Production y, leyendo el programa público, la dirección real sirve eeb4e85 y ya trae las piezas de la cuenta («Todo terminado», «visto bueno», «Solo sin cerrar»), el aviso del tablero («de punch list por resolver», «a tu cargo») y la regla de las fotos (`objectFit:"contain"`, con su gris). `cde` trae ese mismo commit.
+
+**Sin comprobar.** Nadie lo usó antes de publicarlo: Claude no entra con el PIN, ni a PRUEBAS CDE ni al FOREMAN de verdad, y Hernán no dijo si lo había mirado. No se vio en un iPad ni en un teléfono de verdad, ni con sus fotos ni con sus filas reales. El correo a los responsables no se mandó.
+
+**Las decisiones de Claude.** Las del §36 y las de este §37 se le dijeron en el mensaje de cada entrega, y también que las fotos enteras las ve quien usa Observaciones sin el permiso del CDE. No comentó ninguna: siguen sin su confirmación expresa.
