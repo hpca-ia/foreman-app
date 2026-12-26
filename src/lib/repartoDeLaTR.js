@@ -8,9 +8,11 @@
 // ver errores». Aprobó el diseño el mismo día: el bloque en el PDF de cada TR
 // y un PDF de todas, sin los papeles detrás.
 //
-// LO QUE NO SE INVENTA. Los renglones que NOVA lee de una factura no guardan a
-// qué rubro fue cada uno: lo guardado es cuánto de la factura va a cada rubro
-// (obra_asignaciones, con IVA). Entonces:
+// LO QUE NO SE INVENTA. Lo guardado es cuánto de la factura va a cada rubro
+// (obra_asignaciones, con IVA). Qué renglón fue a dónde se guarda solo desde
+// la 239, cuando se asigna renglón por renglón en «Revisar la TR». Entonces:
+//   · si sus renglones tienen destino y lo asignado sigue siendo lo que esos
+//     destinos dejaron (la huella coincide), cada renglón muestra el suyo;
 //   · si la factura fue a un solo destino, cada renglón muestra ese destino;
 //   · si vino de una orden de compra con sus renglones asignados, cada renglón
 //     muestra el suyo;
@@ -41,11 +43,71 @@ const traeRenglones = f => f.origen !== "rol" && !SIN_RENGLONES.includes(f.clase
 const tieneDestino = a => a && (a.obra_rubro_id != null || a.obra_actividad_id != null || !!limpio(a.capitulo) || a.orden_cambio_linea_id != null);
 
 /**
+ * La clave del destino de una asignación, la misma que lleva un renglón:
+ * «ocl:9», «rubro:12», «act:7» o «cap:NOMBRE». La adición de una orden de
+ * cambio va primero: al aprobarse la orden, su asignación gana un rubro y
+ * sigue siendo la misma.
+ */
+export function claveDeAsignacion(a) {
+  if (!a) return null;
+  if (a.orden_cambio_linea_id != null) return `ocl:${Number(a.orden_cambio_linea_id)}`;
+  if (a.obra_rubro_id != null) return `rubro:${Number(a.obra_rubro_id)}`;
+  if (a.obra_actividad_id != null) return `act:${Number(a.obra_actividad_id)}`;
+  if (limpio(a.capitulo)) return `cap:${limpio(a.capitulo)}`;
+  return null;
+}
+
+/**
+ * LA HUELLA DE UNA ASIGNACIÓN: a dónde y cuánto, en un texto que no depende
+ * del orden. Se guarda al asignar por renglones (obra_facturas.renglones_asignados)
+ * y se compara con lo asignado hoy: si alguien lo cambió por otro camino, lo
+ * que dice cada renglón ya no vale.
+ */
+export function huellaDelReparto(asignaciones = []) {
+  return (asignaciones || []).filter(a => c2(a?.monto) !== 0)
+    .map(a => `${claveDeAsignacion(a) || "?"}=${c2(a.monto).toFixed(2)}`).sort().join("|");
+}
+
+/**
+ * Los destinos guardados de los renglones de una factura, si todavía valen.
+ * @returns null, o un destino (o null) por renglón, en el orden recibido
+ */
+export function destinosGuardados(factura, renglones = [], asignaciones = []) {
+  const huella = limpio(factura?.renglones_asignados);
+  if (!huella || !(renglones || []).some(r => limpio(r?.destino))) return null;
+  if (huella !== huellaDelReparto(asignaciones)) return null;
+  return renglones.map(r => limpio(r?.destino) || null);
+}
+
+/**
+ * De la clave de un renglón, algo que `nombreDelDestino` sabe nombrar. Una
+ * adición de una orden ya aprobada se nombra por el rubro que salió de ella.
+ */
+export function asignacionDeClave(clave, asignaciones = []) {
+  const k = limpio(clave), i = k.indexOf(":");
+  if (i < 0) return null;
+  const tipo = k.slice(0, i), id = k.slice(i + 1);
+  if (tipo === "rubro") return { obra_rubro_id: Number(id) };
+  if (tipo === "act") return { obra_actividad_id: Number(id) };
+  if (tipo === "cap") return { capitulo: id };
+  if (tipo === "oc") return { orden_cambio_id: Number(id) };
+  if (tipo === "ocl") {
+    return (asignaciones || []).find(a => Number(a.orden_cambio_linea_id) === Number(id) && a.obra_rubro_id != null)
+      || { orden_cambio_linea_id: Number(id) };
+  }
+  return null;
+}
+
+/**
  * El nombre de un destino como se lee en el presupuesto: «3.2 Estructura
  * metálica», «Agrupación: Cubierta», «Capítulo: Acabados» u «OC-12 por
  * aprobar · Piedra nueva».
  */
 export function nombreDelDestino(a, { rubros = [], actividades = [], lineasOC = [], ordenesOC = [] } = {}) {
+  if (a?.orden_cambio_id != null) {
+    const o = ordenesOC.find(x => Number(x.id) === Number(a.orden_cambio_id));
+    return `${o ? (limpio(o.codigo) || `OC-${String(o.numero ?? 0).padStart(2, "0")}`) : "Orden de cambio"} · la orden entera`;
+  }
   if (!tieneDestino(a)) return "SIN ASIGNAR";
   if (a.obra_rubro_id != null) {
     const r = rubros.find(x => Number(x.id) === Number(a.obra_rubro_id));
@@ -100,6 +162,17 @@ export function repartoDeLaTR(h = {}) {
     const unico = destinos.length === 1 && !(suyas.some(a => !tieneDestino(a)))
       ? nombre(suyas.find(tieneDestino)) : null;
     const comun = unico || (destinos.length > 1 ? "Repartida: ver «Asignada a»" : "SIN ASIGNAR");
+    const leidos = (h.facturaItems || []).filter(i => Number(i.factura_id) === Number(f.id)).sort((a, b) => n(a.orden) - n(b.orden));
+    // Asignada renglón por renglón, y nadie la cambió después: cada uno dice el suyo.
+    const guardados = destinosGuardados(f, leidos, suyas);
+    if (guardados) {
+      de = de || "factura";
+      leidos.forEach((i, k) => renglones.push({
+        cantidad: cantidad(i.cantidad), unidad: limpio(i.unidad), descripcion: limpio(i.descripcion),
+        total: c2(i.total), destino: guardados[k] ? nombre(asignacionDeClave(guardados[k], suyas)) : "SIN ASIGNAR",
+      }));
+      return;
+    }
     // La orden de la que salió esta factura, si sus renglones se asignaron uno por uno.
     const orden = (h.ordenes || []).find(o => Number(o.factura_id) === Number(f.id));
     const deLaOrden = orden ? (h.comprasItems || []).filter(i => Number(i.solicitud_id) === Number(orden.id) && deVenta.has(Number(i.adjunto_id))) : [];
@@ -111,7 +184,6 @@ export function repartoDeLaTR(h = {}) {
       }));
       return;
     }
-    const leidos = (h.facturaItems || []).filter(i => Number(i.factura_id) === Number(f.id)).sort((a, b) => n(a.orden) - n(b.orden));
     if (leidos.length) de = de || "factura";
     leidos.forEach(i => renglones.push({
       cantidad: cantidad(i.cantidad), unidad: limpio(i.unidad), descripcion: limpio(i.descripcion),

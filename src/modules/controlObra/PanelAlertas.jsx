@@ -24,6 +24,7 @@ import { empatarTodos } from "./recibidosDelSri.js";
 import { recibidosGuardados, usarLaDelSri } from "./recibidosEnLaBase.js";
 import { corregirLaFecha, laFechaEstaBien } from "./fechasEnLaBase.js";
 import ModalFactura from "./ModalFactura";
+import RevisarTR from "./RevisarTR";
 import AsignarElRol from "./AsignarElRol";
 import { puedeAnularse } from "../../lib/queCambio";
 import { anularFactura, pedirMotivo } from "./anular";
@@ -59,6 +60,9 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
   // editar desde ahí... asignar las no asignadas desde ahí y no buscarlas en
   // control, que es el camino largo»).
   const [abierta, setAbierta] = useState(null);
+  // «REVISAR LA TR» (Hernán, 26/12/2026): una pantalla entera, desde la que se
+  // tocó o desde la primera que no cuadra. { desde, lista }
+  const [revisando, setRevisando] = useState(null);
 
   // PARA EL RESUMEN DE LAS TR hacen falta dos cosas que la obra no trae: los
   // gastos de sus cajas chicas (uno devuelto o que no llegó al control es una
@@ -143,11 +147,17 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
     <>
       {delPapel.error && <div className="error-del-papel" style={{ background: colors.dangerSoft, color: colors.danger, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, margin: "0 0 8px" }}>{delPapel.error}</div>}
       <ResumenDeTR resumen={resumen} proyecto={obra?.nombre || ""} onVerTR={onVerTR} onAbrir={setAbierta}
+        onRevisar={(desde, lista) => setRevisando({ desde, lista })}
         revisar={<>
           <EmpatarConElSri facturas={facturas} recibidos={delSri.recibidos} error={delSri.error} currentUser={currentUser} onSubido={cargarDelSri} />
           <RevisarLosPapeles facturas={facturas} onCambio={onCambio} />
         </>}
         onPapel={alPapel} onFecha={alFecha} delSri={empatesDelSri} onSri={alSri} ocupado={delPapel.ocupado} />
+      {revisando && (
+        <RevisarTR obra={obra} lista={revisando.lista} desdeFactura={revisando.desde} facturas={facturas} asignaciones={asignaciones}
+          solicitudes={solicitudes} rubros={rubros} actividades={actividades} porRubro={porRubro} currentUser={currentUser}
+          onCerrar={cambio => { setRevisando(null); if (cambio) onCambio?.(); }} />
+      )}
       {laAbierta && (
         <ModalFactura actividades={actividades} control={porRubro} obra={obra} rubros={rubros}
           planilla={planillas.find(p => p.id === laAbierta.planilla_id) || null}

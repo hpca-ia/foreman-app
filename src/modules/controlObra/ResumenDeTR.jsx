@@ -65,7 +65,7 @@ function textoDelSri({ estado, recibido: r }, monto) {
   return `En el SRI hay una factura${quien} por el mismo total: N° ${r.numero}${fecha}. ¿Es la de este gasto?`;
 }
 
-export default function ResumenDeTR({ resumen, proyecto = "", onVerTR = null, onAbrir = null, revisar = null, onPapel = null, onFecha = null, delSri = null, onSri = null, ocupado = null }) {
+export default function ResumenDeTR({ resumen, proyecto = "", onVerTR = null, onAbrir = null, onRevisar = null, revisar = null, onPapel = null, onFecha = null, delSri = null, onSri = null, ocupado = null }) {
   const [abierto, setAbierto] = useState(true);
   const [solo, setSolo] = useState(null);       // clave de un error
   const [todas, setTodas] = useState(false);
@@ -139,6 +139,15 @@ export default function ResumenDeTR({ resumen, proyecto = "", onVerTR = null, on
               <span style={{ fontSize: 11, color: colors.muted }}>{delCuadro.length} {delCuadro.length === 1 ? "transacción" : "transacciones"}</span>
               {/* Todas las que se ven, en un PDF con su reparto (Hernán, 25/12/2026). */}
               <BotonTodasLasTR lista={delCuadro} filtrada={!!(estadoF || texto.trim())} proyecto={proyecto} />
+              {/* UNA POR UNA, con su papel y reasignando ahí (Hernán, 26/12/2026). */}
+              {onRevisar && delCuadro.length > 0 && (
+                <button className="revisar-tr-una-por-una" onClick={() => onRevisar(null, delCuadro)}
+                  title="Cada TR en una pantalla entera: su papel a un lado y sus renglones al otro, para reasignar ahí. Empieza por la primera que no cuadra."
+                  style={{ border: `1px solid ${colors.brand}`, background: colors.brand, color: "#fff", borderRadius: 12, padding: "3px 10px",
+                    cursor: "pointer", fontFamily: colors.font, fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" }}>
+                  Revisar una por una
+                </button>
+              )}
             </div>
           )}
 
@@ -252,6 +261,14 @@ export default function ResumenDeTR({ resumen, proyecto = "", onVerTR = null, on
                 {/* SE CORRIGE ACÁ MISMO (Hernán, 28/11/2026: «asignar las no
                     asignadas desde ahí y no buscarlas en control, que es el
                     camino largo»): el documento se abre encima de Alertas. */}
+                {t.facturaId && !t.anulada && onRevisar && (
+                  <button className="tr-revisar" onClick={() => onRevisar(t.facturaId, cuadro ? delCuadro : trs)}
+                    title="Su papel y sus renglones en una pantalla entera, para reasignar ahí"
+                    style={{ display: "block", marginLeft: "auto", border: "none", background: colors.brand, color: "#fff", borderRadius: 12,
+                      padding: "3px 10px", marginTop: 4, cursor: "pointer", fontFamily: colors.font, fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" }}>
+                    Revisar
+                  </button>
+                )}
                 {t.facturaId && !t.anulada && onAbrir ? (
                   <button className="tr-abrir" onClick={() => onAbrir(t.facturaId)}
                     style={{ border: `1px solid ${colors.brand}`, background: colors.surface, color: colors.brand, borderRadius: 12,

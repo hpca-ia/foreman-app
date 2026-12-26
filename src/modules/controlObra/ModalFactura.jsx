@@ -38,7 +38,7 @@ import { diferenciasConElGasto, loDelGasto } from "./papelDeCaja.js";
 import { comoQuedo, DICHO } from "../lectura/aritmetica.js";
 import { totalesDeLectura, renglonesDeLectura, revisionDeFactura, cuadraConIva } from "./cuadrarFactura.js";
 // Lo repartido no puede sumar más que la factura: la regla vive ahí.
-import { sobraDelReparto, avisoDeSobra, quedaParaLosRubros, prorratearEntreRubros, repartoDeRenglones, sinTitulos } from "./repartoDeFactura.js";
+import { sobraDelReparto, avisoDeSobra, quedaParaLosRubros, prorratearEntreRubros, repartoDeRenglones, sinTitulos, filasDeAsignacion } from "./repartoDeFactura.js";
 import { ordenesParaGastar, ivaDelControl, sinOrdenesEnteras, opcionesPorAprobar, laPartida } from "./gastosPorAprobar.js";
 import FechaEnLetras from "../../components/FechaEnLetras";
 import { diaDeEcuador, FECHA_DEL_PAPEL } from "./fechaDudosa.js";
@@ -727,20 +727,7 @@ export default function ModalFactura({ obra, rubros, actividades = [], planilla,
     }
 
     // Con una orden con pago a cuenta, sus rubros ya se pusieron al convertirlo.
-    // La columna de la partida (236) va solo si hay una: todas las filas de un
-    // lote llevan las mismas columnas, y así lo demás se guarda igual que antes.
-    const conPartida = finales.some(r => r.tipo === "linea");
-    const filas = (aCuentaElegido ? [] : finales).filter(r => n(r.monto) !== 0).map(r => ({
-      factura_id: facturaId,
-      // Una agrupación solo llega acá si no tiene rubros: Oficina, Vivienda.
-      obra_actividad_id: r.tipo === "actividad" ? r.id : null,
-      obra_rubro_id: r.tipo === "rubro" ? r.id : null,
-      // Y un capítulo, solo si no tiene rubros que reciban gasto.
-      capitulo: r.tipo === "capitulo" ? r.id : null,
-      // Una partida de una orden por aprobar: sin rubro hasta que se apruebe.
-      ...(conPartida ? { orden_cambio_linea_id: r.tipo === "linea" ? r.id : null } : {}),
-      monto: n(r.monto),
-    }));
+    const filas = filasDeAsignacion(aCuentaElegido ? [] : finales, facturaId);
     if (filas.length) {
       const { data: puestas, error: e2 } = await supabase.from("obra_asignaciones").insert(filas).select("id");
       if (e2) { setError("La factura se guardó pero la asignación falló: " + e2.message); setGuardando(false); return; }
