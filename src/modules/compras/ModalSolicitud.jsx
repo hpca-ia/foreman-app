@@ -10,7 +10,8 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara,
   hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud,
   anticiposDe, pedirAnticipo, resolverAnticipo, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura,
-  ponerProveedor, avisarElPago, cerrarElAvisoDePago, avisosDePagoAbiertos, aQuienLeLlega, guardarSriDelPapel, marcarPapel } from "./compras";
+  ponerProveedor, avisarElPago, cerrarElAvisoDePago, avisosDePagoAbiertos, aQuienLeLlega, guardarSriDelPapel, marcarPapel, cotizacionesPagadasSinFactura } from "./compras";
+import { deQueOrdenPuedeSer, ANTES_DE_COMPRAR } from "./facturaManda.js";
 import { PAPELES, papelDe, nombreDelPapel, papelConArticulo, esDeVenta, papelAlSubir } from "./quePapelEs.js";
 import { preguntarAlSri, elSriConfirmaFactura, sriDelPapel, queDijoElSri, datosDelSri } from "./sriDelPapel.js";
 import LoQueDijoElSri from "./LoQueDijoElSri";
@@ -139,7 +140,7 @@ function LineaDePasos({ s }) {
   );
 }
 
-export default function ModalSolicitud({ solicitud, proyectos = [], users = [], currentUser, puede, onCerrar, onCambio }) {
+export default function ModalSolicitud({ solicitud, proyectos = [], users = [], currentUser, puede, onCerrar, onCambio, onAbrirOtra = null }) {
   // `viva` es la solicitud que existe en la base. Arranca en null para una
   // nueva y se llena sola en cuanto hay algo que guardar —un archivo, un
   // Guardar—, así los papeles se pueden adjuntar desde el primer momento.
@@ -2021,8 +2022,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     const pasado = avisoDeSobra(repartos, total, "la factura");
     if (pasado) return { error: pasado };
     const r = await facturaAlControl(viva, { ...d, total, proveedor, origen: "nova", repartos, sri: llego.sri || null,
-      archivo_url: llego.adjunto?.storage_path, archivo_nombre: llego.adjunto?.nombre }, currentUser);
+      archivo_url: llego.adjunto?.storage_path, archivo_nombre: llego.adjunto?.nombre, antes }, currentUser);
     if (r.error) return { error: r.error };
+    // El anticipo aprobado en % quedó en la plata que se aprobó (facturaManda.js):
+    // el casillero lo muestra así y, al cerrar, no le vuelve a escribir el %.
+    if (r.anticipo) {
+      const e = anticipoEscrito(r.anticipo);
+      setAnticipoForm({ tipo: e.tipo, valor: e.valor == null ? "" : String(e.valor) });
+      anticipoYaGuardado.current = { id: viva.id, campos: r.anticipo };
+    }
     if (llego.adjunto?.id) {
       await actualizarAdjunto(llego.adjunto.id, { proveedor, monto: total });
       // Con el nombre con el que entró: una nota de venta queda como nota de venta.
@@ -2035,7 +2043,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
       await pedirAnticipo(viva, { tipo: DIFERENCIA, monto: dif, nota: `La factura llegó por ${enPlata(total)}; lo aprobado eran ${enPlata(antes)}.` },
         currentUser, equipoDeAnticipos());
     }
-    setViva(v => ({ ...v, factura_id: r.factura.id, monto: total, proveedor }));
+    setViva(v => ({ ...v, factura_id: r.factura.id, monto: total, proveedor, ...(r.anticipo || {}) }));
     cerrarLaQueLlego();
     setReparto([]); setDeRenglones(false);
     // El documento del control cambió de total: lo pagado y lo que falta se vuelven a leer.
@@ -2181,6 +2189,27 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // comprobantes de pago (Hernán, 11/12/2026). Cada grupo, como se subió.
   const cotizacionesSolas = proformas.filter(a => !a.es_factura);
   const facturasDeLaOrden = proformas.filter(a => a.es_factura);
+  // ¿ES LA FACTURA DE OTRA ORDEN? (Hernán, 25/12/2026: ODC 77 y 104.) Un
+  // maestro cotizó y cobró el anticipo en una orden; la factura del mismo
+  // trabajo, a otro nombre, llegó en una orden nueva para el segundo pago, y
+  // el control iba a contar el trabajo dos veces. Si en la misma agrupación
+  // hay una orden con la cotización pagada y sin factura, se pregunta.
+  const agrupacionDeLaOrden = form.obra_actividad_id
+    || rubros.find(r => String(r.id) === String(form.obra_rubro_id || ""))?.actividad_id || null;
+  const conFacturaSinComprar = editando && !!viva?.id && facturasDeLaOrden.length > 0 && ANTES_DE_COMPRAR.includes(estado);
+  const [deOtraOrden, setDeOtraOrden] = useState([]);
+  useEffect(() => {
+    let vivo = true;
+    if (!conFacturaSinComprar || !obra?.id) { setDeOtraOrden([]); return undefined; }
+    cotizacionesPagadasSinFactura({ obraId: obra.id, leadId: viva.lead_id }).then(candidatas => {
+      if (vivo) setDeOtraOrden(deQueOrdenPuedeSer({ orden: viva, actividad: agrupacionDeLaOrden, tieneFactura: true, candidatas }));
+    }, () => { if (vivo) setDeOtraOrden([]); });
+    return () => { vivo = false; };
+    // eslint-disable-next-line
+  }, [conFacturaSinComprar, obra?.id, viva?.id, agrupacionDeLaOrden]);
+  const abrirLaOtra = async id => {
+    if (await guardarElAnticipoYa()) { onCerrar(); onAbrirOtra?.(id); }
+  };
   const documentosDeLaCompra = papelesCierre.filter(a => a.tipo !== "pago");
   const comprobantesDePago = papelesCierre.filter(a => a.tipo === "pago");
   // LOS TRES PAPELES A LA VISTA (Hernán, 16/12/2026: «se debe guardar la
@@ -2995,6 +3024,23 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             <div className="falta-papel falta-factura" style={faltaPapel}>Falta. Cuando llegue, subila acá con «Subir la factura».</div>
           )}
           {facturasDeLaOrden.map(filaDeCotizacion)}
+          {deOtraOrden.map(o => (
+            <div key={o.id} className="factura-de-otra-orden" role="alert"
+              style={{ background: colors.warningSoft, borderRadius: 8, padding: "8px 10px", margin: "6px 0", display: "grid", gap: 6 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: colors.warning }}>¿Es la factura de la orden {numeroDeCompra(o)}?</div>
+              <div style={{ fontSize: 11.5, color: colors.ink, lineHeight: 1.5 }}>
+                La orden {numeroDeCompra(o)}{o.descripcion ? ` («${o.descripcion}»)` : ""} es de la misma agrupación, tiene la cotización pagada
+                ({enPlata(o.pagado)} de {enPlata(o.total)}) y todavía no tiene factura. Si esta factura es de ese trabajo, va en esa orden:
+                ahí reemplaza a la cotización y el pago que falta se pide ahí. Esta orden, después, se anula: si no, el control cuenta el trabajo dos veces.
+              </div>
+              {onAbrirOtra && (
+                <Button className="abrir-la-otra-orden" variant="outline" size="sm" style={{ justifySelf: "start" }} disabled={ocupado}
+                  onClick={() => abrirLaOtra(o.id)}>
+                  Abrir la orden {numeroDeCompra(o)}
+                </Button>
+              )}
+            </div>
+          ))}
           {documentosDeLaCompra.map(filaDeCierre)}
           {(comprobantesDePago.length > 0 || losTresALaVista) && (
             <label className="grupo-comprobantes" style={{ ...lbl, marginTop: 10, display: "block" }}>
@@ -3063,6 +3109,7 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
                   if (deRenglones && String(datos.total) !== String(llego.datos?.total)) cambiarRenglones(itemsFactura, Number(datos.total) || 0);
                 }}
                 leyendo={llego.leyendo} aviso={llego.aviso} sri={llego.sri || null} enControl={loPagado?.documento || null} pagado={loPagado?.pagado || 0}
+                aprobado={delVisto?.monto ?? null}
                 ocupado={ocupado} onCargar={cargarLaFactura} onCancelar={cerrarLaQueLlego} mini={mini}>
                 {!llego.leyendo && repartoALosRubros(llego.datos?.total)}
               </LlegoLaFactura>
