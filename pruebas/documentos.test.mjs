@@ -1071,3 +1071,10 @@ test("el mensaje al cliente de un pedido de aprobación es lo que lee en su enla
   assert.match(leer("../src/modules/leads/proyecto.js"), /if \(String\(descripcion \|\| ""\)\.trim\(\)\) await escribirleAlCliente\(item, \{ descripcion \}\);/);
   assert.match(leer("../api/_listaDelCliente.js"), /descripcion: limpio\(t\.cliente_descripcion\),/);
 });
+
+// ── Dos archivos que en una Mac se confunden ──
+
+test("La pantalla de Envíos se carga con su extensión: en una Mac, «./Envios» a secas abre envios.js, que son las reglas", () => {
+  const modulo = readFileSync(new URL("../src/modules/documentos/ModuloDocumentos.jsx", import.meta.url), "utf8");
+  assert.match(modulo, /const Envios = lazy\(\(\) => import\("\.\/Envios\.jsx"\)\);/);
+});

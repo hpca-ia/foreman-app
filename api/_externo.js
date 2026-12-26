@@ -31,6 +31,7 @@
 import { rest, deposito, configurado, SUPABASE_URL } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
 import entregaDelExterno, { ES_DE_LA_ENTREGA, entregasDelExterno } from "./_entregaDelExterno.js";
+import liquidacionDelExterno, { ES_DE_LA_LIQUIDACION, liquidacionesDelExterno } from "./_liquidacionDelExterno.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const DEPOSITO = "task-files";
@@ -195,6 +196,8 @@ export default async function handler(req, res) {
 
   // Lo de la lista de entrega no necesita los documentos: va por su lado.
   if (ES_DE_LA_ENTREGA(que)) return entregaDelExterno(req, res, acceso);
+  // Ni lo de Liquidaciones: el contrato que le mostraron y sus planillas (_liquidacionDelExterno.js).
+  if (ES_DE_LA_LIQUIDACION(que)) return liquidacionDelExterno(req, res, acceso);
 
   const todo = await cargar(acceso);
   const anotar = fila => rest("documento_aperturas", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ acceso_id: acceso.id, ...fila }) });
@@ -213,7 +216,9 @@ export default async function handler(req, res) {
     ]);
     // Y las listas de entrega donde tiene puntos a cargo. Si eso falla, los documentos se ven igual.
     const entregas = await entregasDelExterno(acceso).catch(() => []);
-    return res.status(200).json({ ...loQueVe({ acceso, ...todo, archivos, miniaturas, topeMb: await topeDeLaOrganizacion() }), entregas });
+    // Y el contrato de Liquidaciones que le mostraron, con sus planillas. Si no hay o falla, lo demás se ve igual.
+    const liquidaciones = await liquidacionesDelExterno(acceso);
+    return res.status(200).json({ ...loQueVe({ acceso, ...todo, archivos, miniaturas, topeMb: await topeDeLaOrganizacion() }), entregas, liquidaciones });
   }
 
   // ── Subir ──

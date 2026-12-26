@@ -19,6 +19,9 @@ import { ESTADOS, EMISIONES, pesoDice, porQueNoEntra } from "./reglas";
 // se cargan recién cuando hay alguna.
 
 const ListaDelExterno = lazy(() => import("../observaciones/entrega/ListaDelExterno"));
+// Desde el 26/12/2026, también el contrato de Liquidaciones que el equipo le
+// mostró, con sus planillas ya enviadas. Se carga recién cuando hay alguno.
+const PlanillasDelExterno = lazy(() => import("./liquidacion/PlanillasDelExterno"));
 
 const ICONO = { cad: Box, imagen: Foto };
 const fecha = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -51,6 +54,8 @@ export default function PortalExterno({ token }) {
   const [abriendo, setAbriendo] = useState(null);
   const [textos, setTextos] = useState({});
   const [enviando, setEnviando] = useState(null);
+  // Con una planilla de liquidación abierta, lo demás de la página se guarda: queda como estaba al volver.
+  const [enPlanilla, setEnPlanilla] = useState(false);
 
   // Subir: { [documentoId | "nuevo"]: { archivo, nota, titulo } } y cuál está subiendo.
   const [subidas, setSubidas] = useState({});
@@ -60,8 +65,9 @@ export default function PortalExterno({ token }) {
     const d = await pedir(token, { que: "ver" });
     if (d.error) { setError(d.error); return; }
     setDatos(d);
-    // Quien entra solo por su lista de entrega no tiene que leer «Documentos» en la pestaña.
-    if ((d.entregas || []).length) document.title = (d.documentos || []).length ? "FOREMAN" : "Lista de entrega · FOREMAN";
+    // Quien entra solo por su lista de entrega, o solo por sus planillas, no tiene que leer «Documentos» en la pestaña.
+    const hay = [(d.documentos || []).length && "Documentos", (d.entregas || []).length && "Lista de entrega", (d.liquidaciones || []).length && "Planillas de liquidación"].filter(Boolean);
+    if (hay.length) document.title = hay.length === 1 ? `${hay[0]} · FOREMAN` : "FOREMAN";
   }, [token]);
   useEffect(() => { document.title = "Documentos · FOREMAN"; cargar(); }, [cargar]);
 
@@ -158,11 +164,14 @@ export default function PortalExterno({ token }) {
     );
   };
 
+  // Qué trae este enlace: si es una sola cosa, el encabezado la nombra.
+  const queHay = [datos?.documentos?.length && "DOCUMENTOS", datos?.entregas?.length && "LISTA DE ENTREGA", datos?.liquidaciones?.length && "PLANILLAS DE LIQUIDACIÓN"].filter(Boolean);
+
   const marco = hijo => (
     <div style={{ minHeight: "100vh", background: colors.bg, fontFamily: colors.font, padding: "22px 14px 50px" }}>
       <div style={{ maxWidth: 760, margin: "0 auto" }}>
         <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.6, color: colors.brand, marginBottom: 10 }}>
-          {datos?.entregas?.length ? (datos.documentos.length ? "FOREMAN" : "FOREMAN · LISTA DE ENTREGA") : "FOREMAN · DOCUMENTOS"}
+          {queHay.length === 1 ? `FOREMAN · ${queHay[0]}` : queHay.length ? "FOREMAN" : "FOREMAN · DOCUMENTOS"}
         </div>
         {hijo}
       </div>
@@ -174,9 +183,13 @@ export default function PortalExterno({ token }) {
 
   // Las listas de entrega donde tiene puntos a cargo: si hay, van primero.
   const conListas = (datos.entregas || []).length > 0;
+  // El contrato de Liquidaciones que le mostraron, con sus planillas: va después de las listas.
+  const conPlanillas = (datos.liquidaciones || []).length > 0;
+  const loDemas = { display: enPlanilla ? "none" : undefined };
 
   return marco(
     <div className="portal-externo">
+      <div style={loDemas}>
       <div style={{ fontSize: 21, fontWeight: 700, color: colors.ink }}>{datos.proyecto}</div>
       <div style={{ fontSize: 12.5, color: colors.inkSoft, margin: "3px 0 16px", lineHeight: 1.5 }}>
         Para {datos.quien.nombre}{datos.quien.empresa ? ` · ${datos.quien.empresa}` : ""}.
@@ -188,9 +201,18 @@ export default function PortalExterno({ token }) {
           <ListaDelExterno entregas={datos.entregas} pedir={cuerpo => pedir(token, cuerpo)} />
         </Suspense>
       )}
-      {conListas && datos.documentos.length > 0 && <div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, margin: "4px 0 8px" }}>DOCUMENTOS</div>}
+      </div>
 
-      {!datos.documentos.length && !conListas && (
+      {conPlanillas && (
+        <Suspense fallback={<div style={{ color: colors.muted, fontSize: 13, padding: "14px 0" }}>Cargando las planillas…</div>}>
+          <PlanillasDelExterno liquidaciones={datos.liquidaciones} pedir={cuerpo => pedir(token, cuerpo)} proyecto={datos.proyecto} onAbierta={setEnPlanilla} />
+        </Suspense>
+      )}
+
+      <div style={loDemas}>
+      {(conListas || conPlanillas) && datos.documentos.length > 0 && <div style={{ fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, margin: "4px 0 8px" }}>DOCUMENTOS</div>}
+
+      {!datos.documentos.length && !conListas && !conPlanillas && (
         <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 22, fontSize: 13, color: colors.muted, textAlign: "center" }}>{datos.quien.puede_subir ? "Todavía no te compartieron ningún documento para ver. Podés subir los tuyos acá abajo." : "Todavía no te compartieron ningún documento."}</div>
       )}
 
@@ -287,11 +309,12 @@ export default function PortalExterno({ token }) {
         </div>
       )}
 
-      {(datos.documentos.length > 0 || !conListas) && (
+      {(datos.documentos.length > 0 || (!conListas && !conPlanillas)) && (
         <div style={{ fontSize: 11, color: colors.muted, marginTop: 18, lineHeight: 1.6 }}>
           Se muestra siempre la revisión vigente de cada documento. Lo que comentes lo ve el equipo del proyecto y quienes tengan acceso a ese mismo documento.
         </div>
       )}
+      </div>
     </div>
   );
 }

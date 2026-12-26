@@ -2521,3 +2521,96 @@ Hernán, 26/12/2026, mientras se terminaba el §38:
 **Sin comprobar.** Claude no entra con el PIN, ni a PRUEBAS CDE ni al FOREMAN de verdad, y Hernán no dijo si lo había mirado antes de contestar. En PRUEBAS CDE la lista de prueba no tenía ninguna actividad urgente ni atrasada: había que tocar algo para verlo. No se vio en un iPad ni en un teléfono de verdad, ni con sus filas reales.
 
 **Las decisiones de Claude.** Se le dijeron en la entrega (la «Abierta» con fecha pasada y sin hora no sale atrasada; el día que cuenta; las canceladas en el lugar de su número; la marca de urgente no se borra; el Externo, lo suyo arriba y por número). No comentó ninguna: siguen sin su confirmación expresa.
+
+## 40. El enlace del Externo en Liquidaciones: su contrato y sus planillas (26/12/2026)
+
+**Programado en la rama `cde-liq-externo`. Sin publicar, y todavía no está en PRUEBAS CDE:** esa base no tiene las tablas de Liquidaciones (la migración 237 de ADMIN, posterior a su foto del 9/12), y para tenerlas hay que refrescarla, que borra lo que Hernán cargó ahí. Eso se le pregunta antes. Con la migración **527**.
+
+Hernán, 26/12/2026:
+
+> «En Dodne está el módulo de liquidaciones ? Está pueden verla residente y también exterinos si compartimos un link.»
+
+Claude le contestó dónde está Liquidaciones y que el residente ya la ve, y le preguntó: «¿Querés que diseñe el enlace para que un Externo vea su planilla de liquidación?». Contestó «Si». Se le mostró el diseño, con tres dibujos, y la pregunta «¿Programo el enlace para que un Externo vea su contrato y sus planillas de liquidación?». Contestó «Si.», y pidió hacer antes el botón «En espera de confirmación» (§38).
+
+**Lo que había.** Liquidaciones (de ADMIN, migración 237) la ve solo el equipo: el residente, la oficina, el Director. Al proveedor se le bajaba el PDF o el Excel de la planilla y se le mandaba a mano. Los Externos del CDE ya tenían su enlace (…/?docs=LLAVE), sin cuenta ni PIN, para ver los documentos que se les comparten (§11) y sus puntos del punch list (§18).
+
+### Lo que hace
+
+**En la planilla, un botón nuevo: «Enlace del Externo»,** al lado de «Bajar en PDF» y «Bajar en Excel». Lo ve quien tiene el CDE y da el visto de la oficina (el Director siempre).
+
+- **El enlace es por contrato.** El panel dice «Contrato CT-01 · …» y lista a los Externos que ya tienen enlace en ese proyecto: de cada uno, hasta cuándo vale su enlace y un botón «Mostrarle este contrato».
+- **Se usa el enlace que la persona ya tiene.** Si ya abre documentos o un punch list con su enlace, en esa misma página le aparecen las planillas. No se le manda otro.
+- **«Otro Externo…»** crea un enlace nuevo ahí mismo: nombre, correo (opcional) y hasta cuándo vale. Nace con 30 días. Queda también en Documentos → Externos.
+- **El que ya ve el contrato queda arriba y en verde,** con «Copiar el enlace», «Dejar de mostrarle este contrato» y cuándo abrió el enlace por última vez.
+
+**El Externo, en su enlace:**
+
+- **«Tu contrato»:** contratado, liquidado y aprobado, por liquidar, el anticipo recibido con lo amortizado y lo que falta amortizar, y el fondo de garantía retenido. Sin IVA.
+- **«Planillas»,** la más nueva arriba: su número, su período, su estado con el mismo nombre que en FOREMAN («Enviada», «Aprobada por el residente», «Aprobada», «Lista para pago», «Pagada», «Pagada en parte»), cuánto es a pagar, qué visto falta y, si está pagada, cuándo y cuánto.
+- **Una planilla se ve desde que se envía a revisión.** En borrador sale un solo renglón: «Planilla N° 4 · en preparación: se va a ver cuando se envíe a revisión.», sin ningún número. Una anulada no sale.
+- **Al tocar una planilla se abre:** los rubros de esa planilla por capítulo (cantidad × precio = valor; contratado, acumulado y saldo), los trabajos adicionales con su IVA, los descuentos del período y «Lo que se paga», renglón por renglón, hasta el total a pagar. Abajo, quién aprobó y cuándo.
+- **«Bajar en PDF»:** la misma hoja que baja el equipo, con todos los rubros del contrato y una columna por planilla.
+- **Solo mira.** No carga cantidades, no aprueba y no comenta.
+
+**Lo que el Externo no ve:** el presupuesto ni el precio al cliente, a qué rubro del presupuesto va cada renglón, la oferta, los respaldos y los anexos, el historial, con qué se observó una planilla, la referencia del pago, la factura y la TR del control, quién cargó cada cosa, ni ningún otro contrato o proveedor.
+
+### Cómo se decide qué ve
+
+- **Lo decide el servidor en cada pedido,** después de comprobar la llave del enlace. Entrega una lista de lo que SÍ sale: lo que no está nombrado en esa lista no viaja.
+- **Qué enlace ve qué contrato se guarda en una tabla aparte** (`liq_contrato_accesos`, migración 527). Las tablas y las funciones de Liquidaciones no cambian.
+- **La tabla no se escribe a mano.** La escribe una función de la base que comprueba tres cosas: que quien lo pide sea el Director o dé el visto de la oficina, que el enlace y el contrato sean del mismo proyecto, y que el contrato no esté anulado. Firma con la persona de la sesión.
+- **Las cuentas las hace la base,** con las mismas funciones que usa el equipo (`liq_contrato` y `liq_planilla`). El servidor no suma nada, con una excepción, que sigue.
+- **Un borrador no se cuela dentro de otra planilla.** Si una planilla anterior volvió a borrador (la observaron) y se abre una posterior ya enviada, sale sin la columna de la que está en borrador, y el acumulado de cada rubro se cuenta sin ella. Es el único caso en que el servidor suma: junta lo que la base ya calculó para cada planilla que sí se muestra.
+
+### Decisiones de Claude
+
+Las aprobó con el diseño, en un solo «Si.». Ninguna la pidió él con sus palabras:
+
+- **El enlace es por contrato, y no por planilla:** el proveedor ve todas las planillas de su contrato.
+- **Se usa el mismo enlace de Documentos,** con su vencimiento y su «desactivar». No hay una llave aparte para Liquidaciones.
+- **Se ve desde «Enviada».** Un borrador se anuncia sin números. Una observada vuelve a ser borrador: deja de verse hasta que se envíe de nuevo.
+- **Lo maneja solo el Director o quien da el visto de la oficina.** El residente no.
+- **Un enlace nuevo nace con 30 días.**
+
+Las de después del diseño, sin confirmar:
+
+- **Si el Externo también tiene puntos en un punch list, la lista va primero** y las planillas después; al final, los documentos.
+- **Con una planilla abierta, lo demás de la página se guarda** y vuelve como estaba con «Volver a las planillas».
+- **El panel dice «No ve nada más de Liquidaciones»,** y no «del proyecto» como en el dibujo: quien ya tenía documentos o un punch list en su enlace los sigue viendo.
+- **«Dejar de mostrarle este contrato» pide confirmación** y no toca su enlace: sigue abriendo lo demás.
+- **Un contrato anulado no se muestra,** aunque haya quedado atado a un enlace.
+- **El PDF lleva las firmas con nombre** del residente y de la oficina, como la hoja del equipo.
+- **La pestaña dice «Planillas de liquidación · FOREMAN»** para quien entra solo por sus planillas; con más de una cosa en su enlace, «FOREMAN».
+
+### Lo que no hace
+
+- **El proveedor no carga cantidades ni sube su papel.** Solo mira y baja el PDF.
+- **No hay visto del fiscalizador.**
+- **No manda el enlace por correo ni por WhatsApp:** se copia y se pega.
+- **No avisa al Externo** cuando una planilla se aprueba o se paga.
+- **No baja el Excel.**
+- **No muestra un contrato entero de una vez a todos:** se elige persona por persona.
+- **En la página no hay un atajo a «Planillas»** cuando arriba hay un punch list largo.
+
+### Dónde
+
+- Migración `527_liquidaciones_enlace_del_externo.sql`: la tabla `liq_contrato_accesos` y la función `liq_enlace_del_externo`.
+- Servidor: `api/_liquidacionDelExterno.js`, y tres renglones en `api/_externo.js` (el pedido «liq-planilla» y `liquidaciones` en lo que ve). Sin función nueva en `/api`.
+- Pantallas, en `src/modules/documentos/liquidacion/`: `PlanillasDelExterno.jsx` (la del Externo), `EnlaceDelExterno.jsx` (el panel del equipo), `reglasDelEnlace.js` (cómo se dice cada cosa) y `datosDelEnlace.js` (lo que lee y guarda el panel).
+- `src/modules/documentos/PortalExterno.jsx`: carga las planillas cuando hay alguna.
+- **De ADMIN se toca un solo archivo:** `src/modules/liquidaciones/FichaPlanilla.jsx`, para el botón y el panel, que se cargan aparte. ADMIN lo sabía y no tenía nada abierto ahí. `pdf.js`, `hoja.js` y `reglas.js` se usan como están.
+- Pruebas: `pruebas/liquidacionDelExterno.test.mjs` (51).
+- De paso: `ModuloDocumentos.jsx` carga `./Envios.jsx` con su extensión. En la carpeta también está `envios.js`, y en una Mac «./Envios» a secas abre ese.
+
+### Probado (26/12/2026)
+
+- **Las pruebas del enlace:** 51, ninguna falla. Entre ellas: con lo que recibe el Externo, la hoja de liquidación sale igual que la del equipo; de un contrato o de una planilla no viaja ningún campo de la lista de los que no ve; no abre la planilla de otro contrato, ni una en borrador, ni una anulada; un contrato de otro proyecto o anulado no sale aunque haya quedado atado.
+- **La migración 527, ensayada en la base de PRUEBAS CDE** dentro de una transacción que se deshace entera: 28 comprobaciones, todas bien. Corre dos veces; sin el permiso no se muestra ni se deja de mostrar; un enlace de otro proyecto no se ata; desde la app la tabla no se escribe a mano; sin sesión no se puede ni llamar a la función; al borrar el enlace o el contrato, la fila se va sola. **Ojo:** esa base no tiene la 237, así que el permiso y la firma se ensayaron con piezas de reemplazo puestas para el ensayo. Con los de verdad se vuelve a ensayar cuando la base se refresque.
+- **En el simulador, con un contrato inventado, los módulos de verdad y el servidor de verdad contra una base de mentira:**
+  - la página del Externo en 390 puntos de ancho: su contrato, tres planillas (enviada, aprobada, pagada en parte) y la cuarta «en preparación»;
+  - la planilla abierta, con sus cuentas, que cierran con el total; el PDF se arma con lo que recibe (dos páginas) y no trae nada de lo que no ve;
+  - quien también tiene un punch list ve la lista primero y su contrato después; quien no tiene contrato ve su página como antes; un enlace vencido no abre;
+  - pidiendo a mano la planilla de otro contrato contesta «no está entre las tuyas», igual que si no existiera;
+  - la planilla del equipo (la pantalla de ADMIN, de verdad) con el botón; el panel muestra, deja de mostrar y crea un enlace nuevo, y ese enlace abre la página del Externo con el contrato;
+  - sin el CDE o sin el visto de la oficina, el botón no sale; si la base lo rechaza, el panel dice por qué.
+- **Sin probar:** en PRUEBAS CDE (falta refrescar la base), con las funciones de verdad de la 237, adentro del FOREMAN de verdad, en un iPad ni en un teléfono de verdad, con un contrato real, y el PDF mirado en papel.

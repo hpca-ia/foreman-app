@@ -15,7 +15,8 @@ const CargaEnLote = lazy(() => import("./CargaEnLote"));
 const AjustesDeDocumentos = lazy(() => import("./AjustesDeDocumentos"));
 const AccesosExternos = lazy(() => import("./AccesosExternos"));
 const Recibidos = lazy(() => import("./Recibidos"));
-const Envios = lazy(() => import("./Envios"));
+// Con su extensión: en esta carpeta también está envios.js (las reglas), y en una Mac «./Envios» a secas abre ese.
+const Envios = lazy(() => import("./Envios.jsx"));
 const ListaDeTodos = lazy(() => import("./ListaDeTodos"));
 
 // DOCUMENTOS: lo publicado de cada proyecto, con sus revisiones.

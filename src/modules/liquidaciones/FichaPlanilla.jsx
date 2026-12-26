@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { colors } from "../../theme/colors";
 import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
@@ -6,6 +6,11 @@ import * as datos from "./datos";
 import { plata, cantidad, pct, periodoLargo, fechaLarga, estadoDe, leTocaA, queMeToca, pagadaEnParte } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Pasos, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import RegistrarPago from "./RegistrarPago";
+
+// CDE (26/12/2026): «Enlace del Externo». Elegir a qué Externo se le muestra este
+// contrato. Es del CDE: se carga recién al tocar el botón, y el botón sale solo
+// para quien ve el CDE y da el visto de la oficina.
+const EnlaceDelExterno = lazy(() => import("../documentos/liquidacion/EnlaceDelExterno"));
 
 // LA PLANILLA DE LIQUIDACIÓN (Hernán, 21/12/2026: «Se llama planilla de
 // liquidación»). Armada como su formato: los renglones del contrato con una
@@ -36,6 +41,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const [borrando, setBorrando] = useState(false);
   const [verTodo, setVerTodo] = useState(false);
   const [corrigiendoPago, setCorrigiendoPago] = useState(false);
+  const [enlace, setEnlace] = useState(false); // CDE: el panel «Enlace del Externo»
   const subir = useRef(null);
   const subirPara = useRef(null);
 
@@ -297,6 +303,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
             try { const { bajarExcelDeLiquidacion } = await import("./excel"); await bajarExcelDeLiquidacion(d, { proyecto }); }
             catch (e) { setAviso(`No se pudo armar el Excel: ${e?.message || e}`); }
           })}>{ocupado === "excel" ? "Armando…" : "Bajar en Excel"}</Boton>
+          {oficina && puede?.("cde.ver") && <Boton tono="borde" onClick={() => setEnlace(true)}>Enlace del Externo</Boton>}
         </div>
         {editar && <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 8 }}>Se guarda sola mientras se carga; «Enter» baja al renglón siguiente.</div>}
       </Caja>
@@ -517,6 +524,11 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
           elegido={eligiendo.linea.obra_rubro_id ? `rubro:${eligiendo.linea.obra_rubro_id}` : null}
           onElegir={async r => { setEligiendo(null); await hecho(await datos.guardarLinea(eligiendo.linea.id, { obra_rubro_id: r.id })); }}
           onCerrar={() => setEligiendo(null)} />
+      )}
+      {enlace && (
+        <Suspense fallback={null}>
+          <EnlaceDelExterno contrato={k} currentUser={currentUser} onCerrar={() => setEnlace(false)} />
+        </Suspense>
       )}
     </PantallaCompleta>
   );
