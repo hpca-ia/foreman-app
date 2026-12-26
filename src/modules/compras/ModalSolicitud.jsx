@@ -11,7 +11,7 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud, pagoDeLaOrdenAhora,
   anticiposDe, pedirAnticipo, resolverAnticipo, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura,
   ponerProveedor, avisarElPago, cerrarElAvisoDePago, avisosDePagoAbiertos, aQuienLeLlega, guardarSriDelPapel, marcarPapel, cotizacionesPagadasSinFactura } from "./compras";
-import { deQueOrdenPuedeSer, ANTES_DE_COMPRAR } from "./facturaManda.js";
+import { deQueOrdenPuedeSer, ANTES_DE_COMPRAR, avisoDeFacturaSinCargar } from "./facturaManda.js";
 import { PAPELES, papelDe, nombreDelPapel, papelConArticulo, esDeVenta, papelAlSubir } from "./quePapelEs.js";
 import { preguntarAlSri, elSriConfirmaFactura, sriDelPapel, queDijoElSri, datosDelSri } from "./sriDelPapel.js";
 import LoQueDijoElSri from "./LoQueDijoElSri";
@@ -2461,6 +2461,23 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // que la orden tiene allá es la proforma o el anticipo, o nada.
   const facturaSinCargar = a => !!a?.es_factura && vaDirectoAlControl && editando && estado !== "anulada"
     && (!loPagado?.documento || loPagado.documento.aCuenta);
+  // LA FACTURA SUBIDA QUE NO ENTRÓ AL CONTROL, AVISADA ARRIBA (Hernán,
+  // 25/12/2026: «En la 77, me sigue saliendo el valor de la cotización no de
+  // la factura»). La misma que el enlace «cargarla al control» de su fila; la
+  // más nueva. Con lo pagado ya leído: antes no se sabe si el control la tiene.
+  const laFacturaSinCargar = loPagado != null && !llego
+    ? [...facturasDeLaOrden.filter(a => esDeVenta(papelDe(a))), ...documentosDeLaCompra]
+      .filter(facturaSinCargar).sort((x, y) => Number(y.id) - Number(x.id))[0] || null
+    : null;
+  const avisoSinCargar = laFacturaSinCargar ? avisoDeFacturaSinCargar({ factura: laFacturaSinCargar, monto: delVisto?.monto ?? viva?.monto }) : null;
+  // Al tocar el botón de arriba, el cuadro de la factura aparece abajo, con los papeles: se lleva la vista ahí.
+  const irAlCuadroDeLaFactura = useRef(false);
+  useEffect(() => {
+    if (!llego || !irAlCuadroDeLaFactura.current) return;
+    irAlCuadroDeLaFactura.current = false;
+    setTimeout(() => document.querySelector(".llego-la-factura")?.scrollIntoView?.({ behavior: "smooth", block: "center" }), 60);
+  }, [llego]);
+  const cargarLaFacturaSubida = a => { irAlCuadroDeLaFactura.current = true; esLaFactura(a); };
   const filaDeCierre = a => (
     <div key={a.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 9px",
       marginBottom: 4, background: colors.bg, borderRadius: 8 }}>
@@ -2683,6 +2700,23 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
             <strong>{queToca.titulo}</strong>
             {queToca.detalle && <div style={{ color: colors.inkSoft, fontSize: 11.5 }}>{queToca.detalle}</div>}
           </div>
+        </div>
+      )}
+      {avisoSinCargar && (
+        <div className="factura-sin-cargar" role="alert" style={{ display: "grid", gap: 7, marginBottom: 12,
+          background: colors.warningSoft, border: `1px solid ${colors.warning}`, borderRadius: colors.radiusMd, padding: "10px 12px" }}>
+          <div style={{ fontSize: 12.5, lineHeight: 1.5, color: colors.ink }}>
+            <strong>{avisoSinCargar.titulo}</strong>
+            <div style={{ color: colors.inkSoft, fontSize: 11.5 }}>{avisoSinCargar.detalle}</div>
+          </div>
+          {puedeSubirPapeles
+            ? (
+              <Button className="cargar-la-factura-subida" variant="primary" size="sm" style={{ justifySelf: "start" }}
+                disabled={subiendo || ocupado} onClick={() => cargarLaFacturaSubida(laFacturaSinCargar)}>
+                <FileText size={13} /> Cargar la factura al control
+              </Button>
+            )
+            : <div style={{ fontSize: 11.5, color: colors.inkSoft }}>La carga quien compra o quien pidió la orden.</div>}
         </div>
       )}
 
