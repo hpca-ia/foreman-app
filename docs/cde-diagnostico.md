@@ -2275,3 +2275,57 @@ Sin migración, sin función nueva en el servidor y sin tocar `api/portal.js`.
 - **El PDF:** «Lista de entrega: sin cerrar», el avance con las dos cuentas y la tabla «Por responsable» con sus cuatro columnas.
 - **En 375 puntos de ancho** (un teléfono), la lista del equipo, la lista de proyectos y la página del Externo: el titular baja a dos renglones y nada se sale de la pantalla.
 - **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), con sus datos reales —no se pueden leer desde acá—, en un iPad ni en un teléfono de verdad, y el correo, que no se mandó: su texto se comprobó con las pruebas.
+
+## 37. Las fotos se ven enteras (25/12/2026)
+
+Hernán, 25/12/2026, por la noche, después de recibir el §36 en PRUEBAS CDE (no contestó ahí la pregunta de publicar):
+
+> «Las fotos que se ven en lo que se carga no se ven bien, por el tamaño se cortan, seria ideal que se vean competas, no tiene que ser grandes»
+
+**Lo que había.** Cada foto llenaba su cuadro, y lo que sobraba se recortaba. Con una foto parada, sacada con el teléfono, en la ficha de la actividad se veía una franja del medio (un cuadro de 360 por 150 para una foto de 3 por 4), y en la matriz, un cuadradito del centro.
+
+No dijo en qué pantalla. Se hizo en todas las del equipo donde se ve una foto de la obra, sin preguntarle: la regla es la misma en todas.
+
+### Lo que hace
+
+- **La foto entra entera en su cuadro**, más chica si hace falta. Lo que queda libre, a los costados o arriba y abajo, va en gris.
+- **El cuadro no cambia de tamaño:** nada se corre de lugar.
+- **Tocarla la sigue abriendo grande.**
+- Dónde:
+  - la ficha de cada actividad, en «Cómo estaba» y «Cómo quedó»;
+  - las miniaturas de la matriz y de las tarjetas, en Punch list y en Observaciones;
+  - la tarjeta abierta de una observación;
+  - lo que se está por subir y lo que se trae de un documento;
+  - las fotos de avance;
+  - las de una observación vista desde su plano;
+  - la página del Externo;
+  - el punch list que ve el cliente por su enlace.
+- **El PDF no cambió:** ya ponía cada foto entera en su celda.
+
+### Decisiones de Claude, dichas a Hernán y sin confirmar
+
+- **Dónde.** Él no dijo la pantalla. Se leyó «lo que se carga» como las actividades cargadas en el punch list, y se llevó la regla a todas las pantallas de Observaciones.
+- **Mismo cuadro, foto más chica.** Dijo «no tiene que ser grandes». En la ficha, una foto parada pasa a verse de unos 112 por 150 puntos.
+- **Gris a los costados**, en vez de agrandar la foto o de cambiar la forma del cuadro.
+- **En el enlace del cliente** el cuadro sigue siendo de 4 a 3. Cambia lo que se anotó en el §35: ya no se recorta para llenarlo.
+
+### Lo que no hace
+
+- **No cambia el resto del enlace del cliente:** sus fotos de avance y las miniaturas de las visitas siguen recortadas. Lo ven todos los clientes y no se pidió.
+- **No cambia la miniatura de un plano** en «Planos»: es la primera hoja de un documento, y se ve su parte de arriba.
+- **No agranda ninguna foto ni cambia cómo se suben.**
+- Las fotos ya cargadas no se tocan: es solo cómo se muestran.
+
+### Dónde
+
+Sin migración y sin nada del servidor.
+
+- `entrega/fotoEntera.js`, nuevo: la regla (`FOTO_ENTERA`). No trae nada de otro archivo.
+- La usan `entrega/FichaDelPunto.jsx`, `entrega/TablaParaCompletar.jsx`, `entrega/DesdeUnDocumento.jsx`, `entrega/ListaDelExterno.jsx`, `ModuloObservaciones.jsx`, `FotosAlVuelo.jsx`, `PanelAvance.jsx`, `planos/EnElPlano.jsx`, `planos/TarjetaDeObservacion.jsx` y `portal/FotosDelPunto.jsx`.
+- Pruebas: `pruebas/punchListFotosEnteras.test.mjs` (15).
+
+### Probado (25/12/2026)
+
+- **En el simulador, con datos inventados y los módulos de verdad**, con fotos paradas (3 por 4) y acostadas (4 por 3): la ficha, en pantalla ancha y en 375 puntos; la matriz; las tarjetas; el punch list del cliente y la página del Externo, los dos en 375 puntos. En ninguna quedó una foto recortada, y nada se sale de la pantalla.
+- **Sin abrir en el simulador:** las fotos de avance, lo que se trae de un documento, lo que se está por subir y la observación vista desde su plano. Es el mismo cambio de un renglón, y lo miran las pruebas.
+- **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), en un iPad ni en un teléfono de verdad, y con fotos reales: las del simulador son dibujos.

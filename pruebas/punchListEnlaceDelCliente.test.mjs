@@ -159,9 +159,10 @@ test("Las fotos de un punto del punch list van grandes y lado a lado; las de una
   assert.match(portal, /<Observacion key=\{o\.id\} o=\{o\} esPunto=\{!!entrega\} enviando=\{enviando === o\.id\}\s*onFoto=\{\(fotos, indice\) => setGaleria\(\{ fotos, indice \}\)\}/);
 });
 
-test("Lado a lado son dos columnas iguales, con la primera foto de cada lado a todo el ancho de su columna", () => {
+test("Lado a lado son dos columnas iguales, con el cuadro de la primera foto de cada lado a todo el ancho de su columna", () => {
   assert.match(fotosDelPunto, /className="fotos-del-punto" style=\{\{ display: "grid", gridTemplateColumns: "minmax\(0, 1fr\) minmax\(0, 1fr\)"/);
-  assert.match(fotosDelPunto, /className="foto-grande"[\s\S]*?width: "100%", aspectRatio: "4 \/ 3", objectFit: "cover"/);
+  // El cuadro sigue siendo de 4 a 3; desde el 25/12/2026 la foto entra ENTERA en él, sin recortarse (punchListFotosEnteras.test.mjs).
+  assert.match(fotosDelPunto, /className="foto-grande"[\s\S]*?width: "100%", aspectRatio: "4 \/ 3", \.\.\.FOTO_ENTERA/);
   assert.match(fotosDelPunto, /\{m\.dice\.toUpperCase\(\)\}/);
 });
 

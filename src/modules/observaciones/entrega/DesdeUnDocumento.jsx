@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, lazy, Suspense } from "react";
 import { ChevronDown, ChevronRight, FileText, Plus, X } from "lucide-react";
 import { colors } from "../../../theme/colors";
+import { FOTO_ENTERA } from "./fotoEntera";
 import Button from "../../../components/ui/Button";
 import NovaMark from "../../../components/NovaMark";
 import { abrirArchivo, enlacesArchivos } from "../../../lib/archivos";
@@ -445,7 +446,7 @@ export default function DesdeUnDocumento({ recorrido, quien = null, abierto = fa
                                     <div key={x.ruta} style={{ position: "relative" }} title={x.aproximada ? "Salió de una página escaneada: el recorte es aproximado" : `De la página ${x.pagina}`}>
                                       {enlaces[x.ruta]
                                         ? <img src={enlaces[x.ruta]} alt={`Foto de la página ${x.pagina}`} onClick={() => abrirArchivo(x.ruta, { nombre: `Foto de la página ${x.pagina}.jpg` })}
-                                            style={{ width: 74, height: 58, objectFit: "cover", borderRadius: 6, border: `1px solid ${x.aproximada ? colors.warning : colors.border}`, display: "block", cursor: "zoom-in" }} />
+                                            style={{ width: 74, height: 58, ...FOTO_ENTERA, borderRadius: 6, border: `1px solid ${x.aproximada ? colors.warning : colors.border}`, display: "block", cursor: "zoom-in" }} />
                                         : <div style={{ width: 74, height: 58, borderRadius: 6, background: colors.neutralSoft }} />}
                                       {puedeAnotar && (
                                         <button onClick={() => quitarFoto(f, x.ruta)} aria-label="Sacar esta foto del punto" title="No es de este punto: sacarla"

@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Camera, ImagePlus, X } from "lucide-react";
 import { colors } from "../../theme/colors";
+import { FOTO_ENTERA } from "./entrega/fotoEntera";
 
 // La foto, sacada en el momento.
 //
@@ -41,7 +42,7 @@ export default function FotosAlVuelo({ fotos = [], onCambio, etiqueta = "Sacale 
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 7 }}>
           {fotos.map((f, i) => (
             <div key={i} style={{ position: "relative", width: 76, height: 76, borderRadius: 8, overflow: "hidden", background: colors.bg }}>
-              <img src={URL.createObjectURL(f)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              <img src={URL.createObjectURL(f)} alt="" style={{ width: "100%", height: "100%", ...FOTO_ENTERA }} />
               <button onClick={() => onCambio(fotos.filter((_, k) => k !== i))}
                 style={{ position: "absolute", top: 2, right: 2, width: 18, height: 18, borderRadius: "50%",
                   border: "none", background: "rgba(0,0,0,.6)", color: "#fff", cursor: "pointer",

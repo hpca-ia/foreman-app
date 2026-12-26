@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback } from "react";
 import { Eye, EyeOff, Trash2 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { colors } from "../../theme/colors";
+import { FOTO_ENTERA } from "./entrega/fotoEntera";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import FotosAlVuelo from "./FotosAlVuelo";
@@ -150,7 +151,7 @@ export default function PanelAvance({ lead, currentUser, puedeSubir = true }) {
                 {enlaces[f.id] ? (
                   <img src={enlaces[f.id]} alt={f.titulo || ""}
                     onClick={() => setMirando(Math.max(0, tira.findIndex(x => x.id === f.id)))}
-                    style={{ width: "100%", height: 94, objectFit: "cover", borderRadius: 7,
+                    style={{ width: "100%", height: 94, ...FOTO_ENTERA, borderRadius: 7,
                       border: `1px solid ${colors.border}`, display: "block", cursor: "zoom-in",
                       opacity: f.visible_cliente ? 1 : 0.5 }} />
                 ) : <div style={{ width: "100%", height: 94, borderRadius: 7, background: colors.neutralSoft }} />}

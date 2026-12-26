@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { MapPin, PenLine } from "lucide-react";
 import { colors } from "../../../theme/colors";
+import { FOTO_ENTERA } from "../entrega/fotoEntera";
 import Button from "../../../components/ui/Button";
 import { dondeEstaLaObservacion, documentoParaVer } from "./datosDePlanos";
 import VisorDePlano from "./VisorDePlano";
@@ -66,7 +67,7 @@ export default function EnElPlano({ observacion, fotos = [], enlaces = {}, lead,
             {conEnlace.map(f => (
               <button key={f.id} aria-label="Dibujar sobre esta foto" onClick={() => { setEligiendo(false); setFotoAbierta(f); }}
                 style={{ position: "relative", padding: 0, border: "none", background: "none", cursor: "pointer" }}>
-                <img src={enlaces[f.id]} alt="" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 6, border: `1px solid ${colors.border}`, display: "block" }} />
+                <img src={enlaces[f.id]} alt="" style={{ width: 64, height: 64, ...FOTO_ENTERA, borderRadius: 6, border: `1px solid ${colors.border}`, display: "block" }} />
                 {donde.dibujosEnFotos?.[f.id] > 0 && (
                   <span style={{ position: "absolute", right: 3, bottom: 3, background: colors.brand, color: "#fff", borderRadius: 8, padding: "1px 5px", fontSize: 9.5, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 2 }}>
                     <PenLine size={9} /> {donde.dibujosEnFotos[f.id]}

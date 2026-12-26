@@ -1,4 +1,5 @@
 import { colors } from "../theme/colors";
+import { FOTO_ENTERA } from "../modules/observaciones/entrega/fotoEntera";
 import { mitadesDelPunto, paraVerEnGrande, sinFotoDice } from "../modules/observaciones/entrega/punchListDelCliente";
 
 // LAS FOTOS DE UN PUNTO DEL PUNCH LIST, COMO LAS VE EL CLIENTE: GRANDES Y LADO A LADO.
@@ -39,13 +40,13 @@ export default function FotosDelPunto({ fotos = [], estado = null, punto = "", o
             <>
               <button type="button" className="foto-grande" aria-label={`${m.dice}: ver la foto en grande`} onClick={() => abrir(m.fotos[0])} style={sinMarco}>
                 <img src={m.fotos[0].url} alt={m.dice} loading="lazy"
-                  style={{ display: "block", width: "100%", aspectRatio: "4 / 3", objectFit: "cover", borderRadius: 9, border: borde, background: colors.neutralSoft }} />
+                  style={{ display: "block", width: "100%", aspectRatio: "4 / 3", ...FOTO_ENTERA, borderRadius: 9, border: borde }} />
               </button>
               {m.fotos.length > 1 && (
                 <div className="las-demas" style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 5 }}>
                   {m.fotos.slice(1).map((f, i) => (
                     <button key={f.id} type="button" aria-label={`${m.dice}: ver la foto ${i + 2} en grande`} onClick={() => abrir(f)} style={{ ...sinMarco, width: "auto" }}>
-                      <img src={f.url} alt="" loading="lazy" style={{ display: "block", width: 54, height: 54, objectFit: "cover", borderRadius: 7, border: borde }} />
+                      <img src={f.url} alt="" loading="lazy" style={{ display: "block", width: 54, height: 54, ...FOTO_ENTERA, borderRadius: 7, border: borde }} />
                     </button>
                   ))}
                 </div>

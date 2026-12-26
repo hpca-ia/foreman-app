@@ -25,6 +25,7 @@ import { seVeEnLoQueFalta, lasCanceladas, canceladasDice } from "./entrega/cance
 import { conSuNombre, enOrdenDeNombre } from "./entrega/nombreDeLaLista";
 import { seBusca, tieneEseNombre, alBuscar, encontradasDice } from "./entrega/buscarActividades";
 import { categoriaDe, categoriasDeLaLista, esDeLaCategoria, categoriaDice } from "./entrega/categorias";
+import { FOTO_ENTERA } from "./entrega/fotoEntera";
 
 // El CDE: las observaciones sobre los planos y las fotos, con pines y dibujos.
 // Va detrás de su permiso (`cde.ver`) y se carga solo cuando se usa.
@@ -1157,7 +1158,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
             borderRadius: colors.radiusMd, padding: "11px 13px", marginBottom: 8 }}>
             <div onClick={() => setAbierta(esta ? null : o.id)} style={{ display: "flex", gap: 10, cursor: "pointer", alignItems: "flex-start" }}>
               {delProblema[0] && enlaces[delProblema[0].id] && (
-                <img src={enlaces[delProblema[0].id]} alt="" style={{ width: 42, height: 42, objectFit: "cover", borderRadius: 7, flexShrink: 0 }} />
+                <img src={enlaces[delProblema[0].id]} alt="" style={{ width: 42, height: 42, ...FOTO_ENTERA, borderRadius: 7, flexShrink: 0 }} />
               )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13.5, fontWeight: 600, color: colors.ink, overflowWrap: "anywhere" }}>
@@ -1206,7 +1207,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                                     ].filter(x => x.url);
                                     setMirando({ fotos: tira, i: Math.max(0, tira.findIndex(x => x.id === f.id)) });
                                   }}
-                                  style={{ width: "100%", height: 72, objectFit: "cover", borderRadius: 6, border: `1px solid ${colors.border}`, display: "block", cursor: "zoom-in" }} />
+                                  style={{ width: "100%", height: 72, ...FOTO_ENTERA, borderRadius: 6, border: `1px solid ${colors.border}`, display: "block", cursor: "zoom-in" }} />
                               : <div style={{ width: "100%", height: 72, borderRadius: 6, background: colors.neutralSoft }} />}
                             {editable && (
                               <button onClick={() => { if (window.confirm("¿Quitar esta foto?")) hacer(() => borrarFotoObs(f)); }}

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Camera } from "lucide-react";
 import { colors } from "../../../theme/colors";
+import { FOTO_ENTERA } from "./fotoEntera";
 import { FALTAS, leFaltaCompletar, loQueFaltaCompletar, deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
 import { fotosDice } from "./reglasDeFotos";
 import { ingresoDe, terminacionDe, momentoDice, loQuePusoForemanDice, terminaAntesDeIngresar, anotadoAntesDice } from "./realizacion";
@@ -134,7 +135,7 @@ export default function TablaParaCompletar({ observaciones = [], canceladas = []
           const suyas = fotos[o.id] || [];
           const antes = suyas.filter(f => f.momento === "problema"), despues = suyas.filter(f => f.momento === "solucion");
           const miniatura = (f, alt) => (f && enlaces[f.id]
-            ? <img src={enlaces[f.id]} alt="" title={alt} style={{ width: 40, height: 40, objectFit: "cover", borderRadius: 6, flexShrink: 0, background: "var(--neutral-soft)", overflow: "hidden" }} />
+            ? <img src={enlaces[f.id]} alt="" title={alt} style={{ width: 40, height: 40, ...FOTO_ENTERA, borderRadius: 6, flexShrink: 0, overflow: "hidden" }} />
             : null);
           return (
             <div key={o.id} className="fila" data-punto={o.id} data-estado={estado}>

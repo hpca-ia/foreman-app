@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { Camera, Check, Lock } from "lucide-react";
 import { supabase } from "../../../lib/supabase";
 import { colors } from "../../../theme/colors";
+import { FOTO_ENTERA } from "./fotoEntera";
 import { comprimirImagen } from "../../../lib/imagenes";
 import { paraCuandoDice } from "./horario";
 import { loQuePasoDice } from "./realizacion";
@@ -48,7 +49,7 @@ function Fotos({ titulo, fotos = [], lado = 78, vacio = "" }) {
         <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
           {fotos.map(f => (
             <a key={f.id} href={f.url} target="_blank" rel="noreferrer" style={{ display: "block", lineHeight: 0 }}>
-              <img src={f.url} alt={titulo.toLowerCase()} loading="lazy" style={{ width: lado, height: lado, objectFit: "cover", borderRadius: 7, border: `1px solid ${colors.border}` }} />
+              <img src={f.url} alt={titulo.toLowerCase()} loading="lazy" style={{ width: lado, height: lado, ...FOTO_ENTERA, borderRadius: 7, border: `1px solid ${colors.border}` }} />
             </a>
           ))}
         </div>

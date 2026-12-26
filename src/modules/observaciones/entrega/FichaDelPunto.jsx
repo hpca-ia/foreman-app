@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Ban, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, Eye, ImagePlus, Plus, RotateCcw, X } from "lucide-react";
 import { colors } from "../../../theme/colors";
+import { FOTO_ENTERA } from "./fotoEntera";
 import Button from "../../../components/ui/Button";
 import { deDondeSalio, etiquetasDe } from "./reglasDeDocumentos";
 import { ingresoDe, terminacionDe, deDondeSalioCulminoDice, terminaAntesDeIngresar, anotadoAntesDice, momentoDice, enEcuador } from "./realizacion";
@@ -84,7 +85,7 @@ function Fotos({ cuales, enlaces, de, puedeSubir, puedeQuitar, subiendo, onMirar
               {enlaces[f.id]
                 // No se arrastra: soltarla en la otra mitad la subiría de nuevo, como si fuera una foto que llega de afuera.
                 ? <img src={enlaces[f.id]} alt={f.descripcion || `Foto de ${de}`} title={f.descripcion || undefined} draggable={false} onClick={() => onMirar?.(f)}
-                    style={{ width: "100%", height: alto, objectFit: "cover", borderRadius: 7, border: `1px solid ${colors.border}`, display: "block", cursor: "zoom-in" }} />
+                    style={{ width: "100%", height: alto, ...FOTO_ENTERA, borderRadius: 7, border: `1px solid ${colors.border}`, display: "block", cursor: "zoom-in" }} />
                 : <div style={{ width: "100%", height: alto, borderRadius: 7, background: colors.neutralSoft }} />}
               {puedeQuitar && (
                 <button onClick={() => { if (window.confirm("¿Quitar esta foto?")) onQuitar?.(f); }} aria-label="Quitar esta foto"

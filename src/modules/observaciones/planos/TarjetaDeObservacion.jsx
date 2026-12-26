@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { Check, Eye, RotateCcw, Camera, Move, MapPin, X, Wrench } from "lucide-react";
 import { colors } from "../../../theme/colors";
+import { FOTO_ENTERA } from "../entrega/fotoEntera";
 import Button from "../../../components/ui/Button";
 import Badge from "../../../components/ui/Badge";
 import { inputStyle } from "../../../components/ui/Input";
@@ -69,7 +70,7 @@ export default function TarjetaDeObservacion({ observacion: obs, numero, quien, 
         enlaces[f.id] ? (
           <button key={f.id} type="button" aria-label="Abrir la foto" onClick={() => onVerFoto?.(f)} title={entra ? "Abrir la foto para mirarla o dibujar encima" : "Abrir la foto"}
             style={{ padding: 0, border: "none", background: "none", cursor: "pointer" }}>
-            <img src={enlaces[f.id]} alt="" style={{ width: 74, height: 74, objectFit: "cover", borderRadius: 6, border: `1px solid ${colors.border}`, display: "block" }} />
+            <img src={enlaces[f.id]} alt="" style={{ width: 74, height: 74, ...FOTO_ENTERA, borderRadius: 6, border: `1px solid ${colors.border}`, display: "block" }} />
           </button>
         ) : null
       ))}
