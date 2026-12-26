@@ -3,6 +3,7 @@ import { enlacesArchivos } from "./archivos";
 import { construirPDF } from "./exportar";
 import { mostrarPdf } from "./abrirPdf";
 import { armarExpediente } from "./armarExpediente";
+import { armarTodasLasTR } from "./armarTodasLasTR";
 import { cambiosDeTR } from "./cambiosDeTR";
 
 // EL EXPEDIENTE DE UNA TR, EN PDF (Hernán, 28/11/2026): la historia completa de
@@ -36,7 +37,7 @@ export async function historiaDeTR(tr) {
     idsOrden.length ? `solicitud_id.in.(${idsOrden.join(",")})` : "",
   ].filter(Boolean);
 
-  const [historial, adjuntos, pendientes, asignaciones, pagos, planillas, obras, cajas, cierres, anexos, renglones] = await Promise.all([
+  const [historial, adjuntos, pendientes, asignaciones, pagos, planillas, obras, cajas, cierres, anexos, renglones, facturaItems] = await Promise.all([
     idsOrden.length ? traer(supabase.from("compras_historial").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
     idsOrden.length ? traer(supabase.from("compras_adjuntos").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
     idsOrden.length ? traer(supabase.from("compras_pendientes").select("*").in("solicitud_id", idsOrden).order("created_at")) : [],
@@ -49,13 +50,17 @@ export async function historiaDeTR(tr) {
     condAnexos.length ? traer(supabase.from("anexos_de_gasto").select("*").or(condAnexos.join(",")).order("created_at")) : [],
     // Qué se compra con cada orden: los renglones de su cotización, con la cantidad que se pide.
     idsOrden.length ? traer(supabase.from("compras_items")
-      .select("id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,unitario,monto,aprobado")
+      .select("id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,unitario,monto,aprobado,obra_rubro_id,obra_actividad_id,capitulo")
       .in("solicitud_id", idsOrden).order("adjunto_id").order("orden")) : [],
+    // Lo que dice el papel, renglón por renglón (lo leyó NOVA en el control).
+    deEstos("obra_factura_items", "id,factura_id,orden,cantidad,unidad,descripcion,precio_unitario,total", "factura_id", idsFactura),
   ]);
-  const [rubros, actividades] = await Promise.all([
-    deEstos("obra_rubros", "id,numero,descripcion", "id", unicos(asignaciones.map(a => a.obra_rubro_id))),
-    deEstos("obra_actividades", "id,nombre", "id", unicos(asignaciones.map(a => a.obra_actividad_id))),
+  const [rubros, actividades, lineasOC] = await Promise.all([
+    deEstos("obra_rubros", "id,numero,descripcion", "id", unicos([...asignaciones, ...renglones].map(a => a.obra_rubro_id))),
+    deEstos("obra_actividades", "id,nombre", "id", unicos([...asignaciones, ...renglones].map(a => a.obra_actividad_id))),
+    deEstos("orden_cambio_lineas", "id,orden_id,descripcion", "id", unicos(asignaciones.map(a => a.orden_cambio_linea_id))),
   ]);
+  const ordenesOC = await deEstos("ordenes_cambio", "id,codigo,numero", "id", unicos(lineasOC.map(l => l.orden_id)));
 
   // El proyecto: el de la obra de la factura, el de la orden o el de la caja.
   const leadId = obras[0]?.lead_id ?? ordenes[0]?.lead_id ?? cajas[0]?.lead_id ?? null;
@@ -68,7 +73,8 @@ export async function historiaDeTR(tr) {
   const lineasDeRol = await deEstos("obra_rol_lineas", "*", "obra_factura_id", idsFactura);
   const rolesDePago = await deEstos("obra_roles", "id,numero,desde,hasta", "id", unicos(lineasDeRol.map(l => l.rol_id)));
   return { tr: numero, proyecto, ordenes, historial, adjuntos, pendientes, facturas, asignaciones, rubros, actividades,
-    pagos, planillas, obras, gastos, cajas, cierres, anexos, renglones, lineasDeRol, rolesDePago, cambios: await cambiosDeTR(numero) };
+    pagos, planillas, obras, gastos, cajas, cierres, anexos, renglones, lineasDeRol, rolesDePago, cambios: await cambiosDeTR(numero),
+    facturaItems, comprasItems: renglones, lineasOC, ordenesOC };
 }
 
 /**
@@ -93,4 +99,54 @@ export async function abrirExpediente(tr, { onProgreso } = {}) {
   });
   mostrarPdf(doc, `${e.nombreArchivo}.pdf`);
   return { ok: true, papeles: adjuntos.length, sinPapel: e.papeles.length - adjuntos.length };
+}
+
+// De a tantas, para que la dirección de cada consulta no sea demasiado larga.
+const TANDA = 150;
+async function enTandas(tabla, columnas, campo, ids) {
+  const salida = [];
+  for (let i = 0; i < ids.length; i += TANDA) salida.push(...await traer(supabase.from(tabla).select(columnas).in(campo, ids.slice(i, i + TANDA))));
+  return salida;
+}
+
+/**
+ * EL PDF DE TODAS, con su reparto y sin papeles detrás (Hernán, 25/12/2026).
+ * Ver lib/armarTodasLasTR.js.
+ *
+ * @param lista  las TR que se están viendo: [{ tr, codigo }]
+ * @returns { error } o { ok, cuantas }
+ */
+export async function abrirTodasLasTR(lista = [], { proyecto = "", onProgreso } = {}) {
+  const numeros = unicos((lista || []).map(t => t.tr));
+  if (!numeros.length) return { error: "En la lista no hay ninguna TR con número." };
+  onProgreso?.(`Juntando ${numeros.length} TR…`);
+  const [facturas, ordenes, gastos] = await Promise.all([
+    enTandas("obra_facturas", "id,tr,obra_id,clase,numero_factura,razon_social,detalle,fecha,total,subtotal_0,subtotal_5,subtotal_15,anulada_at,planilla_id,origen", "tr", numeros),
+    enTandas("compras_solicitudes", "id,tr,lead_id,proveedor,descripcion,factura_id,estado,monto,monto_estimado", "tr", numeros),
+    enTandas("cajas_gastos", "id,tr,caja_id,proveedor,descripcion,monto", "tr", numeros),
+  ]);
+  const idsFactura = unicos(facturas.map(f => f.id));
+  const idsOrden = unicos(ordenes.map(o => o.id));
+  onProgreso?.("Trayendo los renglones y lo asignado…");
+  const [asignaciones, facturaItems, comprasItems, adjuntos, pagos, planillas] = await Promise.all([
+    enTandas("obra_asignaciones", "id,factura_id,obra_rubro_id,obra_actividad_id,capitulo,orden_cambio_linea_id,monto", "factura_id", idsFactura),
+    enTandas("obra_factura_items", "id,factura_id,orden,cantidad,unidad,descripcion,total", "factura_id", idsFactura),
+    enTandas("compras_items", "id,solicitud_id,adjunto_id,orden,item,descripcion,cantidad,unidad,monto,obra_rubro_id,obra_actividad_id,capitulo", "solicitud_id", idsOrden),
+    enTandas("compras_adjuntos", "id,solicitud_id,tipo,es_factura,papel_es", "solicitud_id", idsOrden),
+    enTandas("obra_pagos", "id,factura_id,monto", "factura_id", idsFactura),
+    enTandas("planillas", "id,numero", "id", unicos(facturas.map(f => f.planilla_id))),
+  ]);
+  const [rubros, actividades, lineasOC] = await Promise.all([
+    enTandas("obra_rubros", "id,numero,descripcion", "id", unicos([...asignaciones, ...comprasItems].map(a => a.obra_rubro_id))),
+    enTandas("obra_actividades", "id,nombre", "id", unicos([...asignaciones, ...comprasItems].map(a => a.obra_actividad_id))),
+    enTandas("orden_cambio_lineas", "id,orden_id,descripcion", "id", unicos(asignaciones.map(a => a.orden_cambio_linea_id))),
+  ]);
+  const ordenesOC = await enTandas("ordenes_cambio", "id,codigo,numero", "id", unicos(lineasOC.map(l => l.orden_id)));
+  const e = armarTodasLasTR({ lista, facturas, ordenes, gastos, asignaciones, facturaItems, comprasItems, adjuntos,
+    rubros, actividades, lineasOC, ordenesOC, planillas, pagos, proyecto });
+  if (e.vacio) return { error: "En la lista no hay ninguna TR con número." };
+  onProgreso?.(`Armando el PDF de ${e.cuantas} TR…`);
+  const doc = await construirPDF({ titulo: e.titulo, subtitulo: e.subtitulo, resumen: e.resumen, bloques: e.bloques, pie: e.pie });
+  mostrarPdf(doc, `${e.nombreArchivo}.pdf`);
+  return { ok: true, cuantas: e.cuantas };
 }
