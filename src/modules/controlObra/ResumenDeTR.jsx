@@ -5,7 +5,7 @@ import Traza from "../../components/Traza";
 import { fmt } from "./calculos";
 import { ERRORES_TR, ORDEN_DE_ERRORES } from "./estadoDeLasTR.js";
 import { codigoODC, codigosEnLaBusqueda, esLaBuscada, trazaEnTexto } from "../../lib/trazabilidad";
-import BotonExpediente from "../../components/BotonExpediente";
+import BotonExpediente, { BotonTodasLasTR } from "../../components/BotonExpediente";
 import { enLetras } from "./fechaDudosa.js";
 import { SE_DESCARTA } from "./papelDeLaTR.js";
 
@@ -65,7 +65,7 @@ function textoDelSri({ estado, recibido: r }, monto) {
   return `En el SRI hay una factura${quien} por el mismo total: N° ${r.numero}${fecha}. ¿Es la de este gasto?`;
 }
 
-export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null, revisar = null, onPapel = null, onFecha = null, delSri = null, onSri = null, ocupado = null }) {
+export default function ResumenDeTR({ resumen, proyecto = "", onVerTR = null, onAbrir = null, revisar = null, onPapel = null, onFecha = null, delSri = null, onSri = null, ocupado = null }) {
   const [abierto, setAbierto] = useState(true);
   const [solo, setSolo] = useState(null);       // clave de un error
   const [todas, setTodas] = useState(false);
@@ -137,6 +137,8 @@ export default function ResumenDeTR({ resumen, onVerTR = null, onAbrir = null, r
                 </button>
               ))}
               <span style={{ fontSize: 11, color: colors.muted }}>{delCuadro.length} {delCuadro.length === 1 ? "transacción" : "transacciones"}</span>
+              {/* Todas las que se ven, en un PDF con su reparto (Hernán, 25/12/2026). */}
+              <BotonTodasLasTR lista={delCuadro} filtrada={!!(estadoF || texto.trim())} proyecto={proyecto} />
             </div>
           )}
 

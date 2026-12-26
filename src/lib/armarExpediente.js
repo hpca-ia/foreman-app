@@ -13,6 +13,7 @@
 import { codigoTR, codigoODC, codigoCC, codigoPL, codigoROL, PUERTAS } from "./trazabilidad.js";
 import { compraDeLaOrden, cuadroDeLaCompra, dichoDeLoQueSeCompra, dichoDeLoQueNoSeCompra, tituloDeLaCotizacion } from "../modules/compras/porRenglones.js";
 import { montoDelVisto } from "../modules/compras/montoDelVisto.js";
+import { repartoDeLaTR, cuentaEnTexto, filasDeRenglones, filasDelReparto } from "./repartoDeLaTR.js";
 
 const n = v => Number(v) || 0;
 const plata = v => `$${n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -241,6 +242,21 @@ export function armarExpediente(h = {}) {
         SRI[f.sri_estado] || "sin revisar", plata(f.subtotal_0), plata(f.subtotal_15), plata(f.iva), plata(f.total)]),
       anchos: { 7: { halign: "right" }, 8: { halign: "right" }, 9: { halign: "right" }, 10: { halign: "right" } },
     });
+    // CÓMO SE REPARTE (Hernán, 25/12/2026: «cómo está atomizada según su
+    // documento y a dónde se asignó en el presupuesto; así se puede
+    // manualmente ver errores»): cada renglón del papel con su destino, y
+    // debajo la cuenta. Ver lib/repartoDeLaTR.js.
+    const reparto = repartoDeLaTR(h);
+    if (reparto?.renglones.length) {
+      bloques.push({
+        titulo: "Lo que dice el papel y a dónde se asignó",
+        columnas: ["Cant.", "Renglón", "Sin IVA", "Asignado a"],
+        filas: filasDeRenglones(reparto),
+        anchos: { 0: { cellWidth: 52 }, 2: { cellWidth: 62, halign: "right" }, 3: { cellWidth: 160 } },
+        nota: cuentaEnTexto(reparto),
+      });
+    }
+    // Todas anuladas: lo que tenían, como antes.
     const asignado = (h.asignaciones || []).map(a => {
       const r = a.obra_rubro_id ? rubroDe[a.obra_rubro_id] : null;
       const ac = a.obra_actividad_id ? actividadDe[a.obra_actividad_id] : null;
@@ -250,11 +266,12 @@ export function armarExpediente(h = {}) {
     const falta = Math.round((total - sumaAsignada) * 100) / 100;
     bloques.push({
       titulo: "Asignada a",
-      columnas: ["Rubro del presupuesto", "Monto"],
-      filas: asignado.length || Math.abs(falta) > 0.009
+      columnas: ["Destino en el presupuesto", "Monto"],
+      filas: reparto ? filasDelReparto(reparto) : asignado.length || Math.abs(falta) > 0.009
         ? [...asignado, ...(falta > 0.009 ? [["SIN ASIGNAR", plata(falta)]] : [])]
         : [["SIN ASIGNAR", plata(total)]],
       anchos: { 1: { cellWidth: 80, halign: "right" } },
+      ...(reparto && !reparto.renglones.length ? { nota: cuentaEnTexto(reparto) } : {}),
     });
     bloques.push({
       titulo: "Pagos",

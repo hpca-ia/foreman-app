@@ -142,7 +142,7 @@ export default function PanelAlertas({ obra, planillas = [], facturas = [], asig
   const resumenYDocumento = (
     <>
       {delPapel.error && <div className="error-del-papel" style={{ background: colors.dangerSoft, color: colors.danger, borderRadius: colors.radiusSm, padding: "8px 10px", fontSize: 12, margin: "0 0 8px" }}>{delPapel.error}</div>}
-      <ResumenDeTR resumen={resumen} onVerTR={onVerTR} onAbrir={setAbierta}
+      <ResumenDeTR resumen={resumen} proyecto={obra?.nombre || ""} onVerTR={onVerTR} onAbrir={setAbierta}
         revisar={<>
           <EmpatarConElSri facturas={facturas} recibidos={delSri.recibidos} error={delSri.error} currentUser={currentUser} onSubido={cargarDelSri} />
           <RevisarLosPapeles facturas={facturas} onCambio={onCambio} />
