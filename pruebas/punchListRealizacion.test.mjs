@@ -372,7 +372,7 @@ test("Si la 523 no está en esa base, los enlaces salen igual: sin la realizaci�
   // Se pide aparte del acuerdo y del horario: una falla acá no se lleva lo otro.
   const servidor = leer("../api/_acuerdosDeEntrega.js");
   assert.match(servidor, /\} catch \{ \/\* sin la realización: la página sale igual \*\/ \}/);
-  assert.match(servidor, /horariosDe\(suyas\.map\(o => o\.id\), leer\), realizadosDe\(suyas\.map\(o => o\.id\), leer\)\]\);/);
+  assert.match(servidor, /horariosDe\(ids, leer\), realizadosDe\(ids, leer\), enEsperaDe\(ids, leer\)\]\);/);
   // Y la pantalla de FOREMAN pide todas las columnas del punto: anda con la 523 o sin ella.
   assert.match(leer(`${CARPETA_DE_ENTREGA}datosDePuntos.js`), /supabase\.from\("entrega_puntos"\)\.select\("\*"\)/);
 });

@@ -36,7 +36,7 @@ import { rest, configurado, usuarioDeToken } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
 import { ENTREGA, nombraA, numerosDe, puntosQueSalen } from "./_entregaDelExterno.js";
 import { esLlave } from "./_externo.js";
-import { horariosDe } from "./_acuerdosDeEntrega.js";
+import { horariosDe, enEsperaDe } from "./_acuerdosDeEntrega.js";
 import { ESTADOS_DEL_PUNTO, estadoDelPunto, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno } from "./_estadosDelPunto.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
@@ -64,10 +64,11 @@ const fechaCorta = fecha => {
   return a && m && d ? `${d} de ${MESES[m - 1]}` : "";
 };
 
-// EL ESTADO DE CADA PUNTO es uno de los cinco de _estadosDelPunto.js, con las mismas palabras que en la pantalla y en
-// el enlace: Abierta, Se está ejecutando, Terminada, Cerrada. Lo cancelado no se manda: no se hace.
+// EL ESTADO DE CADA PUNTO es uno de los seis de _estadosDelPunto.js, con las mismas palabras que en la pantalla y en
+// el enlace: Abierta, En espera de confirmación, Se está ejecutando, Terminada, Cerrada. Lo cancelado no se manda: no se hace.
 // `horarios` trae la hora de ingreso de cada punto: con su fecha y su hora, «Abierta» pasa a «Se está ejecutando».
-const estadoDe = (o, horarios = {}) => estadoDelPunto(o, { hora_ingreso: horarios?.[o?.id]?.hora_ingreso || o?.hora_ingreso || "" });
+// Si alguien lo puso en espera de confirmación, el punto lo trae en `espera_confirmacion`.
+const estadoDe = (o, horarios = {}) => estadoDelPunto(o, { hora_ingreso: horarios?.[o?.id]?.hora_ingreso || o?.hora_ingreso || "", espera_confirmacion: o?.espera_confirmacion === true });
 /** Cómo se lee el estado de un punto en el correo. */
 export const estadoEnElCorreo = (o, horarios = {}) => {
   const e = estadoDe(o, horarios);
@@ -234,9 +235,9 @@ export default async function handler(req, res) {
   const manda = quien.nombre || "";
   const numeros = numerosDe(observaciones);
   const hoy = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
-  // La hora de ingreso de cada punto: con su fecha y su hora, el punto «se está ejecutando».
-  const horarios = await horariosDe(observaciones.map(o => o.id));
-  const conNumero = puntos => puntos.map(o => ({ ...o, numero: numeros[o.id], hora_ingreso: horarios[o.id]?.hora_ingreso || "" }));
+  // La hora de ingreso de cada punto: con su fecha y su hora, el punto «se está ejecutando». Y cuáles están en espera de confirmación.
+  const [horarios, enEspera] = await Promise.all([horariosDe(observaciones.map(o => o.id)), enEsperaDe(observaciones.map(o => o.id))]);
+  const conNumero = puntos => puntos.map(o => ({ ...o, numero: numeros[o.id], hora_ingreso: horarios[o.id]?.hora_ingreso || "", espera_confirmacion: enEspera[o.id] === true }));
 
   const resultados = [];
   let enPruebas = false;

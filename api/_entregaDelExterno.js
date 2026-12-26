@@ -40,7 +40,7 @@
 // se lo devolvieron.
 
 import { rest, deposito, SUPABASE_URL, llaveSecreta } from "./_supabase.js";
-import { acuerdosDe, horariosDe, realizadosDe, realizadoDe } from "./_acuerdosDeEntrega.js";
+import { acuerdosDe, horariosDe, realizadosDe, realizadoDe, enEsperaDe } from "./_acuerdosDeEntrega.js";
 import { estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno, queLeFaltaDice, motivoDeLaCancelacion } from "./_estadosDelPunto.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
@@ -165,8 +165,9 @@ const ORDEN_DE_LO_SUYO = { abierta: 0, en_proceso: 0, resuelta: 1, verificada: 2
  * @param acuerdos       { [observacion_id]: texto }: lo que se quedó con el cliente sobre cada punto (migración 520)
  * @param horarios       { [observacion_id]: { hora_ingreso, hora_salida } }: a qué hora ingresa y sale quien hace el trabajo (521)
  * @param realizados     { [observacion_id]: { realizacion_fecha, realizacion_hora, culmino_fecha, culmino_hora } }: lo escrito a mano de cuándo se hizo y cuándo culminó (523)
+ * @param enEspera       { [observacion_id]: true }: los que alguien puso en espera de confirmación (526)
  */
-export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos = [], responsables = [], firmadas = {}, devueltas = {}, acuerdos = {}, horarios = {}, realizados = {}, hoy = "" }) {
+export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos = [], responsables = [], firmadas = {}, devueltas = {}, acuerdos = {}, horarios = {}, realizados = {}, enEspera = {}, hoy = "" }) {
   const fotosDe = (o, momento) => fotos.filter(f => f && String(f.observacion_id) === String(o.id) && f.momento === momento && firmadas[f.storage_path])
     .map(f => ({ id: f.id, url: firmadas[f.storage_path] }));
   return (Array.isArray(recorridos) ? recorridos : []).filter(r => r && r.tipo === ENTREGA).map(r => {
@@ -180,14 +181,16 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
       const despues = fotosDe(o, "solucion");
       // Solo mientras lo tiene que arreglar: si el equipo se lo devolvió, cuándo y por qué.
       const devuelto = mio && puedeMarcar(o) ? devueltas[o.id] || null : null;
+      // Lo del punto de lo que sale su estado: el horario y si alguien lo puso en espera de confirmación.
+      const delPunto = { ...(horarios[o.id] || {}), espera_confirmacion: enEspera[o.id] === true };
       return {
         id: o.id, numero: numeros[o.id], mio, titulo: o.titulo || "", detalle: o.detalle || "", ubicacion: o.ubicacion || "",
         acuerdo: acuerdos[o.id] || "",
         hora_ingreso: horarios[o.id]?.hora_ingreso || "", hora_salida: horarios[o.id]?.hora_salida || "",
         // Cuándo se hizo y cuándo culminó: lo escrito a mano y, para lo que FOREMAN supone, el momento en que se marcó terminado.
         ...realizadoDe(realizados, o.id), resuelta_at: o.resuelta_at || null,
-        // Cuál de los cinco estados es (abierta, ejecutando, terminada, cerrada, cancelada): el mismo que ve el equipo.
-        estadoDelPunto: estadoDelPunto(o, horarios[o.id] || {}),
+        // Cuál de los seis estados es (abierta, confirmar, ejecutando, terminada, cerrada, cancelada): el mismo que ve el equipo.
+        estadoDelPunto: estadoDelPunto(o, delPunto),
         estado: o.estado, urgente: o.prioridad === "urgente" && leFalta(o), limite: o.fecha_limite || null,
         vencido: !!o.fecha_limite && !!hoy && String(o.fecha_limite).slice(0, 10) < hoy && ["abierta", "en_proceso"].includes(o.estado),
         quienes: quienesLoArreglan(o, responsables), antes: fotosDe(o, "problema"), despues,
@@ -197,7 +200,7 @@ export function listasQueVe({ acceso, recorridos = [], observaciones = [], fotos
           ...(devuelto ? { devuelto: { el: devuelto.el, motivo: devuelto.motivo } } : {}),
           resueltaEl: o.resuelta_at || null, resueltaPor: o.resuelta_nombre || "", verificadaEl: o.verificada_at || null,
           // Qué visto bueno le falta, o por qué se canceló.
-          queLeFalta: queLeFaltaDice(o, horarios[o.id] || {}, "externo"), motivo: motivoDeLaCancelacion(o),
+          queLeFalta: queLeFaltaDice(o, delPunto, "externo"), motivo: motivoDeLaCancelacion(o),
           // Lo que contestó el cliente, si todavía vale: lo de antes de que el punto se terminara de nuevo no cuenta.
           cliente: ["si", "no"].includes(vistosBuenos(o).cliente) ? { conforme: !!o.cliente_conforme, nota: o.cliente_nota || "" } : null,
         } : {}),
@@ -360,7 +363,7 @@ export async function entregasDelExterno(acceso, todo = null) {
   if (!ids.length) return [];
   // Y de lo que se conversó, solo lo de SUS puntos por arreglar: ahí está si el equipo se lo devolvió.
   const porArreglar = observaciones.filter(o => puedeMarcar(o) && nombraA(o.responsable_externo, acceso)).map(o => o.id);
-  const [fotos, responsables, notas, acuerdos, horarios, realizados] = await Promise.all([
+  const [fotos, responsables, notas, acuerdos, horarios, realizados, enEspera] = await Promise.all([
     porIds(ids, lista => `observacion_fotos?observacion_id=${lista}&select=id,observacion_id,momento,storage_path,created_at&order=id`),
     porIds(ids, lista => `observacion_responsables?observacion_id=${lista}&select=observacion_id,nombre&order=id`),
     porIds(porArreglar, lista => `observacion_notas?observacion_id=${lista}&select=observacion_id,texto,de_cliente,created_at&order=id`),
@@ -370,9 +373,11 @@ export async function entregasDelExterno(acceso, todo = null) {
     horariosDe(ids),
     // Y cuándo se hizo y cuándo culminó cada punto.
     realizadosDe(ids),
+    // Y cuáles están en espera de confirmación.
+    enEsperaDe(ids),
   ]);
   const firmadas = await firmar(fotos.map(f => f.storage_path), 4 * 3600);
-  return listasQueVe({ acceso, recorridos, observaciones, fotos, responsables, firmadas, devueltas: devolucionesDe(notas), acuerdos, horarios, realizados, hoy: hoyEnEcuador() });
+  return listasQueVe({ acceso, recorridos, observaciones, fotos, responsables, firmadas, devueltas: devolucionesDe(notas), acuerdos, horarios, realizados, enEspera, hoy: hoyEnEcuador() });
 }
 
 export default async function entregaDelExterno(req, res, acceso) {

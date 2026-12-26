@@ -38,9 +38,10 @@ const conFecha = { fecha_limite: "2026-12-27" }, conHora = { hora_ingreso: "08:0
 
 // ── Sus palabras ──
 
-test("son cinco, con sus nombres: Abierta, Se está ejecutando, Terminada, Cerrada y Cancelada", () => {
-  assert.deepEqual(ORDEN_DE_LOS_ESTADOS, ["abierta", "ejecutando", "terminada", "cerrada", "cancelada"]);
-  assert.deepEqual(ORDEN_DE_LOS_ESTADOS.map(e => ESTADOS_DEL_PUNTO[e].label), ["Abierta", "Se está ejecutando", "Terminada", "Cerrada", "Cancelada"]);
+test("son seis, con sus nombres: Abierta, En espera de confirmación, Se está ejecutando, Terminada, Cerrada y Cancelada", () => {
+  // Los cinco del 22/12/2026 y, desde el 26/12/2026, «En espera de confirmación» (punchListEsperaDeConfirmacion.test.mjs).
+  assert.deepEqual(ORDEN_DE_LOS_ESTADOS, ["abierta", "confirmar", "ejecutando", "terminada", "cerrada", "cancelada"]);
+  assert.deepEqual(ORDEN_DE_LOS_ESTADOS.map(e => ESTADOS_DEL_PUNTO[e].label), ["Abierta", "En espera de confirmación", "Se está ejecutando", "Terminada", "Cerrada", "Cancelada"]);
   assert.deepEqual(Object.keys(ESTADOS_DEL_PUNTO).sort(), [...ORDEN_DE_LOS_ESTADOS].sort());
   // Lo que quiere decir cada uno es lo que él dijo, y se lee al pasar por encima del sello.
   assert.equal(ESTADOS_DEL_PUNTO.abierta.pista, "Existe, pero todavía no está coordinada: no tiene fecha ni hora.");
@@ -171,7 +172,10 @@ test("CANCELADA: no se hace. Lleva su motivo, deja de contar en lo que falta y n
 test("cancelar y volver a abrir no necesitan una migración: van en la observación, y quién lo hizo queda en lo conversado", () => {
   const datos = sinComentarios(leer(`${ENTREGA}datosDeEstados.js`));
   assert.match(datos, /import \{ guardarObservacion, anotar \} from "\.\.\/observaciones";/);
-  assert.ok(!/supabase/.test(datos), "no toca la base por su cuenta: usa lo que Observaciones ya tiene");
+  // Cancelar y volver a abrir no tocan la base por su cuenta: usan lo que Observaciones ya tiene. Lo único de ese archivo
+  // que llama a la base es poner en espera de confirmación (526), que está después y es otra cosa.
+  assert.ok(!/supabase\./.test(datos.slice(0, datos.indexOf("export const SIN_526"))), "no tocan la base por su cuenta: usan lo que Observaciones ya tiene");
+  assert.equal((datos.match(/supabase\./g) || []).length, 1);
   assert.match(datos, /guardarObservacion\(observacion\.id, \{ estado: "anulada", cierre_nota: porQue \|\| null \}\)/);
   assert.match(datos, /await anotar\(observacion\.id, `Canceló el punto: no se hace\.\$\{porQue \? ` Motivo: \$\{porQue\}` : ""\}`, quien\);/);
   // Volver a abrirlo lo deja sin terminar y sin motivo; su fecha y su hora deciden si está abierto o ejecutándose.
@@ -200,9 +204,9 @@ test("SIN CERRAR es todo lo que no está cerrado ni cancelado; de eso, FALTA lo 
     { id: 5, estado: "verificada" }, { ...cerrada, id: 6 }, { id: 7, estado: "anulada" }, null,
   ];
   const puntos = { 2: conHora, 3: conHora };
-  assert.deepEqual(cuantosPorEstado(lista, puntos), { abierta: 1, ejecutando: 2, terminada: 2, cerrada: 1, cancelada: 1 });
-  assert.deepEqual(cuantosPorEstado([], {}), { abierta: 0, ejecutando: 0, terminada: 0, cerrada: 0, cancelada: 0 });
-  assert.deepEqual(cuantosPorEstado(null, null), { abierta: 0, ejecutando: 0, terminada: 0, cerrada: 0, cancelada: 0 });
+  assert.deepEqual(cuantosPorEstado(lista, puntos), { abierta: 1, confirmar: 0, ejecutando: 2, terminada: 2, cerrada: 1, cancelada: 1 });
+  assert.deepEqual(cuantosPorEstado([], {}), { abierta: 0, confirmar: 0, ejecutando: 0, terminada: 0, cerrada: 0, cancelada: 0 });
+  assert.deepEqual(cuantosPorEstado(null, null), { abierta: 0, confirmar: 0, ejecutando: 0, terminada: 0, cerrada: 0, cancelada: 0 });
   assert.deepEqual([tantosDice("abierta", 3), tantosDice("abierta", 1), tantosDice("ejecutando", 2), tantosDice("ejecutando", 1), tantosDice("cerrada", 0), tantosDice("otra", 2)],
     ["3 abiertas", "1 abierta", "2 se están ejecutando", "1 se está ejecutando", "", ""]);
 });
@@ -211,7 +215,7 @@ test("SIN CERRAR es todo lo que no está cerrado ni cancelado; de eso, FALTA lo 
 
 test("el servidor usa una copia IGUAL de estas reglas: la página del Externo, el correo y la pantalla no pueden decir cosas distintas", () => {
   assert.equal(leer("../api/_estadosDelPunto.js"), leer(`${ENTREGA}estadosDelPunto.js`), "si cambia uno, cambia el otro");
-  assert.deepEqual(Object.keys(delServidor).sort(), ["ESTADOS_DEL_PUNTO", "ORDEN_DE_LOS_ESTADOS", "cuantosPorEstado", "esperaElVistoBueno", "estaPlanificada", "estaPorResolver", "estaTerminado", "estadoDelPunto", "faltanYEsperanDice", "leFaltaAlPunto", "motivoDeLaCancelacion", "queLeFaltaDice", "tantosDice", "vistosBuenos"]);
+  assert.deepEqual(Object.keys(delServidor).sort(), ["ESTADOS_DEL_PUNTO", "ORDEN_DE_LOS_ESTADOS", "cuantosPorEstado", "enElSello", "esperaElVistoBueno", "estaEnEspera", "estaPlanificada", "estaPorResolver", "estaTerminado", "estadoDelPunto", "faltanYEsperanDice", "leFaltaAlPunto", "motivoDeLaCancelacion", "queLeFaltaDice", "tantosDice", "vistosBuenos"]);
   // El enlace del Externo y el correo cuentan lo que falta y lo que espera con las mismas reglas que la pantalla (25/12/2026).
   assert.match(leer("../api/_entregaDelExterno.js"), /import \{ estadoDelPunto, vistosBuenos, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno, queLeFaltaDice, motivoDeLaCancelacion \} from "\.\/_estadosDelPunto\.js";/);
   assert.match(leer("../api/_avisoDeEntrega.js"), /import \{ ESTADOS_DEL_PUNTO, estadoDelPunto, leFaltaAlPunto, estaPorResolver, esperaElVistoBueno \} from "\.\/_estadosDelPunto\.js";/);
@@ -221,21 +225,26 @@ test("el servidor usa una copia IGUAL de estas reglas: la página del Externo, e
   assert.match("_estadosDelPunto.js", /^_/, "el archivo empieza con guion bajo: no cuenta como función");
 });
 
-test("cada estado tiene su color, y son cinco que no se confunden: los mismos en la pantalla, en los enlaces y, en el plano y el PDF, el del pin", () => {
+test("cada estado tiene su color, y son seis que no se confunden: los mismos en la pantalla, en los enlaces y, en el plano y el PDF, el del pin", () => {
   const tintas = ORDEN_DE_LOS_ESTADOS.map(e => ESTADOS_DEL_PUNTO[e].tinta);
-  assert.equal(new Set(tintas).size, 5);
+  assert.equal(new Set(tintas).size, 6);
   for (const tinta of tintas) assert.match(tinta, /^#[0-9A-F]{6}$/);
-  // Rojo, naranja, azul, verde y gris: en cada uno manda otro color.
+  // Rojo, morado, naranja, azul, verde y gris: en cada uno manda otro color.
   const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-  const [abierta, ejecutando, terminada, cerrada, cancelada] = tintas.map(rgb);
+  const [abierta, confirmar, ejecutando, terminada, cerrada, cancelada] = tintas.map(rgb);
   assert.ok(abierta[0] > abierta[1] * 3 && abierta[0] > abierta[2] * 3, "abierta, rojo");
+  // El morado es azul con mucho rojo: por eso no se confunde con el azul de «Terminada» ni con el rojo de «Abierta».
+  assert.ok(confirmar[2] > confirmar[0] && confirmar[0] > confirmar[1] * 3, "en espera de confirmación, morado");
+  assert.ok(confirmar[0] > terminada[0] * 3 && confirmar[2] > abierta[2] * 3, "el morado no es el azul ni el rojo");
   assert.ok(ejecutando[0] > ejecutando[1] && ejecutando[1] > ejecutando[2] * 3, "se está ejecutando, naranja");
   assert.ok(terminada[2] > terminada[0] * 3 && terminada[2] > terminada[1], "terminada, azul");
   assert.ok(cerrada[1] > cerrada[0] * 3 && cerrada[1] > cerrada[2], "cerrada, verde");
   assert.ok(Math.max(...cancelada) - Math.min(...cancelada) < 30, "cancelada, gris");
   // El pin del plano y el número del PDF se pintan con el color del estado de observación que le corresponde.
-  assert.deepEqual(ORDEN_DE_LOS_ESTADOS.map(e => ESTADOS_DEL_PUNTO[e].como), ["abierta", "en_proceso", "resuelta", "verificada", "anulada"]);
-  for (const e of ["abierta", "ejecutando", "terminada", "cerrada"]) assert.ok(COLOR_DEL_ESTADO[ESTADOS_DEL_PUNTO[e].como], e);
+  // «En espera de confirmación» no es un estado de una observación: lleva su color propio (`en_espera`).
+  assert.deepEqual(ORDEN_DE_LOS_ESTADOS.map(e => ESTADOS_DEL_PUNTO[e].como), ["abierta", "en_espera", "en_proceso", "resuelta", "verificada", "anulada"]);
+  for (const e of ["abierta", "confirmar", "ejecutando", "terminada", "cerrada"]) assert.ok(COLOR_DEL_ESTADO[ESTADOS_DEL_PUNTO[e].como], e);
+  assert.equal(COLOR_DEL_ESTADO.en_espera, ESTADOS_DEL_PUNTO.confirmar.tinta);
   assert.match(leer(`${ENTREGA}pdfDeEntrega.js`), /ESTADOS_DEL_PUNTO\[estadoDelPunto\(o, \(puntos \|\| \{\}\)\[o\.id\] \|\| \{\}\)\]\.como/);
   assert.match(leer(`${ENTREGA}filasDeEntrega.js`), /color: COLOR_DEL_ESTADO\[ESTADOS_DEL_PUNTO\[cual\]\.como\] \|\| GRIS,/);
 });
@@ -320,7 +329,7 @@ test("arriba de la lista se elige qué estados mirar; de entrada, lo que está s
   // Las tarjetas de un punto llevan el sello de los cinco; las de Observaciones, los nombres de siempre.
   assert.match(modulo, /const e = enPunchList \? ESTADOS_DEL_PUNTO\[estadoDe\(o\)\] : ESTADOS_OBS\[o\.estado\] \|\| ESTADOS_OBS\.abierta;/);
   // Las reglas de los estados son chicas y no traen nada: se pueden cargar de entrada con la pantalla.
-  assert.match(modulo, /import \{ ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado \} from "\.\/entrega\/estadosDelPunto";/);
+  assert.match(modulo, /import \{ ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado, enElSello \} from "\.\/entrega\/estadosDelPunto";/);
   assert.ok(!/from "\.\/entrega\/datosDeEstados"/.test(modulo), "lo que guarda se carga recién con la ficha");
 });
 
@@ -405,8 +414,10 @@ test("un punto cancelado le llega al cliente con su motivo; la nota de un punto 
 
 test("AL EXTERNO le llega el estado de cada punto ya resuelto por el servidor, y en lo suyo, qué le falta y por qué se canceló", () => {
   const servidor = leer("../api/_entregaDelExterno.js");
-  assert.match(servidor, /estadoDelPunto: estadoDelPunto\(o, horarios\[o\.id\] \|\| \{\}\)/);
-  assert.match(servidor, /queLeFalta: queLeFaltaDice\(o, horarios\[o\.id\] \|\| \{\}, "externo"\), motivo: motivoDeLaCancelacion\(o\)/);
+  // El estado sale de lo del punto: su horario y, desde la 526, si alguien lo puso en espera de confirmación.
+  assert.match(servidor, /const delPunto = \{ \.\.\.\(horarios\[o\.id\] \|\| \{\}\), espera_confirmacion: enEspera\[o\.id\] === true \};/);
+  assert.match(servidor, /estadoDelPunto: estadoDelPunto\(o, delPunto\)/);
+  assert.match(servidor, /queLeFalta: queLeFaltaDice\(o, delPunto, "externo"\), motivo: motivoDeLaCancelacion\(o\)/);
   const pagina = leer(`${ENTREGA}ListaDelExterno.jsx`);
   assert.match(pagina, /const sello = estado => \(\s+<span className="estado-del-punto" title=\{estado\.pista\}/);
   assert.match(pagina, /Marcar como terminado/);

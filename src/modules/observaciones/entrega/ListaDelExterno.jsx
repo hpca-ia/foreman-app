@@ -7,6 +7,7 @@ import { comprimirImagen } from "../../../lib/imagenes";
 import { paraCuandoDice } from "./horario";
 import { loQuePasoDice } from "./realizacion";
 import { enOrdenDeNombre } from "./nombreDeLaLista";
+import { enElSello } from "./estadosDelPunto";
 import { estadoParaElExterno, cuantoFaltaDeLaLista, estaCompleta, loSuyoDice, enQueQuedo, devueltoDice, faltaLaFotoDice, diaCorto, diaLargo, nombreParaSubir } from "./responsablesDeEntrega";
 
 // LA LISTA DE ENTREGA (EL PUNCH LIST), EN LA PÁGINA DE UN EXTERNO.
@@ -33,7 +34,7 @@ const principal = { ...boton, background: colors.brand, color: "#fff", border: `
 
 /** El sello del estado de un punto: el mismo, con el mismo color, que ve el equipo. */
 const sello = estado => (
-  <span className="estado-del-punto" title={estado.pista} style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.3, color: "#fff", background: estado.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>{estado.dice.toUpperCase()}</span>
+  <span className="estado-del-punto" title={estado.pista} style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.3, color: "#fff", background: estado.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "pre", textAlign: "center" }}>{enElSello(estado.dice)}</span>
 );
 const chip = (dice, tono) => (
   <span style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.3, color: TONO[tono] || colors.inkSoft, border: `1px solid ${TONO[tono] || colors.border}`, borderRadius: 20, padding: "2px 7px", whiteSpace: "nowrap" }}>{dice.toUpperCase()}</span>

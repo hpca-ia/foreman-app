@@ -2345,3 +2345,80 @@ Sin migración y sin nada del servidor.
 **Sin comprobar.** Nadie lo usó antes de publicarlo: Claude no entra con el PIN, ni a PRUEBAS CDE ni al FOREMAN de verdad, y Hernán no dijo si lo había mirado. No se vio en un iPad ni en un teléfono de verdad, ni con sus fotos ni con sus filas reales. El correo a los responsables no se mandó.
 
 **Las decisiones de Claude.** Las del §36 y las de este §37 se le dijeron en el mensaje de cada entrega, y también que las fotos enteras las ve quien usa Observaciones sin el permiso del CDE. No comentó ninguna: siguen sin su confirmación expresa.
+
+## 38. «En espera de confirmación», un estado que se pone a mano (26/12/2026)
+
+Hernán, 26/12/2026, al contestar que sí a programar el enlace del Externo en Liquidaciones (eso va después de esto):
+
+> «Si.
+> Antes en punch list ponme un botón de estado que sea en ESPERA DE OCNFIRMCION .»
+
+**Lo que había.** Cinco estados (§27), y ninguno se elegía: cada uno se leía de lo que la actividad ya tenía (su fecha y su hora, si se marcó terminada, los vistos buenos, si se canceló).
+
+No dijo qué se confirma ni quién lo confirma. El estado no lo supone: lleva el nombre que él le dio y nada más.
+
+### Lo que hace
+
+- **Un botón en la ficha de la actividad, en «Estado»:** «En espera de confirmación», entre «Terminada» y «No se hace: cancelarla». Lo ve quien edita el proyecto o tiene la actividad a su cargo, los mismos que ven «Terminada».
+- **Es el sexto estado, y el único que se pone a mano.** Vale mientras la actividad no esté terminada ni cancelada, tenga o no su fecha y su hora.
+- **Puesta en espera, el botón dice «Ya se confirmó».** Al tocarlo, la actividad vuelve al estado que le toca: «Abierta» o «Se está ejecutando».
+- **Debajo del sello dice desde cuándo y quién la puso:** «En espera desde el 26/12/2026: la puso Ana.»
+- **Lo que le falta para pasar al estado que sigue** es «Falta la confirmación».
+- **Sale sola de la espera** cuando la actividad se marca terminada o se cancela, la marque quien la marque (el equipo, o el Externo desde su enlace). Si después se dice «No quedó bien» o se vuelve a abrir, no reaparece en espera.
+- **Color morado**, y va segunda, entre «Abierta» y «Se está ejecutando»: en los filtros de arriba de la lista, en la barra del panel y en su cuenta («1 en espera de confirmación»).
+- **Cuenta como lo que falta:** entra en «Faltan N de M» (§36), no en lo que espera el visto bueno.
+- **Se ve en todos lados con el mismo nombre:** la ficha, la matriz, las tarjetas, el PDF (el número y el pin de las hojas de plano en morado, y la leyenda de colores), el enlace del cliente, el enlace del Externo y el correo a los responsables.
+- **En el sello va en dos renglones**, «EN ESPERA DE» y «CONFIRMACIÓN»: entero en uno se salía de la columna de la matriz. Los otros cinco sellos quedan como estaban.
+- **Duplicar la lista lleva la espera**, y lo que se anota de una lista borrada dice cuáles esperaban.
+
+### Decisiones de Claude, dichas a Hernán y sin confirmar
+
+- **Qué se confirma y quién, sin suponer.** Si hace falta decirlo, se escribe en los comentarios de la actividad.
+- **Se pone a mano y se guarda.** Los otros cinco se siguen leyendo de lo que la actividad tiene.
+- **Segunda en el orden y morada.**
+- **Cuenta como falta.**
+- **La ven el cliente y el Externo**, como los otros cinco estados. Lo que ellos ven es el nombre, no quién la puso.
+- **Solo el equipo la pone y la saca.** Ni el cliente ni el Externo confirman desde su enlace.
+- **Terminarla o cancelarla la saca de la espera**, sin preguntar.
+- **La clave en el programa es `confirmar`**, no «espera», para no confundirla con lo terminado que espera el visto bueno.
+
+### Lo que no hace
+
+- **No pide un motivo** ni tiene un casillero para escribir qué se espera.
+- **No avisa a nadie** cuando se pone o se saca: no manda correo ni WhatsApp.
+- **No cambia el estado de la observación** por dentro (abierta, en proceso…): es un dato aparte, de la actividad del punch list. En Observaciones no existe.
+- **En «Planos», en pantalla, el pin sigue con el color de la observación**, como hasta hoy. Morado va en el PDF de la lista.
+- **No toca las actividades ya cargadas:** ninguna queda en espera por correr la migración.
+
+### Dónde
+
+- **Migración 526** (`supabase/migrations/526_punch_list_espera_de_confirmacion.sql`):
+  - en `entrega_puntos`, `espera_confirmacion` (sí o no), con quién la puso y cuándo;
+  - la función `entrega_espera_confirmacion`, que la pone o la saca solo en una actividad sin terminar de un punch list, y firma con la persona de la sesión;
+  - un disparador en `obra_observaciones`, **la tabla de ADMIN** (`observacion_deja_de_esperar`): cuando el estado pasa a resuelta, verificada o anulada, saca la espera. Nunca frena ese cambio: si algo le falla, lo deja pasar;
+  - `entrega_lista_duplicar` y `entrega_lista_borrar`, las mismas de la 525 y la 524 con ese solo agregado.
+- `entrega/estadosDelPunto.js`, copiado igual en `api/_estadosDelPunto.js`: el estado, su orden, su color, `estaEnEspera` y `enElSello`.
+- `entrega/datosDeEstados.js` (`ponerEnEspera`), `entrega/Casilleros.jsx` y `entrega/FichaDelPunto.jsx`: el botón y cómo se guarda.
+- `entrega/datosDePuntos.js` y `ModuloObservaciones.jsx`: lo de cada actividad se vuelve a leer cuando cambia el estado de alguna, para que la pantalla no siga diciendo que espera.
+- `entrega/listaDeEntrega.js`, `entrega/PanelDeEntrega.jsx`, `entrega/filasDeEntrega.js`, `entrega/punchListDelCliente.js`, `entrega/TablaParaCompletar.jsx`, `entrega/ListaDelExterno.jsx`, `planos/marcas.js` y `portal/PortalCliente.jsx`: la cuenta, la barra, el PDF y los sellos.
+- Servidor: `api/_acuerdosDeEntrega.js` (`enEsperaDe`, pedido aparte: sin la 526 en esa base la página sale igual, con nadie en espera), `api/_entregaDelExterno.js` y `api/_avisoDeEntrega.js`. No se agregó ninguna función al servidor ni código a `api/portal.js`.
+- Pruebas: `pruebas/punchListEsperaDeConfirmacion.test.mjs` (14), y siete archivos de pruebas viejas puestos al día sin cambiarles la regla.
+
+### Probado (26/12/2026)
+
+- **Las pruebas de lo tocado:** 723, ninguna falla.
+- **La migración, en la base de pruebas del CDE (foreman-cde):**
+  - primero un ensayo dentro de una transacción que se deshizo entera: 32 comprobaciones bien. Entre ellas: se pone y se saca; no se pone en una terminada, en una cancelada ni fuera de un punch list; el disparador la saca al terminar y al cancelar, también cuando lo hace alguien del equipo desde la app, y no la saca por otros cambios; terminar una observación que no es de un punch list sigue andando; duplicar la lleva; ninguna actividad que ya existía queda en espera;
+  - después se corrió de verdad con `npm run cde-en-pruebas`, y las mismas comprobaciones dieron bien otra vez (29, sin las dos de «corre entera»), con datos inventados que se deshicieron.
+- **En el simulador, con datos inventados y los módulos de verdad:**
+  - la ficha: se pone, «Ya se confirmó» la saca, marcarla terminada la saca y «No quedó bien» no la devuelve, cancelarla y volver a abrirla tampoco;
+  - la cuenta del panel, la barra, los filtros, la matriz y las tarjetas, en pantalla ancha y en 375 puntos: el sello entra en su columna y nada se sale de la pantalla;
+  - el PDF de la lista: el número en morado, «En espera de confirmación» y «Falta la confirmación» en su celda, y la leyenda;
+  - el enlace del cliente, en 375 puntos;
+  - el enlace del Externo, en 375 puntos, con el servidor de verdad contra una base de mentira;
+  - con la base sin la 526, el botón avisa «Falta la migración 526 del CDE en esta base» y no cambia nada.
+- **Sin probar:** adentro de PRUEBAS CDE y del FOREMAN de verdad (Claude no entra con el PIN), en un iPad ni en un teléfono de verdad, y con sus filas reales. El correo a los responsables no se mandó: lo miran las pruebas.
+
+### Para publicarlo
+
+La 526 se corre **primero** en producción, desde ADMIN y cuando Hernán lo pida ahí; recién después el código pasa a `main`. Como pone un disparador en una tabla de ADMIN, se le avisa a ese chat.

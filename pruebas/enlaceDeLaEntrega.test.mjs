@@ -484,9 +484,10 @@ test("el servidor no le cree a la pantalla: de cada persona vuelve a contar sus 
   assert.match(aviso, /if \(!acceso\?\.token \|\| !esLlave\(acceso\.token\)\) return "No tiene enlace\."/);
   assert.match(aviso, /enlace: `\$\{APP\}\/\?docs=\$\{encodeURIComponent\(a\.token\)\}`/);
   assert.match(porQueNoSirveSuEnlace({ ...ruiz, token: 'aaaa"><script>' }, "2026-12-16"), /No tiene enlace/);
-  // De cada punto pide también lo que hace falta para saber en cuál de los cinco estados está, y su hora de ingreso.
+  // De cada punto pide también lo que hace falta para saber en cuál de los seis estados está: su hora de ingreso y si
+  // alguien lo puso en espera de confirmación.
   assert.match(aviso, /responsable_externo,visible_cliente,resuelta_at,cliente_visto_at,cliente_conforme&order=id/);
-  assert.match(aviso, /const horarios = await horariosDe\(observaciones\.map\(o => o\.id\)\);/);
+  assert.match(aviso, /const \[horarios, enEspera\] = await Promise\.all\(\[horariosDe\(observaciones\.map\(o => o\.id\)\), enEsperaDe\(observaciones\.map\(o => o\.id\)\)\]\);/);
   assert.match(aviso, /rest\("entrega_avisos", \{ method: "POST"/);
   assert.ok(aviso.indexOf("if (r?.vistaPrevia)") < aviso.indexOf('rest("entrega_avisos", { method: "POST"'), "lo que no salió no queda anotado como mandado");
 });

@@ -3,10 +3,11 @@ import { colors } from "../../../theme/colors";
 import { guardarObservacion, asignarResponsables } from "../observaciones";
 import { acordar, ponerHorario, ponerRealizado } from "./datosDeDocumentos";
 import { ponerCategoria } from "./datosDeCategorias";
+import { ponerEnEspera } from "./datosDeEstados";
 import { arreglanDe } from "./reglasDeDocumentos";
 import { loQuePusoForemanDice } from "./realizacion";
 import { horaCorta, horasParaElegir } from "./horario";
-import { ESTADOS_DEL_PUNTO, estadoDelPunto } from "./estadosDelPunto";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto, enElSello } from "./estadosDelPunto";
 import ElegirExterno from "./ElegirExterno";
 
 // LOS CASILLEROS DEL PUNCH LIST, y cómo se guarda lo que se escribe en ellos.
@@ -30,16 +31,17 @@ export const sello = { display: "inline-block", fontSize: 10, fontWeight: 700, c
 
 /** Cómo va un punto: abierta, en proceso, resuelta, verificada. */
 /**
- * El sello del estado de un punto: uno de los cinco (estadosDelPunto.js), con su color y, al pasar por encima, lo que
+ * El sello del estado de un punto: uno de los seis (estadosDelPunto.js), con su color y, al pasar por encima, lo que
  * quiere decir. Se le pasa la observación y lo del punto: el estado se lee de ahí, no se guarda aparte.
+ * El nombre largo, «En espera de confirmación», va en dos renglones (`enElSello`): en uno se sale de su columna.
  */
 export function Estado({ observacion, punto = null }) {
   const cual = estadoDelPunto(observacion, punto || {});
   const e = ESTADOS_DEL_PUNTO[cual];
   return (
     <span className="estado-del-punto" data-estado={cual} title={e.pista}
-      style={{ display: "inline-block", fontSize: 9.5, fontWeight: 700, color: "#fff", background: e.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>
-      {e.label.toUpperCase()}
+      style={{ display: "inline-block", fontSize: 9.5, fontWeight: 700, color: "#fff", background: e.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "pre", textAlign: "center" }}>
+      {enElSello(e.label)}
     </span>
   );
 }
@@ -201,9 +203,10 @@ export function EligiendoQuien({ observacion, responsables, users, onGente, onEx
  * función devuelve si se pudo; si no, `aviso` dice qué pasó.
  *
  * El comentario —lo que se quedó con el cliente sobre ese punto—, el horario,
- * la realización, cuándo culminó y la categoría van por sus funciones de la
- * base (migraciones 520, 521, 523 y 524). La fecha y quién lo arregla son los
- * de la observación, los de siempre.
+ * la realización, cuándo culminó, la categoría y si está en espera de
+ * confirmación van por sus funciones de la base (migraciones 520, 521, 523,
+ * 524 y 526). La fecha y quién lo arregla son los de la observación, los de
+ * siempre.
  *
  * @param numeros   { [id]: número en la lista }, para decir de qué punto es lo que no se guardó
  * @param puntos    { [observacion_id]: { acuerdo, hora_ingreso, hora_salida, fuentes } }
@@ -256,5 +259,13 @@ export function useGuardarDelPunto({ quien = null, numeros = {}, puntos = {}, on
     if (error) setAviso(`No se pudo guardar quién arregla el punto ${numeros[o.id] ?? ""}: ${error}`); else setAviso("");
     await onCambio?.();
   };
-  return { aviso, setAviso, comentario, horario, realizado, categoria, enLaObservacion, gente };
+  /** En espera de confirmación (migración 526): `pone` la pone en espera; si no, la saca («Ya se confirmó»). */
+  const espera = async (o, pone) => {
+    const r = await ponerEnEspera(o.id, pone, quien);
+    if (r.error) { setAviso(`No se pudo ${pone ? "poner en espera de confirmación el punto" : "sacar de la espera el punto"} ${numeros[o.id] ?? ""}: ${r.error}`); return false; }
+    setAviso("");
+    onPunto?.(r.punto || { ...(puntos[o.id] || { fuentes: [] }), observacion_id: o.id, espera_confirmacion: false });
+    return true;
+  };
+  return { aviso, setAviso, comentario, horario, realizado, categoria, espera, enLaObservacion, gente };
 }

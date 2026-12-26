@@ -20,7 +20,7 @@ import EnlaceDelCliente from "./EnlaceDelCliente";
 import { cuantasPorProyecto, teEsperanDice, pedidoDesdeObservacion, enLaObservacionDice } from "../consultas/reglas";
 import { ENTREGA, esEntrega, estaCerrada, numerosDeLaLista, vecinosDeLaFicha, esDe, losDe, SIN_RESPONSABLE, loQueVaEnCadaPantalla, listaQueSeAbre, elPunchListDeAcaDice, punchListPorProyecto, tieneElPunchList } from "./entrega/listaDeEntrega";
 import { usePuntosDeLaLista } from "./entrega/datosDePuntos";
-import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado } from "./entrega/estadosDelPunto";
+import { ESTADOS_DEL_PUNTO, ORDEN_DE_LOS_ESTADOS, estadoDelPunto, leFaltaAlPunto, cuantosPorEstado, enElSello } from "./entrega/estadosDelPunto";
 import { seVeEnLoQueFalta, lasCanceladas, canceladasDice } from "./entrega/canceladas";
 import { conSuNombre, enOrdenDeNombre } from "./entrega/nombreDeLaLista";
 import { seBusca, tieneEseNombre, alBuscar, encontradasDice } from "./entrega/buscarActividades";
@@ -298,7 +298,8 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
   // Lo que cada punto del punch list tiene además de la observación: el acuerdo con el cliente y de qué documento
   // y página salió (migración 520). Solo en «Punch list» y con una lista a la vista; fuera de ahí no se pide nada.
   const listaALaVista = enPunchList && recorridas.some(x => x.id === recorridaSel && esEntrega(x)) ? recorridaSel : null;
-  const deLosPuntos = usePuntosDeLaLista(listaALaVista, listaALaVista ? observaciones.filter(o => o.recorrida_id === listaALaVista).map(o => o.id) : []);
+  const deLaListaALaVista = listaALaVista ? observaciones.filter(o => o.recorrida_id === listaALaVista) : [];
+  const deLosPuntos = usePuntosDeLaLista(listaALaVista, deLaListaALaVista.map(o => o.id), deLaListaALaVista.map(o => o.estado).join());
   // Al cambiar de lista, el bloque de los documentos arranca cerrado.
   useEffect(() => { setDesdeDocumento(false); }, [listaALaVista]);
   const verPagina = (documentoId, pagina) => {
@@ -467,7 +468,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
 
   const chip = (texto, color, titulo) => (
     <span title={titulo} style={{ fontSize: 9.5, fontWeight: 700, color: "#fff", background: COLOR[color] || (/^#/.test(color || "") ? color : colors.muted),
-      borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>{texto}</span>
+      borderRadius: 10, padding: "2px 7px", whiteSpace: "pre", textAlign: "center" }}>{texto}</span>
   );
 
   const volver = { background: "none", border: "none", color: colors.inkSoft, fontSize: 12.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 4, padding: 0, marginBottom: 10 };
@@ -1176,7 +1177,7 @@ export default function ModuloObservaciones({ currentUser, users = [], puede, ni
                 </div>
               </div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3, flexShrink: 0 }}>
-                {chip(e.label.toUpperCase(), e.tinta || e.color, e.pista)}
+                {chip(enElSello(e.label), e.tinta || e.color, e.pista)}
                 {o.prioridad === "urgente" && chip("URGENTE", "danger")}
                 {vencida && chip(`VENCIÓ ${dia(o.fecha_limite)}`, "warning")}
                 {consultada && chip(consultada.dice.toUpperCase(), consultada.tono === "respondida" ? "brand" : "inkSoft", consultada.pista)}

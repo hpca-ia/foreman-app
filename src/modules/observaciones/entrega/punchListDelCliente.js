@@ -72,5 +72,5 @@ export function paraVerEnGrande(fotos = [], punto = "") {
  * terminó, «Cómo quedó» dice que TODAVÍA no hay: es lo que falta, no un olvido.
  */
 export function sinFotoDice(momento, estado) {
-  return momento === "solucion" && (estado === "abierta" || estado === "ejecutando") ? "Todavía sin foto" : "Sin foto";
+  return momento === "solucion" && ["abierta", "confirmar", "ejecutando"].includes(estado) ? "Todavía sin foto" : "Sin foto";
 }

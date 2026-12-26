@@ -89,13 +89,13 @@ test("FALTA lo que nadie marcó terminado; lo terminado que no está cerrado no 
   const puntos = { 2: { hora_ingreso: "08:00:00" } };
   // Hernán, 25/12/2026: «dice 40 de 40, eso quiere decir que no se ha resuelto nada, lo que no es así». Faltan las
   // tres sin terminar; las dos terminadas esperan el visto bueno; y `sinCerrar` son las cinco, lo que antes era «faltan».
-  assert.deepEqual(avanceDe(lista, puntos), { total: 6, abiertas: 2, ejecutando: 1, terminadas: 2, cerradas: 1, canceladas: 1, faltan: 3, esperan: 2, sinCerrar: 5, conformes: 1, noConformes: 0 });
+  assert.deepEqual(avanceDe(lista, puntos), { total: 6, abiertas: 2, porConfirmar: 0, ejecutando: 1, terminadas: 2, cerradas: 1, canceladas: 1, faltan: 3, esperan: 2, sinCerrar: 5, conformes: 1, noConformes: 0 });
   // Sin lo del punto no se sabe cuál está planificado: se cuentan abiertas. Lo que falta no cambia.
   assert.deepEqual([avanceDe(lista).abiertas, avanceDe(lista).ejecutando, avanceDe(lista).faltan, avanceDe(lista).esperan], [3, 0, 3, 2]);
   // SIN CERRAR (lo que se mira de entrada en la lista) sigue siendo todo lo que no está cerrado ni cancelado.
   assert.deepEqual([leFalta(obs(1)), leFalta(obs(1, "resuelta")), leFalta(obs(1, "verificada")), leFalta(cerrada(1)), leFalta(obs(1, "verificada", { visible_cliente: false })), leFalta(obs(1, "anulada")), leFalta(null)],
     [true, true, true, false, false, false, false]);
-  assert.deepEqual(avanceDe([]), { total: 0, abiertas: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, esperan: 0, sinCerrar: 0, conformes: 0, noConformes: 0 });
+  assert.deepEqual(avanceDe([]), { total: 0, abiertas: 0, porConfirmar: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, esperan: 0, sinCerrar: 0, conformes: 0, noConformes: 0 });
   assert.equal(avanceDe(undefined).total, 0);
 });
 

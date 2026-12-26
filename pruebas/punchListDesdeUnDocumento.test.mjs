@@ -375,8 +375,9 @@ const VISIBLES = [
 
 test("El cliente ve el acuerdo, la fecha, el horario y el número solo en los puntos del punch list", () => {
   const [a, b, visita] = conLoDelPunchList(VISIBLES, RECORRIDAS, { 104: "Se sella y se prueba con manguera" }, { 104: 4, 106: 6 }, { 104: { hora_ingreso: "22:00", hora_salida: "05:30" }, 10: { hora_ingreso: "08:00" } });
-  // Y los cuatro casilleros de la realización y de cuándo culminó (523), vacíos si nadie los escribió.
-  const sinRealizar = { realizacion_fecha: "", realizacion_hora: "", culmino_fecha: "", culmino_hora: "" };
+  // Y los cuatro casilleros de la realización y de cuándo culminó (523), vacíos si nadie los escribió; y si alguien lo
+  // puso en espera de confirmación (526): acá, nadie.
+  const sinRealizar = { realizacion_fecha: "", realizacion_hora: "", culmino_fecha: "", culmino_hora: "", espera_confirmacion: false };
   assert.deepEqual(a, { id: 104, recorrida_id: 3, titulo: "Sello de la ventana", fecha_limite: "2027-01-15", acuerdo: "Se sella y se prueba con manguera", numero: 4, hora_ingreso: "22:00", hora_salida: "05:30", ...sinRealizar });
   assert.deepEqual(b, { id: 106, recorrida_id: 3, titulo: "Pintura manchada", fecha_limite: null, acuerdo: "", numero: 6, hora_ingreso: "", hora_salida: "", ...sinRealizar });
   // En la observación de una visita, la fecha es interna: no sale.
@@ -405,12 +406,15 @@ test("El enlace del cliente pide los acuerdos solo si hay puntos de un punch lis
     if (ruta.startsWith("obra_observaciones")) return respuesta([{ id: 101, recorrida_id: 3 }, { id: 104, recorrida_id: 3 }, { id: 106, recorrida_id: 3 }]);
     if (ruta.includes("hora_ingreso")) return respuesta([{ observacion_id: 104, hora_ingreso: "22:00:00", hora_salida: null }]);
     if (ruta.includes("realizacion_fecha")) return respuesta([{ observacion_id: 104, realizacion_fecha: "2027-01-15", realizacion_hora: "22:10:00", culmino_fecha: null, culmino_hora: null }]);
+    if (ruta.includes("espera_confirmacion")) return respuesta([{ observacion_id: 106 }]);
     return respuesta([{ observacion_id: 104, acuerdo: " Se sella " }, { observacion_id: 106, acuerdo: "  " }]);
   };
   const r = await conSusAcuerdos(VISIBLES, RECORRIDAS, leerDeLaBase);
-  // Cuatro pedidos: los puntos de la lista (para el número), los acuerdos y, cada uno aparte, los horarios (migración 521)
-  // y la realización (523): si falta una migración, lo demás sale igual.
-  assert.equal(pedidos.length, 4);
+  // Cinco pedidos: los puntos de la lista (para el número), los acuerdos y, cada uno aparte, los horarios (migración 521),
+  // la realización (523) y cuáles están en espera de confirmación (526): si falta una migración, lo demás sale igual.
+  assert.equal(pedidos.length, 5);
+  assert.match(pedidos[4], /^entrega_puntos\?observacion_id=in\.\(104,106\)&espera_confirmacion=is\.true&select=observacion_id$/);
+  assert.deepEqual(r.map(o => [o.id, o.espera_confirmacion ?? null]), [[104, false], [106, true], [10, null]]);
   assert.match(pedidos[3], /^entrega_puntos\?observacion_id=in\.\(104,106\)&select=observacion_id,realizacion_fecha,realizacion_hora,culmino_fecha,culmino_hora$/);
   assert.deepEqual(r.map(o => [o.id, o.realizacion_fecha ?? null, o.realizacion_hora ?? null, o.culmino_fecha ?? null]), [[104, "2027-01-15", "22:10", ""], [106, "", "", ""], [10, null, null, null]]);
   assert.match(pedidos[2], /^entrega_puntos\?observacion_id=in\.\(104,106\)&select=observacion_id,hora_ingreso,hora_salida$/);

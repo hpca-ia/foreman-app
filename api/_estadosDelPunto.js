@@ -1,19 +1,30 @@
-// LOS CINCO ESTADOS DE UN PUNTO DEL PUNCH LIST. Reglas, sin pantalla ni base.
+// LOS ESTADOS DE UN PUNTO DEL PUNCH LIST. Reglas, sin pantalla ni base.
 //
-// Son las palabras y las definiciones de Hernán (22/12/2026): «Diferencia bien.
-// Abierta es que existe, pero aún no está coordinada, no tiene fecha ni hora.
-// Se está ejecutando quiere decir que ya está planificada con su fecha y hora.
-// Cancelada, no se hace. Terminada, se terminó y falta el visto bueno. Cerrada
-// ya está con visto bueno del cliente y Admin nuestro.»
+// Cinco son las palabras y las definiciones de Hernán (22/12/2026): «Diferencia
+// bien. Abierta es que existe, pero aún no está coordinada, no tiene fecha ni
+// hora. Se está ejecutando quiere decir que ya está planificada con su fecha y
+// hora. Cancelada, no se hace. Terminada, se terminó y falta el visto bueno.
+// Cerrada ya está con visto bueno del cliente y Admin nuestro.»
 //
-// EL ESTADO NO SE GUARDA APARTE: se lee de lo que el punto ya tiene, así nunca
-// dice una cosa mientras sus casilleros dicen otra.
+// El sexto lo pidió el 26/12/2026: «En punch list ponme un botón de estado que
+// sea en espera de confirmación».
 //
-//   Abierta             sin terminar, y le falta la fecha o la hora de ingreso
-//   Se está ejecutando  sin terminar, con su fecha y su hora de ingreso
-//   Terminada           se marcó terminada y le falta algún visto bueno
-//   Cerrada             terminada, con nuestro visto bueno y el del cliente
-//   Cancelada           no se hace (con su motivo)
+// ESOS CINCO NO SE GUARDAN APARTE: se leen de lo que el punto ya tiene, así
+// nunca dicen una cosa mientras sus casilleros dicen otra.
+//
+// «EN ESPERA DE CONFIRMACIÓN» SE PONE A MANO, con su botón, y por eso sí se
+// guarda: nada de lo que el punto tiene dice que está esperando una
+// confirmación. Va en lo del punto (`entrega_puntos.espera_confirmacion`,
+// migración 526). Vale mientras el punto está SIN TERMINAR, tenga o no su fecha
+// y su hora; se saca a mano («Ya se confirmó») y la base la saca sola cuando el
+// punto se marca terminado o se cancela.
+//
+//   Abierta                     sin terminar, y le falta la fecha o la hora de ingreso
+//   En espera de confirmación   sin terminar, y alguien la puso en espera con su botón
+//   Se está ejecutando          sin terminar, con su fecha y su hora de ingreso
+//   Terminada                   se marcó terminada y le falta algún visto bueno
+//   Cerrada                     terminada, con nuestro visto bueno y el del cliente
+//   Cancelada                   no se hace (con su motivo)
 //
 // En la base, una observación sigue teniendo los estados de siempre (abierta,
 // en_proceso, resuelta, verificada, anulada: observaciones.js); los recorridos
@@ -31,16 +42,21 @@
 // comprueba pruebas/punchListEstados.test.mjs).
 
 /**
- * CADA ESTADO, CON SU COLOR. Cinco colores que no se confunden —rojo, naranja,
- * azul, verde y gris—, los mismos en la pantalla, en el enlace del cliente, en
- * el de quien lo arregla y en el PDF.
+ * CADA ESTADO, CON SU COLOR. Seis colores que no se confunden —rojo, morado,
+ * naranja, azul, verde y gris—, los mismos en la pantalla, en el enlace del
+ * cliente, en el de quien lo arregla y en el PDF.
  *
- * `tinta` es el color del sello, con letras blancas encima; `como`, el estado
- * de una observación que se pinta igual en el plano (el pin lleva ese color:
- * planos/marcas.js → COLOR_DEL_ESTADO).
+ * `tinta` es el color del sello, con letras blancas encima; `como`, el color
+ * del pin en el plano (planos/marcas.js → COLOR_DEL_ESTADO): el de una
+ * observación en ese estado y, para «en espera de confirmación», que no es un
+ * estado de las observaciones, el suyo (`en_espera`).
+ *
+ * La clave de «En espera de confirmación» es `confirmar` y no «espera», para
+ * no confundirla con lo terminado que ESPERA EL VISTO BUENO (más abajo).
  */
 export const ESTADOS_DEL_PUNTO = {
   abierta: { label: "Abierta", varias: "abiertas", una: "abierta", tinta: "#B91C1C", como: "abierta", pista: "Existe, pero todavía no está coordinada: no tiene fecha ni hora." },
+  confirmar: { label: "En espera de confirmación", varias: "en espera de confirmación", una: "en espera de confirmación", tinta: "#7E22CE", como: "en_espera", pista: "Está esperando una confirmación para seguir." },
   ejecutando: { label: "Se está ejecutando", varias: "se están ejecutando", una: "se está ejecutando", tinta: "#B45309", como: "en_proceso", pista: "Ya está planificada, con su fecha y su hora." },
   terminada: { label: "Terminada", varias: "terminadas", una: "terminada", tinta: "#1D4ED8", como: "resuelta", pista: "Se terminó y falta el visto bueno." },
   cerrada: { label: "Cerrada", varias: "cerradas", una: "cerrada", tinta: "#15803D", como: "verificada", pista: "Ya tiene el visto bueno del cliente y el de nuestro Admin." },
@@ -48,7 +64,23 @@ export const ESTADOS_DEL_PUNTO = {
 };
 
 /** En el orden en que un punto los recorre; lo cancelado, al final. */
-export const ORDEN_DE_LOS_ESTADOS = ["abierta", "ejecutando", "terminada", "cerrada", "cancelada"];
+export const ORDEN_DE_LOS_ESTADOS = ["abierta", "confirmar", "ejecutando", "terminada", "cerrada", "cancelada"];
+
+/**
+ * EL NOMBRE DE UN ESTADO COMO VA EN SU SELLO: en mayúsculas. Un nombre largo
+ * —el único es «En espera de confirmación»— va en DOS renglones, partido por
+ * el espacio del medio: «EN ESPERA DE» y «CONFIRMACIÓN». Entero en uno no
+ * entra en las columnas de la matriz ni al lado del título en un teléfono.
+ * Quien dibuja el sello respeta ese salto de renglón (`whiteSpace: "pre"`).
+ */
+export function enElSello(nombre) {
+  const t = String(nombre ?? "").toUpperCase();
+  const espacios = [...t].map((letra, i) => (letra === " " ? i : -1)).filter(i => i > 0);
+  if (t.length <= 20 || !espacios.length) return t;
+  const medio = t.length / 2;
+  const corte = espacios.reduce((a, b) => (Math.abs(b - medio) < Math.abs(a - medio) ? b : a));
+  return `${t.slice(0, corte)}\n${t.slice(corte + 1)}`;
+}
 
 const tiene = v => v != null && String(v).trim() !== "";
 const instante = t => { const n = Date.parse(t); return Number.isFinite(n) ? n : null; };
@@ -59,6 +91,15 @@ const instante = t => { const n = Date.parse(t); return Number.isFinite(n) ? n :
  */
 export function estaPlanificada(observacion, punto = observacion) {
   return tiene(observacion?.fecha_limite) && tiene(punto?.hora_ingreso);
+}
+
+/**
+ * ¿Alguien la puso EN ESPERA DE CONFIRMACIÓN? Es un sí o un no que se guarda (migración 526), y vale solo mientras el
+ * punto está sin terminar: eso lo mira `estadoDelPunto`.
+ * @param punto  lo del punto (entrega_puntos); si no se pasa, se busca en la misma observación, que es como llega al cliente
+ */
+export function estaEnEspera(observacion, punto = observacion) {
+  return (punto || observacion)?.espera_confirmacion === true;
 }
 
 /**
@@ -76,7 +117,7 @@ export function vistosBuenos(observacion) {
   return { nuestro, cliente: o.cliente_conforme ? "si" : "no" };
 }
 
-/** El estado de un punto: una de las cinco claves de ESTADOS_DEL_PUNTO. */
+/** El estado de un punto: una de las seis claves de ESTADOS_DEL_PUNTO. */
 export function estadoDelPunto(observacion, punto = observacion) {
   const o = observacion || {};
   if (o.estado === "anulada") return "cancelada";
@@ -84,6 +125,8 @@ export function estadoDelPunto(observacion, punto = observacion) {
     const v = vistosBuenos(o);
     return v.nuestro && (v.cliente === "si" || v.cliente === "no_lo_ve") ? "cerrada" : "terminada";
   }
+  // Sin terminar. Lo que alguien puso a mano va antes que lo que se lee de la fecha y la hora.
+  if (estaEnEspera(o, punto || o)) return "confirmar";
   return estaPlanificada(o, punto || o) ? "ejecutando" : "abierta";
 }
 
@@ -99,11 +142,11 @@ export const estaTerminado = observacion => ["resuelta", "verificada"].includes(
 // LO QUE FALTA Y LO QUE ESPERA (Hernán, 25/12/2026: «En el punch list dice 40 de 40, eso quiere decir que no se ha
 // resuelto nada, lo que no es así»). Hasta ese día «faltan» era todo lo que no estaba cerrado: con las 40 terminadas
 // seguía diciendo «Faltan 40 de 40» hasta que el cliente diera su visto bueno por su enlace. Ahora:
-//   · FALTA lo que está POR RESOLVER: nadie lo marcó terminado (abierta, o se está ejecutando);
+//   · FALTA lo que está POR RESOLVER: nadie lo marcó terminado (abierta, en espera de confirmación, o se está ejecutando);
 //   · lo terminado no falta: ESPERA EL VISTO BUENO, hasta tener el nuestro y el del cliente;
 //   · la lista está completa recién cuando todo está cerrado.
 
-/** ¿Está por resolver? Abierta o ejecutándose: nadie la marcó terminada. No depende de su horario. */
+/** ¿Está por resolver? Abierta, en espera de confirmación o ejecutándose: nadie la marcó terminada. No depende de su horario. */
 export const estaPorResolver = observacion => !!observacion && observacion.estado !== "anulada" && !estaTerminado(observacion);
 
 /** ¿Espera el visto bueno? Terminada, y le falta el nuestro, el del cliente o los dos. */
@@ -140,6 +183,7 @@ export function queLeFaltaDice(observacion, punto = observacion, quienLee = "equ
     const fecha = tiene(observacion?.fecha_limite), hora = tiene((punto || observacion)?.hora_ingreso);
     return fecha ? "Falta la hora de ingreso" : hora ? "Falta la fecha" : "Falta la fecha y la hora";
   }
+  if (estado === "confirmar") return "Falta la confirmación";
   if (estado !== "terminada") return "";
   const v = vistosBuenos(observacion);
   const nuestro = quienLee === "equipo" ? "nuestro visto bueno" : "el visto bueno del equipo";
@@ -152,7 +196,7 @@ export function queLeFaltaDice(observacion, punto = observacion, quienLee = "equ
   return `Falta ${v.nuestro ? suyo : nuestro}`;
 }
 
-/** Cuántos puntos hay en cada estado: { abierta, ejecutando, terminada, cerrada, cancelada }. */
+/** Cuántos puntos hay en cada estado: { abierta, confirmar, ejecutando, terminada, cerrada, cancelada }. */
 export function cuantosPorEstado(observaciones = [], puntos = {}) {
   const cuenta = Object.fromEntries(ORDEN_DE_LOS_ESTADOS.map(e => [e, 0]));
   for (const o of Array.isArray(observaciones) ? observaciones : []) {
@@ -161,7 +205,7 @@ export function cuantosPorEstado(observaciones = [], puntos = {}) {
   return cuenta;
 }
 
-/** «3 abiertas», «1 se está ejecutando», «2 cerradas». */
+/** «3 abiertas», «2 en espera de confirmación», «1 se está ejecutando», «2 cerradas». */
 export function tantosDice(estado, n) {
   const e = ESTADOS_DEL_PUNTO[estado];
   return e && n > 0 ? `${n} ${n === 1 ? e.una : e.varias}` : "";

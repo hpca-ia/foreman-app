@@ -8,7 +8,7 @@ import { nombreDeLaLista, enOrdenDeNombre } from "../modules/observaciones/entre
 import { pideElPunchList } from "../modules/observaciones/entrega/punchListDelCliente";
 import { paraCuandoDice } from "../modules/observaciones/entrega/horario";
 import { loQuePasoDice } from "../modules/observaciones/entrega/realizacion";
-import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, queLeFaltaDice, motivoDeLaCancelacion } from "../modules/observaciones/entrega/estadosDelPunto";
+import { ESTADOS_DEL_PUNTO, estadoDelPunto, vistosBuenos, queLeFaltaDice, motivoDeLaCancelacion, enElSello } from "../modules/observaciones/entrega/estadosDelPunto";
 
 // Lo que ve el cliente. Sin login, sin FOREMAN alrededor.
 //
@@ -608,8 +608,8 @@ function Observacion({ o, onContestar, enviando, esPunto = false, onFoto }) {
         </div>
         {delPunto && (
           <span className="estado-del-punto" data-estado={estado} title={delPunto.pista}
-            style={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, color: "#fff", background: delPunto.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "nowrap" }}>
-            {delPunto.label.toUpperCase()}
+            style={{ flexShrink: 0, fontSize: 9.5, fontWeight: 700, color: "#fff", background: delPunto.tinta, borderRadius: 10, padding: "2px 7px", whiteSpace: "pre", textAlign: "center" }}>
+            {enElSello(delPunto.label)}
           </span>
         )}
       </div>

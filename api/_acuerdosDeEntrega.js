@@ -23,6 +23,10 @@
 //     Acá van los cuatro casilleros como están: qué se muestra —lo escrito o,
 //     si no hay, el momento en que el punto se marcó resuelto— lo decide la
 //     página (realizacion.js), igual que la pantalla de FOREMAN;
+//   · si está EN ESPERA DE CONFIRMACIÓN (Hernán, 26/12/2026: «ponme un botón
+//     de estado que sea en espera de confirmación»): es un sí o un no de
+//     `entrega_puntos` (migración 526). Se pide aparte, así que sin la 526 la
+//     página sale igual y ningún punto figura en espera;
 //   · el NÚMERO del punto, el mismo de la pantalla y del PDF —se cuenta sobre
 //     la lista entera, también lo que él no ve—, para que «el 7» sea el mismo
 //     punto para todos.
@@ -67,6 +71,22 @@ export async function horariosDe(ids = [], leer = rest) {
         if (suyo && (suyo.hora_ingreso || suyo.hora_salida)) salida[f.observacion_id] = suyo;
       }
     } catch { /* sin horarios: la página sale igual */ }
+  }
+  return salida;
+}
+
+/**
+ * Cuáles de esos puntos puso alguien en espera de confirmación (migración 526).
+ * @returns { [observacion_id]: true }; lo que no espera no figura
+ */
+export async function enEsperaDe(ids = [], leer = rest) {
+  const todos = numeros(ids);
+  const salida = {};
+  for (let i = 0; i < todos.length; i += 150) {
+    try {
+      const filas = await filasDe(await leer(`entrega_puntos?observacion_id=in.(${todos.slice(i, i + 150).join(",")})&espera_confirmacion=is.true&select=observacion_id`));
+      for (const f of Array.isArray(filas) ? filas : []) if (f && f.observacion_id != null) salida[f.observacion_id] = true;
+    } catch { /* sin la espera: la página sale igual */ }
   }
   return salida;
 }
@@ -126,8 +146,9 @@ export function numerosPorLista(puntos = []) {
  * @param horarios       { [observacion_id]: { hora_ingreso, hora_salida } }
  * @param realizados     { [observacion_id]: { realizacion_fecha, realizacion_hora, culmino_fecha, culmino_hora } }
  * @param motivos        { [observacion_id]: texto }: por qué no se hace un punto CANCELADO. Solo de esos: en uno terminado, esa nota es de quien lo arregló y no es para el cliente
+ * @param enEspera       { [observacion_id]: true }: los que alguien puso en espera de confirmación
  */
-export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}, horarios = {}, realizados = {}, motivos = {}) {
+export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos = {}, numerosDeCada = {}, horarios = {}, realizados = {}, motivos = {}, enEspera = {}) {
   const deEntrega = new Set((Array.isArray(recorridas) ? recorridas : []).filter(r => r && r.tipo === ENTREGA).map(r => String(r.id)));
   return (Array.isArray(observaciones) ? observaciones : []).map(o => {
     const { fecha_limite: limite, ...resto } = o || {};
@@ -135,6 +156,7 @@ export function conLoDelPunchList(observaciones = [], recorridas = [], acuerdos 
     return {
       ...resto, fecha_limite: limite || null, acuerdo: acuerdos[resto.id] || "", numero: numerosDeCada[resto.id] ?? null,
       hora_ingreso: horarios[resto.id]?.hora_ingreso || "", hora_salida: horarios[resto.id]?.hora_salida || "",
+      espera_confirmacion: enEspera[resto.id] === true,
       ...realizadoDe(realizados, resto.id),
       ...(resto.estado === "anulada" ? { cierre_nota: motivos[resto.id] || "" } : {}),
     };
@@ -160,6 +182,7 @@ export async function conSusAcuerdos(observaciones = [], recorridas = [], leer =
       if (tanda.length < TANDA) break;
     }
   } catch { puntos = []; }
-  const [acuerdos, horarios, realizados] = await Promise.all([acuerdosDe(suyas.map(o => o.id), leer), horariosDe(suyas.map(o => o.id), leer), realizadosDe(suyas.map(o => o.id), leer)]);
-  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos), horarios, realizados, motivosDe(puntos));
+  const ids = suyas.map(o => o.id);
+  const [acuerdos, horarios, realizados, enEspera] = await Promise.all([acuerdosDe(ids, leer), horariosDe(ids, leer), realizadosDe(ids, leer), enEsperaDe(ids, leer)]);
+  return conLoDelPunchList(observaciones, recorridas, acuerdos, numerosPorLista(puntos), horarios, realizados, motivosDe(puntos), enEspera);
 }

@@ -90,7 +90,8 @@ export function vecinosDeLaFicha(visibles = [], numeros = {}, id = null) {
 
 /**
  * Cuánto falta (Hernán, 25/12/2026: «dice 40 de 40, eso quiere decir que no se ha resuelto nada, lo que no es así»).
- *  · `faltan`: lo que está POR RESOLVER, que nadie marcó terminado (lo abierto y lo que se está ejecutando);
+ *  · `faltan`: lo que está POR RESOLVER, que nadie marcó terminado (lo abierto, lo que está en espera de confirmación
+ *    y lo que se está ejecutando);
  *  · `esperan`: lo TERMINADO que todavía no tiene los dos vistos buenos. No falta: espera el visto bueno;
  *  · `sinCerrar`: las dos cosas juntas. Hasta ese día eso era «faltan», y una lista con todo terminado decía
  *    «Faltan 40 de 40» hasta que el cliente contestara por su enlace.
@@ -100,8 +101,9 @@ export function vecinosDeLaFicha(visibles = [], numeros = {}, id = null) {
  * @param puntos  { [observacion_id]: { hora_ingreso } }: sin ellos no se sabe cuáles están planificados, y se cuentan todos como abiertos
  */
 export function avanceDe(observaciones = [], puntos = {}) {
-  const a = { total: 0, abiertas: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, esperan: 0, sinCerrar: 0, conformes: 0, noConformes: 0 };
-  const donde = { abierta: "abiertas", ejecutando: "ejecutando", terminada: "terminadas", cerrada: "cerradas" };
+  // `porConfirmar` son las que están en espera de confirmación; `esperan`, otra cosa: lo terminado que espera el visto bueno.
+  const a = { total: 0, abiertas: 0, porConfirmar: 0, ejecutando: 0, terminadas: 0, cerradas: 0, canceladas: 0, faltan: 0, esperan: 0, sinCerrar: 0, conformes: 0, noConformes: 0 };
+  const donde = { abierta: "abiertas", confirmar: "porConfirmar", ejecutando: "ejecutando", terminada: "terminadas", cerrada: "cerradas" };
   for (const o of Array.isArray(observaciones) ? observaciones : []) {
     if (!o) continue;
     const estado = estadoDelPunto(o, (puntos || {})[o.id] || o);
@@ -111,7 +113,7 @@ export function avanceDe(observaciones = [], puntos = {}) {
     const cliente = vistosBuenos(o).cliente;
     if (cliente === "si") a.conformes += 1; else if (cliente === "no") a.noConformes += 1;
   }
-  a.faltan = a.abiertas + a.ejecutando;
+  a.faltan = a.abiertas + a.porConfirmar + a.ejecutando;
   a.esperan = a.terminadas;
   a.sinCerrar = a.total - a.cerradas;
   return a;
@@ -124,11 +126,11 @@ export function fraseDelAvance(avance) {
   return faltanYEsperanDice(a) || (a.total === 1 ? "La única observación está cerrada." : `Las ${a.total} observaciones están cerradas.`);
 }
 
-/** «3 abiertas · 2 se están ejecutando · 2 terminadas · 25 cerradas»: solo lo que hay. */
+/** «3 abiertas · 1 en espera de confirmación · 2 se están ejecutando · 2 terminadas · 25 cerradas»: solo lo que hay. */
 export function detalleDelAvance(avance) {
   const a = avance || {};
   return [
-    tantosDice("abierta", a.abiertas), tantosDice("ejecutando", a.ejecutando), tantosDice("terminada", a.terminadas),
+    tantosDice("abierta", a.abiertas), tantosDice("confirmar", a.porConfirmar), tantosDice("ejecutando", a.ejecutando), tantosDice("terminada", a.terminadas),
     tantosDice("cerrada", a.cerradas), tantosDice("cancelada", a.canceladas),
   ].filter(Boolean).join(" · ");
 }

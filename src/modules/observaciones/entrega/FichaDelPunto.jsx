@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ban, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, Eye, ImagePlus, Plus, RotateCcw, X } from "lucide-react";
+import { Ban, Camera, Check, ChevronLeft, ChevronRight, ClipboardPaste, Eye, Hourglass, ImagePlus, Plus, RotateCcw, X } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import { FOTO_ENTERA } from "./fotoEntera";
 import Button from "../../../components/ui/Button";
@@ -32,9 +32,10 @@ import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, DESHACE
 //   4. ASIGNACIÓN             quién lo arregla: del equipo, o un Externo.
 //   5. COMENTARIOS            un solo casillero; cada comentario que se agrega
 //                             queda en la lista (comentarios.js). Los ve el cliente.
-//   6. ESTADO                 uno de los cinco (estadosDelPunto.js), con lo que
-//                             le falta y los pasos: terminada, los vistos
-//                             buenos, «No quedó bien», cancelarla.
+//   6. ESTADO                 uno de los seis (estadosDelPunto.js), con lo que
+//                             le falta y los pasos: terminada, en espera de
+//                             confirmación, los vistos buenos, «No quedó
+//                             bien», cancelarla.
 //
 // ES TAMBIÉN LA PÁGINA DE UN PUNTO NUEVO (`nuevo`): «+ Punto» la abre vacía, con
 // el cursor en «¿Qué falta?». No hay otra página antes ni botón de guardar: el
@@ -59,7 +60,8 @@ import { Casillero, Momento, EligiendoQuien, Estado, useGuardarDelPunto, DESHACE
 // Subir y sacar fotos, marcar terminada, dar el visto bueno, el plano y las
 // consultas los sigue haciendo la pantalla de Observaciones: acá llegan por
 // `on…` y por `children`. Lo único de acá es cancelar y volver a abrir
-// (datosDeEstados.js), que se guarda con `onHacer`.
+// (datosDeEstados.js), que se guarda con `onHacer`, y poner en espera de
+// confirmación, que es un casillero más del punto (`guardar.espera`).
 
 const bloque = { background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "12px 13px", marginBottom: 10 };
 const titulo = { ...rotulo, fontSize: 10.5, color: colors.brand, marginBottom: 8 };
@@ -184,6 +186,8 @@ function LaFicha({
   const [verHistorial, setVerHistorial] = useState(false);
   // Cancelarla se pregunta acá mismo, con el motivo: nada, o lo que se va escribiendo.
   const [cancelando, setCancelando] = useState(null);
+  // Mientras se guarda «en espera de confirmación», su botón no admite otro toque.
+  const [esperando, setEsperando] = useState(false);
   // PEGAR UNA CAPTURA Y ARRASTRAR FOTOS (fotosPegadas.js).
   //   · `porUbicar`: imágenes que llegaron sin decir a qué mitad van, y esperan que se elija: { imagenes, pegadas }.
   //   · `soltandoEn`: la mitad sobre la que se está arrastrando, para pintarla.
@@ -253,6 +257,12 @@ function LaFicha({
   const urgente = o.prioridad === "urgente";
   const elDia = cuando => fechaCorta(enEcuador(cuando)?.fecha);
   const cancelar = async () => { if (await onHacer?.(() => cancelarElPunto(o, quien, cancelando))) setCancelando(null); };
+  // «En espera de confirmación» (Hernán, 26/12/2026) se pone y se saca a mano. Al marcarla terminada o cancelarla, la base la saca sola.
+  const ponerEnEspera = async pone => { setEsperando(true); try { await guardar.espera(o, pone); } finally { setEsperando(false); } };
+  const enEsperaDesde = estado !== "confirmar" ? "" : [
+    punto?.espera_confirmacion_at ? `En espera desde el ${elDia(punto.espera_confirmacion_at)}` : "",
+    punto?.espera_confirmacion_nombre ? `la puso ${punto.espera_confirmacion_nombre}` : "",
+  ].filter(Boolean).join(": ");
   // «No quedó bien»: el punto vuelve a estar sin terminar, y su terminación ya no vale. Lo que supuso FOREMAN se va solo; lo escrito a mano se vacía.
   const devolver = async motivo => {
     const volvio = await onReabrir?.(motivo);
@@ -557,7 +567,7 @@ function LaFicha({
               ))}
             </div>
 
-            {/* 6. EL ESTADO: uno de los cinco, lo que le falta para pasar al que sigue, y los pasos. */}
+            {/* 6. EL ESTADO: uno de los seis, lo que le falta para pasar al que sigue, y los pasos. */}
             <div className="bloque estado" style={bloque}>
               <div style={titulo}>ESTADO</div>
               <div className="el-estado" style={{ display: "flex", gap: "4px 8px", alignItems: "baseline", flexWrap: "wrap" }}>
@@ -566,14 +576,22 @@ function LaFicha({
               </div>
               {existe && leFalta && <div className="que-le-falta" style={{ fontSize: 12, fontWeight: 600, color: vistos.cliente === "no" && estado === "terminada" ? colors.warning : colors.ink, marginTop: 4 }}>{leFalta}.</div>}
               {estado === "abierta" && <div style={{ ...chico, marginTop: 2 }}>Con su fecha y su hora de ingreso pasa sola a «Se está ejecutando».</div>}
+              {estado === "confirmar" && (enEsperaDesde || editable || esMia) && (
+                <div className="en-espera-desde" style={{ ...chico, marginTop: 2 }}>
+                  {enEsperaDesde ? `${enEsperaDesde}. ` : ""}{editable || esMia ? "Cuando llegue la confirmación, tocá «Ya se confirmó»." : ""}
+                </div>
+              )}
 
-              {/* Sin terminar: se marca terminada, o se cancela. */}
+              {/* Sin terminar: se marca terminada, se pone en espera de confirmación —o se saca—, o se cancela. */}
               {existe && !estaTerminado(o) && estado !== "cancelada" && cancelando === null && (editable || esMia) && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
                   <Button variant="primary" size="sm" disabled={ocupado}
                     onClick={() => { if (!despues.length && !window.confirm("No hay foto de cómo quedó. ¿Marcarla terminada igual?")) return; onResuelta?.(); }}>
                     <Check size={12} /> Terminada
                   </Button>
+                  {estado === "confirmar"
+                    ? <Button variant="secondary" size="sm" disabled={ocupado || esperando} onClick={() => ponerEnEspera(false)}><Check size={12} /> Ya se confirmó</Button>
+                    : <Button variant="secondary" size="sm" disabled={ocupado || esperando} onClick={() => ponerEnEspera(true)}><Hourglass size={12} /> En espera de confirmación</Button>}
                   {editable && <Button variant="secondary" size="sm" disabled={ocupado} onClick={() => setCancelando("")}><Ban size={12} /> No se hace: cancelarla</Button>}
                 </div>
               )}

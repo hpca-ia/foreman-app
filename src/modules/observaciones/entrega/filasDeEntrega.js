@@ -52,7 +52,7 @@ export function filasDeLaLista(observaciones = [], { responsables = {}, fotos = 
       // Los dos momentos del punto: el ingreso, y la terminación (lo escrito a mano o, si no hay, el momento en que se marcó terminado: eso se marca).
       ingreso: enDosRenglones(ingresoDe(o, punto)), terminacion: enDosRenglones(terminacion),
       terminacionSupuesta: !!(terminacion.loPusoForeman.fecha || terminacion.loPusoForeman.hora),
-      // El estado: uno de los cinco, con el color con que se pinta en el plano, y lo que le falta para pasar al que sigue.
+      // El estado: uno de los seis, con el color con que se pinta en el plano, y lo que le falta para pasar al que sigue.
       estado: ESTADOS_DEL_PUNTO[cual].label, cualEstado: cual, color: COLOR_DEL_ESTADO[ESTADOS_DEL_PUNTO[cual].como] || GRIS,
       leFalta: queLeFaltaDice(o, punto), motivo: motivoDeLaCancelacion(o),
       // Lo que contestó el cliente, si todavía vale; su nota, solo cuando dijo «todavía no».
@@ -134,7 +134,7 @@ export const loSupuestoDice = (filas = []) => (filas.some(f => f && f.terminacio
 
 /** Al pie de la matriz, qué color es cada estado: solo los que hay en esas filas. */
 export function losColoresDicen(filas = []) {
-  const COMO_SE_LLAMA = { abierta: "rojo", ejecutando: "naranja", terminada: "azul", cerrada: "verde", cancelada: "gris" };
+  const COMO_SE_LLAMA = { abierta: "rojo", confirmar: "morado", ejecutando: "naranja", terminada: "azul", cerrada: "verde", cancelada: "gris" };
   const hay = Object.keys(ESTADOS_DEL_PUNTO).filter(e => filas.some(f => f && f.cualEstado === e));
   if (!hay.length) return "";
   return `El número lleva el color de su estado: ${hay.map(e => `${COMO_SE_LLAMA[e]}, ${ESTADOS_DEL_PUNTO[e].label.toLowerCase()}`).join("; ")}.`;

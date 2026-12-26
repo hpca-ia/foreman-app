@@ -214,7 +214,7 @@ export default function TablaParaCompletar({ observaciones = [], canceladas = []
       </div>
       <div style={{ fontSize: 11, color: colors.muted, marginTop: 6, lineHeight: 1.5 }}>
         {editable
-          ? "Se guarda solo al salir de cada casillero. Tocá lo solicitado para abrir la ficha del punto, con sus fotos. El estado no se elige: con su fecha y su hora de ingreso, una «Abierta» pasa a «Se está ejecutando»; terminarla, darle el visto bueno o cancelarla se hace en la ficha. Si nadie escribe la terminación, FOREMAN pone el momento en que el punto se marca terminado. El ingreso, la terminación y los comentarios los ve el cliente en su enlace."
+          ? "Se guarda solo al salir de cada casillero. Tocá lo solicitado para abrir la ficha del punto, con sus fotos. El estado no se elige acá: con su fecha y su hora de ingreso, una «Abierta» pasa a «Se está ejecutando»; ponerla «En espera de confirmación», terminarla, darle el visto bueno o cancelarla se hace en la ficha. Si nadie escribe la terminación, FOREMAN pone el momento en que el punto se marca terminado. El ingreso, la terminación y los comentarios los ve el cliente en su enlace."
           : "La completa quien edita el proyecto. Tocá lo solicitado para abrir la ficha del punto. El ingreso, la terminación y los comentarios los ve el cliente en su enlace."}
       </div>
     </div>

@@ -221,7 +221,7 @@ export function nombreParaSubir(nombre, tipo) {
 }
 
 /**
- * El estado de un punto, como lo lee quien lo arregla: los mismos cinco, con las mismas palabras, que ve el equipo
+ * El estado de un punto, como lo lee quien lo arregla: los mismos seis, con las mismas palabras, que ve el equipo
  * (estadosDelPunto.js). El servidor manda cuál es en `estadoDelPunto`.
  * @returns {{ dice, tinta, pista }}
  */

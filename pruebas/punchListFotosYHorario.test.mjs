@@ -567,5 +567,5 @@ test("Nada de esto entra con la pantalla de Observaciones, ni agrega una funció
   assert.ok(modulo.split("\n").length < 1500, "la pantalla de Observaciones sigue por debajo de las 1.500 líneas");
   // El enlace del cliente sigue pidiendo lo del punch list por su archivo de apoyo: portal.js no cambió.
   assert.doesNotMatch(leer("../api/portal.js"), /hora_ingreso|horariosDe/);
-  assert.match(leer("../api/_acuerdosDeEntrega.js"), /const \[acuerdos, horarios, realizados\] = await Promise\.all\(\[acuerdosDe\(suyas\.map\(o => o\.id\), leer\), horariosDe\(suyas\.map\(o => o\.id\), leer\), realizadosDe\(suyas\.map\(o => o\.id\), leer\)\]\);/);
+  assert.match(leer("../api/_acuerdosDeEntrega.js"), /const \[acuerdos, horarios, realizados, enEspera\] = await Promise\.all\(\[acuerdosDe\(ids, leer\), horariosDe\(ids, leer\), realizadosDe\(ids, leer\), enEsperaDe\(ids, leer\)\]\);/);
 });

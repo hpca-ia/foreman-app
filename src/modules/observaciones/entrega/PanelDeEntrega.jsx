@@ -115,8 +115,8 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
   const cerrada = estaCerrada(recorrido);
   const delCliente = loQueDijoElClienteDeLaLista(avance);
   const hecho = avance.total ? Math.round((avance.cerradas / avance.total) * 100) : 0;
-  // Cuántos hay en cada uno de los cinco estados, para la barra y su leyenda.
-  const porEstado = { abierta: avance.abiertas, ejecutando: avance.ejecutando, terminada: avance.terminadas, cerrada: avance.cerradas, cancelada: avance.canceladas };
+  // Cuántos hay en cada uno de los seis estados, para la barra y su leyenda.
+  const porEstado = { abierta: avance.abiertas, confirmar: avance.porConfirmar, ejecutando: avance.ejecutando, terminada: avance.terminadas, cerrada: avance.cerradas, cancelada: avance.canceladas };
   // COMPLETA, en verde: recién cuando no queda nada sin cerrar. Con todo terminado todavía esperan el visto bueno.
   const lista = avance.total > 0 && !avance.sinCerrar;
 
@@ -233,10 +233,10 @@ export default function PanelDeEntrega({ lead, recorrido, observaciones = [], fo
       <div className="cuanto-falta" style={{ fontSize: 19, fontWeight: 700, color: lista ? colors.success : colors.ink, lineHeight: 1.25 }}>{fraseDelAvance(avance)}</div>
       {avance.total > 0 && (
         <>
-          {/* La barra, en los colores de los estados: primero lo cerrado, después lo terminado, lo que se está ejecutando y lo abierto. */}
+          {/* La barra, en los colores de los estados: primero lo cerrado, después lo terminado, lo que se está ejecutando, lo que espera una confirmación y lo abierto. */}
           <div role="progressbar" aria-label="Avance de la lista" aria-valuemin={0} aria-valuemax={100} aria-valuenow={hecho}
             style={{ display: "flex", height: 7, background: colors.neutralSoft, borderRadius: 4, overflow: "hidden", margin: "7px 0 5px" }}>
-            {["cerrada", "terminada", "ejecutando", "abierta"].map(e => (porEstado[e] > 0
+            {["cerrada", "terminada", "ejecutando", "confirmar", "abierta"].map(e => (porEstado[e] > 0
               ? <div key={e} data-estado={e} style={{ width: `${(porEstado[e] / avance.total) * 100}%`, height: "100%", background: ESTADOS_DEL_PUNTO[e].tinta }} />
               : null))}
           </div>

@@ -273,9 +273,11 @@ test("se cuenta SOLO para quien tiene «Punch list»: al entrar, al ir al tabler
 test("Nada de esto agrega una función al servidor ni una migración, y la pantalla grande sigue por debajo de las 1.500 líneas", () => {
   const funciones = readdirSync(new URL("../api/", import.meta.url)).filter(f => f.endsWith(".js") && !f.startsWith("_"));
   assert.ok(funciones.length <= 12, `Vercel deja 12 funciones y hay ${funciones.length}`);
-  // Es una cuenta distinta de lo que ya está guardado: no hay nada que migrar. La última del CDE sigue siendo la 525.
+  // Es una cuenta distinta de lo que ya está guardado: no hubo nada que migrar. Cuando se publicó, la última del CDE era
+  // la 525; las que vinieron después son de otra cosa, y ninguna guarda la cuenta.
   const delCde = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter(f => /^5\d\d_/.test(f)).sort();
-  assert.equal(delCde.at(-1).slice(0, 3), "525");
+  assert.ok(delCde.includes("525_punch_list_duplicar.sql"));
+  for (const f of delCde.filter(x => x.slice(0, 3) > "525")) assert.doesNotMatch(leer(`../supabase/migrations/${f}`), /faltan|por_resolver|esperan_/i, f);
   assert.ok(leer("../src/modules/observaciones/ModuloObservaciones.jsx").split("\n").length < 1500);
   // Las reglas siguen sin traer nada de afuera: las cargan de entrada Observaciones y el enlace del cliente.
   assert.ok(!/^\s*import\s/m.test(leer(`${ENTREGA}estadosDelPunto.js`)));

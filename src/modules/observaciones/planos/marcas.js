@@ -33,7 +33,9 @@
 export const PENDIENTES = ["abierta", "en_proceso", "resuelta"];
 
 /** El color de cada estado en el plano. Lo anulado no se ve. */
-export const COLOR_DEL_ESTADO = { abierta: "#C0392B", en_proceso: "#D97706", resuelta: "#2563EB", verificada: "#15803D" };
+// `en_espera` no es un estado de una observación: es el color de un punto del punch list EN ESPERA DE CONFIRMACIÓN
+// (entrega/estadosDelPunto.js), para su número en la matriz del PDF y su pin en las hojas de plano de ese PDF.
+export const COLOR_DEL_ESTADO = { abierta: "#C0392B", en_proceso: "#D97706", resuelta: "#2563EB", verificada: "#15803D", en_espera: "#7E22CE" };
 
 /** Los estados de un cambio al plano, y su color: violeta lo pendiente, verde lo incorporado, gris lo descartado. */
 export const ESTADOS_DEL_CAMBIO = {

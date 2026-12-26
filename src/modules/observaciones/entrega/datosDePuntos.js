@@ -48,11 +48,14 @@ const NADA = { puntos: {}, documentos: [], sinTablas: false };
  *
  * @param recorridaId     la lista de entrega que se mira, o null
  * @param observacionIds  los puntos de esa lista
+ * @param estados         los estados de esas observaciones, en un texto. Cuando cambia alguno, lo del punto se vuelve
+ *                        a leer: al terminar o cancelar un punto, la base le saca «en espera de confirmación»
+ *                        (migración 526), y lo que quedó en pantalla no puede seguir diciendo que espera
  * @returns { puntos, documentos, sinTablas, recargar(), ponerPunto(punto) }
  */
-export function usePuntosDeLaLista(recorridaId, observacionIds = []) {
+export function usePuntosDeLaLista(recorridaId, observacionIds = [], estados = "") {
   const [datos, setDatos] = useState(NADA);
-  const clave = recorridaId ? `${recorridaId}:${[...observacionIds].sort((a, b) => a - b).join(",")}` : "";
+  const clave = recorridaId ? `${recorridaId}:${[...observacionIds].sort((a, b) => a - b).join(",")}:${estados}` : "";
 
   const traer = useCallback(async () => {
     if (!clave) return NADA;
