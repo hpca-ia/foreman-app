@@ -41,7 +41,22 @@ export function filasDeExcel(d, { proyecto = "" } = {}) {
   for (const [t, v] of h.finales) f.push(["", t, ...Array(h.resumenColumnas.length - 1).fill(""), v]);
   f.push(["", h.totalAPagar.texto, ...Array(h.resumenColumnas.length - 1).fill(""), h.totalAPagar.valor]);
   if (h.garantia) { f.push([]); f.push(["", "RESUMEN DEL FONDO DE GARANTÍA"]); for (const [a, b] of h.garantia) f.push(["", a, b]); }
-  if (h.anticipo) { f.push([]); f.push(["", "RESUMEN DEL ANTICIPO"]); for (const [a, b] of h.anticipo) f.push(["", a, b]); }
+  if (h.anticipo) {
+    f.push([]); f.push(["", "RESUMEN DEL ANTICIPO"]); for (const [a, b] of h.anticipo) f.push(["", a, b]);
+    if (h.comoSeAmortiza) f.push(["", h.comoSeAmortiza]);
+  }
+  if (h.anticipos.length) {
+    f.push([]);
+    f.push(["", "ANTICIPOS ENTREGADOS"]);
+    f.push(["N°", "FECHA", "DE DÓNDE SALE", "A NOMBRE DE", "QUÉ ES", "MONTO"]);
+    for (const a of h.anticipos) f.push([a.numero, a.fecha, a.deDonde, a.aNombreDe, a.detalle, a.monto]);
+  }
+  if (h.anexos.length) {
+    f.push([]);
+    f.push(["", "ANEXOS DE LA PLANILLA"]);
+    f.push(["N°", "ARCHIVO", "RESPALDA A", "NOTA"]);
+    for (const a of h.anexos) f.push([a.numero, [a.nombre, a.tr].filter(Boolean).join(" · "), a.para, a.nota]);
+  }
   f.push([]);
   f.push(["", "PLANILLA", "A PAGAR", "PAGADO", "ESTADO"]);
   for (const r of h.planillas) f.push(["", ...r]);

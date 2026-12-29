@@ -1,6 +1,10 @@
 // LA PLANILLA DE LIQUIDACIÓN EN PDF, con el formato de Hernán (hoja.js decide
 // qué va escrito; acá solo se dibuja). jsPDF y su tabla se cargan recién al
 // bajarla: pesan, y solo hacen falta entonces.
+//
+// CON LOS ANEXOS DETRÁS (Hernán, 28/12/2026): el mismo PDF, y después cada
+// dibujo, foto o factura en su hoja, entero, con su título. Lo pega
+// lib/exportar.js, igual que la cotización detrás de la orden de compra.
 import { hojaDeLiquidacion, dinero, cant, limpio } from "./hoja.js";
 
 const VERDE_SUAVE = [231, 241, 239];
@@ -15,8 +19,13 @@ async function logoDeLaCasa() {
   } catch { return null; }
 }
 
-/** Arma el PDF. @returns { doc, archivo } */
-export async function armarPdfDeLiquidacion(d, { proyecto = "" } = {}) {
+/**
+ * Arma el PDF.
+ * @param conAnexos  true: después de la planilla van los anexos, cada uno en su hoja
+ * @param enlaces    de dónde se baja cada anexo: en el mismo orden que d.archivos (lo arma `bajarPdfDeLiquidacion`)
+ * @returns { doc, archivo, faltaron } · `faltaron`: los anexos que no se pudieron abrir
+ */
+export async function armarPdfDeLiquidacion(d, { proyecto = "", conAnexos = false, enlaces = [] } = {}) {
   const [{ jsPDF }, { default: autoTable }, { pieDePdf }] = await Promise.all([
     import("jspdf"), import("jspdf-autotable"), import("../../lib/piePdf"),
   ]);
@@ -132,7 +141,15 @@ export async function armarPdfDeLiquidacion(d, { proyecto = "" } = {}) {
     yIzq = doc.lastAutoTable.finalY + 3;
   };
   if (h.garantia) cuadro("RESUMEN DEL FONDO DE GARANTÍA", h.garantia);
-  if (h.anticipo) cuadro("RESUMEN DEL ANTICIPO", h.anticipo);
+  if (h.anticipo) {
+    cuadro("RESUMEN DEL ANTICIPO", h.anticipo);
+    if (h.comoSeAmortiza) {
+      doc.setFont("helvetica", "normal"); doc.setFontSize(6.5); doc.setTextColor(...GRIS);
+      const lineas = doc.splitTextToSize(limpio(h.comoSeAmortiza), izq);
+      doc.text(lineas, M, yIzq);
+      yIzq += lineas.length * 2.8 + 2;
+    }
+  }
   autoTable(doc, {
     startY: yIzq, margin: { left: M, right: W - M - izq }, theme: "grid", styles: base, tableWidth: izq, headStyles: cab,
     head: [["PLANILLA", "A PAGAR", "PAGADO", "ESTADO"]],
@@ -161,6 +178,37 @@ export async function armarPdfDeLiquidacion(d, { proyecto = "" } = {}) {
   doc.text(limpio(h.nota), derX, yDer + 2);
   y = Math.max(yIzq, yDer + 4) + 2;
 
+  // Los anticipos entregados, pago por pago, y la lista de los anexos.
+  if (h.anticipos.length) {
+    lugar(14 + h.anticipos.length * 4.2);
+    autoTable(doc, {
+      startY: y, margin: { left: M, right: M }, theme: "grid", styles: base,
+      head: [
+        [{ content: limpio("ANTICIPOS ENTREGADOS"), colSpan: 6, styles: { ...cab, halign: "left" } }],
+        ["N°", "FECHA", "DE DÓNDE SALE", "A NOMBRE DE", "QUÉ ES", "MONTO"].map(t => ({ content: limpio(t), styles: cab })),
+      ],
+      body: [
+        ...h.anticipos.map(a => [String(a.numero), a.fecha, limpio(a.deDonde), limpio(a.aNombreDe), limpio(a.detalle), dinero(a.monto)]),
+        [{ content: "TOTAL ENTREGADO", colSpan: 5, styles: { fontStyle: "bold", halign: "right" } }, { content: dinero(h.entregado), styles: { fontStyle: "bold" } }],
+      ],
+      columnStyles: { 0: { cellWidth: 8, halign: "center" }, 1: { cellWidth: 20 }, 2: { cellWidth: 42 }, 3: { cellWidth: 60 }, 5: { cellWidth: 26, halign: "right" } },
+    });
+    y = doc.lastAutoTable.finalY + 4;
+  }
+  if (h.anexos.length) {
+    lugar(14 + h.anexos.length * 4.2);
+    autoTable(doc, {
+      startY: y, margin: { left: M, right: M }, theme: "grid", styles: base,
+      head: [
+        [{ content: limpio(conAnexos ? "ANEXOS DE LA PLANILLA: VAN DETRÁS, EN ESTE ORDEN" : "ANEXOS DE LA PLANILLA"), colSpan: 4, styles: { ...cab, halign: "left" } }],
+        ["N°", "ARCHIVO", "RESPALDA A", "NOTA"].map(t => ({ content: limpio(t), styles: cab })),
+      ],
+      body: h.anexos.map(a => [String(a.numero), limpio([a.nombre, a.tr].filter(Boolean).join(" · ")), limpio(a.para), limpio(a.nota)]),
+      columnStyles: { 0: { cellWidth: 8, halign: "center" }, 1: { cellWidth: 80 }, 2: { cellWidth: 80 } },
+    });
+    y = doc.lastAutoTable.finalY + 4;
+  }
+
   // Actividades, observaciones y firmas.
   const texto = (rotulo, valor) => {
     const lineas = doc.splitTextToSize(limpio(valor || " "), ancho - 44);
@@ -188,13 +236,38 @@ export async function armarPdfDeLiquidacion(d, { proyecto = "" } = {}) {
     doc.text(limpio(f.cuando), x + anchoFirma / 2, y + (f.nombre ? 10.6 : 7.2), { align: "center" });
   });
 
+  // Los anexos, detrás y enteros: cada foto en su hoja y cada hoja de un PDF en la suya.
+  const faltaron = [];
+  let porIncrustar = [];
+  if (conAnexos && h.anexos.length) {
+    const { pegarSustentos } = await import("../../lib/exportar");
+    porIncrustar = await pegarSustentos(doc, h.anexos.map((a, i) => ({
+      titulo: limpio(`Anexo ${a.numero} de ${h.anexos.length} · ${[a.nombre, a.tr].filter(Boolean).join(" · ")} · ${a.para}`),
+      url: enlaces[i] || null,
+      siFalta: "Este anexo no se pudo incluir: no se pudo abrir el archivo. Está cargado en FOREMAN, en la planilla.",
+    })), { onFalta: adj => faltaron.push(adj.titulo) });
+  }
+
   pieDePdf(doc, { elemento: `Planilla de liquidación N° ${d.planilla.numero} · ${d.contrato.codigo}`, proyecto, margen: M, abajo: 6 });
-  return { doc, archivo: `${h.archivo}.pdf` };
+  if (porIncrustar.length) {
+    const { cerrarConSustentos } = await import("../../lib/exportar");
+    return { doc: await cerrarConSustentos(doc, porIncrustar), archivo: `${h.archivo} con anexos.pdf`, faltaron };
+  }
+  return { doc, archivo: conAnexos && h.anexos.length ? `${h.archivo} con anexos.pdf` : `${h.archivo}.pdf`, faltaron };
 }
 
-/** Baja la planilla en PDF. */
-export async function bajarPdfDeLiquidacion(d, opciones) {
-  const { doc, archivo } = await armarPdfDeLiquidacion(d, opciones);
+/**
+ * Baja la planilla en PDF. Con `conAnexos`, lleva detrás los anexos.
+ * @returns { faltaron }  los anexos que no se pudieron abrir, para decirlo en pantalla
+ */
+export async function bajarPdfDeLiquidacion(d, opciones = {}) {
+  let enlaces = [];
+  if (opciones.conAnexos && (d.archivos || []).length) {
+    const { enlacesArchivos } = await import("../../lib/archivos");
+    enlaces = await enlacesArchivos((d.archivos || []).map(a => a.storage_path));
+  }
+  const { doc, archivo, faltaron } = await armarPdfDeLiquidacion(d, { ...opciones, enlaces });
   const { mostrarPdf } = await import("../../lib/abrirPdf");
   mostrarPdf(doc, archivo, "bajar");
+  return { faltaron };
 }

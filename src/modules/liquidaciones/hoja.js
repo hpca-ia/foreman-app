@@ -10,6 +10,12 @@
 // Acá no se dibuja nada y no se suma nada que la base no haya sumado: los
 // números vienen de liq_planilla (migración 237). El PDF (pdf.js) y el Excel
 // (excel.js) salen de lo mismo.
+//
+// LOS ANTICIPOS Y LOS ANEXOS (Hernán, 28/12/2026): el anticipo es lo que se le
+// entregó de verdad al contratista, pago por pago, y la hoja los lista para
+// que se vea qué se está restando; y lleva la lista de los anexos (dibujos,
+// fotos, facturas) «que justifiquen lo que se está cobrando o cualquier
+// reducción», cada uno con su nota y el renglón al que respalda.
 
 const n = v => (v == null || v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
 const c2 = v => Math.round(n(v) * 100) / 100;
@@ -31,6 +37,14 @@ export const limpio = t => String(t ?? "")
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const partes = f => { const m = String(f || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? { a: +m[1], m: +m[2] - 1, d: +m[3] } : null; };
 const fechaLarga = f => { const x = partes(f); return x ? `${x.d} de ${MESES[x.m]} de ${x.a}` : ""; };
+const fechaCorta = f => { const x = partes(f); return x ? `${String(x.d).padStart(2, "0")}/${String(x.m + 1).padStart(2, "0")}/${x.a}` : ""; };
+
+/** A qué respalda un archivo de la planilla: «Toda la planilla», «Rubro: …», «Adicional: …» o «Descuento: …». */
+export function paraQueEs(a) {
+  if (!a?.linea_id) return "Toda la planilla";
+  const que = a.linea_tipo === "adicional" ? "Adicional" : a.linea_tipo === "descuento" ? "Descuento" : "Rubro";
+  return a.linea ? `${que}: ${a.linea}` : que;
+}
 function periodo(desde, hasta) {
   const a = partes(desde), b = partes(hasta);
   if (!a || !b) return "";
@@ -106,13 +120,34 @@ export function hojaDeLiquidacion(d, { proyecto = "" } = {}) {
     ["Total a esta fecha", c2(garantiaAntes + n(esta.garantia))],
     ...(n(esta.devolucion) > 0 ? [["Devuelto en esta planilla", c2(esta.devolucion)]] : []),
   ];
+  // El anticipo es lo entregado, no un % del contrato. Sale cuando hay algo
+  // entregado o algo amortizado, tenga o no un % el contrato.
   const amortizadoAntes = anteriores.reduce((s, c) => s + n(c.anticipo), 0);
-  const anticipo = k.anticipo_pct == null ? null : [
-    [`Anticipo (${pct(k.anticipo_pct)} del contrato)`, c2(d.anticipo_total)],
+  const hayAnticipo = n(d.anticipo_total) > 0 || amortizadoAntes > 0 || n(esta.anticipo) > 0;
+  const anticipo = !hayAnticipo ? null : [
+    ["Anticipos entregados", c2(d.anticipo_total)],
     ["Amortizado antes", c2(amortizadoAntes)],
     ["Amortizado en esta planilla", c2(esta.anticipo)],
     ["Por amortizar", c2(n(d.anticipo_total) - amortizadoAntes - n(esta.anticipo))],
   ];
+  const comoSeAmortiza = !hayAnticipo ? ""
+    : k.anticipo_pct == null ? "Todo lo entregado se amortiza en la planilla que sigue; lo que sobra pasa a la siguiente."
+      : `Cada planilla amortiza el ${pct(k.anticipo_pct)} de lo que liquida, hasta agotar lo entregado.`;
+  // Pago por pago: de dónde salió, a nombre de quién y cuánto.
+  const anticipos = (d.anticipos || []).map((a, j) => ({
+    numero: j + 1, fecha: fechaCorta(a.fecha),
+    deDonde: [a.de_donde || "A mano", a.tr ? `TR${a.tr}` : null].filter(Boolean).join(" · "),
+    aNombreDe: a.a_nombre_de || "",
+    detalle: [a.detalle, a.nota].filter(Boolean).join(" · "),
+    monto: n(a.monto),
+  }));
+  // Los anexos: todos los archivos de la planilla, cada uno con su nota y a qué respalda.
+  const anexos = (d.archivos || []).map((a, j) => ({
+    // El papel del control ya suele llevar su TR en el nombre: no se repite.
+    numero: j + 1, nombre: a.nombre || `Anexo ${j + 1}`, tr: a.tr && !String(a.nombre || "").includes(`TR${a.tr}`) ? `TR${a.tr}` : "",
+    para: paraQueEs(a), nota: a.nota || "",
+    ruta: a.storage_path || null,
+  }));
 
   const planillas = [...anteriores, esta].map(c => {
     const pagado = c.estado === "pagada" && c.pagado != null ? n(c.pagado) : null;
@@ -136,7 +171,7 @@ export function hojaDeLiquidacion(d, { proyecto = "" } = {}) {
     { texto: `IVA ${pct(k.iva_pct)}`, valores: porColumna("iva") },
     { texto: "VALOR", valores: porColumna("valor"), fuerte: true },
     ...(k.garantia_pct != null ? [{ texto: `DESCUENTO POR FONDO DE GARANTÍA (${pct(k.garantia_pct)})`, valores: porColumna("garantia") }] : []),
-    ...(k.anticipo_pct != null ? [{ texto: "AMORTIZACIÓN DEL ANTICIPO", valores: porColumna("anticipo") }] : []),
+    ...(hayAnticipo ? [{ texto: "AMORTIZACIÓN DEL ANTICIPO", valores: porColumna("anticipo") }] : []),
     { texto: "TOTAL", valores: porColumna("total"), fuerte: true },
   ];
   const finales = [
@@ -162,7 +197,7 @@ export function hojaDeLiquidacion(d, { proyecto = "" } = {}) {
     ],
     columnas: columnas.map(c => c.texto), actual, filas, totalValores, totalActual: n(esta.base), totalAcumulado,
     adicionales, descuentos, saldos, iva: pct(k.iva_pct),
-    garantia, anticipo, planillas, resumenColumnas: resCols, resumen, finales,
+    garantia, anticipo, comoSeAmortiza, anticipos, entregado: c2(d.anticipo_total), anexos, planillas, resumenColumnas: resCols, resumen, finales,
     totalAPagar: { texto: `TOTAL A PAGAR PLANILLA ${p.numero}${final}`, valor: n(esta.total_a_pagar) },
     actividades: p.actividades || "", observaciones: p.observaciones || "",
     firmas,

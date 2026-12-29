@@ -4,7 +4,8 @@ import * as datos from "./datos";
 import { plata, leerNumero, cantidad, fechaLarga } from "./reglas";
 import { Boton } from "./piezas";
 
-// REGISTRAR UN PAGO (de una planilla o del anticipo del contrato). Lo hace la
+// REGISTRAR EL PAGO DE UNA PLANILLA. Los anticipos ya no se registran acá:
+// van en la lista «Anticipos entregados» del contrato (28/12/2026). Lo hace la
 // oficina. El pago en sí, con sus retenciones del SRI, se sigue registrando en
 // el control como hoy: acá se anota cuánto se pagó y con qué factura del
 // proveedor (su TR), para que la planilla quede pagada y, si se pagó menos, el
