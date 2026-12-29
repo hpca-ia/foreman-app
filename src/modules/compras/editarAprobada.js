@@ -22,7 +22,8 @@
 /** Hasta el visto, la orden es de quien la pidió: la escribe, la corrige y la manda. */
 export const ANTES_DEL_VISTO = ["borrador", "requiere_info", "pendiente_aprobacion"];
 
-const LO_QUE_CAMBIE = "Lo que cambie va por «Otro anticipo» o por el control de obra.";
+// Desde el 29/12/2026 también hay «Alcance»: sumarle plata a la orden pagada que todavía no tiene factura.
+const LO_QUE_CAMBIE = "Lo que cambie va por «Otro anticipo», por un «Alcance» o por el control de obra.";
 
 /** Lo que se anota en el historial al reabrirla, si no se escribió nada. */
 export const NOTA_AL_REABRIR = "La abrió para editarla: vuelve a «Por aprobar».";

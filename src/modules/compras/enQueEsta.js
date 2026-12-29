@@ -88,6 +88,8 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  *   («Por pagar el abono N° 2», Hernán, 11/12/2026)
  * @param autorizadoPorPagar  lo que se autorizó pagar de la factura de la orden y todavía no se pagó
  *   (pagosAutorizados.js): «Por pagar los $400,00 autorizados», y le toca a compras.
+ * @param alcancePorPagar  lo que falta pagar de un alcance con visto (anticipos.js): «Por pagar el alcance»,
+ *   y le toca a compras (Hernán, 29/12/2026)
  * @returns null si la orden no tiene el visto todavía (o está anulada); si no
  *   { titulo, hecho, toca, completa, pago }
  *   · titulo   lo que falta: «Por comprar», «Por pagar y recibir»… o «Completa»
@@ -96,7 +98,7 @@ const enLista = partes => (partes.length <= 1 ? partes.join("")
  *   · completa comprada, pagada entera y recibida, sin nada pendiente
  */
 export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, segun = "pedido", conPendiente = false, anticipoPorPagar = null,
-  autorizadoPorPagar = 0, conFactura = false, aOficina = 0 } = {}) {
+  autorizadoPorPagar = 0, conFactura = false, aOficina = 0, alcancePorPagar = 0 } = {}) {
   if (!CON_VISTO.includes(estado)) return null;
   const pago = pagoDe({ base, pagado, marcada, segun, aOficina });
   const parte = pago === "parte" ? " · pagó una parte" : pago === "oficina" ? " · lo que faltaba pagar pasó a Oficina" : "";
@@ -111,7 +113,8 @@ export function enQueEsta({ estado, base = null, pagado = 0, marcada = false, se
   const falta = [];
   const delAnticipo = anticipoPorPagar?.numero != null && !cerrado
     ? `pagar el ${conFactura && Number(anticipoPorPagar.numero) > 1 ? "abono" : "anticipo"} N° ${anticipoPorPagar.numero}`
-    : c2(autorizadoPorPagar) > 0.005 && !cerrado ? `pagar los ${plata(autorizadoPorPagar)} autorizados` : "";
+    : c2(alcancePorPagar) > 0.005 && !cerrado ? "pagar el alcance"
+      : c2(autorizadoPorPagar) > 0.005 && !cerrado ? `pagar los ${plata(autorizadoPorPagar)} autorizados` : "";
   if (delAnticipo) falta.push(delAnticipo);
   else if (pago === "nada") falta.push("pagar");
   else if (pago === "parte") falta.push("pagar el saldo");

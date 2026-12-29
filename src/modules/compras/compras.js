@@ -25,7 +25,7 @@ import { trabaParaAnular, FALTA_EL_MOTIVO } from "./anulacion.js";
 import { anotarCambio } from "../../lib/cambiosDeTR";
 import { sriParaElPapel, sriParaElControl } from "./sriDelPapel.js";
 import { alOlvidarElPapel } from "../controlObra/papelDeLaTR.js";
-import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, anticiposDeLaOrden, nombreDe, paraElTitulo, notaAlPedir, notaAlResolver,
+import { APROBADO, POR_APROBAR, NO_APROBADO, ANTICIPO, ALCANCE, anticiposDeLaOrden, nombreDe, paraElTitulo, notaAlPedir, notaAlResolver,
   tareasCumplidas, esACuenta, facturaSinDatos, asignacionesAlCambiarElTotal } from "./anticipos.js";
 
 // El flujo de una compra, de punta a punta.
@@ -251,6 +251,7 @@ export async function guardarAnticipo(id, campos) {
 // el resto de las compras: primero a quien da el visto, después a compras.
 
 export const SIN_212 = "Falta correr la migración 212 en Supabase para manejar más de un anticipo.";
+export const SIN_246 = "Falta correr la migración 246 en Supabase para pedir un alcance.";
 
 // Sin la 212 se pregunta UNA vez por sesión: cada error de la base manda un
 // aviso, y no puede salir uno por cada orden que se abre.
@@ -370,6 +371,18 @@ export async function resolverAnticipo(solicitud, fila, { aprobar, motivo = "" }
   }).eq("id", fila.id).eq("estado", POR_APROBAR).select("id");
   if (error) return { error: falta(error) ? SIN_212 : error.message };
   if (!data?.length) return { error: `${nombreDe(fila, { conFactura })} ya se decidió desde otra pantalla. Cerrá esta ventana y volvé a abrir la orden.` };
+  // EL ALCANCE CON VISTO: la orden pasa a valer más y su documento a cuenta
+  // crece. Si eso no se pudo, el visto no queda dado: vuelve a esperar.
+  let delAlcance = null;
+  if (aprobar && fila.tipo === ALCANCE) {
+    delAlcance = await aplicarElAlcance(solicitud, fila, equipo.base ?? null, quien);
+    if (delAlcance.error) {
+      await supabase.from("compras_anticipos").update({
+        estado: POR_APROBAR, resuelto_por: null, resuelto_nombre: null, resuelto_at: null, resuelto_nota: null, tarea_id: fila.tarea_id ?? null,
+      }).eq("id", fila.id);
+      return { error: delAlcance.error };
+    }
+  }
   await cerrarTarea(fila.tarea_id);
   if (aprobar) {
     const tarea = await tareaDelAnticipo(solicitud, { titulo: tituloDe("Pagar", fila, solicitud, { conFactura }), paraQuien: equipo.paraPagar, quien, paso: "aprobada" });
@@ -380,8 +393,102 @@ export async function resolverAnticipo(solicitud, fila, { aprobar, motivo = "" }
     await tareaDelAnticipo(solicitud, { titulo: tituloDe("No se aprobó el", fila, solicitud, { conFactura }), paraQuien: fila.pedido_por, quien,
       paso: "requiere_info", nota: `No se aprobó: ${motivo.trim()}` });
   }
-  await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, notaAlResolver(fila, { aprobado: aprobar, motivo: motivo.trim(), conFactura }));
-  return { ok: true };
+  await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien, notaAlResolver(fila, { aprobado: aprobar, motivo: motivo.trim(), conFactura, orden: delAlcance }));
+  return { ok: true, ...(delAlcance ? { alcance: delAlcance } : {}) };
+}
+
+// ── EL ALCANCE (anticipos.js · migración 246) ───────────────────────────
+//
+// Hernán, 29/12/2026: «en una orden de compra, que se puso un valor sin
+// cotización ni factura, se hizo el pago. Quiero modificar el valor para hacer
+// un alcance y posterior a eso subir la factura». Una orden pagada no se
+// edita; el alcance le SUMA plata, con su visto, sin mover lo que ya se pagó.
+
+/**
+ * El alcance ya tiene el visto: la orden pasa a valer lo de antes más el
+ * alcance, y el documento «a cuenta» que tiene en el control crece lo mismo.
+ * Así compras lo ve como plata que falta pagar de ese documento, y
+ * Proveedores, como deuda sin factura. Lo pagado no se toca.
+ *
+ * Se lee la orden otra vez: el monto de antes es el de la base, no el de una
+ * ventana que quedó abierta.
+ *
+ * @param base  el monto de la orden que se vio al pedirlo, por si la orden no tiene el suyo escrito
+ * @returns { antes, despues, sinDestino } o { error }
+ */
+async function aplicarElAlcance(solicitud, fila, base, quien) {
+  const { data: orden, error: e1 } = await supabase.from("compras_solicitudes")
+    .select("id,estado,monto,factura_id,obra_rubro_id,obra_actividad_id,orden_cambio_linea_id").eq("id", solicitud.id).maybeSingle();
+  if (e1 || !orden) return { error: e1?.message || "No encontré la orden." };
+  if (!["comprada", "recibida"].includes(orden.estado)) return { error: "La orden ya no está comprada: el alcance no se puede sumar." };
+  const antes = Number(orden.monto) > 0 ? Number(orden.monto) : Number(base) > 0 ? Number(base) : null;
+  if (antes == null) return { error: "Esta orden no tiene un monto cierto al que sumarle el alcance." };
+  const mas = Math.round(Number(fila.monto) * 100) / 100;
+  const despues = Math.round((antes + mas) * 100) / 100;
+
+  let doc = null;
+  if (orden.factura_id) {
+    const { data: f } = await supabase.from("obra_facturas").select("*").eq("id", orden.factura_id).maybeSingle();
+    if (f && !f.anulada_at) {
+      if (!esACuenta(f)) return { error: "La factura de esta orden ya está en el control: lo que falte pagar se pide con «Autorizar otro pago»." };
+      doc = f;
+    }
+  }
+
+  const { data: hecho, error: e2 } = await supabase.from("compras_solicitudes").update({ monto: despues }).eq("id", orden.id).select("id");
+  if (e2 || !hecho?.length) return { error: e2?.message || "La base no dejó cambiar el monto de la orden." };
+
+  let sinDestino = false;
+  if (doc) {
+    const total = Math.round((Number(doc.total) + mas) * 100) / 100;
+    const c = await cambiarElTotalDelDocumento(doc, total, destinoDe({ ...solicitud, ...orden }));
+    if (c.error) {
+      // El documento no creció: la orden vuelve a lo que valía.
+      await supabase.from("compras_solicitudes").update({ monto: orden.monto ?? null }).eq("id", orden.id);
+      return { error: "No se pudo sumar el alcance al documento del control: " + c.error };
+    }
+    sinDestino = !!c.sinDestino;
+    await anotarCambio({ facturaId: doc.id, tabla: "obra_facturas", filaId: doc.id, que: "Alcance de la orden de compra",
+      nota: `el documento pasó de $${Number(doc.total).toFixed(2)} a $${total.toFixed(2)}`, antes: { total: doc.total }, despues: { total }, quien });
+  }
+  return { antes, despues, sinDestino };
+}
+
+/**
+ * Pedir un alcance. Si lo pide quien da el visto, queda aprobado ahí mismo y
+ * la tarea le llega a compras; si lo pide otra persona, espera el visto.
+ *
+ * Siempre nace esperando y, si corresponde, se aprueba enseguida por el mismo
+ * camino que el visto de después: así hay una sola manera de sumarlo.
+ *
+ * @param pedido  { monto, nota }
+ * @param equipo  { aprueba, paraAprobar, paraPagar, base }  `base`: lo que vale la orden hoy
+ * @returns { fila, alcance? } o { error }
+ */
+export async function pedirAlcance(solicitud, pedido, quien, equipo = {}) {
+  const monto = Math.round(Number(pedido.monto) * 100) / 100, nota = (pedido.nota || "").trim();
+  if (!(monto > 0)) return { error: "Escribí de cuánto es el alcance." };
+  const base = Number(equipo.base) > 0 ? Number(equipo.base) : null;
+  if (base == null) return { error: "Esta orden no tiene un monto cierto al que sumarle el alcance." };
+  const aprueba = !!equipo.aprueba;
+  if (!aprueba && !equipo.paraAprobar) return { error: "No hay a quién pedirle el visto: falta un gerente o el Director en el equipo." };
+  const { data: fila, error } = await supabase.from("compras_anticipos").insert({
+    solicitud_id: solicitud.id, tipo: ALCANCE, numero: null, monto, nota: nota || null, estado: POR_APROBAR,
+    pedido_por: quien?.id ?? null, pedido_nombre: quien?.name || null,
+  }).select().single();
+  if (error) return { error: falta(error) ? SIN_212 : /compras_anticipos_tipo|check constraint/i.test(error.message) ? SIN_246 : error.message };
+
+  if (aprueba) {
+    const r = await resolverAnticipo(solicitud, fila, { aprobar: true }, quien, equipo);
+    if (r.error) return { error: `El alcance quedó pedido, pero no se pudo aprobar: ${r.error}` };
+    return { fila: { ...fila, estado: APROBADO }, alcance: r.alcance || null };
+  }
+  const a = { tipo: ALCANCE, monto, nota };
+  const tarea = await tareaDelAnticipo(solicitud, { titulo: tituloDe("Aprobar", a, solicitud), paraQuien: equipo.paraAprobar, quien, paso: "pendiente_aprobacion" });
+  if (tarea?.id) await supabase.from("compras_anticipos").update({ tarea_id: tarea.id }).eq("id", fila.id);
+  await anotar(solicitud.id, solicitud.estado, solicitud.estado, quien,
+    notaAlPedir(a, { aprobado: false, orden: { antes: base, despues: Math.round((base + monto) * 100) / 100 } }));
+  return { fila: { ...fila, tarea_id: tarea?.id ?? null } };
 }
 
 /**

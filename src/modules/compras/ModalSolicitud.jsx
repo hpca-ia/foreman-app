@@ -9,7 +9,7 @@ import { ESTADOS, crearSolicitud, guardarSolicitud, moverA, comentarSolicitud, h
   moverDeProyecto, facturarCompra, borrarSolicitud, guardarImputacion, SIN_PROYECTO, leadDe, siCambioElPedido,
   marcarPagoDelPedido, documentosDelControlPara, engancharYPonerAlDia, datosDelControlPara,
   hayAnticipoEnLaBase, guardarAnticipo, pagadoDeLaCompra, anularSolicitud, pagoDeLaOrdenAhora,
-  anticiposDe, pedirAnticipo, resolverAnticipo, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura,
+  anticiposDe, pedirAnticipo, resolverAnticipo, pedirAlcance, cerrarAnticiposPagados, facturaAlControl, marcarComoFactura,
   ponerProveedor, avisarElPago, cerrarElAvisoDePago, avisosDePagoAbiertos, aQuienLeLlega, guardarSriDelPapel, marcarPapel, cotizacionesPagadasSinFactura,
   anotar } from "./compras";
 import { deQueOrdenPuedeSer, ANTES_DE_COMPRAR, avisoDeFacturaSinCargar, loQueCambiaConLaFactura, anticipoQueQuedaFijo } from "./facturaManda.js";
@@ -20,7 +20,7 @@ import { faltaPagarAhora, loQueLlevaDePago } from "./avisoDePago.js";
 import { pareceNombreDeArchivo } from "./proveedorDeLaOrden.js";
 import EscribirProveedor from "./EscribirProveedor";
 import CuantoSePaga from "./CuantoSePaga";
-import { anticiposDeLaOrden, claseAlCargar, diferenciaPorAprobar, DIFERENCIA, APROBADO, esAbono } from "./anticipos.js";
+import { anticiposDeLaOrden, claseAlCargar, diferenciaPorAprobar, DIFERENCIA, ALCANCE, APROBADO, esAbono, puedeUnAlcance } from "./anticipos.js";
 import AnticiposDeLaOrden from "./AnticiposDeLaOrden";
 import PagosAutorizados from "../controlObra/PagosAutorizadosDeLaFactura";
 import { autorizadosDeLaFactura } from "../controlObra/pagosAutorizados.js";
@@ -733,14 +733,15 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // Lo ya autorizado se ve siempre: también lo que se autorizó desde Proveedores.
   const [pagoDeLaFactura, setPagoDeLaFactura] = useState(null);
   const conPagoDeLaFactura = !!facturaDeLaOrden && !!susAnticipos && estado !== "anulada";
-  const pedirPagoDeLaFactura = conPagoDeLaFactura && !susAnticipos.lista.length;
+  // Un alcance de antes de la factura no cuenta: la orden sigue siendo una que se paga entera.
+  const pedirPagoDeLaFactura = conPagoDeLaFactura && !susAnticipos.lista.some(a => a.tipo !== ALCANCE);
   const cargarPagoDeLaFactura = useCallback(async () => {
     setPagoDeLaFactura(conPagoDeLaFactura ? await facturaParaAutorizar(facturaDeLaOrden.id) : null);
     // eslint-disable-next-line
   }, [conPagoDeLaFactura, facturaDeLaOrden?.id]);
   useEffect(() => { cargarPagoDeLaFactura(); }, [cargarPagoDeLaFactura]);
   // Con más de un anticipo, «anticipo aprobado» es la suma de los que tienen visto.
-  const anticipoDeLaPlata = susAnticipos && susAnticipos.lista.some(a => a.id != null && a.tipo !== DIFERENCIA && a.estado === APROBADO)
+  const anticipoDeLaPlata = susAnticipos && susAnticipos.lista.some(a => a.id != null && a.tipo !== DIFERENCIA && a.tipo !== ALCANCE && a.estado === APROBADO)
     ? { tipo: MONTO, pct: null, monto: susAnticipos.aprobado, base: delVisto?.monto ?? null, saldo: susAnticipos.despues }
     : anticipoGuardado;
   // Lo que compras tiene por pagar HOY: el anticipo con visto que falta, o nada dicho.
@@ -763,7 +764,12 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
   // repite dos veces, uno arriba y otro abajo»). Hasta el visto es una pregunta
   // del pedido: cuánto se paga al comprar. Con el visto es la lista, adentro de
   // «La plata de esta compra», y desde ahí se cambia.
-  const listaDeAnticipos = !!susAnticipos && (susAnticipos.lista.length > 0 || primerAnticipo);
+  // EL ALCANCE (Hernán, 29/12/2026): la orden se pagó entera, sin cotización ni
+  // factura, y hay que pagarle más al proveedor antes de que la factura
+  // llegue. No se edita: se le suma plata, con su visto (anticipos.js).
+  const puedeAlcance = !!susAnticipos && estado !== "anulada" && (apruebo || esMia || gestionaCompras)
+    && puedeUnAlcance({ estado, base: delVisto?.monto ?? null, documento: loPagado?.documento || null, anticipos: susAnticipos });
+  const listaDeAnticipos = !!susAnticipos && (susAnticipos.lista.length > 0 || primerAnticipo || puedeAlcance);
   const seVeLaPlata = !!laPlata && (laPlata.avisos.length > 0 || laPlata.filas.some(f => f.k !== "compra") || (susAnticipos?.lista.length > 0));
   // CUÁNTO SE ESTIMA deja de preguntarse cuando hay un monto cierto: el de la
   // cotización le gana al estimado en todas las cuentas. Lo que se había
@@ -2083,13 +2089,34 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
     await alCambiarLosAnticipos();
     return true;
   };
+  // EL ALCANCE CON VISTO: la orden vale más y su documento del control creció.
+  // La ventana lo vuelve a leer: lo que falta pagar es el alcance.
+  const alSumarseElAlcance = async alcance => {
+    if (!alcance) return;
+    const nueva = { ...viva, monto: alcance.despues };
+    setViva(v => (v ? { ...v, monto: alcance.despues } : v));
+    await pagadoDeLaCompra(nueva).then(setLoPagado, () => {});
+    // La tarea de «Pagar alcance» ya le quedó a compras: no hace falta avisarle aparte.
+    await cargarAvisosDePago().catch(() => {});
+    if (alcance.sinDestino) setAvisoPapel("El alcance quedó sumado, pero la orden no dice contra qué rubro va: asigná esa plata en el control de obra.");
+  };
   const resolverElAnticipo = async (a, { aprobar, motivo = "" }) => {
     const fila = masAnticipos.filas.find(f => f.id === a.id);
     if (!fila) return false;
     setOcupado(true); setError("");
-    const r = await resolverAnticipo(viva, fila, { aprobar, motivo }, currentUser, equipoDeAnticipos());
+    const r = await resolverAnticipo(viva, fila, { aprobar, motivo }, currentUser, { ...equipoDeAnticipos(), base: delVisto?.monto ?? null });
     setOcupado(false);
     if (r.error) { setError(r.error); await cargarAnticipos(); return false; }
+    await alSumarseElAlcance(r.alcance);
+    await alCambiarLosAnticipos();
+    return true;
+  };
+  const pedirElAlcance = async ({ monto, nota }) => {
+    setOcupado(true); setError("");
+    const r = await pedirAlcance(viva, { monto, nota }, currentUser, { ...equipoDeAnticipos(), base: delVisto?.monto ?? null });
+    setOcupado(false);
+    if (r.error) { setError(r.error); await cargarAnticipos(); return false; }
+    await alSumarseElAlcance(r.alcance);
     await alCambiarLosAnticipos();
     return true;
   };
@@ -3352,7 +3379,8 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               puedePedir={(susAnticipos.hay || primerAnticipo) && estado !== "anulada" && (apruebo || esMia || gestionaCompras)
                 && !(susAnticipos.despues != null && susAnticipos.despues <= 0.005)}
               apruebo={apruebo} ocupado={ocupado} onPedir={pedirOtroAnticipo} onResolver={resolverElAnticipo} mini={mini}
-              conFactura={!!facturaDeLaOrden} cambiar={puedeEditarAnticipo ? campoDelAnticipo : null} />
+              conFactura={!!facturaDeLaOrden} cambiar={puedeEditarAnticipo ? campoDelAnticipo : null}
+              puedeAlcance={puedeAlcance} onAlcance={pedirElAlcance} />
           );
           if (!seVeLaPlata) return anticipos || null;
           return (
@@ -3555,7 +3583,9 @@ export default function ModalSolicitud({ solicitud, proyectos = [], users = [], 
               <div style={{ fontSize: 11.5, color: colors.ink, lineHeight: 1.45 }}>
                 {porPagarHoy
                   ? <>Falta pagar el <strong>{esAbono(porPagarHoy, !!facturaDeLaOrden) ? "abono" : "anticipo"} N° {porPagarHoy.numero}: {enPlata(porPagarHoy.monto)}</strong>.</>
-                  : <>Del documento faltan pagar <strong>{enPlata(faltaPagarDelDocumento)}</strong>.</>}
+                  : susAnticipos?.alcances?.porPagar > 0.005
+                    ? <>Falta pagar el <strong>alcance: {enPlata(Math.min(susAnticipos.alcances.porPagar, faltaPagarDelDocumento))}</strong>.</>
+                    : <>Del documento faltan pagar <strong>{enPlata(faltaPagarDelDocumento)}</strong>.</>}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
                 <input type="number" step="0.01" value={pago.monto} onChange={ev => setPago({ monto: ev.target.value })}
