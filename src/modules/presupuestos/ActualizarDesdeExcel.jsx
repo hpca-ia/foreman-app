@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X, FileSpreadsheet, Check, Loader2 } from "lucide-react";
 import { supabase } from "../../lib/supabase";
-import { reconocerExcel, recordarFormato } from "../../lib/leerExcelPresupuesto";
+import { reconocerExcel, recordarFormato, hojasDelLibro } from "../../lib/leerExcelPresupuesto";
 import { interpretarPresupuesto, interpretarVariasHojas } from "../controlObra/leerPresupuesto";
 import { guardarOriginal } from "../../lib/archivosPresupuesto";
 import { etiquetaUnidad } from "../../lib/unidades";
 import {
   renglonesDeLaLectura, compararConElPresupuesto, eleccionesDeEntrada, efectoEnPlata, efectoDeLaFila, entraAlgo,
-  planDeLaVersion, cuadreDeLaLectura, etiquetaDeVersion,
+  planDeLaVersion, cuadreDeLaLectura, etiquetaDeVersion, conLosCapitulosDelPresupuesto,
 } from "./versionesDelExcel";
+import { esExcelDeForeman, leerExcelDeForeman } from "./leerExcelDeForeman";
 
 // ACTUALIZAR UN PRESUPUESTO DESDE UNA VERSIÓN NUEVA DE SU EXCEL.
 //
@@ -16,7 +17,14 @@ import {
 // actualicen rubros, cantidades y precios e ingresen nuevos rubros...
 // verificar diferencias, aceptarlas y así ir construyendo el presupuesto».
 // Qué cambia lo decide versionesDelExcel.js; acá se elige el Excel, se ve el
-// cuadre, se marca qué entra y se aplica. Los rubros los escribe el
+// cuadre, se marca qué entra y se aplica.
+//
+// EL EXCEL QUE EXPORTÓ FOREMAN (Hernán, 29/12/2026: exportó, modificó y volvió
+// a subir; salieron once avisos y todo como nuevo: «es el mismo presupuesto
+// exportado por ti a Excel»). Ese formato se reconoce y lo lee
+// leerExcelDeForeman.js, sin NOVA y sin adivinar. Y si el libro trae varias
+// hojas con un presupuesto cada una —la exportada y una copia modificada—, se
+// pregunta cuál: sumarlas daba el doble y nada coincidía. Los rubros los escribe el
 // presupuesto (onAplicar), que sabe de capítulos y de orden.
 
 const n = v => Number(v) || 0;
@@ -26,6 +34,7 @@ const signo = v => (v > 0 ? "+" : v < 0 ? "−" : "") + plata(Math.abs(v));
 const linda = s => { const t = String(s || "").trim(); return t && t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t; };
 const mostrar = (campo, v) => (campo === "precio" ? `$${plata(v)}` : campo === "cantidad" ? cant(v) : campo === "unidad" ? etiquetaUnidad(v) || "—" : linda(v));
 const NOMBRE = { cantidad: "cantidad", precio: "precio", unidad: "unidad", capitulo: "capítulo" };
+const NO_ESTAN = "Están en el presupuesto y no en este Excel";
 
 const boton = { border: "1.5px solid var(--border)", background: "#fff", borderRadius: 8, padding: "8px 13px", fontSize: 13, fontWeight: 600, color: "var(--ink-soft)", cursor: "pointer", fontFamily: "var(--font)" };
 const botonPri = { ...boton, background: "var(--brand)", borderColor: "var(--brand)", color: "#fff" };
@@ -33,7 +42,8 @@ const caja = { background: "#fff", border: "1px solid var(--border)", borderRadi
 const rot = { fontSize: 10.5, fontWeight: 700, letterSpacing: 0.6, color: "var(--muted)", textTransform: "uppercase", marginBottom: 8 };
 
 export default function ActualizarDesdeExcel({ presupuesto, items = [], currentUser, onCerrar, onAplicar }) {
-  const [paso, setPaso] = useState("elegir");          // elegir | leyendo | revisar | aplicando | listo
+  const [paso, setPaso] = useState("elegir");          // elegir | leyendo | hoja | revisar | aplicando | listo
+  const [hojas, setHojas] = useState(null);            // { propias: [{ nombre, filas, rubros, suma }], otras: [nombre] } si el libro trae varias de FOREMAN
   const [fuentes, setFuentes] = useState(null);        // [{ id, nombre, trae, versiones: [...] }]
   const [elegida, setElegida] = useState("nueva");     // id de fuente | "nueva"
   const [trae, setTrae] = useState(null);              // para la primera versión
@@ -69,7 +79,8 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
   }, [presupuesto.id, items]);
 
   const fuente = fuentes?.find(f => String(f.id) === String(elegida)) || null;
-  const traeAhora = fuente ? fuente.trae : trae;
+  // El Excel que exporta FOREMAN trae el precio final, se haya elegido lo que sea.
+  const traeAhora = lectura?.deForeman ? "final" : fuente ? fuente.trae : trae;
   const numero = fuente ? Math.max(0, ...fuente.versiones.map(v => n(v.numero))) + 1 : 1;
   const etiqueta = etiquetaDeVersion(numero);
 
@@ -82,6 +93,20 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
     const ctrl = new AbortController();
     const reloj = setTimeout(() => ctrl.abort(), 5 * 60 * 1000);
     try {
+      // ¿Lo exportó FOREMAN? Entonces no hay nada que reconocer.
+      const XLSX = await import("xlsx");
+      const todas = hojasDelLibro(XLSX, XLSX.read(await file.arrayBuffer(), { type: "array" }));
+      const propias = todas.filter(h => esExcelDeForeman(h.filas));
+      if (propias.length) {
+        const otras = todas.filter(h => !propias.includes(h)).map(h => h.nombre);
+        if (propias.length === 1) compararLaHoja(propias[0], { otras });
+        else {
+          setHojas({ otras, propias: propias.map(h => { const r = leerExcelDeForeman(h.filas); return { nombre: h.nombre, filas: h.filas, rubros: r.rubros.length, suma: r.sumaRubros }; }) });
+          setPaso("hoja");
+        }
+        clearTimeout(reloj);
+        return;
+      }
       const lec = await reconocerExcel(file, { signal: ctrl.signal, onPaso: setMensaje });
       setMensaje("Leyendo los renglones…");
       // Igual que «Desde Excel»: cada hoja con su total, y los renglones sin
@@ -103,6 +128,21 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
       setPaso("elegir");
     }
     clearTimeout(reloj);
+  }
+
+  // Una hoja exportada por FOREMAN, comparada con el presupuesto.
+  function compararLaHoja(h, { otras = [], deVarias = 0 } = {}) {
+    setError("");
+    const r = leerExcelDeForeman(h.filas);
+    const nombres = [...(presupuesto.capitulos || []).map(c => c?.nombre), ...items.map(i => i.capitulo)];
+    const lineas = conLosCapitulosDelPresupuesto(renglonesDeLaLectura(r, { hojas: [h.nombre] }), nombres);
+    if (lineas.length < 1) { setError(`No salió ningún rubro de la hoja «${h.nombre}».`); setPaso(deVarias ? "hoja" : "elegir"); return; }
+    const comp = compararConElPresupuesto({ items, lineas, deForeman: true, conOpcionales: r.conOpcionales, capitulos: presupuesto.capitulos || [] });
+    setLectura({ r, lec: { filas: h.filas }, lineas, comp, deForeman: true, hoja: h.nombre, deVarias,
+      cuadre: { ...cuadreDeLaLectura(r, { afuera: otras }), hojas: [] } });
+    setElecciones(eleccionesDeEntrada(comp.filas));
+    setVisto(false);
+    setPaso("revisar");
   }
 
   const filas = lectura?.comp.filas || [];
@@ -127,6 +167,18 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
     setPaso("aplicando"); setError("");
     let fuenteId = fuente?.id ?? null, creada = false;
     try {
+      // El Excel que exportó FOREMAN no es la versión de un Excel ajeno: es el
+      // presupuesto mismo, ida y vuelta. No abre un Excel en la lista ni liga
+      // los rubros a ese archivo; queda guardado en Archivos.
+      if (lectura.deForeman) {
+        const plan = planDeLaVersion({ filas, elecciones, trae: "final", sinLigar: true });
+        const fallo = await onAplicar(plan);
+        if (fallo) throw new Error(fallo);
+        const g = await guardarOriginal(presupuesto.id, archivo, "presupuesto", currentUser);
+        setHecho({ ...plan.resumen, noAceptados: 0, etiqueta: "se actualizó con el Excel de FOREMAN", antes: plataAhora.antes, despues: plataAhora.despues, sinArchivo: !g.archivo, sinVersion: null });
+        setPaso("listo");
+        return;
+      }
       if (!fuenteId) {
         const nombre = archivo.name.replace(/\.[^.]+$/, "");
         const { data, error: e } = await supabase.from("presupuesto_fuentes")
@@ -225,24 +277,63 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
         </button>
       </>
     );
+  } else if (paso === "hoja" && hojas) {
+    cuerpo = (
+      <div className="elegir-la-hoja" style={{ padding: 18 }}>
+        <div style={{ fontSize: 13, color: "var(--ink-soft)", lineHeight: 1.5, marginBottom: 14 }}>
+          Este Excel trae <strong>{hojas.propias.length} hojas</strong> con un presupuesto cada una. Se compara una sola: ¿cuál?
+        </div>
+        {error && <div style={{ ...caja, background: "var(--danger-soft)", borderColor: "var(--danger-border)", color: "var(--danger)", fontSize: 13 }}>{error}</div>}
+        {hojas.propias.map(h => (
+          <button key={h.nombre} className="hoja-del-libro" onClick={() => compararLaHoja(h, { otras: hojas.otras, deVarias: hojas.propias.length })}
+            style={{ ...caja, display: "flex", width: "100%", alignItems: "center", gap: 12, textAlign: "left", cursor: "pointer", fontFamily: "var(--font)" }}>
+            <FileSpreadsheet size={18} color="var(--brand)" style={{ flexShrink: 0 }} />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <strong style={{ display: "block", fontSize: 14 }}>{h.nombre}</strong>
+              <span style={{ fontSize: 12.5, color: "var(--ink-soft)" }}>{h.rubros} {h.rubros === 1 ? "rubro" : "rubros"} · suman ${plata(h.suma)} sin IVA</span>
+            </span>
+            <span style={{ ...botonPri, flexShrink: 0 }}>Comparar esta</span>
+          </button>
+        ))}
+        {hojas.otras.length > 0 && <div style={{ fontSize: 12, color: "var(--muted)" }}>Las demás hojas del libro no son un presupuesto de FOREMAN: {hojas.otras.map(h => `«${h}»`).join(", ")}.</div>}
+      </div>
+    );
+    pie = <><div style={{ flex: 1 }} /><button onClick={() => { setHojas(null); setArchivo(null); setPaso("elegir"); }} style={boton}>Elegir otro Excel</button></>;
   } else if (paso === "revisar" || paso === "aplicando") {
     const { cuadre, comp } = lectura;
+    const deForeman = !!lectura.deForeman;
+    const faltan = visibles.filter(x => x.f.tipo === "falta");
+    const faltanMarcados = faltan.filter(x => elecciones[x.k]?.si).length;
+    const marcarLosQueFaltan = si => setElecciones(es => es.map((e, k) => (filas[k]?.tipo === "falta" ? { ...e, si } : e)));
     // Agrupado por capítulo, en el orden del Excel; lo que ya no viene, al final.
     const grupos = new Map();
     for (const x of visibles) {
-      const cap = x.f.tipo === "quitado" ? `Ya no vienen en el Excel` : (x.f.linea?.capitulo || "");
+      const cap = x.f.tipo === "quitado" ? `Ya no vienen en el Excel` : x.f.tipo === "falta" ? NO_ESTAN : (x.f.linea?.capitulo || "");
       if (!grupos.has(cap)) grupos.set(cap, []);
       grupos.get(cap).push(x);
     }
     cuerpo = (
       <div style={{ padding: "14px 18px 18px" }}>
         <div className={`cuadre-del-excel ${cuadre.ok ? "cuadra" : "no-cuadra"}`} style={caja}>
-          <div style={rot}>Antes de comparar: ¿cuadra el Excel?</div>
+          <div style={rot}>{deForeman ? "Lo que se leyó" : "Antes de comparar: ¿cuadra el Excel?"}</div>
           <div style={{ fontSize: 13, lineHeight: 1.5 }}>
-            Se leyeron <strong>{lectura.lineas.length} renglones</strong>{cuadre.hojas.length > 1 ? ` en ${cuadre.hojas.length} hojas (${cuadre.hojas.map(h => linda(h.nombre)).join(", ")})` : ""}.
-            {cuadre.afuera.length > 0 && <span style={{ color: "var(--ink-soft)" }}> No se leyeron, por tener otro formato: {cuadre.afuera.map(h => `«${h}»`).join(", ")}.</span>}
+            Se leyeron <strong>{lectura.lineas.length} renglones</strong>{cuadre.hojas.length > 1 ? ` en ${cuadre.hojas.length} hojas (${cuadre.hojas.map(h => linda(h.nombre)).join(", ")})` : ""}{deForeman && lectura.deVarias ? <> de la hoja <strong>«{lectura.hoja}»</strong></> : null}.
+            {deForeman && lectura.deVarias > 0 && <button className="otra-hoja" disabled={paso === "aplicando"} onClick={() => setPaso("hoja")} style={{ ...boton, padding: "3px 9px", fontSize: 12, marginLeft: 8 }}>Comparar otra hoja</button>}
+            {!deForeman && cuadre.afuera.length > 0 && <span style={{ color: "var(--ink-soft)" }}> No se leyeron, por tener otro formato: {cuadre.afuera.map(h => `«${h}»`).join(", ")}.</span>}
           </div>
-          {cuadre.ok
+          {deForeman
+            ? (
+              <div className="es-de-foreman" style={{ marginTop: 6 }}>
+                <div style={{ fontSize: 13, color: "var(--success)", display: "flex", gap: 6, alignItems: "center" }}><Check size={14} /> Es un Excel exportado por FOREMAN: se leyó renglón por renglón, con sus precios finales.</div>
+                {(lectura.r.notas || []).map((x, i) => (
+                  <div key={i} className="nota-del-excel" style={{ fontSize: 12.5, color: "var(--warning)", background: "var(--warning-soft)", border: "1px solid var(--warning-border)", borderRadius: 8, padding: "6px 9px", marginTop: 6, lineHeight: 1.45 }}>
+                    {x.texto}
+                    {x.filas.length > 0 && <div style={{ color: "var(--ink-soft)", fontSize: 11.5, marginTop: 2 }}>{x.filas.map(f => linda(String(f.texto || "").slice(0, 60))).join(" — ")}</div>}
+                  </div>
+                ))}
+              </div>
+            )
+            : cuadre.ok
             ? <div style={{ fontSize: 13, color: "var(--success)", marginTop: 6, display: "flex", gap: 6, alignItems: "center" }}><Check size={14} /> Las sumas del Excel dan lo que el Excel dice.</div>
             : (
               <div style={{ marginTop: 8 }}>
@@ -261,7 +352,7 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", margin: "4px 0 8px" }}>
-          {[["cambia", "cambian"], ["nuevo", "nuevos"], ["quitado", "ya no vienen"]].map(([t, l]) => (
+          {[["cambia", "cambian"], ["nuevo", "nuevos"], ["quitado", "ya no vienen"], ...(faltan.length ? [["falta", "no están en el Excel"]] : [])].map(([t, l]) => (
             <div key={t} className={`cuantos-${t}`} style={{ border: "1.5px solid var(--border)", borderRadius: 10, padding: "6px 11px", fontSize: 12.5, fontWeight: 600, color: "var(--ink-soft)", background: "#fff" }}>
               <b style={{ fontSize: 16, color: "var(--ink)", marginRight: 5 }}>{cuenta(t)}</b>{l}</div>
           ))}
@@ -272,7 +363,9 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
           {comp.sinTocar > 0 && <>{comp.sinTocar} {comp.sinTocar === 1 ? "rubro del presupuesto no está" : "rubros del presupuesto no están"} en este Excel: no se tocan. </>}
           {comp.deOtroExcel > 0 && <>{comp.deOtroExcel} {comp.deOtroExcel === 1 ? "es" : "son"} de otro Excel. </>}
           {comp.yaDijisteQueNo > 0 && <>{comp.yaDijisteQueNo} {comp.yaDijisteQueNo === 1 ? "renglón nuevo ya lo habías" : "renglones nuevos ya los habías"} dejado afuera y vienen igual: no se vuelven a preguntar. </>}
-          Viene todo marcado; donde el Excel y FOREMAN no coinciden, elegís cuál queda, y queda anotado debajo del rubro.
+          {deForeman
+            ? <>Viene marcado lo que cambia y lo que entra: desmarcá lo que no quieras.{faltan.length > 0 && <> Lo que está en el presupuesto y no en el Excel va al final, sin marcar.</>}</>
+            : <>Viene todo marcado; donde el Excel y FOREMAN no coinciden, elegís cuál queda, y queda anotado debajo del rubro.</>}
         </div>
         {error && <div style={{ ...caja, background: "var(--danger-soft)", borderColor: "var(--danger-border)", color: "var(--danger)", fontSize: 13 }}>{error}</div>}
         {choques > 0 && (
@@ -289,6 +382,17 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
         {[...grupos.entries()].map(([cap, xs]) => (
           <div key={cap} className="grupo-de-cambios" style={{ background: "#fff", border: "1px solid var(--border)", borderRadius: 12, marginBottom: 10, overflow: "hidden" }}>
             <div style={{ padding: "8px 12px", background: "var(--bg)", borderBottom: "1px solid var(--border)", fontSize: 12.5, fontWeight: 700 }}>{linda(cap)}</div>
+            {cap === NO_ESTAN && (
+              <div className="los-que-no-estan" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "9px 12px", fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.45 }}>
+                <span style={{ flex: 1, minWidth: 220 }}>
+                  {faltan.length === 1 ? "Este rubro está" : `Estos ${faltan.length} rubros están`} en el presupuesto y no en el Excel: o se {faltan.length === 1 ? "borró" : "borraron"} en el Excel, o se {faltan.length === 1 ? "agregó" : "agregaron"} en FOREMAN después de exportarlo.
+                  {" "}<strong style={{ color: "var(--ink)" }}>{faltan.length === 1 ? "Queda como está" : "Quedan como están"}, salvo {faltan.length === 1 ? "que lo marques" : "los que marques"} para quitar.</strong>
+                </span>
+                <button className="marcar-los-que-faltan" disabled={paso === "aplicando"} onClick={() => marcarLosQueFaltan(faltanMarcados < faltan.length)} style={boton}>
+                  {faltanMarcados < faltan.length ? (faltan.length === 1 ? "Marcarlo para quitar" : `Marcar los ${faltan.length} para quitar`) : (faltan.length === 1 ? "Desmarcarlo" : "Desmarcar todos")}
+                </button>
+              </div>
+            )}
             {xs.map(({ f, k }) => <Fila key={k} f={f} e={elecciones[k] || {}} trae={traeAhora} onCambiar={c => cambiar(k, c)} deshabilitado={paso === "aplicando"} />)}
           </div>
         ))}
@@ -311,7 +415,7 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
         <div className="lo-que-queda" style={{ flex: 1, minWidth: 200, fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.4 }}>
           <strong style={{ color: "var(--ink)" }}>{marcadas} de {visibles.length}</strong> marcados · los rubros quedan en <strong style={{ color: "var(--ink)" }}>${plata(plataAhora.despues)}</strong> sin IVA ({signo(plataAhora.mueve)})
         </div>
-        <button onClick={() => setElecciones(es => es.map((e, k) => (filas[k]?.tipo === "igual" ? e : { ...e, si: true })))} disabled={paso === "aplicando"} style={boton}>Marcar todo</button>
+        <button onClick={() => setElecciones(es => es.map((e, k) => (filas[k]?.tipo === "igual" || filas[k]?.tipo === "falta" ? e : { ...e, si: true })))} disabled={paso === "aplicando"} style={boton}>Marcar todo</button>
         <button className="aceptar-la-version" onClick={aceptar} disabled={paso === "aplicando" || bloqueadoPorCuadre}
           style={{ ...botonPri, opacity: paso === "aplicando" || bloqueadoPorCuadre ? 0.5 : 1 }}>
           {paso === "aplicando" ? "Aplicando…" : visibles.length ? "Aceptar lo marcado" : "Guardar la versión"}
@@ -348,8 +452,10 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
 
 /** Un renglón de lo que cambia, con su marca, o con los dos valores si chocan. */
 function Fila({ f, e, trae, onCambiar, deshabilitado }) {
-  const titulo = f.tipo === "quitado" ? f.item.descripcion : f.linea.descripcion;
-  const tag = f.tipo === "cambia" ? ["Cambia", "var(--warning)", "var(--warning-soft)"] : f.tipo === "nuevo" ? ["Nuevo", "var(--brand)", "var(--brand-soft)"] : ["Ya no viene", "var(--danger)", "var(--danger-soft)"];
+  const sale = f.tipo === "quitado" || f.tipo === "falta";   // un rubro del presupuesto que puede quitarse
+  const titulo = sale ? f.item.descripcion : f.linea.descripcion;
+  const tag = f.tipo === "cambia" ? ["Cambia", "var(--warning)", "var(--warning-soft)"] : f.tipo === "nuevo" ? ["Nuevo", "var(--brand)", "var(--brand-soft)"]
+    : f.tipo === "falta" ? ["No está en el Excel", "var(--ink-soft)", "var(--bg)"] : ["Ya no viene", "var(--danger)", "var(--danger-soft)"];
   const simples = (f.campos || []).filter(c => !c.choque);
   const choques = (f.campos || []).filter(c => c.choque);
   const tieneMarca = f.tipo !== "cambia" || simples.length > 0;
@@ -358,7 +464,7 @@ function Fila({ f, e, trae, onCambiar, deshabilitado }) {
     <div className={`cambio-de-rubro cambio-${f.tipo}${choques.length ? " con-choque" : ""}`} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "10px 12px", borderTop: "1px solid var(--neutral-soft)", opacity: tieneMarca && !si && !choques.length ? 0.55 : 1 }}>
       {tieneMarca ? (
         <button className="marca-del-cambio" disabled={deshabilitado} onClick={() => onCambiar(x => ({ ...x, si: !x.si }))} aria-pressed={si}
-          style={{ flex: "0 0 auto", width: 30, height: 30, borderRadius: 8, border: `2px solid ${si ? (f.tipo === "quitado" ? "var(--danger)" : "var(--brand)") : "var(--border)"}`, background: si ? (f.tipo === "quitado" ? "var(--danger)" : "var(--brand)") : "#fff", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}>
+          style={{ flex: "0 0 auto", width: 30, height: 30, borderRadius: 8, border: `2px solid ${si ? (sale ? "var(--danger)" : "var(--brand)") : "var(--border)"}`, background: si ? (sale ? "var(--danger)" : "var(--brand)") : "#fff", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}>
           {si ? <Check size={16} /> : null}
         </button>
       ) : <div style={{ flex: "0 0 auto", width: 30 }} />}
@@ -368,7 +474,7 @@ function Fila({ f, e, trae, onCambiar, deshabilitado }) {
           {linda(titulo)}
         </div>
         {f.tipo === "nuevo" && <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginTop: 3 }}>{cant(f.linea.cantidad)} {etiquetaUnidad(f.linea.unidad)} × ${plata(f.linea.precio)}{f.linea.pendiente ? " · sin precio todavía" : ""}</div>}
-        {f.tipo === "quitado" && <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginTop: 3 }}>{cant(f.item.cantidad)} {etiquetaUnidad(f.item.unidad)} × ${plata(f.item.precio_unitario)} · {si ? <b>se quita</b> : <b>se queda</b>}</div>}
+        {sale && <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginTop: 3 }}>{f.tipo === "falta" && f.item.capitulo ? `${linda(f.item.capitulo)} · ` : ""}{cant(f.item.cantidad)} {etiquetaUnidad(f.item.unidad)} × ${plata(f.item.precio_unitario)} · {si ? <b>se quita</b> : <b>se queda</b>}</div>}
         {simples.length > 0 && (
           <div style={{ fontSize: 12.5, color: "var(--ink-soft)", marginTop: 3 }}>
             {simples.map(c => <span key={c.campo} style={{ marginRight: 10 }}>{NOMBRE[c.campo]} <span style={{ textDecoration: "line-through", color: "var(--muted)" }}>{mostrar(c.campo, c.foreman)}</span> → <b style={{ color: "var(--ink)" }}>{mostrar(c.campo, c.excel)}</b></span>)}
