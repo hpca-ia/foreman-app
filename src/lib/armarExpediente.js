@@ -14,6 +14,8 @@ import { codigoTR, codigoODC, codigoCC, codigoPL, codigoROL, PUERTAS } from "./t
 import { compraDeLaOrden, cuadroDeLaCompra, dichoDeLoQueSeCompra, dichoDeLoQueNoSeCompra, tituloDeLaCotizacion } from "../modules/compras/porRenglones.js";
 import { montoDelVisto } from "../modules/compras/montoDelVisto.js";
 import { repartoDeLaTR, cuentaEnTexto, filasDeRenglones, filasDelReparto, revisionDeLaTR, revisadaEnTexto } from "./repartoDeLaTR.js";
+import { loQueNoCuadraDeLaTR, filasDeLoQueNoCuadra } from "./loQueNoCuadraDeLaTR.js";
+import { esACuenta } from "../modules/compras/anticipos.js";
 
 const n = v => Number(v) || 0;
 const plata = v => `$${n(v).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -50,6 +52,15 @@ const CLASE = { factura: "Factura", nota_venta: "Nota de venta", recibo: "Recibo
 const ADJUNTO = { cotizacion: "Cotización", pago: "Comprobante de pago", respaldo: "Respaldo" };
 const PENDIENTE = { factura: "Falta la factura", devolucion: "Devolución", otro: "Pendiente" };
 const SRI = { ok: "Autorizada, sin observaciones", aviso: "Con observaciones", grave: "El SRI no la acepta" };
+// EL PAGO A CUENTA SE LLAMA ASÍ (Hernán, 26/12/2026, la ODC 6). El documento
+// que entró como factura sin número ni autorización del SRI no es la factura:
+// la orden y Proveedores dicen «sin factura», y el expediente lo mismo.
+const nombreDelDocumento = f => {
+  const clase = f.clase || "factura";
+  const es = CLASE[clase] || clase;
+  if (f.anulada_at || !esACuenta(f) || f.sin_factura_at || clase === "anticipo") return es;
+  return clase === "proforma" ? "Proforma pagada · falta la factura" : "Pago a cuenta · falta la factura";
+};
 const ESTADO_DE_GASTO = { pendiente: "Sin aprobar", aprobado: "Aprobado", devuelto: "Devuelto", rechazado: "Rechazado" };
 
 /**
@@ -142,7 +153,7 @@ export function armarExpediente(h = {}) {
     if (cierre) paso(cierre.created_at, `Se rindió en la vuelta N° ${cierre.numero}`, cierre.cerrado_nombre, caja?.responsable_nombre ? `Caja de ${caja.responsable_nombre}` : "");
   });
   facturas.forEach(f => {
-    paso(f.created_at, `Entró al control: ${(CLASE[f.clase || "factura"] || "documento").toLowerCase()}`, f.subido_por_nombre,
+    paso(f.created_at, `Entró al control: ${nombreDelDocumento(f).toLowerCase()}`, f.subido_por_nombre,
       [f.razon_social, f.numero_factura ? `N° ${f.numero_factura}` : "sin número", plata(f.total)].filter(Boolean).join(" · "));
     if (f.sri_revisado_at) paso(f.sri_revisado_at, "Se revisó en el SRI", "", SRI[f.sri_estado] || "");
   });
@@ -160,7 +171,16 @@ export function armarExpediente(h = {}) {
   (h.cambios || []).forEach(c => paso(c.created_at, c.que, c.usuario_nombre, c.nota));
   pasos.sort((a, b) => a.t - b.t);
 
+  // LO QUE FALTA O NO CUADRA, PRIMERO (Hernán, 26/12/2026): la misma lista que
+  // Alertas, con qué hacer. Sin esto el expediente contaba la historia y había
+  // que adivinar qué le faltaba.
+  const noCuadra = loQueNoCuadraDeLaTR(h);
   const bloques = [{
+    titulo: noCuadra.length ? `Lo que falta o no cuadra · ${noCuadra.length}` : "Lo que falta o no cuadra · nada",
+    columnas: ["Qué", "Qué hacer"],
+    filas: noCuadra.length ? filasDeLoQueNoCuadra(noCuadra) : [["Nada: Alertas no encuentra nada que le falte.", ""]],
+    anchos: { 0: { cellWidth: 230 } },
+  }, {
     titulo: "La historia",
     columnas: ["Fecha", "Qué pasó", "Quién", "Detalle"],
     filas: pasos.map(p => [p.fecha, p.que, p.quien || "—", p.detalle || ""]),
@@ -236,7 +256,7 @@ export function armarExpediente(h = {}) {
     bloques.push({
       titulo: "En el control de obra",
       columnas: ["Documento", "N°", "RUC", "Proveedor", "Fecha", "Planilla", "SRI", "Base 0%", "Base 15%", "IVA", "Total"],
-      filas: facturas.map(f => [`${CLASE[f.clase || "factura"] || f.clase}${f.anulada_at ? " · ANULADA" : ""}`, limpio(f.numero_factura) || "sin número", limpio(f.ruc) || "—",
+      filas: facturas.map(f => [`${nombreDelDocumento(f)}${f.anulada_at ? " · ANULADA" : ""}`, limpio(f.numero_factura) || "sin número", limpio(f.ruc) || "—",
         limpio(f.razon_social) || "—", dia(f.fecha),
         f.planilla_id && plDe[f.planilla_id] ? `${codigoPL(plDe[f.planilla_id].numero)}${plDe[f.planilla_id].estado === "cerrada" ? " (cerrada)" : ""}` : "sin planilla",
         SRI[f.sri_estado] || "sin revisar", plata(f.subtotal_0), plata(f.subtotal_15), plata(f.iva), plata(f.total)]),
@@ -327,6 +347,7 @@ export function armarExpediente(h = {}) {
     titulo: `Expediente ${codigo || `TR${h.tr}`}`,
     subtitulo: [h.proyecto?.nombre, proveedor, que].filter(Boolean).join(" · "),
     resumen: [
+      { label: "Lo que falta o no cuadra", valor: noCuadra.length ? noCuadra.map(e => e.corto).join(" · ") : "Nada" },
       // Lo que se autorizó comprar y, cuando ya hay documento, lo que se facturó.
       ...(autorizadas.length ? [{ label: "Valor autorizado", valor: plata(valorAutorizado) }] : []),
       ...(autorizadas.length && !facturas.length && !gastos.length && autorizadas.length === ordenes.length ? []
@@ -337,7 +358,7 @@ export function armarExpediente(h = {}) {
       { label: "Pagado", valor: facturas.length ? `${plata(pagado)}${faltaPagar > 0.009 ? ` · falta ${plata(faltaPagar)}` : ""}` : "—" },
       { label: "Papeles detrás", valor: String(papeles.length) },
     ],
-    bloques, papeles,
+    bloques, papeles, noCuadra,
     pie: { elemento: `Expediente ${codigo || `TR${h.tr}`}`, proyecto: h.proyecto?.nombre || "" },
   };
 }

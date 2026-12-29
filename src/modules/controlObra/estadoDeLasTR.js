@@ -15,6 +15,7 @@ import { loQueDicenSusRenglones } from "../compras/repartoDeLaCompra.js";
 import { codigoTR, codigoODC, traza as armarTraza } from "../../lib/trazabilidad.js";
 import { estadoDelPapel } from "./papelDeLaTR.js";
 import { fechaDudosaDelDocumento } from "./fechaDudosa.js";
+import { esACuenta } from "../compras/anticipos.js";
 
 const n = v => Number(v) || 0;
 
@@ -30,6 +31,14 @@ export const ERRORES_TR = {
     hacer: "La revisión del SRI encontró algo que invalida el comprobante. Se ve al abrir la factura." },
   sin_factura: { corto: "Sin factura",
     hacer: "La orden está comprada y todavía no tiene su factura en el control." },
+  // UNA SOLA PALABRA PARA LO MISMO (Hernán, 26/12/2026, la ODC 6: «dice que no
+  // tiene factura, pero el expediente dice "cargada en el control"; este tipo
+  // de incongruencias no puede pasar»). Un documento que entró como factura sin
+  // número ni autorización del SRI, o la proforma pagada, es un pago a cuenta:
+  // la orden y Proveedores ya lo cuentan sin factura (esACuenta, migración
+  // 241). Acá dice lo mismo, y no «Sin número» y «Sin papel».
+  a_cuenta: { corto: "Falta la factura",
+    hacer: "Entró al control como pago a cuenta: no tiene número ni autorización del SRI, o es la proforma pagada. La orden y Proveedores ya la cuentan sin factura. Cuando llegue: en «Revisar la TR», «Subir un papel» → «Es la factura» (o «Llegó la factura» en su orden). Si el papel que ya tiene es la factura, se abre el documento y se le escribe el número. Si nunca va a llegar, se marca «no espera factura»." },
   anticipo: { corto: "Falta la factura del anticipo",
     hacer: "La plata salió y ya cuenta como gasto; falta el comprobante. Si nunca va a tener, se marca «no espera factura»." },
   // Lo que NOVA leyó en el papel de cada TR (Hernán, 15/12/2026: «NOVA en
@@ -67,6 +76,21 @@ export const ORDEN_DE_ERRORES = Object.keys(ERRORES_TR);
 const COMPRADA = ["comprada", "recibida"];
 const CERRADA_SIN_GASTO = ["anulada", "rechazada"];
 const CON_NUMERO = ["factura", "nota_venta"];
+const PAPEL_DE_FACTURA = ["factura", "factura_electronica", "factura_fisica"];
+
+/**
+ * Qué es el pago a cuenta, en palabras: para la línea de «Falta la factura».
+ * @param orden  la orden de compra que lo tiene como su documento, si hay
+ */
+export function dichoDelPagoACuenta(f, orden = null) {
+  if (!f) return "";
+  const de = orden ? `${codigoODC(orden.id)}: ` : "";
+  if ((f.clase || "factura") === "proforma") return `${de}es la proforma pagada${f.archivo_url ? "" : ", sin papel"}`;
+  const como = `${de}entró como factura, sin número ni autorización del SRI`;
+  if (!f.archivo_url) return `${como} y sin papel`;
+  if (PAPEL_DE_FACTURA.includes(f.papel_es) || f.papel_lectura?.en_el_sri) return `${como} · NOVA dice que el papel es la factura: falta escribirle el número`;
+  return `${como} · tiene un papel: si es la factura, falta escribirle el número`;
+}
 
 /**
  * @param leadId        el proyecto (para el código PR)
@@ -134,7 +158,12 @@ export function resumenDeTR({ leadId = null, facturas = [], solicitudes = [], ga
       if (fechaDudosaDelDocumento(f)) pone("fecha_dudosa");
       const clase = f.clase || "factura";
       if (clase === "anticipo") { if (!f.facturada_con_id) pone("anticipo"); }
-      else {
+      // Confirmado sin factura ya es «Pagada sin factura» (estadoDelPapel).
+      else if (esACuenta(f) && !f.sin_factura_at) {
+        pone("a_cuenta", dichoDelPagoACuenta(f, g.ordenes.find(s => Number(s.factura_id) === Number(f.id))));
+        // El papel de la proforma es otro que el de la factura que falta.
+        if (clase === "proforma" && !f.archivo_url) pone("sin_papel");
+      } else {
         if (!f.archivo_url) pone("sin_papel");
         // Confirmada sin factura, que no tenga número es lo esperable.
         if (CON_NUMERO.includes(clase) && !String(f.numero_factura || "").trim() && !f.sin_factura_at) pone("sin_numero");

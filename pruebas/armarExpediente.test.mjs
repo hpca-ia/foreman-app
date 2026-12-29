@@ -129,7 +129,9 @@ test("el primer renglón del historial es el pedido, no una vuelta a borrador", 
   const e = armarExpediente({ tr: 24, proyecto: { id: 15, nombre: "Diners Aeropuerto" },
     ordenes: [{ id: 8, tr: 24, lead_id: 15, descripcion: "VIVIENDA", estado: "recibida", factura_id: 27, monto: 575 }],
     historial: [{ solicitud_id: 8, estado_anterior: null, estado_nuevo: "borrador", usuario_nombre: "Lizeth", created_at: "2026-10-07T10:00:00Z" }] });
-  assert.deepEqual(e.bloques[0].filas[0], ["07/10/2026", "Se pidió · ODC8", "Lizeth", "VIVIENDA"]);
+  // Primero va lo que falta o no cuadra (26/12/2026); después, la historia.
+  assert.ok(e.bloques[0].titulo.startsWith("Lo que falta o no cuadra"));
+  assert.deepEqual(bloque(e, "La historia").filas[0], ["07/10/2026", "Se pidió · ODC8", "Lizeth", "VIVIENDA"]);
   // Y la orden cuya factura se borró del control lo dice, no «todavía no».
   assert.equal(e.resumen.find(r => r.label === "Planilla").valor, "Su factura se borró del control");
   assert.equal(e.bloques.find(b => b.titulo === "Falta en el control").filas[0][0], "ODC8");
@@ -163,8 +165,9 @@ const deUnaParte = {
 
 test("el expediente dice el valor autorizado y qué se compra, con la cantidad de cada cosa", () => {
   const e = armarExpediente(deUnaParte);
-  assert.equal(e.resumen[0].label, "Valor autorizado");
-  assert.equal(e.resumen[0].valor, "$1.265,00");
+  // El primer renglón del resumen es lo que falta o no cuadra (26/12/2026).
+  assert.equal(e.resumen[1].label, "Valor autorizado");
+  assert.equal(e.resumen[1].valor, "$1.265,00");
   assert.equal(e.resumen.some(r => r.label === "Monto"), false);
   const orden_ = bloque(e, "Orden de compra");
   assert.equal(orden_.columnas.at(-1), "Valor autorizado");
@@ -188,8 +191,8 @@ test("el monto de la cotización entera se nombra como tal, no como lo que se co
 test("sin el visto no hay valor autorizado; con factura se ven los dos", () => {
   const pedida = armarExpediente({ ...deUnaParte, ordenes: [{ ...deUnaParte.ordenes[0], estado: "pendiente_aprobacion", aprobado_at: null }] });
   assert.equal(pedida.resumen.some(r => r.label === "Valor autorizado"), false);
-  assert.equal(pedida.resumen[0].label, "Monto");
+  assert.equal(pedida.resumen[1].label, "Monto");
   assert.ok(bloque(pedida, "Qué se pide comprar · ODC90"));
   const conFactura = armarExpediente(completa);
-  assert.deepEqual(conFactura.resumen.slice(0, 2).map(r => [r.label, r.valor]), [["Valor autorizado", "$161,00"], ["Monto", "$161,00"]]);
+  assert.deepEqual(conFactura.resumen.slice(1, 3).map(r => [r.label, r.valor]), [["Valor autorizado", "$161,00"], ["Monto", "$161,00"]]);
 });

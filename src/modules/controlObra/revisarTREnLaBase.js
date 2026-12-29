@@ -45,6 +45,24 @@ export async function datosParaRevisar({ obra, solicitudes = [] } = {}) {
   return { renglones: rs.data || [], ordenesOC, lineasOC, comprasItems: its.data || [], adjuntos: ads.data || [] };
 }
 
+/**
+ * EL DOCUMENTO OTRA VEZ, después de subirle un papel desde «Revisar la TR»
+ * (Hernán, 26/12/2026): la factura que llegó cambia el documento, sus rubros y
+ * sus renglones. Se lee lo de una sola factura, no la obra entera.
+ *
+ * @returns { factura, asignaciones, renglones } o { error }
+ */
+export async function volverALeerLaFactura(facturaId) {
+  const [f, a, r] = await Promise.all([
+    supabase.from("obra_facturas").select("*").eq("id", facturaId).maybeSingle(),
+    supabase.from("obra_asignaciones").select("*").eq("factura_id", facturaId),
+    supabase.from("obra_factura_items").select("*").eq("factura_id", facturaId).order("orden"),
+  ]);
+  const error = f.error || a.error || r.error;
+  if (error || !f.data) return { error: `No pude volver a leer el documento${error ? `: ${error.message}` : ""}. Cerrá y volvé a abrir para verlo.` };
+  return { factura: f.data, asignaciones: a.data || [], renglones: r.data || [] };
+}
+
 /** Los renglones de una factura, después de que NOVA los leyó. */
 export async function renglonesDeLaFactura(facturaId) {
   const { data, error } = await supabase.from("obra_factura_items").select("*").eq("factura_id", facturaId).order("orden");
