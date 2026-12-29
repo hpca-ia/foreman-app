@@ -7,6 +7,8 @@ import * as datos from "./datos";
 import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte, dichoDelCambioDeProveedor, dichoDeLaBusquedaSinElegir } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import LeerOferta from "./LeerOferta";
+import CotizacionesDelContrato from "./CotizacionesDelContrato";
+import { lasQueEntranSolas, dichoDeLoTraido } from "./renglonesDesdeCotizaciones";
 import AnticiposEntregados from "./AnticiposEntregados";
 
 // EL CONTRATO DEL PROVEEDOR: lo que se contrató, a qué precio, con qué
@@ -56,6 +58,7 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   const [ocupado, setOcupado] = useState("");
   const [borrando, setBorrando] = useState(false);
   const [leyendoOferta, setLeyendoOferta] = useState(false);
+  const [leyendoCot, setLeyendoCot] = useState(null); // la cotización de una orden de compra que NOVA está leyendo
   const [saliendo, setSaliendo] = useState(false);
   // El contrato nuevo, mientras todavía no existe en la base.
   const [borrador, setBorrador] = useState(VACIO);
@@ -73,6 +76,7 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   const pendientes = useRef({});
   const subir = useRef(null);
   const traidos = useRef(0); // cuántos pagos se trajeron al crear el contrato
+  const traidas = useRef([]); // las cotizaciones cuyos renglones entraron solos al crearlo
   // El proveedor de un contrato que ya existe, mientras se lo está cambiando:
   // lo escrito en su casillero (null: se ve el guardado) y el RUC del elegido.
   const [escrito, setEscrito] = useState(null);
@@ -133,6 +137,22 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   };
   const conCandado = async (que, fn) => { setOcupado(que); try { return await fn(); } finally { setOcupado(""); } };
 
+  /**
+   * LOS RENGLONES DE SUS COTIZACIONES ENTRAN SOLOS (Hernán, 29/12/2026: «los
+   * ítems de las cotizaciones deben llenarse como parte del contrato»): al
+   * poner el proveedor, los de las cotizaciones ya leídas de sus órdenes de
+   * compra. Solo mientras el contrato no tiene renglones; después se traen con
+   * un toque, en «Cotizaciones de sus órdenes de compra».
+   * @returns las cotizaciones que entraron
+   */
+  const traerSusCotizaciones = async (kid, proveedor, obra) => {
+    const r = await datos.cotizacionesDelContrato({ id: kid, obra_id: obra, proveedor_nombre: proveedor });
+    const solas = lasQueEntranSolas(r.cotizaciones);
+    if (!solas.length) return [];
+    const r2 = await datos.traerCotizaciones(kid, solas, rubrosObra);
+    return r2.error ? [] : r2.traidas || [];
+  };
+
   const ponerBorrador = cambios => {
     borradorRef.current = { ...borradorRef.current, ...cambios };
     setBorrador(borradorRef.current);
@@ -165,6 +185,7 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
         const r3 = await datos.traerAnticipos(nid);
         if (!r3.error && Number(r3.dato) > 0) traidos.current = Number(r3.dato);
       }
+      traidas.current = await traerSusCotizaciones(nid, b.proveedor_nombre, obraNueva);
       idRef.current = nid;
       return nid;
     })();
@@ -173,7 +194,10 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
     if (nid) {
       const n = traidos.current;
       traidos.current = 0;
-      setAviso(n ? `Traje ${n === 1 ? "un pago que ya se le hizo" : `${n} pagos que ya se le hicieron`} a este contratista en el proyecto. ${n === 1 ? "Está" : "Están"} abajo, en «Anticipos entregados»: si ${n === 1 ? "no es" : "alguno no es"} de este contrato, quitalo con un toque.` : "");
+      const dePagos = n ? `Traje ${n === 1 ? "un pago que ya se le hizo" : `${n} pagos que ya se le hicieron`} a este contratista en el proyecto. ${n === 1 ? "Está" : "Están"} abajo, en «Anticipos entregados»: si ${n === 1 ? "no es" : "alguno no es"} de este contrato, quitalo con un toque.` : "";
+      const deCotizaciones = dichoDeLoTraido(traidas.current);
+      traidas.current = [];
+      setAviso([dePagos, deCotizaciones].filter(Boolean).join(" "));
       setIdK(nid); onCambio?.();
     }
     return nid;
@@ -259,7 +283,9 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
         const t = await datos.traerAnticipos(idRef.current);
         if (!t.error) trajo = Number(t.dato) || 0;
       }
-      await hecho({}, dichoDelCambioDeProveedor({ ...r, trajo, quedaban: r.otro ? quedaban : 0 }));
+      // Las cotizaciones del nuevo entran solas si el contrato todavía no tiene renglones.
+      const cots = r.otro && !rubros.length ? await traerSusCotizaciones(idRef.current, nuevo, k.obra_id) : [];
+      await hecho({}, [dichoDelCambioDeProveedor({ ...r, trajo, quedaban: r.otro ? quedaban : 0 }), dichoDeLoTraido(cots)].filter(Boolean).join(" "));
       setEscrito(null);
     } finally { cambiandoA.current = ""; }
   };
@@ -292,7 +318,7 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
     if (!file) return;
     await conCandado("oferta", async () => {
       const r = await hecho(await datos.subirOferta(idRef.current, file), "Oferta guardada.");
-      if (!r?.error && !enUso) setLeyendoOferta(true);
+      if (!r?.error && !enUso) { setLeyendoCot(null); setLeyendoOferta(true); }
     });
   };
 
@@ -416,6 +442,27 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
         cerrado={planillas.some(p => p.es_final && p.estado !== "borrador")}
         onModo={v => guardar({ anticipo_pct: v })} onHecho={hecho} onAviso={setAviso} />
 
+      {existe && (
+        <CotizacionesDelContrato contrato={k} rubrosObra={rubrosObra} leyendo={leyendoCot?.papel?.id || null}
+          firma={[k.proveedor_nombre, (d.anticipos || []).map(a => `${a.id}${a.descartado ? "x" : ""}`).join(","), rubros.length].join("|")}
+          onAviso={setAviso} onTraidas={dicho => hecho({}, dicho)}
+          onLeer={c => {
+            if (leyendoCot) { setAviso(`NOVA está leyendo la cotización de la orden de compra ${leyendoCot.ordenId}: esperá a que termine, o cerrala.`); return; }
+            setLeyendoOferta(false); setLeyendoCot(c);
+          }} />
+      )}
+
+      {leyendoCot && (
+        <LeerOferta key={leyendoCot.papel.id} contrato={k} rubrosObra={rubrosObra} ultimoOrden={ultimoOrden}
+          papel={{ ruta: leyendoCot.papel.ruta, nombre: leyendoCot.papel.nombre, adjuntoId: leyendoCot.papel.id, titulo: `orden de compra ${leyendoCot.ordenId}` }}
+          onCancelar={() => setLeyendoCot(null)}
+          onListo={async n => {
+            const de = leyendoCot.ordenId;
+            setLeyendoCot(null);
+            await hecho({}, `Se ${n === 1 ? "agregó 1 renglón" : `agregaron ${n} renglones`} de la cotización de la orden de compra ${de}. ${n === 1 ? "Revisalo" : "Revisalos"} en la tabla.`);
+          }} />
+      )}
+
       <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", background: colors.brandSoft, border: "1px dashed #9cc3bf",
         borderRadius: 12, padding: "10px 14px", fontSize: 14, color: colors.inkSoft, marginBottom: 12 }}>
         {k.oferta_path ? (
@@ -423,7 +470,7 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
             <span>📄 {k.oferta_nombre || "Oferta del proveedor"}</span>
             <Boton tono="borde" chico onClick={() => abrirArchivo(k.oferta_path, { nombre: k.oferta_nombre })}>Ver el papel</Boton>
             <Boton tono="borde" chico ocupado={ocupado === "oferta"} onClick={pedirOferta}>Subir otra</Boton>
-            {!enUso && !leyendoOferta && <Boton tono="brand" onClick={() => setLeyendoOferta(true)}>Que NOVA llene los renglones</Boton>}
+            {!enUso && !leyendoOferta && <Boton tono="brand" onClick={() => { setLeyendoCot(null); setLeyendoOferta(true); }}>Que NOVA llene los renglones</Boton>}
           </>
         ) : enUso ? (
           <Boton tono="borde" chico ocupado={ocupado === "oferta"} onClick={pedirOferta}>Subir la oferta del proveedor</Boton>
