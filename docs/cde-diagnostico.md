@@ -2674,7 +2674,7 @@ Hernán, 17/12/2026:
 
 y, el mismo día: «la del presupuesto no es siempre la final, esta es la final y que se ejecuta, el presupuesto siempre es referencial». El diseño son los tres dibujos del 20/12 (§20, «La parte 2, dibujada»). El 28/12 Claude le preguntó: «¿Programo la parte 2 de Materiales como está en los tres dibujos?». Contestó: **«Sí, programala»**.
 
-**Se hizo en dos entregas, y esta es la primera:** marcar y medir (los dibujos 5 y 6), y el aviso de que el plano tiene una versión nueva. La segunda —pasar lo marcado a la versión nueva, comparar y aplicar (el dibujo 7)— ya está aprobada con el mismo «sí» y se programa después.
+**Se hizo en dos entregas, y esta es la primera:** marcar y medir (los dibujos 5 y 6), y el aviso de que el plano tiene una versión nueva. La segunda —pasar lo marcado a la versión nueva, comparar y aplicar (el dibujo 7)— está en §42.
 
 ### Lo que hace
 
@@ -2719,7 +2719,7 @@ Los tres dibujos los aprobó con su «Sí, programala». Lo que sigue no estaba 
 
 ### Lo que no hace
 
-- **No pasa lo marcado a la versión nueva de un plano** ni compara una versión con otra: es la segunda entrega.
+- **No pasa lo marcado a la versión nueva de un plano** ni compara una versión con otra: es la segunda entrega (§42).
 - **No arma un PDF del plano marcado.**
 - **No lo ven los Externos ni el cliente.**
 - **No lee Revit** ni reconoce paredes o cuartos: se marca a mano.
@@ -2750,3 +2750,67 @@ Los tres dibujos los aprobó con su «Sí, programala». Lo que sigue no estaba 
 - **Los datos de esa base son del 26/12/2026 a las 11:51.** No tiene ningún documento ni ningún material: son copias sin archivos, y en el FOREMAN de verdad todavía no se cargó ninguno. Claude no pudo cargarle un plano de ejemplo: subir un archivo pide entrar con el PIN.
 - **Qué tiene que tocar para verlo:** en Documentos, subir un plano en PDF a un proyecto; en Materiales, en ese proyecto, anotar un material (alcanza con el nombre); y ahí, «Dónde va» → el plano → «Escala». Se le mandó un plano de ejemplo dibujado a 1:50, con sus cotas, por si no tiene uno a mano, y dos imágenes del simulador.
 - **Sin probar:** en un iPad o un teléfono de verdad, con un PDF suyo, y adentro de PRUEBAS CDE.
+
+## 42. Materiales, parte 2, segunda entrega: cuando llega una versión nueva del plano (28/12/2026)
+
+**Sin publicar.** Programada el 28/12/2026 y mandada a PRUEBAS CDE el 29/12 (el detalle está al final de esta sección). Con la migración **529**, que todavía no se corrió en producción. Necesita antes la **528** (§41), que tampoco.
+
+Es el dibujo 7 de los tres que Hernán aprobó el 28/12 con su «Sí, programala» (§41): «Cuando llega una revisión nueva del plano. Nada cambia solo: primero se ve cuánto cambia». Al entregarle la primera parte, Claude le preguntó: «¿Arranco ya a programar la segunda entrega de Materiales?». Contestó: **«Sí, arrancá»**.
+
+### Lo que hace
+
+Cuando en Documentos se sube una versión nueva de un plano que ya tiene materiales marcados, lo marcado sigue sobre la versión anterior y la cantidad sigue saliendo de ahí (§41). Lo nuevo es lo que se hace con eso, en tres pasos:
+
+1. **Pasar.** Adentro del plano, el cartel naranja ahora trae un botón: **«Pasar lo marcado a la rev. 2»**. FOREMAN pone las mismas formas en el mismo lugar de la hoja nueva. **Pasar no cambia ninguna cantidad:** lo pasado todavía no cuenta.
+2. **Ver cuánto cambia.** Se abren las dos versiones lado a lado —«REV. 1, donde está marcado hoy» y «REV. 2, la que llegó»— y debajo la tabla **«Antes de aplicar»**: de cada material, lo que mide con una versión, lo que mide con la otra y la diferencia («+1,96 m²», «−1,50 m», «igual»). Con **«Corregir en la rev. 2»** se abre el plano nuevo con las herramientas de siempre: se arrastran las puntas de las formas que se movieron, se borran las que ya no van y se marcan las que faltan. Al volver («Ver antes y después»), cada forma corregida lleva un recuadro y la palabra «cambió»; una marcada ahí, «nueva»; y una que se borró, «ya no está» del lado de la versión anterior. La tabla ya trae las cantidades nuevas.
+3. **Aplicar, o no.** **«Aplicar la rev. 2»** pregunta antes, ahí mismo. Al aplicar, lo medido de cada material pasa a salir de la versión nueva; lo marcado sobre la anterior queda guardado, pero ya no cuenta ni se cambia. **«Seguir con la rev. 1»** cierra sin tocar nada: lo pasado queda guardado, y al volver a abrir el plano se cae otra vez en el antes y el después. **«Descartar lo pasado»** (también pregunta) borra lo que se pasó y lo que se corrigió, y deja todo como estaba.
+
+Además:
+
+- **La escala pasa sola solo si la hoja mide igual:** el mismo ancho de papel y la misma forma, con una milésima de diferencia como máximo. Si no —otro tamaño de hoja, o una imagen, que no dice cuánto mide—, las formas pasan «sin medir» y se avisa: «Las formas se pusieron en el mismo lugar de la hoja y pueden haber quedado corridas: miralas y corregilas antes de aplicar».
+- **No se aplica con una escala faltante.** Si una hoja que tenía escala en la versión anterior no la tiene en la nueva, «Aplicar» queda apagado, dice cuál falta y ofrece «Dar la escala de la hoja N». Sin eso, un material se quedaría sin medida por un olvido.
+- **Lo que no pasa, se dice.** Si la versión nueva tiene menos hojas, lo marcado en las que ya no están no se pone en otra: se avisa cuántas marcas son y de qué hoja.
+- **Mientras hay algo pasado sin aplicar, la versión anterior no se toca:** se corrige en la nueva, o se descarta lo pasado. Así el «antes» no se mueve mientras se compara.
+- **Queda en la historia del material,** una línea por cada material cuya medida cambió al aplicar: «aplicó la rev. 2 del plano RBG-ARQ-101 (estaba marcado sobre la rev. 1): lo medido pasó de 23,00 m² a 24,96 m²». Y en la base, quién pasó, quién aplicó o descartó, y cuándo.
+- **Al elegir el plano** se ve cuál está a medio pasar: «pasándose a la rev. 2: falta aplicar».
+- **Lo que cambia al aplicar es lo medido en el plano.** Si la cantidad final de un material es la escrita a mano, esa no cambia, y la tabla lo dice en su renglón. Si el material también está marcado en otros planos, la tabla muestra el total del material, y lo dice.
+- **El presupuesto no se toca:** sigue de referencia.
+
+### Decisiones de Claude
+
+El dibujo lo aprobó. Lo que sigue no estaba en él, o lo decidió Claude al programar, y se le dijo al entregarlo:
+
+- **Pasar y aplicar son dos pasos, y entre uno y otro puede pasar tiempo:** lo pasado queda guardado aunque se cierre el plano.
+- **La versión anterior queda quieta mientras hay algo pasado** (arriba).
+- **«Seguir con la rev. 1» no borra nada.** Para borrar lo pasado está «Descartar lo pasado», aparte.
+- **«Aplicar» no tiene «deshacer»** en la pantalla. Lo de la versión anterior queda guardado en la base.
+- **El antes y el después los calcula la base, con la misma cuenta que después aplica:** lo que se lee es lo que queda.
+- **Un material con marcas sin medir no se compara:** dice «no se compara: hay marcas sin medir» y no entra en la cuenta de los que cambian.
+- **Pasa, aplica y descarta quien puede marcar:** quien entra al proyecto y ve ese plano por su cargo. Quien no ve las versiones anteriores en Documentos también puede pasar, sin que se le muestre la anterior.
+- **Si mientras tanto llegó otra versión más,** lo pasado se puede aplicar y después pasar de nuevo, o descartar y pasar directo. Si la versión a la que se pasó se anuló en Documentos, solo se puede descartar.
+- **En el teléfono** las dos versiones van una debajo de la otra, y la tabla es una tarjeta por material.
+
+### Lo que no hace
+
+- **No adivina qué cambió en el dibujo.** Pone las formas donde estaban; las que se movieron las corrige una persona.
+- **No compara los dos PDF** ni resalta las diferencias entre un dibujo y otro.
+- **No hay «deshacer» de «Aplicar»,** ni una pantalla para ver lo que quedó marcado sobre una versión ya reemplazada.
+- **No deja agrandar la versión anterior** mientras se compara: se ve la hoja entera, al lado.
+- **La lista de materiales no dice «pasándose»:** sigue avisando «marcado sobre la rev. 1; ya hay rev. 2» hasta que se aplique. Lo dice la lista de planos.
+- **No arma un PDF del plano marcado,** no lo ven los Externos ni el cliente, y no toca el presupuesto ni las órdenes de compra (igual que en §41).
+- **En una base sin la 529,** «Dónde va» entero muestra solo «Falta la migración 529 del CDE en esta base». Por eso la 529 se corre antes de que llegue el código.
+
+### Dónde
+
+- Migración `529_materiales_version_nueva_del_plano.sql`. A `material_marcas` le agrega `estado` (`vale`, `pasada` o `anterior`; todo lo ya marcado queda en `vale`) y `copia_de`; a `material_escalas`, `copiada_de`. Crea la tabla `material_pasadas` (una abierta por plano, con quién pasó y quién la cerró), que nace con `organizacion_id` y protegida: se lee si se ve el documento, y solo se escribe por sus funciones. Funciones nuevas para la pantalla: `material_pasar`, `material_pasada_comparar`, `material_pasada_aplicar` y `material_pasada_descartar`. Vuelve a definir seis de la 528 con los mismos parámetros, para que cuenten solo lo que vale y respeten lo pasado. A la lista de lo que se anota en la historia (519) le suma `medido`. No borra ni cambia nada de lo que había.
+- Pantallas, en `src/modules/materiales/plano/`: `VersionNueva.jsx` (las dos versiones y la tabla; se carga recién cuando hay algo pasado) y `versiones.js` (las reglas, sin pantalla ni base). Cambios en `PlanoDeMateriales.jsx`, `DondeVa.jsx`, `LoMarcado.jsx`, `CapaDeMateriales.jsx` y `datosDelPlano.js`. En `reglas.js`, la frase de la historia.
+- **De Observaciones:** `dibujoDePlano.js` ahora también mide el papel de una hoja sin dibujarla, y puede dibujarla más chica. Si no se le pide, dibuja como siempre. `VisorDePlano.jsx` no se tocó.
+- Pruebas: `pruebas/materialesVersiones.test.mjs` (23). En `pruebas/materialesDondeVa.test.mjs`, dos comprobaciones puestas al día.
+
+### Probado (28 y 29/12/2026)
+
+- **La migración, ensayada en la base de PRUEBAS CDE dentro de una transacción que se deshace:** 88 comprobaciones, todas bien. Entre ellas: pasar no cambia ninguna cantidad; lo pasado se corrige y sigue sin contar; el antes y el después dan lo que después queda; aplicar y descartar; la escala copiada y la que dio una persona; la hoja que ya no está; que la versión anterior no se mueve; y los permisos (sin sesión, un cargo que no ve el plano, la pantalla escribiendo a mano).
+- **Las pruebas:** 23 nuevas, ninguna falla. Se comprobó que muerden: rompiendo a propósito 19 reglas, una por vez, las 19 roturas se detectaron.
+- **En el simulador, con planos inventados, los módulos de verdad y una base de mentira:** el recorrido entero con el mouse (pasar, comparar, corregir arrastrando, marcar y borrar, «Seguir con la rev. 1», volver a abrir, aplicar y la línea en la historia; descartar; la escala faltante); con toques de dedo simulados en tamaño de tableta; en tamaño de teléfono; una versión nueva con menos hojas, con otro tamaño de hoja, y un plano que es una imagen; un cargo que no ve las versiones anteriores; la versión anulada; otra versión que llega mientras tanto; y una base sin la 529.
+- **Lo que las pruebas encontraron y se corrigió:** en el teléfono la tabla se cortaba (ahora es una tarjeta por material) y la tira de «lo pasado» tapaba el plano; recién pasado decía «todas las formas están donde estaban» aunque en una hoja de otro tamaño se vieran corridas (ahora, «todavía no se corrigió ninguna forma»); y a un cargo que no ve las versiones anteriores se le habría mostrado la versión a la que se pasó cuando dejaba de ser la vigente.
+- **Sin probar:** en un iPad o un teléfono de verdad, con un PDF de Hernán, y adentro de PRUEBAS CDE o del FOREMAN de verdad (Claude no entra con el PIN). La pantalla de quien no entra al proyecto no se pudo ver en el simulador: se comprobó leyendo el código.
