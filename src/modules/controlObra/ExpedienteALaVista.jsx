@@ -59,6 +59,8 @@ const enlace = { background: "none", border: "none", padding: 0, cursor: "pointe
  * @param onArmado  ({ noCuadra, papeles }) => void, cada vez que se arma: lo que
  *   falta o no cuadra (la lista de Alertas) y sus papeles, para la columna de
  *   la derecha de «Revisar la TR» (26/12/2026). Sale de la misma consulta.
+ *   Cada papel lleva `url`: sin saberse todavía (undefined), su enlace, o null
+ *   si no se pudo traer —en la base de pruebas, que no tiene los archivos—.
  */
 export default function ExpedienteALaVista({ tr, version = 0, onArmado = null }) {
   const [hojas, setHojas] = useState([]);
@@ -74,6 +76,7 @@ export default function ExpedienteALaVista({ tr, version = 0, onArmado = null })
   const papelesDe = useRef(null);  // la TR y las rutas de los papeles que ya se trajeron
   const avisar = useRef(onArmado);
   avisar.current = onArmado;
+  const enlaceDe = useRef(new Map());   // ruta → enlace o null, de los papeles ya traídos
 
   useEffect(() => {
     if (!(Number(tr) > 0)) return undefined;
@@ -89,18 +92,23 @@ export default function ExpedienteALaVista({ tr, version = 0, onArmado = null })
       try {
         const r = await resumenDelExpediente(tr);
         if (!vivo) return;
-        avisar.current?.({ tr, noCuadra: r.noCuadra || [], papeles: r.papeles || [] });
+        const cuales = `${tr}|${(r.papeles || []).map(p => p.ruta).join("\n")}`;
+        const yaTraidos = papelesDe.current === cuales;
+        const conEnlace = () => (r.papeles || []).map(p => ({ ...p, url: enlaceDe.current.has(p.ruta) ? enlaceDe.current.get(p.ruta) : undefined }));
+        if (!yaTraidos) enlaceDe.current = new Map();
+        avisar.current?.({ tr, noCuadra: r.noCuadra || [], papeles: conEnlace() });
         if (r.vacio) { setHojas([]); setEstado("vacio"); return; }
         const hs = await dibujar(r.doc);
         if (!vivo) return;
         // Las hojas viejas quedan hasta que las nuevas están listas: no salta.
         setHojas(hs); setEstado("listo"); setNoSeActualizo(false);
         // Se vuelven a traer solo si cambiaron: un papel que se subió recién.
-        const cuales = `${tr}|${r.papeles.map(p => p.ruta).join("\n")}`;
-        if (papelesDe.current !== cuales) {
+        if (!yaTraidos) {
           const urls = await enlacesArchivos(r.papeles.map(p => p.ruta)).catch(() => []);
           if (!vivo) return;
           papelesDe.current = cuales;
+          enlaceDe.current = new Map(r.papeles.map((p, i) => [p.ruta, urls[i] || null]));
+          avisar.current?.({ tr, noCuadra: r.noCuadra || [], papeles: conEnlace() });
           setPapeles(r.papeles.map((p, i) => ({ ...p, url: urls[i] || null, tipo: tipoDelPapel("", p.ruta) })));
         }
       } catch {

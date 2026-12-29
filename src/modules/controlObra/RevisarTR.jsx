@@ -8,6 +8,7 @@ import ExpedienteALaVista from "./ExpedienteALaVista";
 import ModalFactura from "./ModalFactura";
 import AnexosDelGasto from "../../components/AnexosDelGasto";
 import { abrirArchivo } from "../../lib/archivos";
+import { esBaseDePruebas } from "../../lib/supabase";
 import { codigoODC } from "../../lib/trazabilidad.js";
 import { esACuenta } from "../compras/anticipos.js";
 import Traza from "../../components/Traza";
@@ -495,9 +496,22 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
             {!deEsta && <div style={{ fontSize: 11.5, color: colors.inkSoft }}>Trayendo sus papeles…</div>}
             {deEsta?.papeles && !deEsta.papeles.length && <div style={{ fontSize: 11.5, color: colors.inkSoft }}>Todavía no tiene ningún papel subido.</div>}
             {(deEsta?.papeles || []).map((p, i) => (
-              <div key={`${p.ruta}-${i}`} className="papel-de-la-tr" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11.5, padding: "5px 0", borderTop: i ? `1px solid ${colors.border}` : "none" }}>
-                <span style={{ flex: 1, minWidth: 0, color: colors.ink }}>{p.titulo}</span>
-                <button className="abrir-papel-de-la-tr" onClick={() => abrirArchivo(p.ruta, { nombre: p.titulo, aparte: true })} style={enlace}>Abrir</button>
+              <div key={`${p.ruta}-${i}`} className="papel-de-la-tr" style={{ fontSize: 12, padding: "6px 0", borderTop: i ? `1px solid ${colors.border}` : "none" }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                  <span style={{ flex: 1, minWidth: 0, color: colors.ink, overflowWrap: "break-word" }}>{p.titulo}</span>
+                  {/* Grande y encima de esta pantalla, con «Descargar»: al cerrarlo se vuelve acá. */}
+                  {p.url !== null && (
+                    <button className="abrir-papel-de-la-tr" onClick={() => abrirArchivo(p.ruta, { nombre: p.titulo })} style={{ ...enlace, flexShrink: 0 }}>Abrir</button>
+                  )}
+                </div>
+                {/* UN BOTÓN DICE QUÉ FALTA: sin el archivo, «Abrir» fallaba callado (28/12/2026). */}
+                {p.url === null && (
+                  <div className="papel-que-no-esta" style={{ fontSize: 11, color: colors.warning, marginTop: 2 }}>
+                    {esBaseDePruebas
+                      ? "No se puede abrir acá: la base de pruebas no tiene los archivos. En el FOREMAN de verdad sí se abre."
+                      : "No se pudo traer este papel: puede que lo hayan borrado del depósito."}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -556,11 +570,9 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
                   Son los renglones de la orden de compra, con el destino que se les dio ahí. Para asignar renglón por renglón en el control, que NOVA lea el papel.
                 </div>
                 {deLaOrden.map((r, i) => (
-                  <div key={i} className="renglon-de-la-orden" style={{ display: "grid", gridTemplateColumns: "60px 1fr 80px 1fr", gap: 8, fontSize: 11.5, padding: "4px 0", borderTop: i ? `1px solid ${colors.border}` : "none" }}>
-                    <span style={{ color: colors.muted }}>{[r.cantidad, r.unidad].filter(Boolean).join(" ")}</span>
-                    <span style={{ overflowWrap: "anywhere" }}>{r.descripcion}</span>
-                    <span style={{ textAlign: "right" }}>{plata(r.total)}</span>
-                    <span style={{ color: colors.inkSoft, overflowWrap: "anywhere" }}>{r.destino}</span>
+                  <div key={i} className="renglon-de-la-orden" style={{ padding: "6px 0", borderTop: i ? `1px solid ${colors.border}` : "none" }}>
+                    <LoQueDiceElRenglon cantidad={r.cantidad} unidad={r.unidad} descripcion={r.descripcion} total={r.total} />
+                    {r.destino && <div style={{ fontSize: 11.5, color: colors.inkSoft, marginTop: 2, overflowWrap: "break-word" }}>→ {r.destino}</div>}
                   </div>
                 ))}
               </>
@@ -586,11 +598,9 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
                   <div style={{ fontSize: 11, color: colors.muted, marginBottom: 6 }}>Toda la factura va a un solo destino. Cambiá el de un renglón y el reparto se arma con los renglones.</div>
                 )}
                 {renglones.map((r, i) => (
-                  <div key={r.id} className="renglon-de-la-tr" style={{ display: "grid", gridTemplateColumns: angosta ? "1fr 80px" : "60px 1fr 80px 1.1fr", gap: 8, alignItems: "center", padding: "5px 0", borderTop: i ? `1px solid ${colors.border}` : "none" }}>
-                    {!angosta && <span style={{ fontSize: 11, color: colors.muted }}>{[r.cantidad != null && r.cantidad !== "" ? Number(r.cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 }) : "", r.unidad].filter(Boolean).join(" ")}</span>}
-                    <span style={{ fontSize: 11.5, color: colors.ink, overflowWrap: "anywhere" }}>{r.descripcion}</span>
-                    <span style={{ fontSize: 11.5, textAlign: "right" }}>{plata(r.total)}</span>
-                    <div style={angosta ? { gridColumn: "1 / -1" } : undefined}>
+                  <div key={r.id} className="renglon-de-la-tr" style={{ padding: "7px 0", borderTop: i ? `1px solid ${colors.border}` : "none" }}>
+                    <LoQueDiceElRenglon cantidad={r.cantidad} unidad={r.unidad} descripcion={r.descripcion} total={r.total} />
+                    <div style={{ marginTop: 4, minWidth: 0 }}>
                       <DestinoEnElPresupuesto destino={modo === "renglones" ? r.destino || null : null} opciones={opciones}
                         disabled={modo !== "renglones"}
                         placeholder={modo === "renglones" ? "¿a dónde va? Elegilo en el presupuesto" : "repartida por montos"}
@@ -696,6 +706,27 @@ export default function RevisarTR({ obra, lista = [], desdeFactura = null, factu
           onCerrar={() => setSubir(null)} onGuardado={trasSubir} />
       )}
     </Pantalla>
+  );
+}
+
+/**
+ * LO QUE DICE UN RENGLÓN DEL PAPEL, a todo el ancho (Hernán, 28/12/2026: «no
+ * se ve bien lo que dicen los renglones de la factura»). Iba en una grilla al
+ * lado del casillero del rubro, que con un nombre largo se quedaba con todo el
+ * ancho y dejaba la descripción de una letra por línea. Ahora la descripción
+ * tiene su línea, y el rubro va debajo.
+ */
+function LoQueDiceElRenglon({ cantidad, unidad, descripcion, total }) {
+  const cuanto = [cantidad != null && cantidad !== "" && Number.isFinite(Number(cantidad))
+    ? Number(cantidad).toLocaleString("es-EC", { maximumFractionDigits: 3 }) : String(cantidad ?? "").trim(), unidad].filter(Boolean).join(" ");
+  return (
+    <div className="lo-que-dice-el-renglon" style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: colors.ink, overflowWrap: "break-word" }}>
+        {cuanto && <span className="cantidad-del-renglon" style={{ color: colors.inkSoft }}>{cuanto} · </span>}
+        {descripcion || <span style={{ color: colors.muted }}>sin descripción</span>}
+      </span>
+      <span style={{ flexShrink: 0, fontSize: 12.5, fontWeight: 600, color: colors.ink, whiteSpace: "nowrap" }}>{plata(total)}</span>
+    </div>
   );
 }
 
