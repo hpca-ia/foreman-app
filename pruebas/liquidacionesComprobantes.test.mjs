@@ -167,7 +167,7 @@ test("las pantallas: el comprobante se abre desde su anticipo, va solo entre los
   // El PDF, el PDF con anexos y el Excel llevan la planilla con sus comprobantes, aunque todavía se estén buscando.
   assert.equal((planillaJsx.match(/await completa\(\)/g) || []).length, 3);
   assert.doesNotMatch(planillaJsx, /bajar(Pdf|Excel)DeLiquidacion\(d,/);
-  assert.match(planillaJsx, /<th style=\{th\}>COMPROBANTE<\/th>/);
+  assert.match(planillaJsx, /<th style=\{th\}>QUÉ ES · COMPROBANTE<\/th>/);
   assert.match(planillaJsx, /sin comprobante/);
   // Sigue ahí el botón del enlace del Externo, que es del CDE.
   assert.match(planillaJsx, /EnlaceDelExterno/);

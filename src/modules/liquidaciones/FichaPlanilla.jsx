@@ -572,11 +572,12 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
       {hayAnticipos && (
         <Caja titulo="ANTICIPOS ENTREGADOS" extra="lo que ya se le pagó al contratista; se cargan en el contrato" sinRelleno>
           <div style={{ display: "flex", gap: "10px 26px", flexWrap: "wrap", alignItems: "flex-start" }}>
-            <div style={{ flex: "3 1 460px", minWidth: 0, overflowX: "auto" }}>
+            {/* 600 de base: al ancho de un iPad de pie la suma de la derecha baja debajo de la tabla, y el monto no queda escondido. */}
+            <div style={{ flex: "3 1 600px", minWidth: 0, overflowX: "auto" }}>
               <table className="anticipos-de-la-planilla" style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead><tr>
-                  <th style={{ ...th, width: 96 }}>FECHA</th><th style={th}>DE DÓNDE SALE</th><th style={th}>A NOMBRE DE</th><th style={th}>QUÉ ES</th>
-                  <th style={th}>COMPROBANTE</th><th style={{ ...th, ...num, width: 120 }}>MONTO</th>
+                  <th style={{ ...th, width: 96 }}>FECHA</th><th style={th}>DE DÓNDE SALE</th><th style={th}>A NOMBRE DE</th><th style={th}>QUÉ ES · COMPROBANTE</th>
+                  <th style={{ ...th, ...num, width: 120 }}>MONTO</th>
                 </tr></thead>
                 <tbody>
                   {(dc.anticipos || []).map(a => (
@@ -584,11 +585,11 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
                       <td style={{ ...td, whiteSpace: "nowrap" }}>{fechaCorta(a.fecha) || "—"}</td>
                       <td style={{ ...td, whiteSpace: "nowrap" }}>{[a.de_donde || "A mano", a.tr ? `TR${a.tr}` : null].filter(Boolean).join(" · ")}</td>
                       <td style={td}>{a.a_nombre_de || <span style={{ color: colors.muted }}>sin nombre</span>}</td>
-                      <td style={{ ...td, fontSize: 13, color: colors.inkSoft, overflowWrap: "anywhere" }}>
+                      <td style={{ ...td, fontSize: 13, color: colors.inkSoft, overflowWrap: "anywhere", minWidth: 170 }}>
                         {[a.detalle, a.nota].filter(Boolean).join(" · ")}
                         {a.nuevo && anteriores.length > 0 && <Chip tono="ambar" style={{ marginLeft: 6 }}>nuevo en esta planilla</Chip>}
-                      </td>
-                      <td className="comprobante-del-anticipo" style={{ ...td, fontSize: 12.5 }}>
+                        {/* El comprobante va acá abajo y no en otra columna: al ancho de un iPad de pie, una más escondía el monto. */}
+                        <div className="comprobante-del-anticipo" style={{ fontSize: 12.5, marginTop: 4 }}>
                         {a.papeles == null
                           ? <span style={{ color: colors.muted }}>{papeles?.error ? "no se pudo leer" : "buscando…"}</span>
                           : a.papeles.length
@@ -602,11 +603,12 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
                               {!a.nuevo && a.planilla != null && <span style={{ color: colors.muted, fontSize: 11.5 }}>anexo de la planilla N° {a.planilla}</span>}
                             </div>
                             : <Chip tono="ambar">sin comprobante</Chip>}
+                        </div>
                       </td>
                       <td style={{ ...td, ...num, fontWeight: 700 }}>{plata(a.monto)}</td>
                     </tr>
                   ))}
-                  {!(d.anticipos || []).length && <tr><td colSpan={6} style={{ ...td, color: colors.muted, fontSize: 13 }}>Sin anticipos a la vista de esta planilla.</td></tr>}
+                  {!(d.anticipos || []).length && <tr><td colSpan={5} style={{ ...td, color: colors.muted, fontSize: 13 }}>Sin anticipos a la vista de esta planilla.</td></tr>}
                 </tbody>
               </table>
             </div>
