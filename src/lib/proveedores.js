@@ -246,3 +246,17 @@ export function porLoQueHacen(texto, compras = [], lista = [], tope = 6) {
     .sort((a, b) => b.veces - a.veces || a.nombre.localeCompare(b.nombre, "es"))
     .slice(0, tope);
 }
+
+/**
+ * ¿LO ESCRITO ES UNA BÚSQUEDA Y NO UN NOMBRE? No se parece al nombre de nadie
+ * del listado, pero sí aparece en lo que se le compró a alguien. Quien escribe
+ * «pintura» y sale de la casilla sin elegir a nadie no está dando de alta un
+ * proveedor que se llama «pintura»: si se guardara, el contrato cambiaría de
+ * proveedor y el listado se llenaría de palabras sueltas.
+ */
+export function esUnaBusqueda(texto, compras, lista = []) {
+  if (!compras || String(texto || "").trim().length < 3) return false;
+  if (parecidos(texto, lista, 1).length) return false;
+  return porLoQueHacen(texto, compras, lista, 1).length > 0;
+}
+

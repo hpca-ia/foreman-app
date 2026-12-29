@@ -4,7 +4,7 @@ import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import CampoProveedor from "../../components/CampoProveedor";
 import * as datos from "./datos";
-import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte, dichoDelCambioDeProveedor } from "./reglas";
+import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte, dichoDelCambioDeProveedor, dichoDeLaBusquedaSinElegir } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import LeerOferta from "./LeerOferta";
 import AnticiposEntregados from "./AnticiposEntregados";
@@ -239,11 +239,13 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
    * los pagos que ya se le hicieron; los que estaban de antes no se quitan
    * solos: se avisa.
    */
-  const cambiarProveedor = async v => {
+  const cambiarProveedor = async (v, info = null) => {
     const nuevo = String(v || "").trim();
     const antes = String(k.proveedor_nombre || "").trim();
     if (!nuevo) { setEscrito(null); setAviso("El proveedor no puede quedar vacío: sigue el que estaba."); return; }
     if (nuevo === antes) { setEscrito(null); return; }
+    // Era una palabra para buscar («pintura»), no un nombre: no se guarda.
+    if (info?.esBusqueda) { setEscrito(null); setAviso(dichoDeLaBusquedaSinElegir(nuevo, true)); return; }
     if (cambiandoA.current === nuevo) return;
     cambiandoA.current = nuevo;
     try {
@@ -375,7 +377,11 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
               ruc={existe ? k.proveedor_ruc : borrador.proveedor_ruc}
               onChange={v => { if (existe) { rucElegido.current = null; setEscrito(v); } else ponerBorrador({ proveedor_nombre: v }); }}
               onRuc={v => { if (existe) rucElegido.current = v; else ponerBorrador({ proveedor_ruc: v }); }}
-              onSalir={v => { if (existe) cambiarProveedor(v); else if (String(v || "").trim()) guardar({ proveedor_nombre: String(v).trim() }); }} />
+              onSalir={(v, info) => {
+                if (existe) cambiarProveedor(v, info);
+                else if (info?.esBusqueda) setAviso(dichoDeLaBusquedaSinElegir(v, false));
+                else if (String(v || "").trim()) guardar({ proveedor_nombre: String(v).trim() });
+              }} />
           </Dato>
           <Dato titulo="RUC">
             <CampoTexto valor={k.proveedor_ruc} ariaLabel="RUC" onGuardar={async v => guardar({ proveedor_ruc: v || null })} />

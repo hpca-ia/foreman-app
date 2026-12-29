@@ -113,7 +113,7 @@ test("la ficha del contrato: un solo casillero que busca siempre, antes y despu�
   assert.doesNotMatch(ficha, /<CampoTexto valor=\{k\.proveedor_nombre\}/, "ya no pasa a ser un casillero de texto que no busca");
   assert.match(ficha, /valor=\{existe \? \(escrito \?\? k\.proveedor_nombre\) : borrador\.proveedor_nombre\}/);
   assert.match(ficha, /porLoQueHace/);
-  assert.match(ficha, /if \(existe\) cambiarProveedor\(v\)/);
+  assert.match(ficha, /if \(existe\) cambiarProveedor\(v, info\)/);
   // Vacío no se guarda, y los pagos de antes no se quitan solos.
   assert.match(ficha, /El proveedor no puede quedar vacío: sigue el que estaba\./);
   assert.doesNotMatch(ficha.slice(ficha.indexOf("const cambiarProveedor"), ficha.indexOf("const agregarTitulo")), /quitarAnticipo|anticipo_quitar/);
@@ -132,3 +132,38 @@ test("el casillero del proveedor: lo que se le compró sale aparte, y solo donde
   }
   assert.equal(nucleo("Ferretería Inventada S.A."), "inventada");
 });
+
+// Una palabra para buscar no es un proveedor: si se guardara al salir de la
+// casilla, el contrato cambiaría de proveedor y el listado se llenaría de
+// palabras sueltas.
+test("una búsqueda no es un nombre: «vidrio» sin elegir a nadie no se guarda como proveedor", () => {
+  const { esUnaBusqueda } = lib;
+  assert.equal(esUnaBusqueda("vidrio", COMPRAS, LISTA), true, "no es el nombre de nadie y sí algo que se compró");
+  assert.equal(esUnaBusqueda("porcelanato", COMPRAS, LISTA), true, "la especialidad del listado también cuenta");
+  // Parte del nombre de uno del listado: es un nombre a medio escribir, como siempre.
+  assert.equal(esUnaBusqueda("pinturas del", COMPRAS, LISTA), false);
+  assert.equal(esUnaBusqueda("Maestro Inventado Uno", COMPRAS, LISTA), false);
+  // Un proveedor nuevo de verdad: no se parece a nadie ni se le compró nada.
+  assert.equal(esUnaBusqueda("Constructora Zeta", COMPRAS, LISTA), false);
+  // Sin haber leído las compras no se puede saber: no frena nada.
+  assert.equal(esUnaBusqueda("vidrio", null, LISTA), false);
+  assert.equal(esUnaBusqueda("vi", COMPRAS, LISTA), false);
+  assert.equal(esUnaBusqueda("", COMPRAS, LISTA), false);
+});
+
+test("una búsqueda sin elegir: la casilla lo avisa, la ficha no cambia ni crea nada, y hay salida para un proveedor nuevo", async () => {
+  const { dichoDeLaBusquedaSinElegir } = await import("../src/modules/liquidaciones/reglas.js");
+  assert.equal(dichoDeLaBusquedaSinElegir(" pintura ", true),
+    "Con «pintura» buscaste por lo que se le compra, y no elegiste a nadie: sigue el proveedor que estaba. "
+    + "Elegí uno de la lista; si es un proveedor nuevo que se llama así, tocá la última opción de la lista.");
+  assert.match(dichoDeLaBusquedaSinElegir("pintura", false), /el contrato todavía no tiene proveedor\./);
+  const casilla = readFileSync(new URL("../src/components/CampoProveedor.jsx", import.meta.url), "utf8");
+  assert.match(casilla, /const busqueda = porLoQueHace && !elegido && esUnaBusqueda\(valor, compras, lista\);/);
+  assert.match(casilla, /onSalir\?\.\(valor, \{ esBusqueda: busqueda \}\);\s+if \(busqueda \|\| !registrar/);
+  assert.match(casilla, /Ninguno de estos: «\{String\(valor \|\| ""\)\.trim\(\)\}» es un proveedor nuevo/);
+  assert.match(casilla, /onSalir\?\.\(valor, \{ nuevo: true \}\);/);
+  const ficha = readFileSync(new URL("../src/modules/liquidaciones/FichaContrato.jsx", import.meta.url), "utf8");
+  assert.match(ficha, /if \(info\?\.esBusqueda\) \{ setEscrito\(null\); setAviso\(dichoDeLaBusquedaSinElegir\(nuevo, true\)\); return; \}/);
+  assert.match(ficha, /else if \(info\?\.esBusqueda\) setAviso\(dichoDeLaBusquedaSinElegir\(v, false\)\);\s+else if \(String\(v \|\| ""\)\.trim\(\)\) guardar/);
+});
+

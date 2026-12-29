@@ -218,6 +218,17 @@ export function dichoDelCambioDeProveedor({ otro = false, ruc = null, rucBorrado
   return partes.join(" ");
 }
 
+/**
+ * Se escribió una palabra para buscar («pintura») y se salió de la casilla sin
+ * elegir a nadie: no se guarda como proveedor, y se dice qué hacer.
+ * @param habia  ¿el contrato ya tenía proveedor?
+ */
+export function dichoDeLaBusquedaSinElegir(texto, habia = false) {
+  const t = String(texto || "").trim();
+  return `Con «${t}» buscaste por lo que se le compra, y no elegiste a nadie: ${habia ? "sigue el proveedor que estaba" : "el contrato todavía no tiene proveedor"}. `
+    + "Elegí uno de la lista; si es un proveedor nuevo que se llama así, tocá la última opción de la lista.";
+}
+
 // ── Los papeles del control, para anexarlos a una planilla ──
 
 const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

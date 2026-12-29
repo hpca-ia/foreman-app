@@ -2,7 +2,7 @@ import { useEffect, useState, useRef } from "react";
 import { Check, AlertTriangle } from "lucide-react";
 import { colors } from "../theme/colors";
 import { inputStyle } from "./ui/Input";
-import { listarProveedores, parecidos, buscarOCrear, nucleo, loQueSeLesCompro, porLoQueHacen } from "../lib/proveedores";
+import { listarProveedores, parecidos, buscarOCrear, nucleo, loQueSeLesCompro, porLoQueHacen, esUnaBusqueda } from "../lib/proveedores";
 
 // El campo del proveedor, el mismo en todas las pantallas.
 //
@@ -20,6 +20,11 @@ import { listarProveedores, parecidos, buscarOCrear, nucleo, loQueSeLesCompro, p
 // material… cuando no recordamos el nombre»): además del nombre, busca lo
 // escrito en lo que se le compró a cada proveedor. Escribiendo «porcelanato»
 // salen los que vendieron porcelanato, con la frase donde aparece.
+//
+// Una palabra así es una búsqueda, no un nombre: si se sale de la casilla sin
+// elegir a nadie, `onSalir` lo avisa (`{ esBusqueda: true }`) para que la
+// pantalla no la guarde como proveedor. Si de verdad es un proveedor nuevo que
+// se llama así, la última opción de la lista lo dice.
 
 export default function CampoProveedor({
   valor, onChange, ruc, onRuc, placeholder = "¿De qué proveedor?",
@@ -47,6 +52,8 @@ export default function CampoProveedor({
     ? porLoQueHacen(valor, compras, lista).filter(p => !sugeridos.some(s => s.id === p.id || nucleo(s.nombre) === nucleo(p.nombre)))
     : [];
   const leerCompras = () => { if (porLoQueHace && !compras) loQueSeLesCompro().then(setCompras); };
+  // Lo escrito no es el nombre de nadie, pero sí algo que se le compró a alguien.
+  const busqueda = porLoQueHace && !elegido && esUnaBusqueda(valor, compras, lista);
   const exacto = lista.find(p => nucleo(p.nombre) === nucleo(valor || ""));
   // Se parece a uno guardado, pero no es exactamente ese.
   const casi = !exacto && !elegido && (valor || "").trim().length > 2
@@ -63,11 +70,18 @@ export default function CampoProveedor({
     onSalir?.(p.nombre);
   }
 
+  // «pintura» sí es el nombre de un proveedor nuevo: se dice con un toque.
+  function comoNuevo() {
+    setElegido(true);
+    setAbierto(false);
+    onSalir?.(valor, { nuevo: true });
+  }
+
   // Al salir del campo se guarda en la lista de proveedores, si es nuevo. Sin
   // esto la lista nunca crece y las sugerencias no sirven para la próxima.
   async function alSalir() {
-    onSalir?.(valor);
-    if (!registrar || !(valor || "").trim()) return;
+    onSalir?.(valor, { esBusqueda: busqueda });
+    if (busqueda || !registrar || !(valor || "").trim()) return;
     const p = await buscarOCrear({ nombre: valor, ruc }, lista);
     if (p && !lista.some(x => x.id === p.id)) setLista(l => [...l, p]);
   }
@@ -114,6 +128,13 @@ export default function CampoProveedor({
               </span>
             </button>
           ))}
+          {busqueda && (
+            <button type="button" className="proveedor-nuevo-con-ese-nombre" onMouseDown={e => { e.preventDefault(); comoNuevo(); }}
+              style={{ width: "100%", textAlign: "left", background: colors.bg, border: "none", padding: "7px 10px", cursor: "pointer",
+                fontFamily: colors.font, fontSize: 11.5, color: colors.inkSoft }}>
+              Ninguno de estos: «{String(valor || "").trim()}» es un proveedor nuevo
+            </button>
+          )}
         </div>
       )}
 
