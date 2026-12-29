@@ -2725,3 +2725,11 @@ Los tres dibujos los aprobó con su «Sí, programala». Lo que sigue no estaba 
 - **En el simulador, con un plano inventado dibujado de verdad a 1:50, los módulos de verdad y una base de mentira:** todo el recorrido con el mouse y con toques de dedo simulados, en tamaño de computadora y de teléfono; un plano de dos hojas; un plano que es una imagen; un cargo que no ve un plano; una base sin la 528.
 - **Lo que las pruebas encontraron y se corrigió:** el plano se corría al aparecer la tira de instrucciones; escribir el alto y tocar «puerta» enseguida borraba el alto; el número de una marca quedaba tapado por sus manijas o por el borde de otra.
 - **Sin probar:** en un iPad o un teléfono de verdad, con un PDF de Hernán, y adentro de PRUEBAS CDE o del FOREMAN de verdad (Claude no entra con el PIN).
+
+### En PRUEBAS CDE (28/12/2026)
+
+- **Lo que se mandó:** `cde` = aa5a3a6 (el commit 4adb4ce con lo último de ADMIN traído, `main` 568460b). Sobre ese commit, la revisión completa (`npm run revisar`): 3.652 pruebas, ninguna falla; y el armado con `CI=true`, bien. Vercel lo armó como vista previa.
+- **La 528 se corrió en la base de PRUEBAS CDE** con `npm run cde-en-pruebas`, y solo ahí. Quedaron las dos tablas, las cinco columnas, las funciones y las dos reglas. **En producción no se corrió:** para publicar, primero la corre ADMIN, cuando Hernán se lo pida en ese chat.
+- **Los datos de esa base son del 26/12/2026 a las 11:51.** No tiene ningún documento ni ningún material: son copias sin archivos, y en el FOREMAN de verdad todavía no se cargó ninguno. Claude no pudo cargarle un plano de ejemplo: subir un archivo pide entrar con el PIN.
+- **Qué tiene que tocar para verlo:** en Documentos, subir un plano en PDF a un proyecto; en Materiales, en ese proyecto, anotar un material (alcanza con el nombre); y ahí, «Dónde va» → el plano → «Escala». Se le mandó un plano de ejemplo dibujado a 1:50, con sus cotas, por si no tiene uno a mano, y dos imágenes del simulador.
+- **Sin probar:** en un iPad o un teléfono de verdad, con un PDF suyo, y adentro de PRUEBAS CDE.
