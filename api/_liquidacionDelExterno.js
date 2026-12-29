@@ -76,13 +76,16 @@ export function contratoQueVe(detalle, planillas = []) {
     contratado: total,
     liquidado,
     por_liquidar: c2(total - liquidado),
-    anticipo: k.anticipo_pct == null ? null : {
+    // EL ANTICIPO ES LO QUE SE LE ENTREGÓ, no un % del contrato (242 de ADMIN, 28/12/2026):
+    // `anticipo_total` es la suma de lo entregado. Se muestra cuando hay algo entregado o algo
+    // amortizado, tenga o no un % el contrato: el que amortiza «todo en la planilla que sigue»
+    // no tiene %, y descuenta igual.
+    anticipo: anticipoTotal > 0 || amortizado > 0 ? {
       total: anticipoTotal,
-      recibido: k.anticipo_pagado == null ? null : c2(k.anticipo_pagado),
       fecha: k.anticipo_fecha || null,
       amortizado,
       por_amortizar: c2(Math.max(anticipoTotal - amortizado, 0)),
-    },
+    } : null,
     garantia_retenida: k.garantia_pct == null ? null : c2(detalle.garantia_retenida),
     planillas: lista.filter(p => seVe(p.estado)).map(p => ({
       ...solo(p, DE_LA_LISTA),

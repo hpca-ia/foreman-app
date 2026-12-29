@@ -2647,6 +2647,23 @@ Las de después del diseño, sin confirmar:
 
 **En PRUEBAS CDE** queda el contrato inventado «PRUEBA · Paisajismo Paz», hasta el próximo refresco. Esa base no tiene la 241 de ADMIN, que es posterior a su refresco del 26/12 a las 11:51.
 
+### El anticipo se muestra por lo entregado, no por el % (28/12/2026; sin publicar)
+
+**Por qué.** El 28/12 ADMIN publicó los anticipos entregados de Liquidaciones (`main` b56bde1, con su migración 242 corrida en producción). Desde ahí el anticipo ya no es «un % del contrato»: es la lista de lo que de verdad se le entregó al contratista, y `anticipo_total` es esa suma. Cada contrato elige cómo lo descuenta: un % de cada planilla, o «todo en la planilla que sigue», que no tiene % (`anticipo_pct` vacío).
+
+**Qué fallaba.** El enlace del Externo mostraba el anticipo solo si el contrato tenía un %. En un contrato de «todo en la planilla que sigue», la planilla restaba el anticipo y el renglón no salía: lo que el Externo leía no sumaba el total. Además, a un contrato con % y sin nada entregado le decía «Anticipo del contrato (30 %) · Todavía no figura como pagado», con un monto que ya no existe.
+
+**Qué cambió,** con la misma regla que la hoja de liquidación del equipo (`liquidaciones/hoja.js`):
+
+- **«Tu contrato»:** el renglón «Anticipo recibido», con lo amortizado y lo que falta amortizar, sale cuando hay algo entregado o algo amortizado. Sin nada entregado, no sale.
+- **«Lo que se paga»** de cada planilla: el renglón «Amortización del anticipo» sale cuando hay algo entregado, o algo amortizado en esa planilla o en una anterior. Los renglones siguen sumando el total que calculó la base.
+
+**Dónde.** `api/_liquidacionDelExterno.js` (`contratoQueVe`) y `src/modules/documentos/liquidacion/reglasDelEnlace.js` (`cifrasDelContrato`, `loQueSePaga`). Sin migración. Pruebas: `pruebas/liquidacionDelExterno.test.mjs` (55).
+
+**Lo que no cambia.** Al Externo no se le muestra la lista de pagos del anticipo ni los anexos de la planilla: traen nombres de a quién se le pagó y papeles del control.
+
+**Sin comprobar.** En la base de PRUEBAS CDE no se puede ver todavía: no tiene la 242, que es de ADMIN y le llega con el próximo refresco. Al 28/12 en producción no había ningún contrato ni ninguna planilla (lo dijo ADMIN).
+
 ## 41. Materiales, parte 2: dónde va cada material y cuánto, sobre el plano (28/12/2026)
 
 **Sin publicar.** Programada el 28/12/2026 y mandada a PRUEBAS CDE (el detalle está al final de esta sección). Con la migración **528**, que todavía no se corrió en producción.

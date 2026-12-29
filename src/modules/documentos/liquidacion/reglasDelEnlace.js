@@ -56,9 +56,8 @@ export function cifrasDelContrato(c) {
     { texto: "Contratado", valor: plata(c.contratado) },
     { texto: "Liquidado y aprobado", valor: plata(c.liquidado) },
     { texto: "Por liquidar", valor: plata(c.por_liquidar) },
-    ...(a ? [a.recibido != null
-      ? { texto: "Anticipo recibido", valor: plata(a.recibido), nota: `Amortizado ${plata(a.amortizado)} · por amortizar ${plata(a.por_amortizar)}` }
-      : { texto: `Anticipo del contrato (${pct(c.contrato?.anticipo_pct)})`, valor: plata(a.total), nota: "Todavía no figura como pagado." }] : []),
+    // El anticipo es lo que se le entregó: sale solo si hay algo entregado o algo amortizado.
+    ...(a ? [{ texto: "Anticipo recibido", valor: plata(a.total), nota: `Amortizado ${plata(a.amortizado)} · por amortizar ${plata(a.por_amortizar)}` }] : []),
     ...(c.garantia_retenida != null ? [{ texto: "Fondo de garantía retenido", valor: plata(c.garantia_retenida) }] : []),
   ];
 }
@@ -89,11 +88,16 @@ export const descuentosDe = d => (d?.otras || []).filter(l => l.tipo === "descue
 export function loQueSePaga(d) {
   const p = d?.planilla || {}, k = d?.contrato || {};
   const esta = (d?.cuentas || []).find(c => Number(c.planilla_id) === Number(p.id)) || {};
+  // HAY ANTICIPO CUANDO HAY ALGO ENTREGADO O ALGO AMORTIZADO, tenga o no un % el contrato
+  // (242 de ADMIN): el que amortiza «todo en la planilla que sigue» no tiene %, y esta planilla
+  // resta igual. Es la misma regla de la hoja de liquidación que ve el equipo (liquidaciones/hoja.js).
+  const amortizadoAntes = (d?.cuentas || []).filter(c => Number(c.numero) < Number(p.numero)).reduce((suma, c) => suma + n(c.anticipo), 0);
+  const hayAnticipo = n(d?.anticipo_total) > 0 || amortizadoAntes > 0 || n(esta.anticipo) > 0;
   const renglones = [
     { texto: "Planilla sin IVA", valor: n(esta.base) },
     { texto: `IVA ${pct(k.iva_pct)}`, valor: n(esta.iva) },
     ...(k.garantia_pct != null ? [{ texto: `Fondo de garantía ${pct(k.garantia_pct)}`, valor: -n(esta.garantia) }] : []),
-    ...(k.anticipo_pct != null ? [{ texto: "Amortización del anticipo", valor: -n(esta.anticipo) }] : []),
+    ...(hayAnticipo ? [{ texto: "Amortización del anticipo", valor: -n(esta.anticipo) }] : []),
     ...(n(esta.adicionales) > 0 ? [{ texto: "Trabajos adicionales, con IVA", valor: n(esta.adicionales) + n(esta.adicionales_iva) }] : []),
     ...(n(esta.descuentos) > 0 ? [{ texto: "Descuentos del período", valor: -n(esta.descuentos) }] : []),
     ...(n(esta.devolucion) > 0 ? [{ texto: "Devolución del fondo de garantía", valor: n(esta.devolucion) }] : []),
