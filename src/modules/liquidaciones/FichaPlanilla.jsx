@@ -3,7 +3,7 @@ import { colors } from "../../theme/colors";
 import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import * as datos from "./datos";
-import { plata, cantidad, pct, periodoLargo, fechaLarga, fechaCorta, estadoDe, leTocaA, queMeToca, pagadaEnParte, cerradaSinPago, conComprobantes } from "./reglas";
+import { plata, cantidad, pct, periodoLargo, fechaLarga, fechaCorta, estadoDe, leTocaA, queMeToca, pagadaEnParte, cerradaSinPago, conComprobantes, esComprobante, rotuloDelPapel } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Pasos, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import RegistrarPago from "./RegistrarPago";
 import AnexosDeLaPlanilla from "./AnexosDeLaPlanilla";
@@ -55,6 +55,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const [enlace, setEnlace] = useState(false); // CDE: el panel «Enlace del Externo»
   const [delControl, setDelControl] = useState(null); // { linea, contratoRubroId, para }: a qué va el papel que se toma del control
   const [papeles, setPapeles] = useState(null); // los comprobantes de los anticipos · null: buscando · { error } · { [id del anticipo]: [papeles] }
+  const [notas, setNotas] = useState({}); // lo que hay que saber de la cotización de un anticipo: { [id del anticipo]: texto }
   const subir = useRef(null);
   const subirPara = useRef(null);
 
@@ -75,7 +76,11 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
     if (!huella) { setPapeles({}); return undefined; }
     let vivo = true;
     setPapeles(null);
-    datos.papelesDeLosAnticipos(huella.split(",").map(x => ({ id: x }))).then(r => { if (vivo) setPapeles(r.error ? { error: r.error } : r.papeles); });
+    datos.papelesDeLosAnticipos(huella.split(",").map(x => ({ id: x }))).then(r => {
+      if (!vivo) return;
+      setPapeles(r.error ? { error: r.error } : r.papeles);
+      setNotas(r.notas || {});
+    });
     return () => { vivo = false; };
   }, [planillaId, huella]);
 
@@ -108,14 +113,14 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const rubros = d.rubros || [];
   // La planilla con los comprobantes de sus anticipos: cada anticipo con los suyos, y los nuevos, entre los anexos.
   const hayPapeles = !!papeles && !papeles.error;
-  const dc = hayPapeles ? conComprobantes(d, papeles) : d;
+  const dc = hayPapeles ? conComprobantes(d, papeles, notas) : d;
   const buscandoPapeles = !!huella && papeles == null;
-  const sinComprobante = hayPapeles ? (dc.anticipos || []).filter(a => a.nuevo && !(a.papeles || []).length).length : 0;
+  const sinComprobante = hayPapeles ? (dc.anticipos || []).filter(a => a.nuevo && !(a.papeles || []).some(esComprobante)).length : 0;
   // Para el PDF y el Excel: si todavía se están buscando, se esperan.
   const completa = async () => {
     if (hayPapeles || !huella) return dc;
     const r = await datos.papelesDeLosAnticipos(d.anticipos);
-    return r.error ? d : conComprobantes(d, r.papeles);
+    return r.error ? d : conComprobantes(d, r.papeles, r.notas);
   };
   const conMarca = rubros.filter(r => !r.es_titulo && r.pasa && Number(r.esta) > 0);
   // Las planillas anteriores que se ven en columnas; las más viejas se juntan.
@@ -592,17 +597,18 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
                         <div className="comprobante-del-anticipo" style={{ fontSize: 12.5, marginTop: 4 }}>
                         {a.papeles == null
                           ? <span style={{ color: colors.muted }}>{papeles?.error ? "no se pudo leer" : "buscando…"}</span>
-                          : a.papeles.length
-                            ? <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
-                              {a.papeles.map(x => (
-                                <button key={x.ruta} type="button" aria-label={`Abrir: ${x.nombre}`} onClick={() => abrirArchivo(x.ruta, { nombre: x.nombre })}
-                                  style={{ border: "none", background: "none", padding: 0, color: colors.brand, cursor: "pointer", fontSize: 12.5, fontFamily: colors.font, textAlign: "left" }}>
-                                  📎 {x.que === "pago" ? "Comprobante de pago" : "Su papel"}
-                                </button>
-                              ))}
-                              {!a.nuevo && a.planilla != null && <span style={{ color: colors.muted, fontSize: 11.5 }}>anexo de la planilla N° {a.planilla}</span>}
-                            </div>
-                            : <Chip tono="ambar">sin comprobante</Chip>}
+                          : <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
+                            {/* El comprobante y, si su orden de compra la tiene, la cotización: cada uno se abre por su lado. */}
+                            {a.papeles.map(x => (
+                              <button key={x.ruta} type="button" aria-label={`Abrir: ${x.nombre}`} onClick={() => abrirArchivo(x.ruta, { nombre: x.nombre })}
+                                style={{ border: "none", background: "none", padding: 0, color: colors.brand, cursor: "pointer", fontSize: 12.5, fontFamily: colors.font, textAlign: "left" }}>
+                                📎 {rotuloDelPapel(x)}
+                              </button>
+                            ))}
+                            {!a.papeles.some(esComprobante) && <Chip tono="ambar">sin comprobante</Chip>}
+                            {a.papeles.length > 0 && !a.nuevo && a.planilla != null && <span style={{ color: colors.muted, fontSize: 11.5 }}>anexo de la planilla N° {a.planilla}</span>}
+                            {a.sobre_la_cotizacion && <span className="sobre-la-cotizacion" style={{ color: colors.muted, fontSize: 11.5 }}>{a.sobre_la_cotizacion}</span>}
+                          </div>}
                         </div>
                       </td>
                       <td style={{ ...td, ...num, fontWeight: 700 }}>{plata(a.monto)}</td>

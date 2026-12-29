@@ -5,6 +5,8 @@
 // necesita decidir: cómo se dice cada estado, a quién le toca, en qué grupo de
 // la lista cae cada planilla y cómo se escriben los números.
 
+import { papelDe, esDeVenta } from "../compras/quePapelEs.js";
+
 const n = v => (v == null || v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
 const c2 = v => Math.round(n(v) * 100) / 100;
 
@@ -192,6 +194,12 @@ export function papelResponde(f, texto) {
 // comprobante de pago que se subió en la orden de compra o en el control, o el
 // papel de su TR o de su gasto de caja chica. La planilla no lo vuelve a
 // pedir: lo anexa sola y abre el que hoy está allá.
+//
+// Y LA COTIZACIÓN (Hernán, 29/12/2026: «no solo quiero ver el comprobante de
+// pago, también quiero ver la cotización en caso de existir, para verificar lo
+// contratado… puedes traer los docs juntos o separados»). Van separados, cada
+// uno con su nombre: al lado del comprobante, la cotización con la que se
+// compró en la orden de compra de ese pago.
 
 const texto = v => String(v ?? "").trim();
 const mismo = (a, b) => a != null && b != null && Number(a) === Number(b);
@@ -203,18 +211,50 @@ export function nombreDelPapel(f) {
     .filter(Boolean).join(" · ");
 }
 
+/** De qué pago, de qué TR y de qué órdenes de compra sale un anticipo traído. */
+function deDondeSale(fila, { pagos = [], facturas = [], ordenes = [] } = {}) {
+  const pago = fila.origen === "control" ? pagos.find(p => mismo(p.id, fila.pago_id)) : null;
+  const factura = facturas.find(f => mismo(f.id, pago?.factura_id ?? fila.factura_id)) || null;
+  // Las órdenes de compra de ese pago: la que se pagó sin papel en el control, o la de su TR.
+  const susOrdenes = fila.origen === "orden" ? [Number(fila.solicitud_id)].filter(Boolean)
+    : factura ? ordenes.filter(o => mismo(o.factura_id, factura.id)).map(o => Number(o.id)) : [];
+  return { pago, factura, susOrdenes };
+}
+
 /**
- * El comprobante de UN anticipo. Primero el del pago: el que se subió en el
- * control y los que se subieron en su orden de compra (si la orden tiene varios
- * pagos, el del mismo valor). Si el pago no tiene ninguno, el papel de su TR o
- * de su gasto de caja chica. El de uno escrito a mano es el que se le subió.
+ * LA COTIZACIÓN CON LA QUE SE COMPRÓ en una orden de compra: la que se eligió
+ * o, si la orden tiene una sola, esa. Una factura subida a la orden no es una
+ * cotización. Con varias y ninguna elegida no se trae ninguna: una orden
+ * guarda las de todos los que cotizaron, y la planilla no puede llevar la de
+ * otro proveedor.
+ *
+ * @returns { papel, otroNombre? } · { varias: n } · {} si no hay ninguna
+ *   otroNombre: la única que hay dice un nombre distinto al del proveedor de la orden
+ */
+export function cotizacionDeLaOrden(orden, adjuntos = [], nucleo = v => texto(v).toLowerCase()) {
+  if (!orden?.id || orden.estado === "anulada") return {};
+  const todas = (adjuntos || []).filter(a => mismo(a.solicitud_id, orden.id) && a.tipo === "cotizacion"
+    && !esDeVenta(papelDe(a)) && texto(a.storage_path));
+  const elegida = orden.proforma_id != null ? todas.find(a => mismo(a.id, orden.proforma_id)) : null;
+  const papel = elegida || (todas.length === 1 ? todas[0] : null);
+  if (!papel) return todas.length > 1 ? { varias: todas.length } : {};
+  const suyo = texto(orden.proveedor), otro = texto(papel.proveedor);
+  return !elegida && suyo && otro && nucleo(suyo) !== nucleo(otro) ? { papel, otroNombre: otro } : { papel };
+}
+
+/**
+ * Los papeles de UN anticipo. Primero el comprobante del pago: el que se subió
+ * en el control y los que se subieron en su orden de compra (si la orden tiene
+ * varios pagos, el del mismo valor). Si el pago no tiene ninguno, el papel de
+ * su TR o de su gasto de caja chica. El de uno escrito a mano es el que se le
+ * subió. Y al final, si la tiene, la cotización de su orden de compra.
  *
  * @param fila     el anticipo, como está en liq_anticipos
- * @param fuentes  { pagos, facturas, gastos, ordenes, adjuntos }: lo que se leyó de cada lado
- * @returns [{ nombre, ruta, que }] · `que`: "pago" (un comprobante de pago) o "papel"
+ * @param fuentes  { pagos, facturas, gastos, ordenes, adjuntos, nucleo }: lo que se leyó de cada lado
+ * @returns [{ nombre, ruta, que }] · `que`: "pago" (un comprobante de pago), "papel" o "cotizacion"
  */
 export function comprobantesDelAnticipo(fila, fuentes = {}) {
-  const { pagos = [], facturas = [], gastos = [], ordenes = [], adjuntos = [] } = fuentes;
+  const { gastos = [], ordenes = [], adjuntos = [], nucleo } = fuentes;
   const out = [];
   const pone = (nombre, ruta, que) => { if (texto(ruta) && !out.some(x => x.ruta === texto(ruta))) out.push({ nombre, ruta: texto(ruta), que }); };
   if (!fila) return out;
@@ -222,22 +262,45 @@ export function comprobantesDelAnticipo(fila, fuentes = {}) {
     pone(texto(fila.archivo_nombre) || "Papel del anticipo", fila.archivo_path, "papel");
     return out;
   }
-  const pago = fila.origen === "control" ? pagos.find(p => mismo(p.id, fila.pago_id)) : null;
-  const factura = facturas.find(f => mismo(f.id, pago?.factura_id ?? fila.factura_id)) || null;
+  const { pago, factura, susOrdenes } = deDondeSale(fila, fuentes);
   const deLaTr = factura?.tr ? ` · TR${factura.tr}` : "";
-  // Las órdenes de compra de ese pago: la que se pagó sin papel en el control, o la de su TR.
-  const susOrdenes = fila.origen === "orden" ? [Number(fila.solicitud_id)]
-    : factura ? ordenes.filter(o => mismo(o.factura_id, factura.id)).map(o => Number(o.id)) : [];
   if (pago) pone(`Comprobante de pago${deLaTr}`, pago.archivo_url, "pago");
   const deLaOrden = adjuntos.filter(x => x.tipo === "pago" && susOrdenes.includes(Number(x.solicitud_id)) && texto(x.storage_path));
   // Una orden con varios pagos tiene varios comprobantes: va el de este valor. Si ninguno lo dice, van todos.
   const elSuyo = deLaOrden.filter(x => x.monto != null && Math.abs(Number(x.monto) - Number(fila.monto)) < 0.005);
   for (const x of (elSuyo.length ? elSuyo : deLaOrden)) pone(`Comprobante de pago · ODC${x.solicitud_id}${deLaTr}`, x.storage_path, "pago");
-  if (out.length) return out;
-  if (factura) pone(nombreDelPapel(factura) || "Papel del control", factura.archivo_url, "papel");
-  const gasto = gastos.find(g => mismo(g.id, fila.origen === "caja" ? fila.caja_gasto_id : factura?.caja_gasto_id));
-  if (!out.length && gasto) pone(`Papel de la caja chica${deLaTr}`, gasto.archivo_url, "papel");
+  if (!out.length) {
+    if (factura) pone(nombreDelPapel(factura) || "Papel del control", factura.archivo_url, "papel");
+    const gasto = gastos.find(g => mismo(g.id, fila.origen === "caja" ? fila.caja_gasto_id : factura?.caja_gasto_id));
+    if (!out.length && gasto) pone(`Papel de la caja chica${deLaTr}`, gasto.archivo_url, "papel");
+  }
+  for (const id of susOrdenes) {
+    const c = cotizacionDeLaOrden(ordenes.find(o => mismo(o.id, id)) || { id }, adjuntos, nucleo);
+    if (c.papel) pone(`Cotización · ODC${id}`, c.papel.storage_path, "cotizacion");
+  }
   return out;
+}
+
+/** ¿Es un comprobante (del pago, o su papel) y no la cotización? */
+export const esComprobante = x => !!x && x.que !== "cotizacion";
+
+/** Cómo se llama cada papel al lado de su anticipo. */
+export const rotuloDelPapel = x => (x?.que === "pago" ? "Comprobante de pago" : x?.que === "cotizacion" ? "Cotización" : "Su papel");
+
+/**
+ * Lo que hay que saber de la cotización de un anticipo cuando no se trae, o
+ * cuando la que se trae puede no ser la suya. "" si no hay nada que decir.
+ */
+export function sobreLaCotizacion(fila, fuentes = {}) {
+  if (!fila || fila.origen === "manual") return "";
+  const { ordenes = [], adjuntos = [], nucleo } = fuentes;
+  const dicho = [];
+  for (const id of deDondeSale(fila, fuentes).susOrdenes) {
+    const c = cotizacionDeLaOrden(ordenes.find(o => mismo(o.id, id)) || { id }, adjuntos, nucleo);
+    if (c.varias) dicho.push(`La orden de compra ${id} tiene ${c.varias} cotizaciones y no dice con cuál se compró: no se trae ninguna. Se elige en la orden.`);
+    else if (c.otroNombre) dicho.push(`La cotización de la orden de compra ${id} dice otro nombre: «${c.otroNombre}».`);
+  }
+  return dicho.join(" ");
 }
 
 /** «ODC12 · TR45 · 03/12/2026 · $1.200,00»: cuál anticipo es, para decir a qué respalda su comprobante. */
@@ -246,9 +309,10 @@ export function cualAnticipo(a) {
 }
 
 /**
- * Los anexos que una planilla trae sola: el comprobante de cada anticipo que
- * ella ve por primera vez (los de antes ya fueron en su planilla). Si el mismo
- * papel ya está anexado a mano, no se repite.
+ * Los anexos que una planilla trae sola: el comprobante, y la cotización si
+ * la tiene, de cada anticipo que ella ve por primera vez (los de antes ya
+ * fueron en su planilla). Si el mismo papel ya está anexado a mano, no se
+ * repite; tampoco la cotización de una orden con dos anticipos.
  *
  * @param anticipos  los de la planilla, cada uno con `nuevo`
  * @param papeles    { [id del anticipo]: [{ nombre, ruta, que }] }
@@ -262,7 +326,7 @@ export function anexosDeLosAnticipos(anticipos = [], papeles = {}, yaEstan = [])
     (papeles?.[a.id] || []).forEach((p, j) => {
       if (!texto(p.ruta) || vistas.has(texto(p.ruta))) return;
       vistas.add(texto(p.ruta));
-      out.push({ id: `anticipo-${a.id}-${j}`, de_anticipo: true, anticipo_id: a.id, nombre: p.nombre, storage_path: texto(p.ruta), nota: null,
+      out.push({ id: `anticipo-${a.id}-${j}`, de_anticipo: true, anticipo_id: a.id, que: p.que, nombre: p.nombre, storage_path: texto(p.ruta), nota: null,
         para: `Anticipo: ${cualAnticipo(a)}` });
     });
   }
@@ -274,9 +338,9 @@ export function anexosDeLosAnticipos(anticipos = [], papeles = {}, yaEstan = [])
  * `papeles`, y los de los nuevos sumados al final de `archivos`, que es de
  * donde salen la lista de anexos, el PDF y el Excel.
  */
-export function conComprobantes(d, papeles) {
+export function conComprobantes(d, papeles, notas = {}) {
   if (!d || !papeles) return d;
-  const anticipos = (d.anticipos || []).map(a => ({ ...a, papeles: papeles[a.id] || [] }));
+  const anticipos = (d.anticipos || []).map(a => ({ ...a, papeles: papeles[a.id] || [], sobre_la_cotizacion: notas?.[a.id] || "" }));
   const propios = (d.archivos || []).filter(a => !a.de_anticipo);
   return { ...d, anticipos, archivos: [...propios, ...anexosDeLosAnticipos(anticipos, papeles, propios.map(a => a.storage_path))] };
 }

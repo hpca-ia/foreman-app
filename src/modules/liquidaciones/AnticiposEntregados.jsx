@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { colors } from "../../theme/colors";
 import { abrirArchivo } from "../../lib/archivos";
 import * as datos from "./datos";
-import { plata, pct, fechaCorta } from "./reglas";
+import { plata, pct, fechaCorta, esComprobante, rotuloDelPapel } from "./reglas";
 import { Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, Chip, th, td, num } from "./piezas";
 
 // LOS ANTICIPOS ENTREGADOS AL CONTRATISTA (Hernán, 28/12/2026: «cuando se pone
@@ -96,11 +96,16 @@ export default function AnticiposEntregados({ d, existe, oficina, enUso, hayBorr
 
   // El comprobante de cada anticipo de la lista: el que ya está en su orden de compra, en la caja chica o en el control.
   const [papeles, setPapeles] = useState(null); // null: todavía no se sabe
+  const [notas, setNotas] = useState({}); // lo que hay que saber de la cotización de un anticipo
   const idsDeLaLista = lista.map(a => a.id).join(",");
   useEffect(() => {
     let vivo = true;
     if (!existe || !idsDeLaLista) { setPapeles({}); return undefined; }
-    datos.papelesDeLosAnticipos(idsDeLaLista.split(",").map(x => ({ id: x }))).then(r => { if (vivo) setPapeles(r.error ? null : r.papeles); });
+    datos.papelesDeLosAnticipos(idsDeLaLista.split(",").map(x => ({ id: x }))).then(r => {
+      if (!vivo) return;
+      setPapeles(r.error ? null : r.papeles);
+      setNotas(r.notas || {});
+    });
     return () => { vivo = false; };
   }, [existe, idsDeLaLista]);
 
@@ -270,13 +275,14 @@ export default function AnticiposEntregados({ d, existe, oficina, enUso, hayBorr
                           {(papeles[a.id] || []).map(x => (
                             <button key={x.ruta} type="button" aria-label={`Abrir: ${x.nombre}`} onClick={() => abrirArchivo(x.ruta, { nombre: x.nombre })}
                               style={{ border: "none", background: "none", padding: 0, color: colors.brand, cursor: "pointer", fontSize: 12.5, fontFamily: colors.font, textAlign: "left" }}>
-                              📎 {x.que === "pago" ? "Comprobante de pago" : "Su papel"}
+                              📎 {rotuloDelPapel(x)}
                             </button>
                           ))}
-                          {!(papeles[a.id] || []).length && <>
+                          {!(papeles[a.id] || []).some(esComprobante) && <>
                             <Chip tono="ambar">sin comprobante</Chip>
                             <span style={chico}>Se sube en {dondeSeSube(a)}, y acá aparece solo.</span>
                           </>}
+                          {notas[a.id] && <span className="sobre-la-cotizacion" style={{ ...chico, flexBasis: "100%" }}>{notas[a.id]}</span>}
                         </div>
                       )}
                       {a.aviso && (
