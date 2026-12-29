@@ -182,6 +182,15 @@ test("la pantalla: el pago único del anticipo ya no existe, y quitar un anexo d
   assert.doesNotMatch(codigoDe("../src/modules/liquidaciones/AnticiposEntregados.jsx"), /anticipo_pct\s*\*|\*\s*k\.anticipo_pct/);
 });
 
+test("sin anticipos cargados, la planilla igual dice dónde se cargan y lleva al contrato", () => {
+  const ficha = codigoDe("../src/modules/liquidaciones/FichaPlanilla.jsx");
+  // La caja sale con anticipos y sin ellos: nunca queda la planilla sin decir dónde van.
+  assert.match(ficha, /\{hayAnticipos && \(\s*<Caja titulo="ANTICIPOS ENTREGADOS"/);
+  assert.match(ficha, /\{!hayAnticipos && \(\s*<Caja titulo="ANTICIPOS ENTREGADOS"/);
+  assert.match(ficha, /Este contrato no tiene anticipos cargados, así que esta planilla no resta ninguno\./);
+  assert.match(ficha, /onClick=\{\(\) => onAbrirContrato\(k\.id\)\}>\s*\{oficina \? "Cargar los anticipos en el contrato" : "Ver el contrato"\}/);
+});
+
 test("lo del CDE queda como estaba: el botón «Enlace del Externo» y lo que su vista lee", () => {
   const ficha = codigoDe("../src/modules/liquidaciones/FichaPlanilla.jsx");
   assert.match(ficha, /const EnlaceDelExterno = lazy\(\(\) => import\("\.\.\/documentos\/liquidacion\/EnlaceDelExterno"\)\);/);

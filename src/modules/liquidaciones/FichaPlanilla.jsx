@@ -582,6 +582,23 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
           </div>
         </Caja>
       )}
+      {/* Sin anticipos cargados, la planilla igual dice dónde van: se cargan en el contrato. */}
+      {!hayAnticipos && (
+        <Caja titulo="ANTICIPOS ENTREGADOS" extra="lo que ya se le pagó al contratista; se cargan en el contrato">
+          <div className="sin-anticipos" style={{ display: "flex", gap: "8px 14px", flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: 14, color: colors.inkSoft, flex: "1 1 320px", minWidth: 0 }}>
+              Este contrato no tiene anticipos cargados, así que esta planilla no resta ninguno.{" "}
+              {oficina
+                ? "Se cargan en el contrato, en «Anticipos entregados»: ahí se traen los pagos que ya se le hicieron o se escriben a mano."
+                : "Los carga la oficina, en el contrato."}{" "}
+              {editar ? "Apenas se carguen, esta planilla los resta sola." : "Lo que se cargue ahora se resta en la planilla que sigue."}
+            </span>
+            <Boton tono={oficina ? "brand" : "borde"} chico onClick={() => onAbrirContrato(k.id)}>
+              {oficina ? "Cargar los anticipos en el contrato" : "Ver el contrato"}
+            </Boton>
+          </div>
+        </Caja>
+      )}
 
       <div className="liq-dos-iguales">
         <Caja titulo="ACTIVIDADES EJECUTADAS">
