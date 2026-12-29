@@ -2822,3 +2822,76 @@ El dibujo lo aprobó. Lo que sigue no estaba en él, o lo decidió Claude al pro
 - **Los datos de esa base son del 26/12/2026 a las 11:51,** y no tiene ningún documento ni ningún material. Para verlo hay que cargar un plano, marcar algo y subirle una revisión nueva: se le mandaron dos planos de ejemplo a 1:50 —la versión 1 y la versión 2, con la sala medio metro más ancha— y una imagen del simulador.
 - **Esa base no tiene la 242 de ADMIN** (sus datos son de antes): ahí las pantallas de Liquidaciones van a pedir lo que les falta hasta el próximo refresco.
 - **Sin probar:** en un iPad o un teléfono de verdad, con un PDF suyo, y adentro de PRUEBAS CDE.
+
+## 43. El proveedor llena su planilla de liquidación por su enlace (29/12/2026)
+
+**Sin publicar.** Programado el 29/12/2026. Con la migración **530**, que todavía no se corrió en producción: para publicar, primero la corre ADMIN, cuando Hernán se lo pida en ese chat.
+
+Hernán, 29/12/2026:
+
+> «Aceso de porveedores a la planilla para su llenado, no pueden topar botones unicamente los delllenado de planilla.»
+
+Se le llevó dibujado, con la pregunta «¿Programo que el proveedor llene su planilla desde su enlace, como en el dibujo?». Contestó: **«Si programalo....»**. De «liquidación y planillas» el CDE toca solo esto, y solo por el enlace del Externo (§40): el módulo Liquidaciones sigue siendo de ADMIN.
+
+### Lo que hace
+
+**El equipo lo permite, contrato por contrato.** En Liquidaciones, adentro del contrato, el panel «Enlace del Externo» (§40) le suma un botón a cada Externo que ya ve ese contrato: **«Dejar que llene las planillas»**. Para sacárselo, «Que solo las vea». Queda con el sello «PUEDE LLENAR LAS PLANILLAS» y con quién se lo permitió. Nace apagado: los enlaces que ya había siguen solo para ver. Lo cambia el Director o quien da el visto de la oficina (`liquidaciones.aprobar`).
+
+**El proveedor, en su enlace** (…/?docs=LLAVE, sin cuenta ni PIN), debajo de su contrato:
+
+1. **Empieza o sigue.** «Llenar la planilla N° 2» empieza la que sigue. Si el equipo ya abrió una en borrador, llena esa: «Planilla N° 2 · Para llenar».
+2. **Escribe solo lo suyo,** en las casillas naranjas: el período, la cantidad de este período de cada renglón del contrato, los trabajos adicionales (qué se hizo, unidad, cantidad y su precio, que queda «precio por aprobar»), el respaldo de cada renglón, los anexos de la planilla y las actividades ejecutadas. **Se guarda solo,** al dejar de escribir y al salir de la casilla: no hay botón «Guardar».
+3. **Ve las cuentas, no las hace.** Lo de las planillas anteriores, el acumulado, el saldo, el valor de cada renglón y «Lo que se paga» —planilla sin IVA, IVA, fondo de garantía, amortización del anticipo, adicionales y el total «antes de la revisión»— los calcula la base, con las mismas cuentas de Liquidaciones. La hoja no suma ni multiplica.
+4. **Lo que pasa lo contratado** queda en rojo, «pasa lo contratado: +0,50 ml · necesita respaldo», hasta que el renglón tenga un respaldo. Con él, en ámbar: «con respaldo».
+5. **«Enviar a revisión».** Mientras falte algo, el botón está apagado y encima dice qué falta, con las palabras de la base: el período, alguna cantidad, el respaldo de lo que pasa lo contratado y, de cada adicional, su descripción, cantidad, precio y respaldo. Antes de enviar pregunta: «¿La enviás a revisión? Después ya no podés cambiarla.»
+6. **Después de enviarla la ve y no la cambia.** Si se la devuelven, vuelve a quedar para corregir, con la nota de quién se la devolvió y qué le pide.
+
+**El equipo, del otro lado:**
+
+- Al enviarla, al residente del proyecto (si no hay ninguno, al Director) le queda una tarea, «Revisar la planilla de liquidación N° 2 que llenó …», y le llega un correo.
+- **La planilla sigue en borrador,** en Liquidaciones, con una franja arriba: «… la llenó por su enlace y la envió a revisión el …». El equipo revisa las cantidades, completa lo que pone la obra (el rubro del presupuesto de cada adicional y los descuentos) y la envía a aprobación **con el botón de siempre**. O toca **«Devolver al proveedor…»**, escribe qué tiene que corregir (es obligatorio) y se la devuelve.
+- Mientras el proveedor la está llenando, la franja lo dice. Lo que el equipo cambie ahí, él también lo ve.
+- En el historial de la planilla, lo que hizo el proveedor queda firmado «Nombre · Empresa (por su enlace)».
+
+### Decisiones de Claude
+
+El dibujo lo aprobó. Lo que sigue lo decidió Claude al programar, y se le dijo al entregarlo:
+
+- **«Enviar a revisión» no es «Enviar a aprobación».** El proveedor entrega; la planilla sigue en borrador hasta que el equipo la revisa y la envía. Así los descuentos y el rubro de cada adicional los sigue poniendo la obra, y el recorrido de aprobación de ADMIN no cambia.
+- **El permiso es por contrato y por enlace,** y nace apagado.
+- **El proveedor puede empezar él la planilla que sigue,** con un toque. Valen las reglas de «Nueva planilla de liquidación»: contrato vigente y con renglones, ninguna otra en borrador y ninguna final.
+- **Sus archivos van a una carpeta propia de su enlace,** y son los únicos que ve y que puede quitar. De los que subió el equipo le llega solo un sí o un no: si el renglón ya tiene respaldo.
+- **La franja de la planilla la ve quien ve la planilla, tenga o no `cde.ver`:** sale sola cuando un proveedor la tocó, porque quien revisa es el residente. Detrás de `cde.ver` queda la puerta: el panel «Enlace del Externo».
+- **La tarea y el correo van al residente del proyecto;** si no hay, al Director.
+- **Topes:** 40 trabajos adicionales y 40 archivos por planilla y por enlace; números hasta 9.999.999; cada archivo, hasta el tope de la organización. Las fotos se achican antes de subir.
+- **«+ Trabajo adicional» crea el renglón vacío en el momento.** Uno vacío se quita sin preguntar; uno con algo escrito pregunta antes.
+- **Lo de las planillas anteriores va en una sola columna:** «PLANILLA 1», «PLANILLAS 1 A 3».
+- **En pantallas de menos de 1.000 puntos de ancho** (un teléfono, un iPad de pie) cada renglón es una tarjeta; en las más anchas, una tabla.
+- **Lo que quedó sin guardar se guarda antes** de volver a la lista, de enviar y de subir un archivo, y cuando la página se esconde o se cierra.
+- **Al proveedor se le habla de vos.**
+
+### Lo que no hace
+
+- **El proveedor no aprueba, no paga y no pone descuentos.** Tampoco elige el rubro del presupuesto de un adicional ni cambia el contrato.
+- **No ve** la oferta, el historial, los archivos del equipo ni los papeles del control.
+- **No se le avisa** cuando se la devuelven ni cuando se aprueba: lo ve al abrir su enlace.
+- **Dos a la vez:** si el equipo y el proveedor cambian la misma casilla, queda lo último que se guardó. Si el equipo la envía a aprobación mientras él escribe, la hoja se le cierra con el aviso «Esa planilla ya pasó a aprobación».
+- **No trabaja sin conexión.** Si se corta, avisa «No hay conexión» y lo escrito queda en su casilla, marcado «No se guardó», hasta que vuelva.
+- **Una planilla que empezó el proveedor y después se observa en la aprobación** no le deja a nadie la tarea de corregirla: la regla de ADMIN se la deja a quien la creó, y a esa no la creó nadie del equipo. Se ve en Liquidaciones, en borrador. Se le avisó a ADMIN.
+- **En una base sin la 530,** el panel sale como en §40, sin «Dejar que llene las planillas», y la franja no se dibuja. Por eso la 530 se corre antes de que llegue el código.
+
+### Dónde
+
+- Migración `530_liquidaciones_el_proveedor_llena.sql`. A `liq_contrato_accesos` (527) le agrega `llena`, `llena_nombre` y `llena_at`. Crea la tabla `liq_planilla_entregas` (una fila por planilla que tocó un proveedor: llenando, entregada o devuelta), que nace con `organizacion_id` y con sus reglas: la lee quien ve Liquidaciones y nadie la escribe a mano. Funciones: `liq_enlace_llena` y `liq_externo_devolver`, para el equipo; y las `liq_externo_*` que usa el servidor, que solo puede llamar la llave del servidor. **No redefine ninguna función de ADMIN.**
+- Servidor: `api/_llenarLaPlanilla.js` (nuevo), llamado desde `api/_externo.js`. No se agregó ninguna función de Vercel. Cada pedido vuelve a comprobar la llave del enlace, y la base vuelve a comprobar que ese enlace pueda llenar ESA planilla. A la página le llega una lista corta de campos. `api/_liquidacionDelExterno.js` ahora dice también qué planillas tiene para llenar.
+- Pantallas, en `src/modules/documentos/liquidacion/`: `LlenarLaPlanilla.jsx` (la hoja del proveedor; se carga recién cuando abre una), `reglasDeLlenar.js` (cómo se dice cada cosa, sin pantalla ni base), `EntregaDelProveedor.jsx` y `datosDeLaEntrega.js` (la franja del equipo). Cambios en `PlanillasDelExterno.jsx`, `EnlaceDelExterno.jsx` y `datosDelEnlace.js`.
+- **De ADMIN se tocó un solo archivo,** `src/modules/liquidaciones/FichaPlanilla.jsx`, en dos lugares: una línea que carga la franja cuando hace falta y el bloque que la dibuja, solo en una planilla en borrador. Se le avisó a ADMIN antes y después.
+- Pruebas: `pruebas/llenarLaPlanilla.test.mjs` (82).
+
+### Probado (29/12/2026)
+
+- **La migración, ensayada en la base de PRUEBAS CDE dentro de una transacción que se deshace:** 97 comprobaciones, todas bien, con las migraciones 241 a 243 de ADMIN puestas solo adentro del ensayo, que es como va a quedar esa base después del refresco. Antes, sobre la base como está hoy (hasta la 240): 96 de 96. Entre ellas: un enlace que ya veía no empieza a llenar solo; el que solo ve no escribe nada; uno no llena el contrato de otro; lo enviado no se cambia; la devolución pide su nota; la migración se puede correr dos veces.
+- **Las pruebas:** 82, ninguna falla. Entre ellas, que la hoja no hace ninguna cuenta, que cada pedido de la página lo atiende el servidor y ninguno del servidor queda sin usar, y que las frases son las mismas en la página, el servidor y la base.
+- **En el simulador:** la página de verdad del Externo y el código de verdad del servidor, contra la base de PRUEBAS CDE adentro de una sola transacción que siempre se deshace, con un contrato inventado, los archivos en la memoria y el correo solo anotado (no salió ninguno). Tres pasadas, en tamaño de computadora (tabla), de teléfono y de iPad de pie (tarjetas): empezar la planilla 2, cantidades, período, un adicional, subir y quitar respaldos y anexos, «Enviar a revisión», la franja del equipo, «Devolver al proveedor» con su nota, corregir y volver a enviar; el enlace que solo ve; el corte de conexión; el período al revés; y el equipo enviándola a aprobación mientras el proveedor escribía. La última pasada, con las 241 a 243 de ADMIN y un anticipo inventado: la amortización sale bien en «Lo que se paga». Después de cada pasada se comprobó que en la base no quedó nada.
+- **Lo que el simulador encontró y se corrigió:** al bajar con «Enter» y escribir enseguida se perdía la primera tecla («4,5» quedaba «,5»); el renglón que pasa lo contratado seguía diciendo «necesita respaldo» después de subirlo; el nombre de un archivo se partía letra por letra en la tabla; al volver a la lista la pantalla quedaba a mitad de página.
+- **Sin probar:** en un iPad o un teléfono de verdad; el depósito de verdad (el permiso de subida, el enlace para abrir un archivo y borrarlo) y el correo de verdad, que en el simulador son de mentira; y adentro de PRUEBAS CDE o del FOREMAN de verdad (Claude no entra con el PIN).

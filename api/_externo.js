@@ -27,11 +27,16 @@
 // externo ve las listas de entrega donde tiene puntos a cargo, sube la foto de
 // cómo quedó y los marca resueltos. Eso está en _entregaDelExterno.js: acá solo
 // se comprueba la llave y se le pasa el pedido.
+//
+// LIQUIDACIONES (26 y 29/12/2026). Por este mismo enlace ve el contrato que le
+// mostraron y sus planillas (_liquidacionDelExterno.js) y, si se le dejó, las
+// llena (_llenarLaPlanilla.js). Acá también: se comprueba la llave y se pasa.
 
 import { rest, deposito, configurado, SUPABASE_URL } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
 import entregaDelExterno, { ES_DE_LA_ENTREGA, entregasDelExterno } from "./_entregaDelExterno.js";
 import liquidacionDelExterno, { ES_DE_LA_LIQUIDACION, liquidacionesDelExterno } from "./_liquidacionDelExterno.js";
+import llenarLaPlanilla, { ES_DE_LLENAR } from "./_llenarLaPlanilla.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const DEPOSITO = "task-files";
@@ -198,6 +203,8 @@ export default async function handler(req, res) {
   if (ES_DE_LA_ENTREGA(que)) return entregaDelExterno(req, res, acceso);
   // Ni lo de Liquidaciones: el contrato que le mostraron y sus planillas (_liquidacionDelExterno.js).
   if (ES_DE_LA_LIQUIDACION(que)) return liquidacionDelExterno(req, res, acceso);
+  // Ni llenar su planilla, si se le dejó (_llenarLaPlanilla.js): cada cosa la vuelve a comprobar la base.
+  if (ES_DE_LLENAR(que)) return llenarLaPlanilla(req, res, acceso);
 
   const todo = await cargar(acceso);
   const anotar = fila => rest("documento_aperturas", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ acceso_id: acceso.id, ...fila }) });

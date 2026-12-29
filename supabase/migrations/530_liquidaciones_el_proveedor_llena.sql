@@ -245,6 +245,9 @@ $$;
 --   entrega: en qué está, si un proveedor la tocó.
 --   pide:    lo que le falta para enviarla a revisión.
 --   mios:    los archivos que subió este enlace, y a qué renglón respaldan.
+--   carpeta: dónde sube este enlace los archivos de esta planilla.
+-- La carpeta y la ruta de cada archivo son para el servidor, que arma con ellas
+-- el permiso de subida y el enlace de descarga: a la página no le llegan.
 create or replace function public.liq_externo_ver(p_acceso bigint, p_planilla bigint) returns jsonb
 language plpgsql stable security definer set search_path = public
 as $$
@@ -268,8 +271,9 @@ begin
         'estado', e.estado, 'entregada_at', e.entregada_at, 'devuelta_at', e.devuelta_at,
         'devuelta_texto', e.devuelta_texto, 'devuelta_nombre', e.devuelta_nombre) end,
     'pide', to_jsonb(public.liq_externo_que_falta(p.id)),
+    'carpeta', v_carpeta,
     'mios', (select coalesce(jsonb_agg(jsonb_build_object(
-                 'id', a.id, 'nombre', a.nombre, 'linea_id', a.linea_id, 'rubro_id', l.contrato_rubro_id) order by a.id), '[]'::jsonb)
+                 'id', a.id, 'nombre', a.nombre, 'linea_id', a.linea_id, 'rubro_id', l.contrato_rubro_id, 'ruta', a.storage_path) order by a.id), '[]'::jsonb)
                from public.liq_archivos a left join public.liq_planilla_lineas l on l.id = a.linea_id
               where a.planilla_id = p.id and left(a.storage_path, length(v_carpeta)) = v_carpeta)
   );
