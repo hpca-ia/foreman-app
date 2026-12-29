@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { X, Plus, Minus, Maximize2, ChevronLeft, ChevronRight, ChevronDown, Ruler, Pentagon, BrickWall, Spline, CircleDot, MousePointer2, Undo2, Check, List } from "lucide-react";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import { X, Plus, Minus, Maximize2, ChevronLeft, ChevronRight, ChevronDown, Ruler, Pentagon, BrickWall, Spline, CircleDot, MousePointer2, Undo2, Check, List, ArrowRightLeft } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import Button from "../../../components/ui/Button";
 import { inputStyle } from "../../../components/ui/Input";
@@ -11,9 +11,13 @@ import CapaDeMateriales from "./CapaDeMateriales";
 import LoMarcado from "./LoMarcado";
 import ElegirMaterial from "./ElegirMaterial";
 import TarjetaDeMarca from "./TarjetaDeMarca";
-import { cargarLoMarcado, cargarMaterialesDelProyecto, ponerEscala, marcar, cambiarMarca, borrarMarca } from "./datosDelPlano";
+import { cargarLoMarcado, cargarMaterialesDelProyecto, ponerEscala, marcar, cambiarMarca, borrarMarca, pasarALaVersionNueva } from "./datosDelPlano";
 import { TIPOS, FORMAS, ESCALA, ELEGIR, puntasQueFaltan, largoDe, superficieDe, medidaDe, puntasJuntas, distanciaDe, escalaQueQuedo, medidaParaLaEscala, metrosDice, medidaDice,
-  loMarcadoEn, marcasTocadas, puntaTocada, afinarElToque, conElToque, sobreLaLinea, anclaDe, colorDe, porQueNoSeMarca, versionParaMarcar } from "./medicion";
+  loMarcadoEn, marcasTocadas, puntaTocada, afinarElToque, conElToque, sobreLaLinea, anclaDe, colorDe, porQueNoSeMarca } from "./medicion";
+import { vale, esPasada, versionesDelPlano, hojasParaPasar, hojaParaLaBase } from "./versiones";
+
+// El antes y el después de una versión nueva se trae recién cuando hay algo pasado.
+const VersionNueva = lazy(() => import("./VersionNueva"));
 
 // DÓNDE VA CADA MATERIAL, Y CUÁNTO: EL PLANO PARA MARCAR.
 //
@@ -39,7 +43,12 @@ import { TIPOS, FORMAS, ESCALA, ELEGIR, puntasQueFaltan, largoDe, superficieDe, 
 // se estaba dibujando se guarda si ya es una forma (tres esquinas, dos puntas).
 //
 // NADA CAMBIA SOLO CON UNA VERSIÓN NUEVA DEL PLANO: se sigue marcando sobre la
-// versión donde ya está marcado, y se avisa que hay otra.
+// versión donde ya está marcado, y se avisa que hay otra. De ahí, «Pasar lo
+// marcado a la rev. N» (el dibujo 7, migración 529) pone las mismas formas
+// sobre la hoja nueva, SIN que cuenten todavía: se abre el antes y el después
+// (`VersionNueva`), y desde ahí se vuelve acá a CORREGIR LO PASADO, con las
+// mismas herramientas, sobre la versión nueva. Mientras tanto, lo de la
+// versión anterior no se toca. La cantidad cambia recién al aplicar.
 
 /** Más angosto que esto (el teléfono), la lista va encima del plano y no está abierta de entrada. */
 const ANGOSTO = 760;
@@ -89,6 +98,10 @@ export default function PlanoDeMateriales({ documento, leadId, quien, puede = fa
   const [altoSugerido, setAltoSugerido] = useState({ pared: null, descuento: null });
   const [angosto, setAngosto] = useState(() => window.innerWidth < ANGOSTO);
   const [verLista, setVerLista] = useState(() => window.innerWidth >= ANGOSTO);
+  // Con algo pasado a la versión nueva: si se está corrigiendo ahí (o mirando el antes y el después), y si se está pasando.
+  const [corrigiendo, setCorrigiendo] = useState(false);
+  const [pasando, setPasando] = useState(false);
+  const [recien, setRecien] = useState("");
 
   // Lo último que contestó la base de cada marca, anotado AL INSTANTE. Lo usa lo que espera su turno para guardarse: si esperara
   // a que la pantalla se vuelva a dibujar, un cambio pisaría al anterior (escribir el alto y enseguida tocar «puerta» lo borraba).
@@ -124,13 +137,22 @@ export default function PlanoDeMateriales({ documento, leadId, quien, puede = fa
   useEffect(() => () => clearTimeout(relojDeMateriales.current), []);
 
   const listo = !!datos && !datos.error;
-  const marcas = listo ? datos.marcas : [];
+  // Si lo marcado se está pasando a una versión nueva, acá se ve y se corrige LO PASADO, sobre esa versión: todavía no cuenta.
+  const pasada = listo ? datos.pasada || null : null;
+  const marcas = listo ? datos.marcas.filter(pasada ? esPasada : vale) : [];
   const escalas = listo ? datos.escalas : [];
   const porId = Object.fromEntries(materiales.map(m => [m.id, m]));
-  // Se marca donde ya está marcado; si no hay nada, sobre la versión vigente.
-  const { revision, vigente, vieja } = versionParaMarcar(documento, marcas[0]?.revision_id ?? null);
+  // Se marca donde ya está marcado; si no hay nada, sobre la versión vigente. Con algo pasado, sobre la versión a la que se pasó.
+  const versiones = versionesDelPlano(documento, listo ? datos.marcas : [], pasada);
+  const { revision, vigente } = versiones;
+  const vieja = versiones.vieja && !pasada;
   const revisionId = revision?.id ?? null;
-  const noLaVe = vieja && !verAnteriores;
+  // Lo pasado quedó sobre una versión que tampoco es ya la vigente: llegó otra mientras tanto.
+  const pasadaVieja = !!pasada && !!revision && !!vigente && !mismo(revision.id, vigente.id);
+  // Quien no ve las versiones anteriores de un documento tampoco las ve acá.
+  const noLaVe = (vieja || pasadaVieja) && !verAnteriores;
+  // Con algo pasado se abre primero el antes y el después; de ahí se entra a corregir.
+  const comparando = !!pasada && !corrigiendo;
   const escala = escalas.find(e => mismo(e.revision_id, revisionId) && e.hoja === hoja) || null;
   const guardadas = marcas.filter(m => mismo(m.revision_id, revisionId) && m.hoja === hoja && porId[m.material_id]?.estado !== "anulado");
   const deLaHoja = [...guardadas, ...pendientes.filter(p => p.hoja === hoja)];
@@ -148,6 +170,9 @@ export default function PlanoDeMateriales({ documento, leadId, quien, puede = fa
     let sigue = true;
     let abierto = null;
     setPlano(null); setDibujo(null); setProporcion(0); setSinHoja("");
+    // Mientras se mira el antes y el después, este plano no se abre: de eso se ocupa esa pantalla, con las dos versiones.
+    if (comparando) return undefined;
+    if (noLaVe && pasada) { setSinHoja(`Lo pasado de este plano está sobre la rev. ${revisionRef.current?.revision}, que ya no es la vigente y tu cargo no ve.`); return undefined; }
     if (noLaVe) { setSinHoja(`Lo marcado de este plano está sobre la rev. ${revisionRef.current?.revision}, una versión anterior que tu cargo no ve.`); return undefined; }
     (async () => {
       const p = revisionRef.current ? await abrirPlano(revisionRef.current) : { error: "Este documento no tiene una versión para mostrar." };
@@ -159,7 +184,7 @@ export default function PlanoDeMateriales({ documento, leadId, quien, puede = fa
     return () => { sigue = false; abierto?.cerrar?.(); };
     // La versión se lee de revisionRef: el plano se abre de nuevo solo si cambia cuál es.
     // eslint-disable-next-line
-  }, [listo, revisionId, noLaVe]);
+  }, [listo, revisionId, noLaVe, comparando]);
 
   useEffect(() => {
     if (!plano) return undefined;
@@ -408,13 +433,61 @@ export default function PlanoDeMateriales({ documento, leadId, quien, puede = fa
     if (angosto) setVerLista(false);
   }
 
-  async function cerrar() {
+  /** Lo que se estaba haciendo queda guardado: la forma a medio dibujar, el alto a medio escribir y lo que espera su turno. */
+  async function guardarLoPendiente() {
     soltarTrazo();
     // La tarjeta guarda el alto a medio escribir al cerrarse; y se espera a que termine lo que se está guardando.
     setElegida(null);
     await new Promise(r => setTimeout(r, 60));
     await cola.current;
+  }
+  async function cerrar() {
+    await guardarLoPendiente();
     onCerrar?.(huboCambio.current);
+  }
+
+  // ── Cuando llega una versión nueva del plano ──
+  /** «Pasar lo marcado a la rev. N»: las mismas formas, sobre la versión vigente. Todavía no cuentan. */
+  async function pasar() {
+    if (pasando || !vigente || revisionId == null) return;
+    setPasando(true); setAviso(""); setRecien("");
+    await guardarLoPendiente();
+    // Se abre la versión nueva para saber cuántas hojas tiene y cuánto mide cada una: la escala pasa solo si la hoja mide igual.
+    const nuevo = await abrirPlano(vigente);
+    if (nuevo.error) { setAviso(`No se pudo abrir la rev. ${vigente.revision}: no se pasó nada. ${nuevo.error}`); setPasando(false); return; }
+    try {
+      // Lo marcado se lee de nuevo: lo que se acaba de guardar también pasa.
+      const d = await cargarLoMarcado(documento.id);
+      if (d.error) { setAviso(d.error); return; }
+      const { pasan } = hojasParaPasar(d.marcas.filter(vale), d.escalas.filter(e => mismo(e.revision_id, revisionId)), nuevo.hojas || 1);
+      const hojasNuevas = [];
+      for (const n of pasan) hojasNuevas.push(hojaParaLaBase(n, nuevo.medidas ? await nuevo.medidas(n) : null));
+      const r = await pasarALaVersionNueva({ documentoId: documento.id, revisionId: vigente.id, hojas: hojasNuevas }, quien);
+      if (r.error) { setAviso(r.error); return; }
+      huboCambio.current = true;
+      setCorrigiendo(false);
+      await leer();
+    } catch {
+      setAviso(`No se pudo leer la rev. ${vigente.revision}: no se pasó nada.`);
+    } finally {
+      nuevo.cerrar?.();
+      setPasando(false);
+    }
+  }
+  /** De corregir lo pasado, al antes y el después. */
+  async function verAntesYDespues() {
+    await guardarLoPendiente();
+    setDescuenta(null); setHerramienta(ELEGIR); setRegla({ a: null, b: null }); setMide(""); setQuedo(null); setAviso("");
+    await leer();
+    setCorrigiendo(false);
+  }
+  /** Se aplicó o se descartó lo pasado: se vuelve a leer, y queda dicho qué pasó. */
+  async function alTerminarLoPasado(que) {
+    huboCambio.current = true;
+    setElegida(null); setTrazo([]); setDescuenta(null); setHerramienta(ELEGIR);
+    await leer();
+    setCorrigiendo(false);
+    setRecien(que);
   }
 
   // ── El teclado ──
@@ -482,6 +555,16 @@ export default function PlanoDeMateriales({ documento, leadId, quien, puede = fa
   const cursor = hojaEnPantalla.arrastrando ? "grabbing" : sePuedeMarcar && (forma || herramienta === ESCALA) ? "crosshair" : hojaEnPantalla.seMueve ? "grab" : "default";
   const { nitida } = hojaEnPantalla;
 
+  // Con algo pasado a la versión nueva, primero el antes y el después (el dibujo 7).
+  if (comparando) {
+    return (
+      <Suspense fallback={<div className="plano-de-materiales" style={{ position: "fixed", inset: 0, zIndex: 1000, background: colors.bg, color: colors.muted, fontSize: 13, padding: "60px 20px", textAlign: "center", fontFamily: colors.font }}>Abriendo…</div>}>
+        <VersionNueva documento={documento} versiones={versiones} pasada={pasada} marcas={datos.marcas} escalas={escalas} materiales={porId} quien={quien} puede={puede} verAnteriores={verAnteriores} hojaInicial={hoja}
+          onCorregir={(n, conLaEscala) => { setHoja(Math.max(1, Number(n) || 1)); setRecien(""); setHerramienta(conLaEscala ? ESCALA : ELEGIR); setCorrigiendo(true); }} onListo={alTerminarLoPasado} onCerrar={cerrar} />
+      </Suspense>
+    );
+  }
+
   return (
     <div className="plano-de-materiales" role="dialog" aria-label={`Dónde va cada material: ${documento.codigo}`}
       style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#2b302d", display: "flex", flexDirection: "column", fontFamily: colors.font }}>
@@ -540,11 +623,36 @@ export default function PlanoDeMateriales({ documento, leadId, quien, puede = fa
         </div>
       )}
 
-      {listo && vieja && !noLaVe && (
+      {/* A quien su cargo no le deja ver la versión anterior también se le ofrece pasarlo: la nueva sí la ve. */}
+      {listo && vieja && (
         <div className="version-nueva" role="status" style={{ ...tira, background: colors.warningSoft, color: colors.warning, borderBottom: `1px solid ${colors.warningBorder}` }}>
-          <span style={{ flex: 1 }}>
+          <span style={{ flex: 1, minWidth: 200 }}>
             <b>Este plano ya tiene la rev. {vigente?.revision}.</b> Lo marcado está sobre la rev. {revision?.revision}, y la cantidad sigue saliendo de ahí: nada cambia solo.
+            {noLaVe && puede ? ` Para seguir marcando, pasalo a la rev. ${vigente?.revision}.` : ""}
           </span>
+          {puede && (
+            <Button size="sm" className="pasar-a-la-nueva" disabled={pasando} onClick={pasar}><ArrowRightLeft size={13} /> {pasando ? "Pasando…" : `Pasar lo marcado a la rev. ${vigente?.revision}`}</Button>
+          )}
+        </div>
+      )}
+      {listo && pasada && (
+        <div className="corrigiendo-lo-pasado" role="status" style={{ ...tira, background: colors.warningSoft, color: colors.warning, borderBottom: `1px solid ${colors.warningBorder}` }}>
+          <span style={{ flex: 1, minWidth: 150 }}>
+            <b>Esto es lo pasado a la rev. {revision?.revision}: todavía no cuenta.</b>
+            {/* En el teléfono va lo justo: el plano necesita el lugar. */}
+            {angosto ? "" : ` Corregí las formas que se movieron. La cantidad sigue saliendo de la rev. ${versiones.origen?.revision} hasta que se aplique.`}
+          </span>
+          <Button size="sm" className="ver-antes-y-despues" onClick={verAntesYDespues}>Ver antes y después</Button>
+        </div>
+      )}
+      {listo && !pasada && recien && (
+        <div className="recien-paso" role="status" style={{ ...tira, flexWrap: "nowrap", background: recien === "aplicada" ? colors.successSoft : colors.neutralSoft, color: recien === "aplicada" ? colors.success : colors.inkSoft, borderBottom: `1px solid ${recien === "aplicada" ? colors.successBorder : colors.border}` }}>
+          <span style={{ flex: 1 }}>
+            {recien === "aplicada"
+              ? <><b>Listo: se aplicó la rev. {revision?.revision}.</b> La cantidad ahora sale de ahí; lo marcado sobre la versión anterior quedó guardado.</>
+              : <><b>Se descartó lo pasado.</b> Lo marcado sigue sobre la rev. {revision?.revision}, como estaba.</>}
+          </span>
+          <button aria-label="Cerrar el aviso" onClick={() => setRecien("")} style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", display: "flex", padding: 2 }}><X size={14} /></button>
         </div>
       )}
       {/* Qué hacer ahora. Su lugar está SIEMPRE, y si no entra en un renglón crece encima del plano: el plano no se corre nunca
@@ -660,7 +768,7 @@ export default function PlanoDeMateriales({ documento, leadId, quien, puede = fa
             : { width: 340, flexShrink: 0, borderLeft: `1px solid ${colors.border}`, minHeight: 0 }}>
             {eligiendo
               ? <ElegirMaterial materiales={materiales} tipo={forma} elegido={materialId} marcas={marcas} onElegir={elegirMaterial} onCerrar={() => { setEligiendo(false); if (angosto) setVerLista(false); }} />
-              : <LoMarcado grupos={grupos} materiales={porId} escala={escala} elegida={elegida} puede={sePuedeMarcar} hojas={hojas} onElegir={elegirDeLaLista} onEscala={() => { ponerHerramienta(ESCALA); if (angosto) setVerLista(false); }} />}
+              : <LoMarcado grupos={grupos} materiales={porId} escala={escala} elegida={elegida} puede={sePuedeMarcar} hojas={hojas} sinContar={!!pasada} onElegir={elegirDeLaLista} onEscala={() => { ponerHerramienta(ESCALA); if (angosto) setVerLista(false); }} />}
           </div>
         )}
       </div>

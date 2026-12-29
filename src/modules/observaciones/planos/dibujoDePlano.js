@@ -37,7 +37,7 @@ export function abrirImagen(url) {
 
 /**
  * Abre el plano de una revisión.
- * @returns { hojas, hoja(n) → Promise<{ src, ancho, alto, anchoPt, altoPt }>, afinar(n, pedazo) → Promise<{ lienzo, x, y, w, h } | null>, cancelar(), cerrar() } o { error }
+ * @returns { hojas, hoja(n, ancho?) → Promise<{ src, ancho, alto, anchoPt, altoPt }>, medidas(n) → Promise<{ anchoPt, altoPt }> (solo un PDF), afinar(n, pedazo) → Promise<{ lienzo, x, y, w, h } | null>, cancelar(), cerrar() } o { error }
  */
 export async function abrirPlano(revision) {
   const a = archivoParaDibujar(revision);
@@ -56,10 +56,11 @@ export async function abrirPlano(revision) {
   const cancelar = () => { try { tarea?.cancel(); } catch { /* ya terminó */ } tarea = null; };
   return {
     hojas: doc.numPages,
-    async hoja(n) {
+    /** La hoja dibujada entera. `ancho`: a cuántos píxeles de ancho; menos, para verla chica (dos versiones lado a lado). */
+    async hoja(n, ancho = ANCHO_DEL_PLANO) {
       const pagina = await doc.getPage(Math.max(1, Math.min(doc.numPages, n)));
       const papel = pagina.getViewport({ scale: 1 });
-      const vista = pagina.getViewport({ scale: escalaPara(papel.width, ANCHO_DEL_PLANO) });
+      const vista = pagina.getViewport({ scale: escalaPara(papel.width, Math.max(200, Math.min(ANCHO_DEL_PLANO, Number(ancho) || ANCHO_DEL_PLANO))) });
       const lienzo = document.createElement("canvas");
       lienzo.width = Math.ceil(vista.width); lienzo.height = Math.ceil(vista.height);
       const ctx = lienzo.getContext("2d");
@@ -71,6 +72,12 @@ export async function abrirPlano(revision) {
       lienzo.width = 0; lienzo.height = 0;
       // El tamaño del papel, en puntos de PDF (1/72 de pulgada): con él Materiales dice a qué escala quedó la hoja.
       return { src, ...medida, anchoPt: papel.width, altoPt: papel.height };
+    },
+    /** Cuánto mide el papel de una hoja, en puntos de PDF, sin dibujarla: para saber si la hoja de otra versión mide igual. */
+    async medidas(n) {
+      const pagina = await doc.getPage(Math.max(1, Math.min(doc.numPages, n)));
+      const papel = pagina.getViewport({ scale: 1 });
+      return { anchoPt: papel.width, altoPt: papel.height };
     },
     /**
      * Dibuja nítido solo el pedazo que se ve. Lo hace en un lienzo aparte y lo

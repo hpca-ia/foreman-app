@@ -25,8 +25,9 @@ const ROJO = "#DC2626";
  * @param movida     { id, puntos }: la marca que se está estirando, con sus puntas como van quedando
  * @param trazo      lo que se está dibujando: { tipo, puntos, color, descuento }
  * @param regla      la herramienta Escala: { a, b, dice } (las dos puntas y lo que mide la línea)
+ * @param senales    { [id de marca]: "cambió" | "nueva" | … }: al comparar dos versiones del plano, las marcas que se señalan con un recuadro
  */
-export default function CapaDeMateriales({ marcas = [], materiales = {}, proporcion = 1, ancho = 0, elegida = null, movida = null, trazo = null, regla = null }) {
+export default function CapaDeMateriales({ marcas = [], materiales = {}, proporcion = 1, ancho = 0, elegida = null, movida = null, trazo = null, regla = null, senales = null }) {
   const alto = ANCHO * (proporcion > 0 ? proporcion : 1);
   // Cuántas unidades de la capa son un píxel de la pantalla.
   const px = ancho > 0 ? ANCHO / ancho : 1;
@@ -107,6 +108,24 @@ export default function CapaDeMateriales({ marcas = [], materiales = {}, proporc
       {/* Lo escrito, arriba de todas las formas: el borde de la marca elegida no tapa el número de la de al lado. */}
       {dibujadas.map(d => d.letras.length > 0 && <g key={d.id} className={`letras-de-marca ${d.clase}`}>{d.letras}</g>)}
       {dibujadas.map(d => d.manijas.length > 0 && <g key={d.id} className="manijas-de-marca">{d.manijas}</g>)}
+
+      {/* Dos versiones lado a lado (migración 529): la forma que cambió, la nueva y la que ya no está van en un recuadro rojo, con su cartel. */}
+      {senales && marcas.filter(m => senales[m.id] && m.puntos?.length).map(m => {
+        const xs = m.puntos.map(p => p[0]), ys = m.puntos.map(p => p[1]);
+        const margen = 9 * px, altoDelCartel = 15 * px;
+        const x = Math.min(...xs) * ANCHO - margen, y = Math.min(...ys) * alto - margen;
+        const w = (Math.max(...xs) - Math.min(...xs)) * ANCHO + margen * 2, h = (Math.max(...ys) - Math.min(...ys)) * alto + margen * 2;
+        const dice = String(senales[m.id]);
+        // El cartel va arriba del recuadro; si no entra en la hoja, abajo.
+        const yCartel = y - altoDelCartel >= 0 ? y - altoDelCartel : y + h;
+        return (
+          <g key={`s${m.id}`} className="senal-de-marca">
+            <rect x={x} y={y} width={w} height={h} rx={4 * px} fill="none" stroke={ROJO} strokeWidth={1.6 * px} strokeDasharray={`${5 * px} ${4 * px}`} />
+            <rect x={x} y={yCartel} width={(dice.length * 6.2 + 10) * px} height={altoDelCartel} rx={3 * px} fill={ROJO} />
+            <text x={x + 5 * px} y={yCartel + 11 * px} fontSize={10 * px} fontWeight="700" fill="#fff" fontFamily="inherit">{dice}</text>
+          </g>
+        );
+      })}
 
       {trazo && trazo.puntos.length > 0 && (
         <g className="trazo">

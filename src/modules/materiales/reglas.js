@@ -666,6 +666,14 @@ export function movimientoDice(m = {}, hoy = "") {
       if (!ahora) return `quitó la cantidad final${antes ? ` (era ${antes})` : ""}`;
       return antes ? `cambió la cantidad final: de ${antes} a ${ahora}` : `anotó la cantidad final: ${ahora}`;
     }
+    case "medido": {
+      // Se aplicó una versión nueva del plano y con ella cambió lo medido (migración 529). El detalle: «rev. de antes|rev. nueva|código del plano».
+      const [deRev, aRev, ...resto] = detalle.split("|");
+      const plano = resto.join("|");
+      const antes = cantidadDeLaHistoria(de), ahora = cantidadDeLaHistoria(a);
+      const cual = `aplicó la rev. ${aRev || "nueva"}${plano ? ` del plano ${plano}` : ""}${deRev ? ` (estaba marcado sobre la rev. ${deRev})` : ""}`;
+      return `${cual}: lo medido ${antes && ahora ? `pasó de ${antes} a ${ahora}` : ahora ? `quedó en ${ahora}` : antes ? `quedó sin medida (era ${antes})` : "no cambió"}`;
+    }
     case "anulado": return `anuló el material${detalle ? `: ${detalle}` : ""}`;
     case "aviso": return `le avisó por correo a ${a || "quien lo revisa"}`;
     default: return texto(m.que);

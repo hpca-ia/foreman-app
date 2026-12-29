@@ -23,8 +23,9 @@ const renglon = { display: "flex", gap: 7, alignItems: "flex-start", width: "100
  * @param escala      la de esta hoja, o null
  * @param elegida     el id de la marca elegida
  * @param puede       si esta persona puede marcar
+ * @param sinContar   lo que se ve es lo pasado a una versión nueva del plano: todavía no cuenta (migración 529)
  */
-export default function LoMarcado({ grupos = [], materiales = {}, escala = null, elegida = null, puede = false, hojas = 1, onElegir, onEscala }) {
+export default function LoMarcado({ grupos = [], materiales = {}, escala = null, elegida = null, puede = false, hojas = 1, sinContar = false, onElegir, onEscala }) {
   const quedo = escalaQueQuedo(escala);
   return (
     <div className="lo-marcado" style={{ display: "flex", flexDirection: "column", height: "100%", background: colors.surface, fontFamily: colors.font }}>
@@ -41,7 +42,7 @@ export default function LoMarcado({ grupos = [], materiales = {}, escala = null,
         </div>
       </div>
 
-      <div style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, padding: "10px 12px 4px" }}>LO MARCADO EN ESTA HOJA</div>
+      <div style={{ fontSize: 9.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5, padding: "10px 12px 4px" }}>{sinContar ? "LO PASADO A ESTA HOJA" : "LO MARCADO EN ESTA HOJA"}</div>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
         {!grupos.length && (
           <div className="nada-marcado" style={{ padding: "8px 12px 16px", fontSize: 12.5, color: colors.inkSoft, lineHeight: 1.55 }}>
@@ -52,7 +53,7 @@ export default function LoMarcado({ grupos = [], materiales = {}, escala = null,
         {grupos.map(g => {
           const material = materiales[g.material_id] || {};
           const color = colorDe(material);
-          const enTodas = material.medido != null && Number(material.medido) !== g.total;
+          const enTodas = !sinContar && material.medido != null && Number(material.medido) !== g.total;
           return (
             <div key={g.material_id} className="material-marcado" style={{ borderBottom: `1px solid ${colors.neutralSoft}`, paddingBottom: 6 }}>
               <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "8px 12px 2px" }}>
@@ -98,6 +99,11 @@ export default function LoMarcado({ grupos = [], materiales = {}, escala = null,
               {enTodas && (
                 <div className="en-todas-las-hojas" style={{ ...chico, padding: "2px 12px 0 30px" }}>
                   En todas sus hojas suma <b style={{ color: colors.inkSoft }}>{medidaDice(material.medido, material.medido_unidad)}</b>.
+                </div>
+              )}
+              {sinContar && material.medido != null && (
+                <div className="hoy-cuenta" style={{ ...chico, padding: "2px 12px 0 30px" }}>
+                  Hoy el material cuenta <b style={{ color: colors.inkSoft }}>{medidaDice(material.medido, material.medido_unidad)}</b>: lo de esta versión, todavía no.
                 </div>
               )}
             </div>

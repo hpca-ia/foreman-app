@@ -8,6 +8,7 @@ import { pelado } from "../../../lib/buscarRubros";
 import { enlace } from "../partes";
 import { cargarPlanosParaMarcar } from "./datosDelPlano";
 import { planosParaMarcar, marcadoDice, versionViejaDice } from "./medicion";
+import { pasandoDice } from "./versiones";
 import PlanoDeMateriales from "./PlanoDeMateriales";
 
 // DÓNDE VA CADA MATERIAL: SE ELIGE EL PLANO.
@@ -72,6 +73,11 @@ export default function DondeVa({ leadId, volverA = "", quien, puede = false, ve
   }
 
   const planos = datos && !datos.error ? planosParaMarcar(datos.documentos, datos.marcas, datos.escalas) : [];
+  // Los planos cuyo marcado se está pasando a una versión nueva y todavía no se aplicó (migración 529): a cuál.
+  const pasandoA = d => {
+    const p = (datos?.pasadas || []).find(x => mismo(x.documento_id, d.id));
+    return p ? (d.revisiones || []).find(r => mismo(r.id, p.a_revision_id))?.revision ?? "nueva" : null;
+  };
   const dibujables = planos.filter(p => archivoParaDibujar(p.revision));
   const q = pelado(buscar.trim());
   const vistos = dibujables.filter(p => !q || pelado(`${p.documento.codigo} ${p.documento.titulo}`).includes(q)).sort(porCodigo);
@@ -126,7 +132,8 @@ export default function DondeVa({ leadId, volverA = "", quien, puede = false, ve
                       {marcadoDice(p.marcas, p.materiales)}
                       {p.hojasConEscala > 0 && <> · <Ruler size={10} style={{ verticalAlign: -1 }} /> escala en {p.hojasConEscala === 1 ? "1 hoja" : `${p.hojasConEscala} hojas`}</>}
                     </span>
-                    {p.vieja && <span className="version-vieja" style={{ display: "block", fontSize: 10.5, color: colors.warning, fontWeight: 600, marginTop: 1 }}>{versionViejaDice(p.revision?.revision, p.vigente?.revision, Number(p.vigente?.id) > Number(p.revision?.id))}</span>}
+                    {p.vieja && pasandoA(d) == null && <span className="version-vieja" style={{ display: "block", fontSize: 10.5, color: colors.warning, fontWeight: 600, marginTop: 1 }}>{versionViejaDice(p.revision?.revision, p.vigente?.revision, Number(p.vigente?.id) > Number(p.revision?.id))}</span>}
+                    {pasandoA(d) != null && <span className="pasandose" style={{ display: "block", fontSize: 10.5, color: colors.warning, fontWeight: 600, marginTop: 1 }}>{pasandoDice(pasandoA(d))}</span>}
                   </span>
                 </button>
               );

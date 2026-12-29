@@ -791,13 +791,16 @@ test("se guarda solo: cada forma terminada se guarda al instante, y cerrar o cam
   const visor = leer("../src/modules/materiales/plano/PlanoDeMateriales.jsx");
   // Lo que se estaba dibujando queda guardado si ya es una forma; si no, se descarta sin preguntar.
   assert.match(visor, /function soltarTrazo\(\) \{\s+if \(trazo\.length && forma && puntasQueFaltan\(forma, trazo\) === 0\) terminar\(trazo\);\s+else if \(trazo\.length\) setTrazo\(\[\]\);\s+\}/);
-  for (const donde of ["function ponerHerramienta(cual) {", "function elegirMaterial(m) {", "function irALaHoja(n) {", "function descontarDe(marca) {", "function elegirDeLaLista(marca) {", "async function cerrar() {"]) {
+  for (const donde of ["function ponerHerramienta(cual) {", "function elegirMaterial(m) {", "function irALaHoja(n) {", "function descontarDe(marca) {", "function elegirDeLaLista(marca) {", "async function guardarLoPendiente() {"]) {
     const desde = visor.indexOf(donde);
     assert.ok(desde >= 0, donde);
     assert.match(visor.slice(desde, desde + donde.length + 40), /\{\s+soltarTrazo\(\);/, donde);
   }
-  // Cerrar espera a que termine lo que se está guardando.
-  assert.match(visor, /async function cerrar\(\) \{[\s\S]{0,400}await cola\.current;\s+onCerrar\?\.\(huboCambio\.current\);/);
+  // Cerrar guarda lo pendiente y espera a que termine lo que se está guardando. Lo mismo antes de pasar lo marcado a una versión nueva y de ir al antes y el después.
+  assert.match(visor, /async function guardarLoPendiente\(\) \{[\s\S]{0,400}await cola\.current;\s+\}/);
+  assert.match(visor, /async function cerrar\(\) \{\s+await guardarLoPendiente\(\);\s+onCerrar\?\.\(huboCambio\.current\);/);
+  assert.match(visor, /async function pasar\(\) \{[\s\S]{0,200}await guardarLoPendiente\(\);/);
+  assert.match(visor, /async function verAntesYDespues\(\) \{\s+await guardarLoPendiente\(\);/);
   // Un punto se guarda con su toque; no hay un botón «Guardar» para las marcas.
   assert.match(visor, /if \(forma === "punto"\) \{ guardarPunto\(afinado\); return; \}/);
   assert.doesNotMatch(visor, />\s*Guardar\s*</, "el único «Guardar» es el de la escala, que dice qué guarda");
@@ -841,7 +844,8 @@ test("quién marca: quien entra al proyecto. Quien no ve las versiones anteriore
   assert.match(lista, /puede=\{!!nivelProyecto\(dondeVa\.leadId\)\} verAnteriores=\{verAnteriores\} pedido=\{dondeVa\.pedido\} onCerrar=\{cerrarDondeVa\} \/>/);
   assert.match(lista, /const verAnteriores = currentUser\?\.role === "owner" \|\| !!puede\?\.\("cde\.anteriores"\);/);
   const visor = leer("../src/modules/materiales/plano/PlanoDeMateriales.jsx");
-  assert.match(visor, /const noLaVe = vieja && !verAnteriores;/);
+  // (Desde la 529, también si lo pasado quedó sobre una versión que ya no es la vigente.)
+  assert.match(visor, /const noLaVe = \(vieja \|\| pasadaVieja\) && !verAnteriores;/);
   assert.match(visor, /const sePuedeMarcar = puede && listo && !noLaVe && !!dibujo && proporcion > 0;/);
   assert.match(visor, /if \(herramienta === ESCALA && puede\) \{ tocarConLaRegla\(punto, tipo, ancho\); return; \}/);
   assert.match(visor, /Lo marcado de este plano está sobre la rev\. \$\{revisionRef\.current\?\.revision\}, una versión anterior que tu cargo no ve\./);
