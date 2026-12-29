@@ -8,7 +8,7 @@ import {
 } from "./cotizacionSimple.js";
 import {
   SIN_244, cargarCotizaciones, crearCotizacion, guardarCotizacion, agregarLineaDeCotizacion, guardarLineaDeCotizacion,
-  borrarLineaDeCotizacion, borrarCotizacion, anotarEnvio, anotarRespuesta, guardarNotaDeLaRespuesta, deshacerRespuesta,
+  borrarLineaDeCotizacion, borrarCotizacion, anotarEnvio, anotarRespuesta, guardarNotaDeLaRespuesta, deshacerRespuesta, estiloDeLaOficina,
   pasarAOrdenDeCambio, enlaceDelPdf, mandarPorCorreo,
 } from "./cotizacionSimpleEnLaBase.js";
 import { codigoDe as codigoDeLaOrden } from "./nombreOrden";
@@ -50,17 +50,83 @@ function Dato({ titulo, ancho = 160, crece = false, children }) {
   );
 }
 
-/** La fila vacía del final: al escribir qué es y salir de la casilla, nace la línea. */
-function LineaNueva({ onAgregar }) {
+const LINEA_VACIA = { descripcion: "", unidad: "", cantidad: null, precio_unitario: null };
+const algoEscrito = x => !!String(x.descripcion || "").trim() || !!String(x.unidad || "").trim() || x.cantidad != null || x.precio_unitario != null;
+
+/**
+ * LA FILA VACÍA DEL FINAL, CON TODAS SUS CASILLAS (Hernán, 29/12/2026: «no se
+ * puede llenar ni unidad ni cantidad»). Antes mostraba solo la descripción, y
+ * las demás casillas aparecían recién al salir de ella: quien seguía escribiendo
+ * no tenía dónde poner la cantidad. Ahora se llena de corrido, como una línea
+ * más, y la línea nace al salir de la fila con todo lo que tenga escrito.
+ *
+ * Enter y Tab pasan a la casilla que sigue; en el precio, guardan la línea y
+ * dejan el cursor en la descripción de la siguiente. La fila se vacía en el
+ * momento, sin esperar a la base, para que se pueda seguir escribiendo.
+ */
+function LineaNueva({ fila, onAgregar }) {
   const [vuelta, setVuelta] = useState(0);
+  const [b, setB] = useState(LINEA_VACIA);
+  const escrito = useRef(LINEA_VACIA);
+  const seguirAca = useRef(false);
+  const tr = useRef(null);
+  const vivo = useRef(true);
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
+  const poner = cambios => { escrito.current = { ...escrito.current, ...cambios }; setB(escrito.current); return {}; };
+  const vaciar = (a = LINEA_VACIA) => { escrito.current = a; setB(a); setVuelta(n => n + 1); };
+  const crear = async (seguir = false) => {
+    const x = escrito.current;
+    if (!algoEscrito(x)) return;
+    if (seguir) seguirAca.current = true;
+    vaciar();
+    let r;
+    try { r = await onAgregar({ descripcion: x.descripcion, unidad: String(x.unidad || "").trim() || null, cantidad: x.cantidad, precio_unitario: x.precio_unitario }); }
+    catch { r = { error: true }; }
+    // Si no se pudo guardar, lo escrito vuelve a la fila (salvo que ya se haya escrito otra cosa).
+    if (r?.error && vivo.current && !algoEscrito(escrito.current)) vaciar(x);
+  };
+  useEffect(() => {
+    if (!seguirAca.current) return;
+    seguirAca.current = false;
+    tr.current?.querySelector("input")?.focus();
+  }, [vuelta]);
+  const alSalir = e => {
+    const fila = e.currentTarget;
+    if (fila.contains(e.relatedTarget)) return;
+    // Se mira un instante después dónde quedó el cursor: en el iPad el aviso no
+    // siempre dice a qué casilla se pasó, y al cambiar de ventana el cursor
+    // sigue en la casilla (ahí no hay que guardar nada todavía).
+    setTimeout(() => { if (vivo.current && !fila.contains(document.activeElement)) crear(); }, 0);
+  };
+  const alTeclear = e => {
+    const esEnter = e.key === "Enter", esTab = e.key === "Tab" && !e.shiftKey;
+    if (!esEnter && !esTab) return;
+    const casillas = [...e.currentTarget.querySelectorAll("input")];
+    const i = casillas.indexOf(e.target);
+    if (i < 0) return;
+    if (i < casillas.length - 1) {
+      // Enter, como Tab: a la casilla que sigue.
+      if (esEnter) { e.preventDefault(); e.stopPropagation(); casillas[i + 1].focus(); }
+      return;
+    }
+    if (!algoEscrito(escrito.current) && !String(e.target.value || "").trim()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.target.blur();      // la casilla anota lo suyo
+    crear(true);
+  };
   return (
-    <tr className="linea-nueva">
+    <tr ref={tr} className="linea-nueva" onBlur={alSalir} onKeyDownCapture={alTeclear}>
       <td style={{ ...td, color: colors.muted }}>+</td>
-      <td style={td} colSpan={5}>
-        <CampoTexto key={vuelta} valor="" placeholder="Escribí qué se cotiza y salí de la casilla: se agrega la línea" ariaLabel="Línea nueva"
-          onGuardar={async v => { if (v) { await onAgregar(v); setVuelta(n => n + 1); } }} />
-      </td>
-      <td style={td} />
+      <td style={{ ...td, minWidth: 200 }}><CampoTexto key={`d${vuelta}`} valor={b.descripcion} placeholder="Línea nueva: qué se cotiza" ariaLabel="Descripción de la línea nueva"
+        celda={{ fila, col: "d" }} onGuardar={async v => poner({ descripcion: v })} /></td>
+      <td style={td}><CampoTexto key={`u${vuelta}`} valor={b.unidad} placeholder="u" ariaLabel="Unidad de la línea nueva"
+        celda={{ fila, col: "u" }} onGuardar={async v => poner({ unidad: v })} /></td>
+      <td style={{ ...td, ...num }}><CampoNumero key={`c${vuelta}`} valor={b.cantidad} permitirVacio ancho={84} placeholder="1" ariaLabel="Cantidad de la línea nueva"
+        celda={{ fila, col: "c" }} onGuardar={async v => poner({ cantidad: v })} /></td>
+      <td style={{ ...td, ...num }}><CampoNumero key={`p${vuelta}`} valor={b.precio_unitario} permitirVacio ancho={96} placeholder="0,00" ariaLabel="Precio unitario de la línea nueva"
+        celda={{ fila, col: "p" }} onGuardar={async v => poner({ precio_unitario: v })} /></td>
+      <td style={td} colSpan={2} />
     </tr>
   );
 }
@@ -77,11 +143,37 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
   const hasta = valeHasta(c);
   const orden = c.orden_cambio_id ? ordenes.find(o => Number(o.id) === Number(c.orden_cambio_id)) : null;
 
+  // SALIR DE UNA CASILLA GUARDA, Y ESO TARDA UN INSTANTE. Quien escribe el
+  // precio y toca «Ver el PDF» no tiene por qué esperar: el botón espera a que
+  // termine de guardarse y trabaja con lo último guardado, no con lo que había
+  // en pantalla al tocar.
+  const ultima = useRef(c);
+  useEffect(() => { ultima.current = c; }, [c]);
+  const enCurso = useRef(new Set());
   const hecho = async (r, bien = null) => {
     if (r?.error) { setDicho({ tono: "mal", texto: r.error }); return r; }
-    await onCambio();
+    const lista = await onCambio();
+    const mia = (lista || []).find(x => Number(x.id) === Number(c.id));
+    if (mia) ultima.current = mia;
     if (bien) setDicho({ tono: "ok", texto: bien });
     return r || {};
+  };
+  /** Guardar una casilla: se anota mientras dura, para que los botones la esperen. */
+  const guardar = trabajo => {
+    const promesa = (async () => {
+      try { return await hecho(await trabajo()); }
+      catch (e) { const error = `No se pudo guardar: ${e?.message || "error"}`; setDicho({ tono: "mal", texto: error }); return { error }; }
+    })();
+    enCurso.current.add(promesa);
+    const fin = () => enCurso.current.delete(promesa);
+    promesa.then(fin, fin);
+    return promesa;
+  };
+  /** La cotización con lo último guardado. */
+  const alDia = async () => {
+    await new Promise(r => setTimeout(r, 0)); // que el «salir de la casilla» alcance a empezar
+    while (enCurso.current.size) await Promise.allSettled([...enCurso.current]);
+    return ultima.current;
   };
   const hacer = async (clave, trabajo) => {
     if (ocupado) return;
@@ -89,31 +181,35 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
     try { await trabajo(); } catch (e) { setDicho({ tono: "mal", texto: `No se pudo: ${e?.message || "error"}` }); }
     setOcupado("");
   };
-  const armar = async () => {
-    const { pdfDeCotizacionSimple } = await import("./pdfCotizacionSimple.js");
-    return pdfDeCotizacionSimple({ cotizacion: c, lineas: c.lineas, proyecto });
+  const armar = async k => {
+    // Con el diseño de los presupuestos de la oficina: su logo, su texto y su firma.
+    const [{ pdfDeCotizacionSimple }, estilo] = await Promise.all([import("./pdfCotizacionSimple.js"), estiloDeLaOficina()]);
+    return pdfDeCotizacionSimple({ cotizacion: k, lineas: k.lineas, proyecto, estilo });
   };
-  const nombre = nombreDelPdf(c, proyecto);
 
   const verPdf = () => hacer("pdf", async () => {
-    const falta = queFalta(c, c.lineas);
+    const k = await alDia();
+    const falta = queFalta(k, k.lineas);
     if (falta) { setDicho({ tono: "ojo", texto: falta }); return; }
-    const como = mostrarPdf(await armar(), nombre);
+    const como = mostrarPdf(await armar(k), nombreDelPdf(k, proyecto));
     if (como === "bajado") setDicho({ tono: "ok", texto: "El PDF se descargó: buscalo en Descargas." });
   });
   const porCorreo = () => hacer("correo", async () => {
-    const falta = queFaltaParaElCorreo(c, c.lineas);
+    const k = await alDia();
+    const falta = queFaltaParaElCorreo(k, k.lineas);
     if (falta) { setDicho({ tono: "ojo", texto: falta }); return; }
-    const r = await mandarPorCorreo(c, await armar(), nombre);
+    const r = await mandarPorCorreo(k, await armar(k), nombreDelPdf(k, proyecto));
     if (r.error) { setDicho({ tono: r.vistaPrevia ? "ojo" : "mal", texto: r.vistaPrevia ? "Estás en PRUEBAS: acá no sale ningún correo. En el FOREMAN de verdad se manda con el PDF adjunto." : r.error }); return; }
     await hecho({}, `Se mandó a ${r.correo}, con el PDF adjunto. Si responde, te llega a tu correo.`);
   });
   const porWhatsapp = () => hacer("whatsapp", async () => {
     setListo(null);
-    const falta = queFalta(c, c.lineas);
+    const k = await alDia();
+    const falta = queFalta(k, k.lineas);
     if (falta) { setDicho({ tono: "ojo", texto: falta }); return; }
-    const doc = await armar();
-    const titulo = tituloDelEnvio(c, proyecto), texto = mensajeDelEnvio(c, c.lineas, proyecto);
+    const doc = await armar(k);
+    const nombre = nombreDelPdf(k, proyecto);
+    const titulo = tituloDelEnvio(k, proyecto), texto = mensajeDelEnvio(k, k.lineas, proyecto);
     const archivo = new File([doc.output("blob")], nombre, { type: "application/pdf" });
     if (!enComputadora() && dejaCompartir(archivo)) {
       try {
@@ -123,17 +219,18 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
       } catch (e) { if (e?.name === "AbortError") return; /* si no se pudo compartir, queda el enlace */ }
     }
     // En una computadora WhatsApp no recibe archivos de una página: va el mensaje con un enlace al PDF.
-    const e = await enlaceDelPdf(c, doc);
-    setListo({ doc, texto: e.url ? `${texto}\nPDF: ${e.url}` : texto, vence: e.vence || null, sinEnlace: e.error || "", computadora: enComputadora() });
+    const e = await enlaceDelPdf(k, doc);
+    setListo({ doc, nombre, texto: e.url ? `${texto}\nPDF: ${e.url}` : texto, vence: e.vence || null, sinEnlace: e.error || "", computadora: enComputadora() });
   });
   const seAbrioWhatsapp = async () => { await hecho(await anotarEnvio(c.id, "WhatsApp"), "Quedó anotada como enviada."); };
   const responder = aprobo => hacer(aprobo ? "si" : "no", async () => {
-    if (aprobo) { const falta = queFalta(c, c.lineas); if (falta) { setDicho({ tono: "ojo", texto: falta }); return; } }
+    const k = await alDia();
+    if (aprobo) { const falta = queFalta(k, k.lineas); if (falta) { setDicho({ tono: "ojo", texto: falta }); return; } }
     await hecho(await anotarRespuesta(c.id, aprobo, { quien: currentUser }),
       aprobo ? "Anotado: el cliente la aprobó. Ya puede pasar a orden de cambio." : "Anotado: el cliente no la aprobó. No toca el control ni gasta un número de orden de cambio.");
   });
   const pasar = () => hacer("pasar", async () => {
-    const r = await pasarAOrdenDeCambio(c, currentUser);
+    const r = await pasarAOrdenDeCambio(await alDia(), currentUser);
     if (r.error) { setDicho({ tono: "mal", texto: r.error }); return; }
     await onCambio();
     await onPasada?.(r.orden);
@@ -146,32 +243,32 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
         <Dato titulo="TÍTULO: DE QUÉ ES" crece>
           <CampoTexto valor={c.titulo} deshabilitado={!puede.editar} negrita placeholder="Por ejemplo: mesón adicional en la cocina" ariaLabel="Título de la cotización"
-            onGuardar={async v => hecho(await guardarCotizacion(c.id, { titulo: v }))} />
+            onGuardar={v => guardar(() => guardarCotizacion(c.id, { titulo: v }))} />
         </Dato>
         <Dato titulo="PARA QUIÉN" ancho={200}>
           <CampoTexto valor={c.para_quien} deshabilitado={!puede.editar} placeholder="El cliente" ariaLabel="Para quién"
-            onGuardar={async v => hecho(await guardarCotizacion(c.id, { para_quien: v || null }))} />
+            onGuardar={v => guardar(() => guardarCotizacion(c.id, { para_quien: v || null }))} />
         </Dato>
         <Dato titulo="CORREO" ancho={220}>
           <CampoTexto valor={c.para_correo} deshabilitado={!puede.editar} placeholder="Para mandársela por correo" ariaLabel="Correo del cliente"
-            onGuardar={async v => hecho(await guardarCotizacion(c.id, { para_correo: v || null }))} />
+            onGuardar={v => guardar(() => guardarCotizacion(c.id, { para_correo: v || null }))} />
         </Dato>
         <Dato titulo="FECHA" ancho={170}>
           {/* En una caja que corta: en el iPad la casilla de fecha se sale de su columna. */}
           {puede.editar
             ? <div style={{ overflow: "hidden", maxWidth: 170 }}>
               <CampoFecha valor={c.fecha} ariaLabel="Fecha de la cotización"
-                onGuardar={async v => (v ? hecho(await guardarCotizacion(c.id, { fecha: v })) : {})} />
+                onGuardar={async v => (v ? guardar(() => guardarCotizacion(c.id, { fecha: v })) : {})} />
             </div>
             : <div style={{ fontSize: 14, color: colors.ink, padding: "4px 0" }}>{fechaLarga(c.fecha)}</div>}
         </Dato>
         <Dato titulo="VALE (DÍAS)" ancho={100}>
           <CampoNumero valor={c.validez_dias} deshabilitado={!puede.editar} decimales={0} ancho={80} ariaLabel="Días de validez"
-            onGuardar={async v => hecho(await guardarCotizacion(c.id, { validez_dias: Math.max(0, Math.min(365, Math.round(v))) }))} />
+            onGuardar={v => guardar(() => guardarCotizacion(c.id, { validez_dias: Math.max(0, Math.min(365, Math.round(v))) }))} />
         </Dato>
         <Dato titulo="IVA %" ancho={100}>
           <CampoNumero valor={c.iva_pct} deshabilitado={!puede.editar} ancho={80} ariaLabel="IVA"
-            onGuardar={async v => hecho(await guardarCotizacion(c.id, { iva_pct: Math.max(0, Math.min(100, v)) }))} />
+            onGuardar={v => guardar(() => guardarCotizacion(c.id, { iva_pct: Math.max(0, Math.min(100, v)) }))} />
         </Dato>
       </div>
 
@@ -187,21 +284,21 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
               <tr key={l.id} className="linea-de-cotizacion">
                 <td style={{ ...td, color: colors.muted }}>{i + 1}</td>
                 <td style={{ ...td, minWidth: 200 }}><CampoTexto valor={l.descripcion} deshabilitado={!puede.editar} ariaLabel="Descripción" celda={{ fila: i, col: "d" }}
-                  onGuardar={async v => hecho(await guardarLineaDeCotizacion(l.id, { descripcion: v }))} /></td>
+                  onGuardar={v => guardar(() => guardarLineaDeCotizacion(l.id, { descripcion: v }))} /></td>
                 <td style={td}><CampoTexto valor={l.unidad} deshabilitado={!puede.editar} placeholder="u" ariaLabel="Unidad" celda={{ fila: i, col: "u" }}
-                  onGuardar={async v => hecho(await guardarLineaDeCotizacion(l.id, { unidad: v || null }))} /></td>
+                  onGuardar={v => guardar(() => guardarLineaDeCotizacion(l.id, { unidad: v || null }))} /></td>
                 <td style={{ ...td, ...num }}><CampoNumero valor={l.cantidad} deshabilitado={!puede.editar} ancho={84} ariaLabel="Cantidad" celda={{ fila: i, col: "c" }}
-                  onGuardar={async v => hecho(await guardarLineaDeCotizacion(l.id, { cantidad: v }))} /></td>
+                  onGuardar={v => guardar(() => guardarLineaDeCotizacion(l.id, { cantidad: v }))} /></td>
                 <td style={{ ...td, ...num }}><CampoNumero valor={l.precio_unitario} deshabilitado={!puede.editar} ancho={96} ariaLabel="Precio unitario" celda={{ fila: i, col: "p" }}
-                  onGuardar={async v => hecho(await guardarLineaDeCotizacion(l.id, { precio_unitario: v }))} /></td>
+                  onGuardar={v => guardar(() => guardarLineaDeCotizacion(l.id, { precio_unitario: v }))} /></td>
                 <td style={{ ...td, ...num, fontWeight: 700 }}>{plata(totalDeLinea(l))}</td>
                 <td style={td}>{puede.editar && (
-                  <button type="button" aria-label={`Quitar la línea ${i + 1}`} onClick={async () => hecho(await borrarLineaDeCotizacion(l.id))}
+                  <button type="button" aria-label={`Quitar la línea ${i + 1}`} onClick={() => guardar(() => borrarLineaDeCotizacion(l.id))}
                     style={{ border: "none", background: "none", cursor: "pointer", color: colors.muted, fontSize: 17, padding: 6 }}>×</button>
                 )}</td>
               </tr>
             ))}
-            {puede.editar && <LineaNueva onAgregar={async v => hecho(await agregarLineaDeCotizacion(c.id, { descripcion: v }, lineas.length + 1))} />}
+            {puede.editar && <LineaNueva fila={lineas.length} onAgregar={linea => guardar(() => agregarLineaDeCotizacion(c.id, linea, lineas.length + 1))} />}
             {!lineas.length && !puede.editar && <tr><td colSpan={7} style={{ ...td, color: colors.muted }}>Sin líneas.</td></tr>}
           </tbody>
         </table>
@@ -211,7 +308,7 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
         <div style={{ flex: "2 1 300px", minWidth: 240 }}>
           <div style={rotulo}>NOTA · sale en el PDF</div>
           <CampoTexto valor={c.nota} deshabilitado={!puede.editar} multilinea placeholder="Plazo de entrega, forma de pago, lo que no incluye…" ariaLabel="Nota de la cotización"
-            onGuardar={async v => hecho(await guardarCotizacion(c.id, { nota: v || null }))} />
+            onGuardar={v => guardar(() => guardarCotizacion(c.id, { nota: v || null }))} />
         </div>
         <div className="total-de-la-cotizacion" style={{ flex: "1 1 220px", minWidth: 200, maxWidth: 300, marginLeft: "auto", fontSize: 14 }}>
           {conIva && <>
@@ -234,7 +331,7 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
             <span>{c.estado === "aprobada" ? "El cliente la aprobó" : "El cliente no la aprobó"}{c.resuelta_at ? ` · anotado el ${cuando(c.resuelta_at)}` : ""}{c.resuelta_nombre ? ` por ${c.resuelta_nombre}` : ""}.</span>
             <span style={{ flex: "1 1 240px", minWidth: 200, maxWidth: 420 }}>
               <CampoTexto valor={c.resuelta_nota} deshabilitado={!puedeEditar} placeholder="Cómo lo dijo: por WhatsApp, en la reunión del…" ariaLabel="Nota de la respuesta"
-                onGuardar={async v => hecho(await guardarNotaDeLaRespuesta(c.id, v))} />
+                onGuardar={v => guardar(() => guardarNotaDeLaRespuesta(c.id, v))} />
             </span>
           </div>
         )}
@@ -275,7 +372,7 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
             style={{ display: "inline-block", background: colors.success, color: "#fff", borderRadius: 8, padding: "9px 14px", fontWeight: 600, fontSize: 13.5, textDecoration: "none" }}>
             Abrir WhatsApp con el mensaje
           </a>
-          <Boton tono="borde" onClick={() => { try { listo.doc.save(nombre); } catch { setDicho({ tono: "mal", texto: "No se pudo descargar el PDF." }); } }}>Descargar el PDF</Boton>
+          <Boton tono="borde" onClick={() => { try { listo.doc.save(listo.nombre); } catch { setDicho({ tono: "mal", texto: "No se pudo descargar el PDF." }); } }}>Descargar el PDF</Boton>
           <span style={{ flex: "1 1 260px" }}>
             {listo.sinEnlace
               ? `No se pudo armar el enlace al PDF (${listo.sinEnlace}): descargalo y adjuntalo en WhatsApp.`
@@ -306,12 +403,17 @@ export default function CotizacionesSimples({ obra, proyecto = "", ivaDeLaObra =
   const vivo = useRef(true);
   useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
 
+  // Al llenar casilla por casilla salen varias lecturas seguidas. Si una vieja
+  // llega después de una nueva, no la pisa: vale la que se pidió última.
+  const pedido = useRef(0);
   const cargar = useCallback(async () => {
-    if (!obra?.id) return;
+    if (!obra?.id) return null;
+    const yo = ++pedido.current;
     const r = await cargarCotizaciones(obra.id);
-    if (!vivo.current) return;
+    if (!vivo.current || yo !== pedido.current) return null;
     setSinTabla(!!r.sinTabla);
     if (r.error) setAviso(r.error); else setCotizaciones(r.cotizaciones || []);
+    return r.error ? null : r.cotizaciones || [];
   }, [obra?.id]);
   useEffect(() => { cargar(); }, [cargar]);
 

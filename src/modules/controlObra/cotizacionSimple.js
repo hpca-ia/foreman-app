@@ -150,3 +150,28 @@ export function conSusLineas(cotizaciones = [], lineas = []) {
 /** De cuál cotización salió una orden de cambio, si salió de alguna. */
 export const cotizacionDeLaOrden = (ordenId, cotizaciones = []) =>
   cotizaciones.find(c => c.orden_cambio_id != null && Number(c.orden_cambio_id) === Number(ordenId)) || null;
+
+// ─────────── El diseño del PDF: el de los presupuestos de la oficina ───────────
+
+/**
+ * La cotización sale como salen los presupuestos (Hernán, 29/12/2026): con el
+ * logo, el texto junto al logo y la firma que la oficina guardó en
+ * Presupuestos → Exportar. Acá no se vuelve a preguntar nada de eso.
+ *
+ * @param pred     lo guardado por la oficina (o null si nunca guardó: sale lo de fábrica)
+ * @param logos    los logos que hay, el de la empresa primero
+ * @param empresa  los datos de Ajustes, por la ciudad
+ */
+export function estiloDelPdf(pred, logos = [], empresa = {}) {
+  const e = pred || {};
+  const sinLogo = e.logo === "ninguno";
+  const elegido = sinLogo ? null : (logos || []).find(l => l.id === e.logo) || (logos || [])[0] || null;
+  return {
+    sinLogo,
+    logoUrl: elegido?.url || null,
+    membrete: (Array.isArray(e.membrete) ? e.membrete : []).map(x => texto(x)).filter(Boolean),
+    firma: { nombre: texto(e.firma?.nombre), cargo: texto(e.firma?.cargo) },
+    aceptacion: e.aceptacion !== false,
+    ciudad: texto(empresa?.ciudad),
+  };
+}

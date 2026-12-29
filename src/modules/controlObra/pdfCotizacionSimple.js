@@ -1,28 +1,36 @@
-import { cargarPDF } from "../../lib/exportar";
+import { cargarPDF, money } from "../../lib/exportar";
 import { pieDePdf } from "../../lib/piePdf";
 import { medible } from "../../lib/textoDelPdf.js";
+import { PLANTILLAS } from "../presupuestos/documentoPresupuesto";
 import { codigoDe, totales, totalDeLinea, lineasQueValen, valeHasta, fechaLarga } from "./cotizacionSimple.js";
 
-// La cotización simple, en PDF: una hoja con el membrete, las líneas y el total.
+// La cotización simple, en PDF: lo que recibe el cliente.
 //
-// Es lo que recibe el cliente. Dice «Cotización», no «Orden de cambio»: el
-// cliente todavía no dijo que sí. Sale de los mismos datos y las mismas
-// cuentas que la pantalla (cotizacionSimple.js), para que no digan dos cosas.
+// SALE CON EL MISMO DISEÑO «MINIMALISTA» CON QUE SE MANDAN LOS PRESUPUESTOS
+// (Hernán, 29/12/2026): el logo y el texto junto al logo, el título sin
+// rellenos, los datos, el cuadro de líneas finas, el total con una raya
+// arriba, las notas numeradas y las firmas. Los colores son los de esa
+// plantilla (PLANTILLAS.minimalista, en Presupuestos), no una copia: si allá
+// cambia, acá también. Las medidas son las de pdfPresupuesto.
+//
+// El logo, el texto junto al logo y quién firma son los que la oficina guardó
+// en Presupuestos → Exportar («así saldrán los presupuestos nuevos»): llegan
+// en `estilo` y no se vuelven a preguntar acá.
+//
+// Dice «Cotización», no «Orden de cambio»: el cliente todavía no dijo que sí.
+// Sale de los mismos datos y las mismas cuentas que la pantalla
+// (cotizacionSimple.js), para que no digan dos cosas.
 
-const TINTA = [15, 61, 62];
-const GRIS = [107, 114, 128];
-
-const plata = v => `$${(Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const numero = v => (Number(v) || 0).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = v => (Number(v) || 0).toLocaleString("es-EC", { maximumFractionDigits: 2 });
+const cantidad = v => (Number(v) || 0).toLocaleString("es-EC", { maximumFractionDigits: 2 });
 // Lo que las fuentes de jsPDF saben escribir: sin rayas ni comillas curvas.
 const seguro = t => medible(t)
   .replace(/[\u2212\u2013\u2014]/g, "-").replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u201C\u201D\u00AB\u00BB]/g, '"').replace(/\u2026/g, "...");
 
-async function logoDeLaCasa() {
+async function logoDeLaCasa(url) {
   try {
     const [{ logoParaPDF }, { logoEmpresa }] = await Promise.all([import("../../lib/logos"), import("../../lib/marca")]);
-    return await logoParaPDF(logoEmpresa());
+    return await logoParaPDF(url || logoEmpresa());
   } catch { return null; }
 }
 
@@ -30,97 +38,165 @@ async function logoDeLaCasa() {
  * @param cotizacion  la fila, con su número, título, fecha, validez, IVA y nota
  * @param lineas      sus líneas
  * @param proyecto    el nombre del proyecto
+ * @param estilo      cómo salen los presupuestos de la oficina:
+ *                    { logoUrl, sinLogo, membrete: [renglones junto al logo], firma: { nombre, cargo }, aceptacion, ciudad }
  * @returns el jsPDF
  */
-export async function pdfDeCotizacionSimple({ cotizacion: c, lineas = [], proyecto = "" }) {
+export async function pdfDeCotizacionSimple({ cotizacion: c, lineas = [], proyecto = "", estilo = {} }) {
   const { jsPDF, autoTable } = await cargarPDF();
+  const t = PLANTILLAS.minimalista;
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
-  const ancho = doc.internal.pageSize.getWidth(), alto = doc.internal.pageSize.getHeight();
-  const M = 44, util = ancho - M * 2;
-  let y = 44;
+  const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+  const M = 48;
+  const tituloDoc = `Cotización ${codigoDe(c)}`;
 
-  // ── El membrete: el logo a la izquierda, qué es y su número a la derecha ──
-  const logo = await logoDeLaCasa();
+  // ── Membrete: el logo a la izquierda, el texto de la oficina a la derecha ──
+  const logo = estilo.sinLogo ? null : await logoDeLaCasa(estilo.logoUrl);
+  let altoLogo = 0;
   if (logo) {
-    const h = 40, w = Math.min(150, h * logo.width / logo.height);
-    try { doc.addImage(logo.dataUrl, "PNG", M, y - 6, w, w * logo.height / logo.width); } catch { /* sin logo, la hoja sale igual */ }
+    const esc = Math.min(140 / logo.width, 50 / logo.height);
+    try { doc.addImage(logo.dataUrl, "PNG", M, 40, logo.width * esc, logo.height * esc); altoLogo = logo.height * esc; } catch { /* sin logo, la hoja sale igual */ }
   }
-  doc.setFont("helvetica", "bold").setFontSize(17).setTextColor(...TINTA);
-  doc.text(seguro("COTIZACIÓN"), ancho - M, y + 8, { align: "right" });
-  doc.setFontSize(11);
-  doc.text(seguro(codigoDe(c)), ancho - M, y + 24, { align: "right" });
-  doc.setFont("helvetica", "normal").setFontSize(9.5).setTextColor(...GRIS);
-  doc.text(seguro(fechaLarga(c.fecha)), ancho - M, y + 38, { align: "right" });
-  y += 58;
-  doc.setDrawColor(...TINTA).setLineWidth(1).line(M, y, ancho - M, y);
-  y += 22;
+  const lineasMembrete = (estilo.membrete || []).map(x => seguro(x || "").trim()).filter(Boolean);
+  const nombreEmpresa = lineasMembrete[0] || "";
+  if (nombreEmpresa) {
+    doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(10.5); doc.setTextColor(...t.primario);
+    doc.text(nombreEmpresa, W - M, 50, { align: "right" });
+  }
+  doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...t.gris);
+  const resto = lineasMembrete.slice(1);
+  resto.forEach((l, i) => doc.text(l, W - M, 62 + i * 10, { align: "right" }));
+  const finMembrete = Math.max(40 + altoLogo, nombreEmpresa ? 62 + resto.length * 10 : 40);
 
-  // ── Para quién, de qué proyecto y de qué es ──
-  const dato = (rotulo, valor, negrita = false) => {
-    if (!String(valor || "").trim()) return;
-    doc.setFont("helvetica", "bold").setFontSize(8).setTextColor(...GRIS);
-    doc.text(seguro(rotulo), M, y);
-    doc.setFont("helvetica", negrita ? "bold" : "normal").setFontSize(negrita ? 12 : 10.5).setTextColor(17, 24, 39);
-    const renglones = doc.splitTextToSize(seguro(valor), util - 70);
-    doc.text(renglones, M + 70, y);
-    y += renglones.length * (negrita ? 15 : 13.5) + 5;
-  };
-  dato("PARA", c.para_quien);
-  dato("PROYECTO", proyecto);
-  dato("ASUNTO", c.titulo, true);
-  y += 8;
+  // ── Título: qué es y su número; debajo, dónde y cuándo ──
+  let y = finMembrete + 36;
+  doc.setFont("helvetica", "normal"); doc.setFontSize(16); doc.setTextColor(...t.primario);
+  doc.text(seguro(tituloDoc), M, y);
+  y += 14;
+  const ciudad = String(estilo.ciudad || "").split(",")[0].trim();
+  doc.setFontSize(8.5); doc.setTextColor(...t.gris);
+  doc.text(seguro(`${ciudad ? ciudad + ", " : ""}${fechaLarga(c.fecha)}`), M, y);
+  y += 20;
 
-  // ── Las líneas ──
+  // ── Para quién y qué ──
+  const hasta = valeHasta(c);
+  const datos = [
+    ["Proyecto", seguro(proyecto)],
+    ["Cliente", seguro(c.para_quien || "")],
+    ["Asunto", seguro(c.titulo || "")],
+    hasta && ["Validez de la oferta", seguro(`Hasta el ${fechaLarga(hasta)}`)],
+  ].filter(d => d && String(d[1]).trim());
+  autoTable(doc, {
+    startY: y, body: datos, theme: "plain", margin: { left: M, right: M },
+    styles: { fontSize: 9, cellPadding: { top: 2.5, bottom: 2.5, left: 0, right: 6 }, textColor: t.texto },
+    columnStyles: { 0: { cellWidth: 120, textColor: t.gris }, 1: { fontStyle: "bold" } },
+  });
+  y = (doc.lastAutoTable?.finalY || y) + 18;
+  doc.setDrawColor(...t.linea); doc.setLineWidth(0.6); doc.line(M, y - 8, W - M, y - 8);
+  y += 6;
+
+  // ── Las líneas: el mismo cuadro del presupuesto detallado ──
   const valen = lineasQueValen(lineas);
   autoTable(doc, {
-    startY: y, margin: { left: M, right: M }, theme: "plain",
-    head: [["N°", seguro("DESCRIPCIÓN"), "UND", "CANTIDAD", "P. UNITARIO", "TOTAL"]],
-    body: valen.map((l, i) => [String(i + 1), seguro(l.descripcion), seguro(l.unidad || ""), numero(l.cantidad), plata(l.precio_unitario), plata(totalDeLinea(l))]),
-    styles: { font: "helvetica", fontSize: 9.5, cellPadding: { top: 6, bottom: 6, left: 5, right: 5 }, textColor: [17, 24, 39], lineColor: [229, 231, 235], lineWidth: { bottom: 0.6 }, overflow: "linebreak" },
-    headStyles: { fillColor: TINTA, textColor: [255, 255, 255], fontSize: 8, fontStyle: "bold", lineWidth: 0 },
-    columnStyles: {
-      0: { cellWidth: 26, halign: "center", textColor: GRIS }, 2: { cellWidth: 40 },
-      3: { cellWidth: 62, halign: "right" }, 4: { cellWidth: 78, halign: "right" }, 5: { cellWidth: 82, halign: "right", fontStyle: "bold" },
+    startY: y, margin: { left: M, right: M, bottom: 56 },
+    head: [["N°", seguro("Descripción"), "Unidad", "Cantidad", "P. unitario", "Total"]],
+    body: valen.map((l, i) => [String(i + 1), seguro(l.descripcion), seguro(l.unidad || ""), cantidad(l.cantidad), money(l.precio_unitario), money(totalDeLinea(l))]),
+    styles: { font: "helvetica", fontSize: 8, cellPadding: { top: 4.5, bottom: 4.5, left: 5, right: 5 }, textColor: t.texto,
+      lineColor: t.linea, lineWidth: { bottom: 0.4 }, valign: "middle", overflow: "linebreak" },
+    headStyles: { fillColor: false, textColor: t.cabeceraTexto, fontStyle: "bold", fontSize: 7.5, lineColor: t.primario, lineWidth: { top: 0.8, bottom: 0.8 } },
+    alternateRowStyles: { fillColor: false },
+    columnStyles: { 0: { cellWidth: 36 }, 2: { cellWidth: 44, halign: "center" }, 3: { cellWidth: 56, halign: "right" },
+      4: { cellWidth: 66, halign: "right" }, 5: { cellWidth: 76, halign: "right" } },
+    didParseCell: d => {
+      if (d.section !== "head") return;
+      if (d.column.index >= 3) d.cell.styles.halign = "right";
+      if (d.column.index === 2) d.cell.styles.halign = "center";
     },
-    didParseCell: d => { if (d.section === "head" && d.column.index >= 3) d.cell.styles.halign = "right"; },
     // Si las líneas no entran en una hoja, el encabezado se repite en la que sigue.
     showHead: "everyPage", rowPageBreak: "avoid",
   });
-  y = (doc.lastAutoTable?.finalY || y) + 14;
+  y = (doc.lastAutoTable?.finalY || y) + 12;
 
-  // ── El total, a la derecha ──
-  const t = totales(lineas, c.iva_pct);
+  // ── Totales, a la derecha: la última línea es la del total, con su raya arriba ──
+  const tot = totales(lineas, c.iva_pct);
   const conIva = Number(c.iva_pct) > 0;
-  const altoDelTotal = (conIva ? 2 : 0) * 16 + 30;
-  if (y + altoDelTotal > alto - 70) { doc.addPage(); y = 60; }
-  const x1 = ancho - M - 220, x2 = ancho - M;
-  const renglon = (rotulo, valor) => {
-    doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(...GRIS);
-    doc.text(seguro(rotulo), x1 + 8, y);
-    doc.setTextColor(17, 24, 39);
-    doc.text(plata(valor), x2 - 8, y, { align: "right" });
-    y += 16;
-  };
-  if (conIva) { renglon("Subtotal", t.subtotal); renglon(`IVA ${pct(c.iva_pct)} %`, t.iva); }
-  doc.setFillColor(...TINTA).rect(x1, y - 11, x2 - x1, 24, "F");
-  doc.setFont("helvetica", "bold").setFontSize(11.5).setTextColor(255, 255, 255);
-  doc.text("TOTAL", x1 + 8, y + 5);
-  doc.text(plata(t.total), x2 - 8, y + 5, { align: "right" });
-  y += 36;
+  const filas = [
+    conIva && ["Subtotal", money(tot.subtotal)],
+    conIva && [`IVA (${pct(c.iva_pct)} %)`, money(tot.iva)],
+    ["TOTAL", `$ ${money(tot.total)}`],
+  ].filter(Boolean);
+  // No se parte: el TOTAL solo en la hoja siguiente no se encuentra.
+  if (y > H - 70 - filas.length * 21) { doc.addPage(); y = 56; }
+  autoTable(doc, {
+    startY: y, body: filas, theme: "plain", margin: { left: W - M - 340, right: M },
+    styles: { fontSize: 9, cellPadding: { top: 4, bottom: 4, left: 8, right: 5 }, textColor: t.texto },
+    columnStyles: { 0: { halign: "right", textColor: t.gris }, 1: { halign: "right", cellWidth: 110 } },
+    didParseCell: d => {
+      if (d.row.index !== filas.length - 1) return;
+      d.cell.styles.fontStyle = "bold"; d.cell.styles.fontSize = 10.5;
+      d.cell.styles.textColor = t.totalTexto;
+      d.cell.styles.lineWidth = { top: 1 }; d.cell.styles.lineColor = t.primario;
+    },
+  });
+  y = (doc.lastAutoTable?.finalY || y) + 8;
+  if (!conIva) {
+    doc.setFont("helvetica", "italic"); doc.setFontSize(7.5); doc.setTextColor(...t.gris);
+    doc.text("Los valores no incluyen IVA.", W - M, y + 4, { align: "right" });
+    y += 10;
+  }
+  y += 16;
 
-  // ── Hasta cuándo vale, y lo que haya que aclarar ──
-  const hasta = valeHasta(c);
-  const parrafo = (texto, opciones = {}) => {
-    const renglones = doc.splitTextToSize(seguro(texto), util);
-    if (y + renglones.length * 13 > alto - 50) { doc.addPage(); y = 60; }
-    doc.setFont("helvetica", opciones.negrita ? "bold" : "normal").setFontSize(9.5).setTextColor(...(opciones.color || [55, 65, 81]));
-    doc.text(renglones, M, y);
-    y += renglones.length * 13 + 6;
-  };
-  if (!conIva) parrafo("Los precios no incluyen IVA.", { color: GRIS });
-  if (hasta) parrafo(`Esta cotización vale hasta el ${fechaLarga(hasta)}.`, { negrita: true });
-  if (String(c.nota || "").trim()) { y += 4; String(c.nota).split(/\n+/).filter(x => x.trim()).forEach(p => parrafo(p)); }
+  // ── Notas y condiciones, numeradas: lo escrito en «Nota», un renglón por párrafo ──
+  const lista = String(c.nota || "").split(/\n+/).map(x => seguro(x).trim()).filter(Boolean);
+  if (lista.length) {
+    if (y > H - 110) { doc.addPage(); y = 56; }
+    doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(9.5); doc.setTextColor(...t.acento);
+    doc.text("NOTAS Y CONDICIONES", M, y, { charSpace: 1.2 });
+    y += 14;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.3);
+    lista.forEach((texto, i) => {
+      const partes = doc.splitTextToSize(texto, W - 2 * M - 18);
+      if (y + partes.length * 10.5 > H - 64) { doc.addPage(); y = 56; }
+      doc.setTextColor(...t.gris); doc.text(`${i + 1}.`, M, y);
+      doc.setTextColor(...t.texto); doc.text(partes, M + 18, y);
+      y += partes.length * 10.5 + 4;
+    });
+    y += 10;
+  }
 
-  pieDePdf(doc, { elemento: `Cotización ${codigoDe(c)}`, proyecto, margen: 15, abajo: 8 });
+  // ── Firmas: quién la elabora y, si la oficina lo pide en sus presupuestos, el lugar para la del cliente ──
+  const firma = estilo.firma || {};
+  if (y + 86 > H - 50) { doc.addPage(); y = 70; }
+  const yLinea = y + 42;
+  doc.setDrawColor(...t.gris); doc.setLineWidth(0.5);
+  const bloque = (x, rotulo, renglones) => {
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...t.gris);
+    doc.text(rotulo.toUpperCase(), x, y);
+    doc.line(x, yLinea, x + 190, yLinea);
+    renglones.forEach(([txt, fuerte], k) => {
+      doc.setFont("helvetica", fuerte ? "bold" : "normal"); doc.setFontSize(fuerte ? 9 : 8);
+      doc.setTextColor(...(fuerte ? t.texto : t.gris));
+      doc.text(seguro(txt), x, yLinea + 13 + k * 11);
+    });
+  };
+  bloque(M, "Elaborado por", [
+    [String(firma.nombre || "").trim() || " ", true],
+    String(firma.cargo || "").trim() && [String(firma.cargo).trim(), false],
+    nombreEmpresa && [nombreEmpresa, false],
+  ].filter(Boolean));
+  if (estilo.aceptacion !== false) {
+    bloque(W - M - 190, seguro("Aceptación del cliente"), [
+      [String(c.para_quien || "").trim() || "Nombre:", true],
+      ["Fecha:", false],
+    ]);
+  }
+
+  // ── Pie en cada página: qué es, de qué proyecto y cuándo se emitió ──
+  const paginas = doc.getNumberOfPages();
+  for (let i = 1; i <= paginas; i++) {
+    doc.setPage(i);
+    doc.setDrawColor(...t.linea); doc.setLineWidth(0.4); doc.line(M, H - 38, W - M, H - 38);
+  }
+  pieDePdf(doc, { elemento: tituloDoc, proyecto, margen: M * 25.4 / 72, abajo: 26 * 25.4 / 72, color: t.gris });
   return doc;
 }

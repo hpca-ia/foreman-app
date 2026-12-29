@@ -1,5 +1,8 @@
 import { supabase } from "../../lib/supabase";
-import { siguienteNumero, hoy, conSusLineas, paraLaOrdenDeCambio, codigoDe } from "./cotizacionSimple.js";
+import { siguienteNumero, hoy, conSusLineas, paraLaOrdenDeCambio, codigoDe, estiloDelPdf } from "./cotizacionSimple.js";
+import { leerPredeterminados } from "../presupuestos/datosExportacion";
+import { listarLogos } from "../../lib/logos";
+import { loadFromStorage } from "../../lib/storage";
 import { crearOrden, agregarLinea, borrarOrden, codigoDe as codigoDeLaOrden } from "./ordenesDeCambio";
 
 // La cotización simple, en la base (migración 244). Las reglas están en
@@ -159,4 +162,17 @@ export async function mandarPorCorreo(c, doc, nombre) {
   } catch (e) {
     return { error: `No se pudo mandar el correo: ${e?.message || "sin conexión"}` };
   }
+}
+
+/**
+ * Cómo salen los presupuestos de la oficina, para que el PDF de la cotización
+ * salga igual. Si algo no se puede leer, sale lo de fábrica: el logo de la
+ * empresa, sin texto al lado y con el lugar para las dos firmas.
+ */
+export async function estiloDeLaOficina() {
+  const [pred, logos] = await Promise.all([
+    leerPredeterminados().catch(() => null),
+    listarLogos().catch(() => []),
+  ]);
+  return estiloDelPdf(pred, logos, loadFromStorage("foreman_empresa", {}) || {});
 }

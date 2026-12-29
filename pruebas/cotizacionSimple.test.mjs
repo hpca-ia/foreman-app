@@ -232,13 +232,100 @@ test("la pantalla: se guarda sola, no pregunta con ventanas y el PDF dice «Coti
   assert.match(pantalla, /apagado=\{!!queFaltaParaElCorreo\(c, lineas\)\} onClick=\{porCorreo\}/);
   assert.match(pantalla, /apagado=\{!!queFalta\(c, lineas\)\} onClick=\{porWhatsapp\}/);
   const pdf = leer("src/modules/controlObra/pdfCotizacionSimple.js");
-  assert.match(pdf, /seguro\("COTIZACIÓN"\)/);
+  assert.match(pdf, /const tituloDoc = `Cotización \$\{codigoDe\(c\)\}`;/);
   // En el papel no se escribe «orden de cambio»: el cliente todavía no dijo que sí.
   assert.ok(!/doc\.text\([^)]*orden de cambio/i.test(pdf) && !/"[^"]*ORDEN DE CAMBIO[^"]*"/.test(pdf));
   const enLaBase = leer("src/modules/controlObra/cotizacionSimpleEnLaBase.js");
   // Sin «select *», y la orden a medias no queda si una línea no entra.
   assert.ok(!/select\("\*"\)|select\(\)/.test(enLaBase.replace(/\.select\(CAMPOS\)|\.select\(DE_LA_LINEA\)|\.select\("id"\)|\.select\("numero"\)/g, "")));
   assert.match(enLaBase, /if \(x\.error\) \{ await borrarOrden\(r\.orden\.id\);/);
+});
+
+// «No se puede llenar ni unidad ni cantidad» (Hernán, 29/12/2026): la fila nueva
+// mostraba solo la descripción, y las demás casillas aparecían recién al salir.
+test("la fila nueva trae todas sus casillas y la línea nace entera, al salir de la fila", () => {
+  const pantalla = leer("src/modules/controlObra/CotizacionesSimples.jsx");
+  const fila = pantalla.slice(pantalla.indexOf("function LineaNueva("), pantalla.indexOf("function Ficha("));
+  for (const casilla of ["Descripción", "Unidad", "Cantidad", "Precio unitario"]) assert.match(fila, new RegExp(`ariaLabel="${casilla} de la línea nueva"`));
+  // Ya no es una sola casilla que ocupa todo el ancho.
+  assert.ok(!/colSpan=\{5\}/.test(fila));
+  // Pasar de una casilla a otra de la misma fila no guarda nada: se guarda al salir de la fila.
+  assert.match(fila, /if \(fila\.contains\(e\.relatedTarget\)\) return;/);
+  assert.match(fila, /!fila\.contains\(document\.activeElement\)\) crear\(\)/);
+  // Va todo junto a la base, no solo la descripción.
+  assert.match(fila, /onAgregar\(\{ descripcion: x\.descripcion, unidad: [^}]*cantidad: x\.cantidad, precio_unitario: x\.precio_unitario \}\)/);
+  assert.match(pantalla, /<LineaNueva fila=\{lineas\.length\} onAgregar=\{linea => guardar\(\(\) => agregarLineaDeCotizacion\(c\.id, linea, lineas\.length \+ 1\)\)\} \/>/);
+  // Si no se pudo guardar, lo escrito vuelve a la fila.
+  assert.match(fila, /if \(r\?\.error && vivo\.current && !algoEscrito\(escrito\.current\)\) vaciar\(x\);/);
+  // Sin cantidad escrita vale 1, como siempre; y lo que se manda llega a la base.
+  const enLaBase = leer("src/modules/controlObra/cotizacionSimpleEnLaBase.js");
+  assert.match(enLaBase, /unidad: linea\.unidad \|\| null/);
+  assert.match(enLaBase, /cantidad: linea\.cantidad == null \|\| linea\.cantidad === "" \? 1 : Number\(linea\.cantidad\) \|\| 0, precio_unitario: Number\(linea\.precio_unitario\) \|\| 0/);
+});
+
+test("los botones esperan a lo que se está guardando y trabajan con lo último", () => {
+  const pantalla = leer("src/modules/controlObra/CotizacionesSimples.jsx");
+  // Cada casilla guarda por el mismo camino, que se anota mientras dura.
+  assert.ok(!/async v => hecho\(await /.test(pantalla));
+  assert.match(pantalla, /while \(enCurso\.current\.size\) await Promise\.allSettled\(\[\.\.\.enCurso\.current\]\);/);
+  for (const boton of ["verPdf", "porCorreo", "porWhatsapp"]) {
+    const desde = pantalla.indexOf(`const ${boton} = () => hacer(`);
+    assert.ok(desde > 0, boton);
+    assert.match(pantalla.slice(desde, desde + 260), /const k = await alDia\(\);\s+const falta = queFalta/, boton);
+  }
+  assert.match(pantalla, /const k = await alDia\(\);\s+if \(aprobo\) \{ const falta = queFalta\(k, k\.lineas\)/);
+  assert.match(pantalla, /pasarAOrdenDeCambio\(await alDia\(\), currentUser\)/);
+  // El PDF y lo que se manda salen de esa cotización al día, no de la que había en pantalla al tocar.
+  assert.ok(!/armar\(\)/.test(pantalla));
+  assert.ok(!/queFalta(ParaElCorreo)?\(c, c\.lineas\)/.test(pantalla));
+  // Dos lecturas cruzadas: vale la que se pidió última.
+  assert.match(pantalla, /const yo = \+\+pedido\.current;[\s\S]{0,120}yo !== pedido\.current\) return null;/);
+});
+
+// «El formato de salida de la cotización, en el mismo estilo minimalista que se
+// envían los presupuestos» (Hernán, 29/12/2026).
+test("el PDF sale con el diseño minimalista de los presupuestos, sin rellenos de color", () => {
+  const pdf = leer("src/modules/controlObra/pdfCotizacionSimple.js");
+  // Los colores son los de la plantilla de Presupuestos, no una copia.
+  assert.match(pdf, /import \{ PLANTILLAS \} from "\.\.\/presupuestos\/documentoPresupuesto";/);
+  assert.match(pdf, /const t = PLANTILLAS\.minimalista;/);
+  const presupuesto = leer("src/modules/presupuestos/documentoPresupuesto.js");
+  assert.match(presupuesto, /minimalista: \{[\s\S]{0,500}cabeceraFondo: null[\s\S]{0,160}totalFondo: null/);
+  // Sin franjas: ni en el encabezado del cuadro ni en el total.
+  assert.ok(!/setFillColor|\.rect\(/.test(pdf));
+  assert.match(pdf, /headStyles: \{ fillColor: false,/);
+  assert.match(pdf, /d\.cell\.styles\.lineWidth = \{ top: 1 \}; d\.cell\.styles\.lineColor = t\.primario;/);
+  // Las mismas columnas y los mismos nombres que el presupuesto detallado.
+  assert.match(pdf, /head: \[\["N°", seguro\("Descripción"\), "Unidad", "Cantidad", "P\. unitario", "Total"\]\]/);
+  assert.match(presupuesto, /\["N°", "Descripción", "Unidad", "Cantidad", "P\. unitario", "Total"\]/);
+  // Notas numeradas, firmas y el pie de siempre.
+  assert.match(pdf, /"NOTAS Y CONDICIONES"/);
+  assert.match(pdf, /bloque\(M, "Elaborado por"/);
+  assert.match(pdf, /if \(estilo\.aceptacion !== false\) \{\s+bloque\(W - M - 190, seguro\("Aceptación del cliente"\)/);
+  assert.match(pdf, /pieDePdf\(doc, \{ elemento: tituloDoc, proyecto,/);
+  // La pantalla le pasa el estilo de la oficina, leído donde lo guarda Presupuestos.
+  const pantalla = leer("src/modules/controlObra/CotizacionesSimples.jsx");
+  assert.match(pantalla, /Promise\.all\(\[import\("\.\/pdfCotizacionSimple\.js"\), estiloDeLaOficina\(\)\]\)/);
+  assert.match(pantalla, /pdfDeCotizacionSimple\(\{ cotizacion: k, lineas: k\.lineas, proyecto, estilo \}\)/);
+  const enLaBase = leer("src/modules/controlObra/cotizacionSimpleEnLaBase.js");
+  assert.match(enLaBase, /import \{ leerPredeterminados \} from "\.\.\/presupuestos\/datosExportacion";/);
+  assert.match(enLaBase, /return estiloDelPdf\(pred, logos, loadFromStorage\("foreman_empresa", \{\}\) \|\| \{\}\);/);
+});
+
+test("el logo, el texto junto al logo y la firma son los que la oficina guardó para sus presupuestos", () => {
+  const logos = [{ id: "empresa", url: "https://deposito.invalid/empresa.png" }, { id: "logos/socio.png", url: "https://deposito.invalid/socio.png" }];
+  const guardado = { plantilla: "minimalista", logo: "logos/socio.png", membrete: ["  Estudio Inventado ", "", "Quito"], firma: { nombre: " Arq. Persona de Prueba ", cargo: "Dirección" }, aceptacion: true };
+  assert.deepEqual(R.estiloDelPdf(guardado, logos, { ciudad: "Quito, Ecuador" }), {
+    sinLogo: false, logoUrl: "https://deposito.invalid/socio.png", membrete: ["Estudio Inventado", "Quito"],
+    firma: { nombre: "Arq. Persona de Prueba", cargo: "Dirección" }, aceptacion: true, ciudad: "Quito, Ecuador",
+  });
+  // Nunca guardó nada: el logo de la empresa, sin texto al lado y con lugar para las dos firmas.
+  assert.deepEqual(R.estiloDelPdf(null, logos, {}), { sinLogo: false, logoUrl: "https://deposito.invalid/empresa.png", membrete: [], firma: { nombre: "", cargo: "" }, aceptacion: true, ciudad: "" });
+  // «Sin logo» y sin lugar para la firma del cliente se respetan; un logo que ya no está cae en el de la empresa.
+  assert.equal(R.estiloDelPdf({ logo: "ninguno", aceptacion: false }, logos).sinLogo, true);
+  assert.equal(R.estiloDelPdf({ logo: "ninguno", aceptacion: false }, logos).logoUrl, null);
+  assert.equal(R.estiloDelPdf({ logo: "ninguno", aceptacion: false }, logos).aceptacion, false);
+  assert.equal(R.estiloDelPdf({ logo: "logos/borrado.png" }, logos).logoUrl, "https://deposito.invalid/empresa.png");
 });
 
 test("la migración 244: dos tablas nuevas, con la misma regla que las órdenes de cambio", () => {
