@@ -492,7 +492,11 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
         <div className="liq-cuatro">
           <Caja titulo="PLANILLAS DE ESTE CONTRATO" sinRelleno>
             {!planillas.length ? (
-              <div style={{ padding: "0 14px 12px", fontSize: 13, color: colors.muted }}>Todavía no hay planillas.</div>
+              <div className="sin-planillas" style={{ padding: "0 14px 12px", fontSize: 13.5, color: filas.length ? colors.muted : "#7c3d06" }}>
+                {filas.length
+                  ? "Todavía no hay planillas. La primera se abre con «+ Nueva planilla de liquidación», arriba a la derecha."
+                  : "Todavía no hay planillas. Para abrir la primera faltan los renglones del contrato: se escriben arriba, en «Renglones del contrato», cada uno con su cantidad y su precio."}
+              </div>
             ) : (
               <table style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead><tr><th style={th}>N°</th><th style={{ ...th, ...num }}>A PAGAR</th><th style={th}>ESTADO</th></tr></thead>

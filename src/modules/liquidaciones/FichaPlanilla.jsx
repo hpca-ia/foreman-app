@@ -3,7 +3,7 @@ import { colors } from "../../theme/colors";
 import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import * as datos from "./datos";
-import { plata, cantidad, pct, periodoLargo, fechaLarga, fechaCorta, estadoDe, leTocaA, queMeToca, pagadaEnParte, cerradaSinPago } from "./reglas";
+import { plata, cantidad, pct, periodoLargo, fechaLarga, fechaCorta, estadoDe, leTocaA, queMeToca, pagadaEnParte, cerradaSinPago, conComprobantes } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Pasos, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import RegistrarPago from "./RegistrarPago";
 import AnexosDeLaPlanilla from "./AnexosDeLaPlanilla";
@@ -54,6 +54,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const [corrigiendoPago, setCorrigiendoPago] = useState(false);
   const [enlace, setEnlace] = useState(false); // CDE: el panel «Enlace del Externo»
   const [delControl, setDelControl] = useState(null); // { linea, contratoRubroId, para }: a qué va el papel que se toma del control
+  const [papeles, setPapeles] = useState(null); // los comprobantes de los anticipos · null: buscando · { error } · { [id del anticipo]: [papeles] }
   const subir = useRef(null);
   const subirPara = useRef(null);
 
@@ -65,6 +66,18 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   useEffect(() => { cargar(); }, [cargar]);
   const obraId = d?.contrato?.obra_id;
   useEffect(() => { if (obraId) datos.rubrosDeLaObra(obraId).then(setRubrosObra); }, [obraId]);
+  // Los comprobantes de los anticipos (Hernán, 29/12/2026: «que jale los comprobantes a liquidación como
+  // anexo»). Se leen aparte, cuando cambia la lista de anticipos, para no frenar la planilla.
+  const planillaId = d?.planilla?.id;
+  const huella = (d?.anticipos || []).map(a => a.id).join(",");
+  useEffect(() => {
+    if (!planillaId) return undefined;
+    if (!huella) { setPapeles({}); return undefined; }
+    let vivo = true;
+    setPapeles(null);
+    datos.papelesDeLosAnticipos(huella.split(",").map(x => ({ id: x }))).then(r => { if (vivo) setPapeles(r.error ? { error: r.error } : r.papeles); });
+    return () => { vivo = false; };
+  }, [planillaId, huella]);
 
   const porIdObra = useMemo(() => new Map(rubrosObra.map(r => [Number(r.id), r])), [rubrosObra]);
 
@@ -93,6 +106,17 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const adicionales = (d.otras || []).filter(l => l.tipo === "adicional");
   const descuentos = (d.otras || []).filter(l => l.tipo === "descuento");
   const rubros = d.rubros || [];
+  // La planilla con los comprobantes de sus anticipos: cada anticipo con los suyos, y los nuevos, entre los anexos.
+  const hayPapeles = !!papeles && !papeles.error;
+  const dc = hayPapeles ? conComprobantes(d, papeles) : d;
+  const buscandoPapeles = !!huella && papeles == null;
+  const sinComprobante = hayPapeles ? (dc.anticipos || []).filter(a => a.nuevo && !(a.papeles || []).length).length : 0;
+  // Para el PDF y el Excel: si todavía se están buscando, se esperan.
+  const completa = async () => {
+    if (hayPapeles || !huella) return dc;
+    const r = await datos.papelesDeLosAnticipos(d.anticipos);
+    return r.error ? d : conComprobantes(d, r.papeles);
+  };
   const conMarca = rubros.filter(r => !r.es_titulo && r.pasa && Number(r.esta) > 0);
   // Las planillas anteriores que se ven en columnas; las más viejas se juntan.
   const juntas = anteriores.length > MAX_COLUMNAS ? anteriores.slice(0, anteriores.length - MAX_COLUMNAS) : [];
@@ -160,7 +184,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const pdfConAnexos = () => conCandado("pdf-anexos", async () => {
     try {
       const { bajarPdfDeLiquidacion } = await import("./pdf");
-      const { faltaron } = await bajarPdfDeLiquidacion(d, { proyecto, conAnexos: true });
+      const { faltaron } = await bajarPdfDeLiquidacion(await completa(), { proyecto, conAnexos: true });
       if (faltaron.length) {
         setAviso(`El PDF salió, pero ${faltaron.length === 1 ? "un anexo no se pudo abrir" : `${faltaron.length} anexos no se pudieron abrir`}: su hoja lo dice.`);
       }
@@ -361,11 +385,11 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
           )}
           <span style={{ flex: 1 }} />
           <Boton tono="borde" ocupado={ocupado === "pdf"} onClick={() => conCandado("pdf", async () => {
-            try { const { bajarPdfDeLiquidacion } = await import("./pdf"); await bajarPdfDeLiquidacion(d, { proyecto }); }
+            try { const { bajarPdfDeLiquidacion } = await import("./pdf"); await bajarPdfDeLiquidacion(await completa(), { proyecto }); }
             catch (e) { setAviso(`No se pudo armar el PDF: ${e?.message || e}`); }
           })}>{ocupado === "pdf" ? "Armando…" : "Bajar en PDF"}</Boton>
           <Boton tono="borde" ocupado={ocupado === "excel"} onClick={() => conCandado("excel", async () => {
-            try { const { bajarExcelDeLiquidacion } = await import("./excel"); await bajarExcelDeLiquidacion(d, { proyecto }); }
+            try { const { bajarExcelDeLiquidacion } = await import("./excel"); await bajarExcelDeLiquidacion(await completa(), { proyecto }); }
             catch (e) { setAviso(`No se pudo armar el Excel: ${e?.message || e}`); }
           })}>{ocupado === "excel" ? "Armando…" : "Bajar en Excel"}</Boton>
           {oficina && puede?.("cde.ver") && <Boton tono="borde" onClick={() => setEnlace(true)}>Enlace del Externo</Boton>}
@@ -511,7 +535,8 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
         <Caja titulo="DESCUENTOS DEL PERÍODO"><span style={{ fontSize: 13, color: colors.muted }}>Sin descuentos.</span></Caja>
       )}
 
-      <AnexosDeLaPlanilla archivos={d.archivos || []} editar={editar} puedeControl={puedeControl} ocupado={ocupado}
+      <AnexosDeLaPlanilla archivos={dc.archivos || []} editar={editar} puedeControl={puedeControl} ocupado={ocupado}
+        buscando={buscandoPapeles} errorDeComprobantes={papeles?.error || ""} sinComprobante={sinComprobante}
         onSubir={() => { subirPara.current = { linea: null, contratoRubroId: null }; subir.current?.click(); }}
         onDelControl={() => setDelControl({ linea: null, contratoRubroId: null, para: "Toda la planilla" })}
         onNota={async (a, v) => hecho(await datos.guardarNotaDelArchivo(a.id, v))}
@@ -551,10 +576,10 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
               <table className="anticipos-de-la-planilla" style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead><tr>
                   <th style={{ ...th, width: 96 }}>FECHA</th><th style={th}>DE DÓNDE SALE</th><th style={th}>A NOMBRE DE</th><th style={th}>QUÉ ES</th>
-                  <th style={{ ...th, ...num, width: 120 }}>MONTO</th>
+                  <th style={th}>COMPROBANTE</th><th style={{ ...th, ...num, width: 120 }}>MONTO</th>
                 </tr></thead>
                 <tbody>
-                  {(d.anticipos || []).map(a => (
+                  {(dc.anticipos || []).map(a => (
                     <tr key={a.id}>
                       <td style={{ ...td, whiteSpace: "nowrap" }}>{fechaCorta(a.fecha) || "—"}</td>
                       <td style={{ ...td, whiteSpace: "nowrap" }}>{[a.de_donde || "A mano", a.tr ? `TR${a.tr}` : null].filter(Boolean).join(" · ")}</td>
@@ -563,10 +588,25 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
                         {[a.detalle, a.nota].filter(Boolean).join(" · ")}
                         {a.nuevo && anteriores.length > 0 && <Chip tono="ambar" style={{ marginLeft: 6 }}>nuevo en esta planilla</Chip>}
                       </td>
+                      <td className="comprobante-del-anticipo" style={{ ...td, fontSize: 12.5 }}>
+                        {a.papeles == null
+                          ? <span style={{ color: colors.muted }}>{papeles?.error ? "no se pudo leer" : "buscando…"}</span>
+                          : a.papeles.length
+                            ? <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
+                              {a.papeles.map(x => (
+                                <button key={x.ruta} type="button" aria-label={`Abrir: ${x.nombre}`} onClick={() => abrirArchivo(x.ruta, { nombre: x.nombre })}
+                                  style={{ border: "none", background: "none", padding: 0, color: colors.brand, cursor: "pointer", fontSize: 12.5, fontFamily: colors.font, textAlign: "left" }}>
+                                  📎 {x.que === "pago" ? "Comprobante de pago" : "Su papel"}
+                                </button>
+                              ))}
+                              {!a.nuevo && a.planilla != null && <span style={{ color: colors.muted, fontSize: 11.5 }}>anexo de la planilla N° {a.planilla}</span>}
+                            </div>
+                            : <Chip tono="ambar">sin comprobante</Chip>}
+                      </td>
                       <td style={{ ...td, ...num, fontWeight: 700 }}>{plata(a.monto)}</td>
                     </tr>
                   ))}
-                  {!(d.anticipos || []).length && <tr><td colSpan={5} style={{ ...td, color: colors.muted, fontSize: 13 }}>Sin anticipos a la vista de esta planilla.</td></tr>}
+                  {!(d.anticipos || []).length && <tr><td colSpan={6} style={{ ...td, color: colors.muted, fontSize: 13 }}>Sin anticipos a la vista de esta planilla.</td></tr>}
                 </tbody>
               </table>
             </div>

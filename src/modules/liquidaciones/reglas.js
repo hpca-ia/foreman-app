@@ -182,3 +182,101 @@ export function papelResponde(f, texto) {
     f?.total != null ? Number(f.total).toFixed(2) : ""].join(" "));
   return palabras.every(p => donde.includes(p.replace(",", ".")));
 }
+
+// ── Los comprobantes de los anticipos, que la planilla anexa sola ──
+//
+// Hernán, 29/12/2026: «Los anticipos deben tener documento subido a la orden de
+// compra o caja chica, que jale los comprobantes a liquidación como anexo».
+//
+// Cada anticipo se trajo de un pago que ya tiene su papel en otro lado: el
+// comprobante de pago que se subió en la orden de compra o en el control, o el
+// papel de su TR o de su gasto de caja chica. La planilla no lo vuelve a
+// pedir: lo anexa sola y abre el que hoy está allá.
+
+const texto = v => String(v ?? "").trim();
+const mismo = (a, b) => a != null && b != null && Number(a) === Number(b);
+
+/** Cómo se llama en la planilla un papel del control: «TR52 · Factura 001-001-000123 · Proveedor». */
+export function nombreDelPapel(f) {
+  const que = { factura: "Factura", recibo: "Recibo", nota_venta: "Nota de venta", proforma: "Proforma", anticipo: "Anticipo", pasaje: "Pasaje", nota_credito: "Nota de crédito" }[f?.clase] || "Papel";
+  return [f?.tr ? `TR${f.tr}` : null, [que, texto(f?.numero_factura)].filter(Boolean).join(" "), texto(f?.razon_social) || null]
+    .filter(Boolean).join(" · ");
+}
+
+/**
+ * El comprobante de UN anticipo. Primero el del pago: el que se subió en el
+ * control y los que se subieron en su orden de compra (si la orden tiene varios
+ * pagos, el del mismo valor). Si el pago no tiene ninguno, el papel de su TR o
+ * de su gasto de caja chica. El de uno escrito a mano es el que se le subió.
+ *
+ * @param fila     el anticipo, como está en liq_anticipos
+ * @param fuentes  { pagos, facturas, gastos, ordenes, adjuntos }: lo que se leyó de cada lado
+ * @returns [{ nombre, ruta, que }] · `que`: "pago" (un comprobante de pago) o "papel"
+ */
+export function comprobantesDelAnticipo(fila, fuentes = {}) {
+  const { pagos = [], facturas = [], gastos = [], ordenes = [], adjuntos = [] } = fuentes;
+  const out = [];
+  const pone = (nombre, ruta, que) => { if (texto(ruta) && !out.some(x => x.ruta === texto(ruta))) out.push({ nombre, ruta: texto(ruta), que }); };
+  if (!fila) return out;
+  if (fila.origen === "manual") {
+    pone(texto(fila.archivo_nombre) || "Papel del anticipo", fila.archivo_path, "papel");
+    return out;
+  }
+  const pago = fila.origen === "control" ? pagos.find(p => mismo(p.id, fila.pago_id)) : null;
+  const factura = facturas.find(f => mismo(f.id, pago?.factura_id ?? fila.factura_id)) || null;
+  const deLaTr = factura?.tr ? ` · TR${factura.tr}` : "";
+  // Las órdenes de compra de ese pago: la que se pagó sin papel en el control, o la de su TR.
+  const susOrdenes = fila.origen === "orden" ? [Number(fila.solicitud_id)]
+    : factura ? ordenes.filter(o => mismo(o.factura_id, factura.id)).map(o => Number(o.id)) : [];
+  if (pago) pone(`Comprobante de pago${deLaTr}`, pago.archivo_url, "pago");
+  const deLaOrden = adjuntos.filter(x => x.tipo === "pago" && susOrdenes.includes(Number(x.solicitud_id)) && texto(x.storage_path));
+  // Una orden con varios pagos tiene varios comprobantes: va el de este valor. Si ninguno lo dice, van todos.
+  const elSuyo = deLaOrden.filter(x => x.monto != null && Math.abs(Number(x.monto) - Number(fila.monto)) < 0.005);
+  for (const x of (elSuyo.length ? elSuyo : deLaOrden)) pone(`Comprobante de pago · ODC${x.solicitud_id}${deLaTr}`, x.storage_path, "pago");
+  if (out.length) return out;
+  if (factura) pone(nombreDelPapel(factura) || "Papel del control", factura.archivo_url, "papel");
+  const gasto = gastos.find(g => mismo(g.id, fila.origen === "caja" ? fila.caja_gasto_id : factura?.caja_gasto_id));
+  if (!out.length && gasto) pone(`Papel de la caja chica${deLaTr}`, gasto.archivo_url, "papel");
+  return out;
+}
+
+/** «ODC12 · TR45 · 03/12/2026 · $1.200,00»: cuál anticipo es, para decir a qué respalda su comprobante. */
+export function cualAnticipo(a) {
+  return [a?.de_donde || "A mano", a?.tr ? `TR${a.tr}` : null, fechaCorta(a?.fecha) || null, plata(a?.monto)].filter(Boolean).join(" · ");
+}
+
+/**
+ * Los anexos que una planilla trae sola: el comprobante de cada anticipo que
+ * ella ve por primera vez (los de antes ya fueron en su planilla). Si el mismo
+ * papel ya está anexado a mano, no se repite.
+ *
+ * @param anticipos  los de la planilla, cada uno con `nuevo`
+ * @param papeles    { [id del anticipo]: [{ nombre, ruta, que }] }
+ * @param yaEstan    las rutas de los anexos que la planilla ya tiene
+ */
+export function anexosDeLosAnticipos(anticipos = [], papeles = {}, yaEstan = []) {
+  const vistas = new Set(yaEstan.map(texto).filter(Boolean));
+  const out = [];
+  for (const a of anticipos) {
+    if (!a?.nuevo) continue;
+    (papeles?.[a.id] || []).forEach((p, j) => {
+      if (!texto(p.ruta) || vistas.has(texto(p.ruta))) return;
+      vistas.add(texto(p.ruta));
+      out.push({ id: `anticipo-${a.id}-${j}`, de_anticipo: true, anticipo_id: a.id, nombre: p.nombre, storage_path: texto(p.ruta), nota: null,
+        para: `Anticipo: ${cualAnticipo(a)}` });
+    });
+  }
+  return out;
+}
+
+/**
+ * La planilla con los comprobantes de sus anticipos: cada anticipo con sus
+ * `papeles`, y los de los nuevos sumados al final de `archivos`, que es de
+ * donde salen la lista de anexos, el PDF y el Excel.
+ */
+export function conComprobantes(d, papeles) {
+  if (!d || !papeles) return d;
+  const anticipos = (d.anticipos || []).map(a => ({ ...a, papeles: papeles[a.id] || [] }));
+  const propios = (d.archivos || []).filter(a => !a.de_anticipo);
+  return { ...d, anticipos, archivos: [...propios, ...anexosDeLosAnticipos(anticipos, papeles, propios.map(a => a.storage_path))] };
+}
