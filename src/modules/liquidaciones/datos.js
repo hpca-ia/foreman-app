@@ -13,7 +13,7 @@
 import { supabase } from "../../lib/supabase";
 import { subirArchivo as subirAlAlmacen } from "../../lib/archivos";
 import { buscarOCrear } from "../../lib/proveedores";
-import { rutaDelArchivo } from "./reglas";
+import { rutaDelArchivo, nombreDelPapel, comprobantesDelAnticipo } from "./reglas";
 
 const BUCKET = "task-files";
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
@@ -261,12 +261,8 @@ export async function papelesDelControl(obraId) {
   return { papeles: (data || []).filter(f => String(f.archivo_url || "").trim()) };
 }
 
-/** Cómo se llama en la planilla un papel del control: «TR52 · Factura 001-001-000123». */
-export function nombreDelPapel(f) {
-  const que = { factura: "Factura", recibo: "Recibo", nota_venta: "Nota de venta", proforma: "Proforma", anticipo: "Anticipo", pasaje: "Pasaje", nota_credito: "Nota de crédito" }[f?.clase] || "Papel";
-  return [f?.tr ? `TR${f.tr}` : null, [que, String(f?.numero_factura || "").trim()].filter(Boolean).join(" "), String(f?.razon_social || "").trim() || null]
-    .filter(Boolean).join(" · ");
-}
+// Cómo se llama en la planilla un papel del control: está en reglas.js, que no toca la base.
+export { nombreDelPapel };
 
 /** Anexa a la planilla (o a uno de sus renglones) un papel del control. La ruta del archivo la pone la base. */
 export async function anexarDelControl({ contratoId, planillaId, lineaId = null, contratoRubroId = null, factura, quien }) {
@@ -278,6 +274,46 @@ export async function anexarDelControl({ contratoId, planillaId, lineaId = null,
     subido_por: quien?.id ?? null, subido_nombre: quien?.name || null,
   });
   return error ? { error: dice(error, SIN_242) } : {};
+}
+
+// ── Los comprobantes de los anticipos ──
+
+/**
+ * El comprobante de cada anticipo, leído de donde ya está: el pago del control,
+ * la orden de compra, la caja chica, o el que se le subió a mano. No se copia
+ * nada: la planilla abre el papel que hoy está allá.
+ *
+ * @param anticipos  los de `liq_planilla` o `liq_contrato` (alcanza con su id)
+ * @returns { papeles: { [id]: [{ nombre, ruta, que }] }, error }
+ */
+export async function papelesDeLosAnticipos(anticipos = []) {
+  const ids = [...new Set((anticipos || []).map(a => Number(a?.id)).filter(Boolean))];
+  if (!ids.length) return { papeles: {} };
+  const unicos = lista => [...new Set(lista.map(Number).filter(Boolean))];
+  const leer = async (tabla, columnas, campo, valores, extra = q => q) => {
+    if (!valores.length) return [];
+    const { data, error } = await extra(supabase.from(tabla).select(columnas).in(campo, valores));
+    if (error) throw error;
+    return data || [];
+  };
+  try {
+    const filas = await leer("liq_anticipos", "id,origen,pago_id,factura_id,caja_gasto_id,solicitud_id,archivo_path,archivo_nombre,monto", "id", ids);
+    const pagos = await leer("obra_pagos", "id,factura_id,archivo_url,archivo_nombre", "id", unicos(filas.map(f => f.pago_id)));
+    const facturas = await leer("obra_facturas", "id,tr,clase,numero_factura,razon_social,archivo_url,archivo_nombre,caja_gasto_id", "id",
+      unicos([...pagos.map(p => p.factura_id), ...filas.map(f => f.factura_id)]));
+    const [ordenes, gastos] = await Promise.all([
+      leer("compras_solicitudes", "id,factura_id", "factura_id", unicos(facturas.map(f => f.id))),
+      leer("cajas_gastos", "id,archivo_url,archivo_nombre", "id", unicos([...filas.map(f => f.caja_gasto_id), ...facturas.map(f => f.caja_gasto_id)])),
+    ]);
+    const adjuntos = await leer("compras_adjuntos", "id,solicitud_id,tipo,storage_path,nombre,monto", "solicitud_id",
+      unicos([...ordenes.map(o => o.id), ...filas.map(f => f.solicitud_id)]), q => q.eq("tipo", "pago").order("id"));
+    const fuentes = { pagos, facturas, gastos, ordenes, adjuntos };
+    const papeles = {};
+    for (const id of ids) papeles[id] = comprobantesDelAnticipo(filas.find(f => Number(f.id) === id), fuentes);
+    return { papeles };
+  } catch (e) {
+    return { papeles: null, error: dice(e, SIN_242) };
+  }
 }
 
 // ── Los anticipos entregados ──

@@ -39,8 +39,10 @@ const partes = f => { const m = String(f || "").match(/^(\d{4})-(\d{2})-(\d{2})/
 const fechaLarga = f => { const x = partes(f); return x ? `${x.d} de ${MESES[x.m]} de ${x.a}` : ""; };
 const fechaCorta = f => { const x = partes(f); return x ? `${String(x.d).padStart(2, "0")}/${String(x.m + 1).padStart(2, "0")}/${x.a}` : ""; };
 
-/** A qué respalda un archivo de la planilla: «Toda la planilla», «Rubro: …», «Adicional: …» o «Descuento: …». */
+/** A qué respalda un archivo de la planilla: «Toda la planilla», «Rubro: …», «Adicional: …», «Descuento: …» o «Anticipo: …». */
 export function paraQueEs(a) {
+  // El comprobante de un anticipo, que la planilla anexa sola (reglas.js, anexosDeLosAnticipos).
+  if (a?.de_anticipo) return a.para || "Anticipo";
   if (!a?.linea_id) return "Toda la planilla";
   const que = a.linea_tipo === "adicional" ? "Adicional" : a.linea_tipo === "descuento" ? "Descuento" : "Rubro";
   return a.linea ? `${que}: ${a.linea}` : que;

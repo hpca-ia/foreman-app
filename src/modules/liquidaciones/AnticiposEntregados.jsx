@@ -3,7 +3,7 @@ import { colors } from "../../theme/colors";
 import { abrirArchivo } from "../../lib/archivos";
 import * as datos from "./datos";
 import { plata, pct, fechaCorta } from "./reglas";
-import { Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, th, td, num } from "./piezas";
+import { Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, Chip, th, td, num } from "./piezas";
 
 // LOS ANTICIPOS ENTREGADOS AL CONTRATISTA (Hernán, 28/12/2026: «cuando se pone
 // el contratista quiero poder también que se traigan los anticipos realizados:
@@ -22,6 +22,11 @@ import { Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, th, td, num 
 // todo en la planilla que sigue, o un % de cada planilla.
 //
 // Los carga solo la oficina. Lo que ya restó una planilla enviada no se toca.
+//
+// Cada anticipo traído muestra su comprobante (Hernán, 29/12/2026: «Los
+// anticipos deben tener documento subido a la orden de compra o caja chica,
+// que jale los comprobantes a liquidación como anexo»): el que ya está subido
+// allá. Si no tiene, lo dice, y dice dónde se sube. La planilla los anexa sola.
 
 const chico = { fontSize: 12.5, color: colors.inkSoft };
 const opcion = activo => ({
@@ -34,6 +39,14 @@ const punto = activo => ({ width: 11, height: 11, borderRadius: 11, border: `2px
 
 /** «Control · TR52», «Caja chica · TR300», «ODC12», «A mano». */
 const deDonde = a => [a.de_donde || "A mano", a.tr ? `TR${a.tr}` : null].filter(Boolean).join(" · ");
+
+/** Dónde se sube el comprobante de un anticipo traído que no lo tiene. */
+const dondeSeSube = a => {
+  const orden = String(a.de_donde || "").match(/^ODC\s*(\d+)$/);
+  if (orden) return `la orden de compra ${orden[1]}, como comprobante de pago`;
+  if (a.de_donde === "Caja chica") return "su gasto de la caja chica";
+  return a.tr ? `el control, en la TR${a.tr}` : "el control";
+};
 
 /** Un pago que se puede poner en la lista: lo que es, y sus botones a la derecha. */
 function Pago({ p, children }) {
@@ -80,6 +93,16 @@ export default function AnticiposEntregados({ d, existe, oficina, enUso, hayBorr
     datos.pagosDelContratista(contratoId).then(r => { if (vivo) setDelContratista(r.error ? [] : r.pagos); });
     return () => { vivo = false; };
   }, [existe, oficina, contratoId, huella]);
+
+  // El comprobante de cada anticipo de la lista: el que ya está en su orden de compra, en la caja chica o en el control.
+  const [papeles, setPapeles] = useState(null); // null: todavía no se sabe
+  const idsDeLaLista = lista.map(a => a.id).join(",");
+  useEffect(() => {
+    let vivo = true;
+    if (!existe || !idsDeLaLista) { setPapeles({}); return undefined; }
+    datos.papelesDeLosAnticipos(idsDeLaLista.split(",").map(x => ({ id: x }))).then(r => { if (vivo) setPapeles(r.error ? null : r.papeles); });
+    return () => { vivo = false; };
+  }, [existe, idsDeLaLista]);
 
   const nuevos = delContratista.filter(p => !p.tomado && !p.descartado && !p.en_otro);
   const sumaNuevos = nuevos.reduce((s, p) => s + Number(p.monto || 0), 0);
@@ -240,6 +263,20 @@ export default function AnticiposEntregados({ d, existe, oficina, enUso, hayBorr
                           {a.archivo_path && <button type="button" onClick={() => abrirArchivo(a.archivo_path, { nombre: a.archivo_nombre })}
                             style={{ border: "none", background: "none", padding: 0, color: colors.brand, cursor: "pointer", fontSize: 12.5, fontFamily: colors.font, textAlign: "left" }}>📎 {a.archivo_nombre || "Ver el papel"}</button>}
                           {editar && <Boton tono="borde" chico ocupado={ocupado === `papel:${a.id}`} onClick={() => pedirPapel(a)}>{a.archivo_path ? "Cambiar el papel" : "Subir su papel"}</Boton>}
+                        </div>
+                      )}
+                      {!esAMano && papeles && (
+                        <div className="comprobante-del-anticipo" style={{ display: "flex", gap: "3px 10px", alignItems: "center", flexWrap: "wrap", marginTop: 4 }}>
+                          {(papeles[a.id] || []).map(x => (
+                            <button key={x.ruta} type="button" aria-label={`Abrir: ${x.nombre}`} onClick={() => abrirArchivo(x.ruta, { nombre: x.nombre })}
+                              style={{ border: "none", background: "none", padding: 0, color: colors.brand, cursor: "pointer", fontSize: 12.5, fontFamily: colors.font, textAlign: "left" }}>
+                              📎 {x.que === "pago" ? "Comprobante de pago" : "Su papel"}
+                            </button>
+                          ))}
+                          {!(papeles[a.id] || []).length && <>
+                            <Chip tono="ambar">sin comprobante</Chip>
+                            <span style={chico}>Se sube en {dondeSeSube(a)}, y acá aparece solo.</span>
+                          </>}
                         </div>
                       )}
                       {a.aviso && (
