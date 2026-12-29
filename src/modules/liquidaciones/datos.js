@@ -12,8 +12,8 @@
 // funciones: la pantalla manda cuál pago es, y el valor lo lee la base.
 import { supabase } from "../../lib/supabase";
 import { subirArchivo as subirAlAlmacen } from "../../lib/archivos";
-import { buscarOCrear } from "../../lib/proveedores";
-import { rutaDelArchivo, nombreDelPapel, comprobantesDelAnticipo } from "./reglas";
+import { buscarOCrear, nucleo } from "../../lib/proveedores";
+import { rutaDelArchivo, nombreDelPapel, comprobantesDelAnticipo, sobreLaCotizacion } from "./reglas";
 
 const BUCKET = "task-files";
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
@@ -279,12 +279,13 @@ export async function anexarDelControl({ contratoId, planillaId, lineaId = null,
 // ── Los comprobantes de los anticipos ──
 
 /**
- * El comprobante de cada anticipo, leído de donde ya está: el pago del control,
- * la orden de compra, la caja chica, o el que se le subió a mano. No se copia
+ * Los papeles de cada anticipo, leídos de donde ya están: el comprobante del
+ * pago (del control o de la orden de compra), el papel de la caja chica o el
+ * que se le subió a mano, y la cotización de su orden de compra. No se copia
  * nada: la planilla abre el papel que hoy está allá.
  *
  * @param anticipos  los de `liq_planilla` o `liq_contrato` (alcanza con su id)
- * @returns { papeles: { [id]: [{ nombre, ruta, que }] }, error }
+ * @returns { papeles: { [id]: [{ nombre, ruta, que }] }, notas: { [id]: lo que hay que saber de su cotización }, error }
  */
 export async function papelesDeLosAnticipos(anticipos = []) {
   const ids = [...new Set((anticipos || []).map(a => Number(a?.id)).filter(Boolean))];
@@ -301,16 +302,26 @@ export async function papelesDeLosAnticipos(anticipos = []) {
     const pagos = await leer("obra_pagos", "id,factura_id,archivo_url,archivo_nombre", "id", unicos(filas.map(f => f.pago_id)));
     const facturas = await leer("obra_facturas", "id,tr,clase,numero_factura,razon_social,archivo_url,archivo_nombre,caja_gasto_id", "id",
       unicos([...pagos.map(p => p.factura_id), ...filas.map(f => f.factura_id)]));
-    const [ordenes, gastos] = await Promise.all([
-      leer("compras_solicitudes", "id,factura_id", "factura_id", unicos(facturas.map(f => f.id))),
+    // Las órdenes de compra: las de esas TR y las que se pagaron sin papel en el control.
+    const DE_LA_ORDEN = "id,factura_id,proveedor,proforma_id,estado";
+    const [deLaTr, sinPapel, gastos] = await Promise.all([
+      leer("compras_solicitudes", DE_LA_ORDEN, "factura_id", unicos(facturas.map(f => f.id))),
+      leer("compras_solicitudes", DE_LA_ORDEN, "id", unicos(filas.map(f => f.solicitud_id))),
       leer("cajas_gastos", "id,archivo_url,archivo_nombre", "id", unicos([...filas.map(f => f.caja_gasto_id), ...facturas.map(f => f.caja_gasto_id)])),
     ]);
-    const adjuntos = await leer("compras_adjuntos", "id,solicitud_id,tipo,storage_path,nombre,monto", "solicitud_id",
-      unicos([...ordenes.map(o => o.id), ...filas.map(f => f.solicitud_id)]), q => q.eq("tipo", "pago").order("id"));
-    const fuentes = { pagos, facturas, gastos, ordenes, adjuntos };
-    const papeles = {};
-    for (const id of ids) papeles[id] = comprobantesDelAnticipo(filas.find(f => Number(f.id) === id), fuentes);
-    return { papeles };
+    const ordenes = [...deLaTr, ...sinPapel.filter(o => !deLaTr.some(x => Number(x.id) === Number(o.id)))];
+    // De cada orden, sus comprobantes de pago y sus cotizaciones (cuál es la suya lo dice reglas.js).
+    const adjuntos = await leer("compras_adjuntos", "id,solicitud_id,tipo,storage_path,nombre,monto,proveedor,es_factura,papel_es", "solicitud_id",
+      unicos([...ordenes.map(o => o.id), ...filas.map(f => f.solicitud_id)]), q => q.in("tipo", ["pago", "cotizacion"]).order("id"));
+    const fuentes = { pagos, facturas, gastos, ordenes, adjuntos, nucleo };
+    const papeles = {}, notas = {};
+    for (const id of ids) {
+      const fila = filas.find(f => Number(f.id) === id);
+      papeles[id] = comprobantesDelAnticipo(fila, fuentes);
+      const nota = sobreLaCotizacion(fila, fuentes);
+      if (nota) notas[id] = nota;
+    }
+    return { papeles, notas };
   } catch (e) {
     return { papeles: null, error: dice(e, SIN_242) };
   }

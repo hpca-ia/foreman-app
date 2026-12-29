@@ -12,7 +12,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { comprobantesDelAnticipo, anexosDeLosAnticipos, conComprobantes, cualAnticipo, nombreDelPapel } from "../src/modules/liquidaciones/reglas.js";
+import { comprobantesDelAnticipo, anexosDeLosAnticipos, conComprobantes, cualAnticipo, nombreDelPapel,
+  cotizacionDeLaOrden, sobreLaCotizacion, esComprobante, rotuloDelPapel } from "../src/modules/liquidaciones/reglas.js";
 import { hojaDeLiquidacion, paraQueEs } from "../src/modules/liquidaciones/hoja.js";
 import { filasDeExcel } from "../src/modules/liquidaciones/excel.js";
 
@@ -50,12 +51,97 @@ const rutas = lista => lista.map(x => x.ruta);
 
 test("el comprobante de un anticipo que salió de una orden de compra es el comprobante de pago que se subió en la orden", () => {
   const r = comprobantesDelAnticipo({ id: 1, origen: "control", pago_id: 10, monto: 800 }, fuentes());
-  // La orden tiene dos pagos: va el de este valor. La cotización no es un comprobante y nunca va.
-  assert.deepEqual(r, [{ nombre: "Comprobante de pago · ODC12 · TR45", ruta: "compras/12/anticipo.jpg", que: "pago" }]);
-  assert.deepEqual(rutas(comprobantesDelAnticipo({ id: 2, origen: "control", pago_id: 15, monto: 1200 }, fuentes())), ["compras/12/saldo.jpg"]);
+  // La orden tiene dos pagos: va el de este valor. Detrás, la cotización con la que se compró.
+  assert.deepEqual(r, [
+    { nombre: "Comprobante de pago · ODC12 · TR45", ruta: "compras/12/anticipo.jpg", que: "pago" },
+    { nombre: "Cotización · ODC12", ruta: "compras/12/cotizacion.pdf", que: "cotizacion" },
+  ]);
+  assert.deepEqual(rutas(comprobantesDelAnticipo({ id: 2, origen: "control", pago_id: 15, monto: 1200 }, fuentes()).filter(esComprobante)), ["compras/12/saldo.jpg"]);
   // Si ningún comprobante dice ese valor, van todos los de la orden: no se adivina cuál es.
-  assert.deepEqual(rutas(comprobantesDelAnticipo({ id: 1, origen: "control", pago_id: 10, monto: 999 }, fuentes())),
+  assert.deepEqual(rutas(comprobantesDelAnticipo({ id: 1, origen: "control", pago_id: 10, monto: 999 }, fuentes()).filter(esComprobante)),
     ["compras/12/anticipo.jpg", "compras/12/saldo.jpg"]);
+});
+
+// Hernán, 29/12/2026: «también quiero ver la cotización en caso de existir, para verificar lo contratado».
+test("la cotización de la orden: la elegida o la única; una factura no es cotización; con varias sin elegir, ninguna", () => {
+  const orden = { id: 40, proveedor: "CARPINTERÍA INVENTADA", proforma_id: null, estado: "aprobada" };
+  const una = { id: 1, solicitud_id: 40, tipo: "cotizacion", storage_path: "compras/40/proforma.pdf", proveedor: "Carpintería Inventada" };
+  const factura = { id: 2, solicitud_id: 40, tipo: "cotizacion", storage_path: "compras/40/factura.pdf", es_factura: true };
+  const nota = { id: 3, solicitud_id: 40, tipo: "cotizacion", storage_path: "compras/40/nota.pdf", papel_es: "nota_venta" };
+  const otra = { id: 4, solicitud_id: 40, tipo: "cotizacion", storage_path: "compras/40/otra.pdf", proveedor: "OTRO TALLER INVENTADO" };
+  const deOtraOrden = { id: 5, solicitud_id: 41, tipo: "cotizacion", storage_path: "compras/41/proforma.pdf" };
+  const pago = { id: 6, solicitud_id: 40, tipo: "pago", storage_path: "compras/40/pago.jpg" };
+  // Una sola: esa. La factura, la nota de venta, el comprobante y lo de otra orden no cuentan.
+  assert.deepEqual(cotizacionDeLaOrden(orden, [factura, nota, una, deOtraOrden, pago]), { papel: una });
+  // Solo la factura: no hay cotización que traer.
+  assert.deepEqual(cotizacionDeLaOrden(orden, [factura, pago]), {});
+  // Varias y ninguna elegida: ninguna, y se dice cuántas hay.
+  assert.deepEqual(cotizacionDeLaOrden(orden, [una, otra]), { varias: 2 });
+  // Varias y una elegida: la elegida, aunque diga otro nombre (la eligió el equipo).
+  assert.deepEqual(cotizacionDeLaOrden({ ...orden, proforma_id: 4 }, [una, otra]), { papel: otra });
+  // La elegida es la factura que reemplazó a la proforma: queda la cotización original.
+  assert.deepEqual(cotizacionDeLaOrden({ ...orden, proforma_id: 2 }, [factura, una]), { papel: una });
+  // La única dice otro nombre: se trae y se avisa.
+  assert.deepEqual(cotizacionDeLaOrden(orden, [otra]), { papel: otra, otroNombre: "OTRO TALLER INVENTADO" });
+  // Sin archivo no hay nada que abrir; una orden anulada no trae nada.
+  assert.deepEqual(cotizacionDeLaOrden(orden, [{ ...una, storage_path: " " }]), {});
+  assert.deepEqual(cotizacionDeLaOrden({ ...orden, estado: "anulada" }, [una]), {});
+  assert.deepEqual(cotizacionDeLaOrden(null, [una]), {});
+});
+
+test("los papeles de un anticipo: su comprobante y, detrás, la cotización de su orden de compra", () => {
+  const f = fuentes();
+  f.ordenes.push({ id: 30, factura_id: null, proveedor: "PINTURAS INVENTADAS", proforma_id: null, estado: "comprada" },
+    { id: 31, factura_id: 102, proveedor: "PINTURAS INVENTADAS", proforma_id: null, estado: "comprada" },
+    { id: 32, factura_id: 104, proveedor: "PINTURAS INVENTADAS", proforma_id: null, estado: "comprada" });
+  f.adjuntos.push(
+    { id: 20, solicitud_id: 30, tipo: "cotizacion", storage_path: "compras/30/proforma.pdf" },
+    { id: 21, solicitud_id: 31, tipo: "cotizacion", storage_path: "compras/31/a.pdf", proveedor: "PINTURAS INVENTADAS" },
+    { id: 22, solicitud_id: 31, tipo: "cotizacion", storage_path: "compras/31/b.pdf", proveedor: "OTRA PINTURERÍA INVENTADA" },
+    { id: 23, solicitud_id: 32, tipo: "cotizacion", storage_path: "compras/32/proforma.pdf", proveedor: "TALLER DE OTRO NOMBRE" });
+  // Una orden pagada sin papel en el control: su comprobante y su cotización.
+  assert.deepEqual(comprobantesDelAnticipo({ id: 8, origen: "orden", solicitud_id: 30, monto: 500 }, f), [
+    { nombre: "Comprobante de pago · ODC30", ruta: "compras/30/pago.pdf", que: "pago" },
+    { nombre: "Cotización · ODC30", ruta: "compras/30/proforma.pdf", que: "cotizacion" },
+  ]);
+  assert.equal(sobreLaCotizacion({ id: 8, origen: "orden", solicitud_id: 30, monto: 500 }, f), "");
+  // La orden tiene dos cotizaciones y no dice con cuál se compró: va solo el papel de la TR, y se dice por qué.
+  const sinElegir = { id: 4, origen: "control", pago_id: 12, monto: 60 };
+  assert.deepEqual(rutas(comprobantesDelAnticipo(sinElegir, f)), ["control/tr47.jpg"]);
+  assert.equal(sobreLaCotizacion(sinElegir, f), "La orden de compra 31 tiene 2 cotizaciones y no dice con cuál se compró: no se trae ninguna. Se elige en la orden.");
+  // Sin comprobante pero con cotización: la cotización va igual, y sigue faltando el comprobante.
+  const soloCotizacion = comprobantesDelAnticipo({ id: 6, origen: "control", pago_id: 14, monto: 25 }, f);
+  assert.deepEqual(soloCotizacion, [{ nombre: "Cotización · ODC32", ruta: "compras/32/proforma.pdf", que: "cotizacion" }]);
+  assert.equal(soloCotizacion.some(esComprobante), false);
+  assert.equal(sobreLaCotizacion({ id: 6, origen: "control", pago_id: 14, monto: 25 }, f), "La cotización de la orden de compra 32 dice otro nombre: «TALLER DE OTRO NOMBRE».");
+  // La comparación de nombres es la que se le pasa: con una que los da por iguales, no avisa.
+  assert.equal(sobreLaCotizacion({ id: 6, origen: "control", pago_id: 14, monto: 25 }, { ...f, nucleo: () => "igual" }), "");
+  // Uno de caja chica o uno a mano no tienen orden de compra: no hay cotización ni nada que decir.
+  assert.equal(sobreLaCotizacion({ id: 7, origen: "caja", caja_gasto_id: 8, monto: 40 }, f), "");
+  assert.equal(sobreLaCotizacion({ id: 9, origen: "manual" }, f), "");
+  assert.equal(sobreLaCotizacion(undefined, f), "");
+  assert.equal(rotuloDelPapel({ que: "pago" }), "Comprobante de pago");
+  assert.equal(rotuloDelPapel({ que: "cotizacion" }), "Cotización");
+  assert.equal(rotuloDelPapel({ que: "papel" }), "Su papel");
+});
+
+test("la cotización va entre los anexos una sola vez, aunque la orden tenga dos anticipos nuevos", () => {
+  const dos = [
+    { id: 1, de_donde: "ODC12", tr: 45, fecha: "2026-11-03", monto: 800, nuevo: true, planilla: null },
+    { id: 2, de_donde: "ODC12", tr: 45, fecha: "2026-12-04", monto: 1200, nuevo: true, planilla: null },
+  ];
+  const f = fuentes();
+  const susPapeles = { 1: comprobantesDelAnticipo({ id: 1, origen: "control", pago_id: 10, monto: 800 }, f), 2: comprobantesDelAnticipo({ id: 2, origen: "control", pago_id: 15, monto: 1200 }, f) };
+  const a = anexosDeLosAnticipos(dos, susPapeles);
+  assert.deepEqual(a.map(x => [x.nombre, x.que]), [
+    ["Comprobante de pago · ODC12 · TR45", "pago"], ["Cotización · ODC12", "cotizacion"], ["Comprobante de pago · ODC12 · TR45", "pago"],
+  ]);
+  assert.equal(a[1].para, "Anticipo: ODC12 · TR45 · 03/11/2026 · $800,00");
+  // Cada anticipo de la planilla lleva lo que hay que saber de su cotización.
+  const d = conComprobantes({ anticipos: dos, archivos: [] }, susPapeles, { 2: "La orden de compra 12 tiene 2 cotizaciones." });
+  assert.equal(d.anticipos[0].sobre_la_cotizacion, "");
+  assert.equal(d.anticipos[1].sobre_la_cotizacion, "La orden de compra 12 tiene 2 cotizaciones.");
+  assert.equal(d.archivos.length, 3);
 });
 
 test("el comprobante que se subió con el pago en el control va primero", () => {
@@ -182,7 +268,14 @@ test("las pantallas: el comprobante se abre desde su anticipo, va solo entre los
   const datos = codigoDe("../src/modules/liquidaciones/datos.js");
   const lectura = datos.slice(datos.indexOf("export async function papelesDeLosAnticipos"), datos.indexOf("// ── Los anticipos entregados ──"));
   assert.doesNotMatch(lectura, /\.(insert|update|delete|upsert|rpc)\(/);
-  assert.match(lectura, /\.eq\("tipo", "pago"\)/);
+  // De cada orden se leen solo sus comprobantes de pago y sus cotizaciones.
+  assert.match(lectura, /\.in\("tipo", \["pago", "cotizacion"\]\)/);
+  // La pantalla dice cuál es cada papel y avisa lo que hay que saber de la cotización.
+  assert.match(planillaJsx, /rotuloDelPapel\(x\)/);
+  assert.match(planillaJsx, /a\.sobre_la_cotizacion/);
+  assert.match(contrato, /rotuloDelPapel\(x\)/);
+  assert.match(contrato, /notas\[a\.id\]/);
+  assert.match(anexos, /Es la cotización de la orden de compra de ese anticipo/);
 });
 
 test("el contrato dice qué falta para abrir la primera planilla, sin tener que tocar el botón apagado", () => {

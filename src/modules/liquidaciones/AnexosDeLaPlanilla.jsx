@@ -46,7 +46,9 @@ export default function AnexosDeLaPlanilla({ archivos = [], editar, puedeControl
           </div>
           <div style={{ flex: "2 1 300px", minWidth: 0 }}>
             {a.de_anticipo
-              ? <span style={{ fontSize: 13, color: colors.inkSoft }}>Es el comprobante de ese anticipo: sale de donde ya está subido.</span>
+              ? <span style={{ fontSize: 13, color: colors.inkSoft }}>{a.que === "cotizacion"
+                ? "Es la cotización de la orden de compra de ese anticipo: sale de donde ya está subida."
+                : "Es el comprobante de ese anticipo: sale de donde ya está subido."}</span>
               : editar
               ? <CampoTexto valor={a.nota} placeholder="Nota: para qué es este anexo" ariaLabel={`Nota del anexo ${a.nombre}`} onGuardar={v => onNota(a, v)} />
               : a.nota ? <div style={{ fontSize: 13.5, overflowWrap: "anywhere" }}>{a.nota}</div>
@@ -58,7 +60,7 @@ export default function AnexosDeLaPlanilla({ archivos = [], editar, puedeControl
           )}
         </div>
       ))}
-      {buscando && <div className="buscando-comprobantes" style={{ fontSize: 13, color: colors.muted, padding: "6px 0" }}>Buscando los comprobantes de los anticipos…</div>}
+      {buscando && <div className="buscando-comprobantes" style={{ fontSize: 13, color: colors.muted, padding: "6px 0" }}>Buscando los comprobantes y las cotizaciones de los anticipos…</div>}
       {errorDeComprobantes && (
         <div style={{ fontSize: 13, color: colors.danger, padding: "6px 0" }}>No se pudieron traer los comprobantes de los anticipos: {errorDeComprobantes}</div>
       )}
