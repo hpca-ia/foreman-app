@@ -45,6 +45,7 @@ import { rubrosParaLaOrden, conElRubro, loQueYaSeMovio, cantidadSinEstaOrden, co
   enCuantoQueda } from "./elegirParaLaOrden.js";
 import EnCuantoQueda from "./EnCuantoQueda";
 import { baseSinIva } from "./contratoDeLaObra.js";
+import CotizacionesSimples from "./CotizacionesSimples";
 
 // Las órdenes de cambio de una obra.
 //
@@ -608,6 +609,13 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
           </Button>
         )}
       </div>
+
+      {/* LA COTIZACIÓN SIMPLE, ANTES DE LA ORDEN (Hernán, 29/12/2026): pocas
+          líneas para mandarle al cliente. Aprobada, pasa a orden de cambio con
+          las mismas líneas y aparece en la lista de abajo. */}
+      <CotizacionesSimples obra={obra} proyecto={proyecto || obra?.nombre || ""} ivaDeLaObra={ivaDeLaObra} ordenes={ordenes}
+        currentUser={currentUser} puedeEditar={puedeEditar} onVerOrden={id => setAbierta(id)}
+        onPasada={async orden => { await cargar(); onCambio?.(); if (orden?.id) setAbierta(orden.id); }} />
 
       {/* LO QUE NO CUADRA, ARRIBA Y SIN QUE NADIE LO BUSQUE.
           Una orden aprobada y el control son dos lugares que pueden decir

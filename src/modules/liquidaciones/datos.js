@@ -12,8 +12,8 @@
 // funciones: la pantalla manda cuál pago es, y el valor lo lee la base.
 import { supabase } from "../../lib/supabase";
 import { subirArchivo as subirAlAlmacen } from "../../lib/archivos";
-import { buscarOCrear, nucleo } from "../../lib/proveedores";
-import { rutaDelArchivo, nombreDelPapel, comprobantesDelAnticipo, sobreLaCotizacion } from "./reglas";
+import { buscarOCrear, nucleo, listarProveedores, esElMismo } from "../../lib/proveedores";
+import { rutaDelArchivo, nombreDelPapel, comprobantesDelAnticipo, sobreLaCotizacion, alCambiarDeProveedor } from "./reglas";
 
 const BUCKET = "task-files";
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
@@ -94,6 +94,28 @@ export async function nuevoContrato({ obraId, proveedor, ruc = "", objeto = "", 
 export async function guardarContrato(id, cambios) {
   const { error } = await supabase.from("liq_contratos").update(cambios).eq("id", Number(id));
   return error ? { error: dice(error) } : {};
+}
+
+/**
+ * Otro proveedor para un contrato que ya existe, o el mismo con el nombre
+ * corregido. Su RUC viene con él (reglas.js, `alCambiarDeProveedor`) y, si de
+ * verdad es nuevo, entra al listado de proveedores igual que al crear el contrato.
+ *
+ * @param antes       { nombre, ruc } que tiene hoy el contrato
+ * @param elegidoRuc  el RUC del que se eligió de las sugerencias, si traía
+ * @returns { nombre, ruc, otro, rucBorrado } o { error }
+ */
+export async function cambiarProveedor(id, { nombre, antes = {}, elegidoRuc = null } = {}) {
+  const limpio = String(nombre || "").trim();
+  if (!limpio) return { error: "El proveedor no puede quedar vacío." };
+  const lista = await listarProveedores();
+  const enLista = lista.find(p => nucleo(p.nombre) === nucleo(limpio)) || null;
+  const q = alCambiarDeProveedor({ nombre: limpio, antes, enLista, elegidoRuc, esElMismo });
+  const p = await buscarOCrear({ nombre: limpio, ruc: q.ruc }, lista);
+  // Sin RUC a la vista, vale el que el listado le conoce a ese proveedor.
+  const ruc = q.ruc || (q.otro ? String(p?.ruc || "").trim() || null : null);
+  const r = await guardarContrato(id, { proveedor_nombre: limpio, proveedor_ruc: ruc, proveedor_id: numero(p?.id) });
+  return r.error ? r : { ...q, ruc, rucBorrado: q.rucBorrado && !ruc };
 }
 
 /** Solo un contrato sin planillas: la base no deja borrar uno que ya tiene. */

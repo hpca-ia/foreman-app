@@ -4,7 +4,7 @@ import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import CampoProveedor from "../../components/CampoProveedor";
 import * as datos from "./datos";
-import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte } from "./reglas";
+import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte, dichoDelCambioDeProveedor, dichoDeLaBusquedaSinElegir } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import LeerOferta from "./LeerOferta";
 import AnticiposEntregados from "./AnticiposEntregados";
@@ -73,6 +73,11 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   const pendientes = useRef({});
   const subir = useRef(null);
   const traidos = useRef(0); // cuántos pagos se trajeron al crear el contrato
+  // El proveedor de un contrato que ya existe, mientras se lo está cambiando:
+  // lo escrito en su casillero (null: se ve el guardado) y el RUC del elegido.
+  const [escrito, setEscrito] = useState(null);
+  const rucElegido = useRef(null);
+  const cambiandoA = useRef("");
 
   const cargar = useCallback(async (antes) => {
     if (!idRef.current) return;
@@ -227,6 +232,38 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
     return {};
   };
 
+  /**
+   * EL PROVEEDOR DE UN CONTRATO QUE YA EXISTE SE CAMBIA EN EL MISMO CASILLERO,
+   * que sigue buscando en el listado (Hernán, 29/12/2026: «si le borro y
+   * quiero ingresar uno nuevo ya no lo busca»). Si es otro, vienen su RUC y
+   * los pagos que ya se le hicieron; los que estaban de antes no se quitan
+   * solos: se avisa.
+   */
+  const cambiarProveedor = async (v, info = null) => {
+    const nuevo = String(v || "").trim();
+    const antes = String(k.proveedor_nombre || "").trim();
+    if (!nuevo) { setEscrito(null); setAviso("El proveedor no puede quedar vacío: sigue el que estaba."); return; }
+    if (nuevo === antes) { setEscrito(null); return; }
+    // Era una palabra para buscar («pintura»), no un nombre: no se guarda.
+    if (info?.esBusqueda) { setEscrito(null); setAviso(dichoDeLaBusquedaSinElegir(nuevo, true)); return; }
+    if (cambiandoA.current === nuevo) return;
+    cambiandoA.current = nuevo;
+    try {
+      const elegidoRuc = rucElegido.current;
+      rucElegido.current = null;
+      const quedaban = (d?.anticipos || []).filter(a => !a.descartado).length;
+      const r = await datos.cambiarProveedor(idRef.current, { nombre: nuevo, antes: { nombre: antes, ruc: k.proveedor_ruc }, elegidoRuc });
+      if (r.error) { setAviso(r.error); setEscrito(null); return; }
+      let trajo = 0;
+      if (r.otro && oficina) {
+        const t = await datos.traerAnticipos(idRef.current);
+        if (!t.error) trajo = Number(t.dato) || 0;
+      }
+      await hecho({}, dichoDelCambioDeProveedor({ ...r, trajo, quedaban: r.otro ? quedaban : 0 }));
+      setEscrito(null);
+    } finally { cambiandoA.current = ""; }
+  };
+
   const agregarTitulo = async () => {
     const kid = await asegurar();
     if (kid) await hecho(await datos.agregarRubro(kid, { orden: ultimoOrden + 1, esTitulo: true }));
@@ -333,11 +370,18 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
       <Caja>
         <div className="liq-datos">
           <Dato titulo="PROVEEDOR">
-            {existe
-              ? <CampoTexto valor={k.proveedor_nombre} negrita ariaLabel="Proveedor" onGuardar={async v => v ? guardar({ proveedor_nombre: v }) : setAviso("El proveedor no puede quedar vacío.")} />
-              : <CampoProveedor valor={borrador.proveedor_nombre} registrar={false} estilo={{ ...cajaProveedor, fontWeight: 700 }} placeholder="¿Con qué proveedor?"
-                  onChange={v => ponerBorrador({ proveedor_nombre: v })} ruc={borrador.proveedor_ruc} onRuc={v => ponerBorrador({ proveedor_ruc: v })}
-                  onSalir={v => { if (String(v || "").trim()) guardar({ proveedor_nombre: String(v).trim() }); }} />}
+            {/* El mismo casillero antes y después de crear el contrato: busca
+                siempre en el listado, por el nombre o por lo que se le compró. */}
+            <CampoProveedor valor={existe ? (escrito ?? k.proveedor_nombre) : borrador.proveedor_nombre} registrar={false} porLoQueHace
+              estilo={{ ...cajaProveedor, fontWeight: 700 }} placeholder="Nombre, o lo que hace: pintura, vidrio…"
+              ruc={existe ? k.proveedor_ruc : borrador.proveedor_ruc}
+              onChange={v => { if (existe) { rucElegido.current = null; setEscrito(v); } else ponerBorrador({ proveedor_nombre: v }); }}
+              onRuc={v => { if (existe) rucElegido.current = v; else ponerBorrador({ proveedor_ruc: v }); }}
+              onSalir={(v, info) => {
+                if (existe) cambiarProveedor(v, info);
+                else if (info?.esBusqueda) setAviso(dichoDeLaBusquedaSinElegir(v, false));
+                else if (String(v || "").trim()) guardar({ proveedor_nombre: String(v).trim() });
+              }} />
           </Dato>
           <Dato titulo="RUC">
             <CampoTexto valor={k.proveedor_ruc} ariaLabel="RUC" onGuardar={async v => guardar({ proveedor_ruc: v || null })} />

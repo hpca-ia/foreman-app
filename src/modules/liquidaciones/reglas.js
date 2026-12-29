@@ -169,6 +169,66 @@ export function rutaDelArchivo({ contratoId, planillaId = null, nombre }, ahora 
   return `liquidaciones/${Number(contratoId)}/${planillaId ? `planilla-${Number(planillaId)}/` : ""}${ahora}-${limpio}`;
 }
 
+// ── Cambiarle el proveedor a un contrato que ya existe ──
+//
+// Hernán, 29/12/2026: «el proveedor sale automático del listado de
+// proveedores; si le borro y quiero ingresar uno nuevo ya no lo busca». El
+// casillero ahora busca siempre. Al elegir otro, su RUC viene con él: el RUC
+// del contrato es el que trae los pagos del contratista, y uno viejo traería
+// los pagos de otro.
+
+/**
+ * Qué RUC le queda al contrato y si el proveedor es otro.
+ *
+ * - Elegido de la lista (o escrito igual que uno del listado): su RUC.
+ * - El mismo de antes con el nombre corregido: conserva el RUC que tenía.
+ * - Otro que no trae RUC: queda vacío, y se avisa. No se le deja el del anterior.
+ *
+ * @param nombre      lo que quedó escrito
+ * @param antes       { nombre, ruc } del contrato
+ * @param enLista     el proveedor del listado que se llama así, si hay
+ * @param elegidoRuc  el RUC del que se eligió de las sugerencias, si traía
+ * @param esElMismo   (a, b) => ¿son el mismo proveedor por su nombre? (lib/proveedores)
+ * @returns { nombre, ruc, otro, rucBorrado }
+ */
+export function alCambiarDeProveedor({ nombre, antes = {}, enLista = null, elegidoRuc = null, esElMismo = null } = {}) {
+  const limpio = String(nombre || "").trim();
+  const digitos = v => String(v ?? "").replace(/\D/g, "");
+  const traido = digitos(elegidoRuc) ? String(elegidoRuc).trim() : digitos(enLista?.ruc) ? String(enLista.ruc).trim() : "";
+  const deAntes = digitos(antes?.ruc);
+  // El RUC manda; si alguno no lo tiene, decide el nombre.
+  const mismo = traido && deAntes
+    ? digitos(traido) === deAntes
+    : !!esElMismo?.({ nombre: limpio }, { nombre: antes?.nombre });
+  const ruc = traido || (mismo ? String(antes?.ruc || "").trim() : "");
+  return { nombre: limpio, ruc: ruc || null, otro: !mismo, rucBorrado: !mismo && !!deAntes && !ruc };
+}
+
+/** Lo que se le dice a quien cambió el proveedor. Corregirle el nombre al mismo no dice nada. */
+export function dichoDelCambioDeProveedor({ otro = false, ruc = null, rucBorrado = false, trajo = 0, quedaban = 0 } = {}) {
+  if (!otro) return "";
+  const partes = ["Cambiaste el proveedor del contrato."];
+  if (rucBorrado && !ruc) partes.push("Borré el RUC del anterior: si sabés el de este, escribilo.");
+  if (trajo > 0) partes.push(trajo === 1 ? "Traje un pago que ya se le hizo en el proyecto." : `Traje ${trajo} pagos que ya se le hicieron en el proyecto.`);
+  if (quedaban > 0) {
+    partes.push(quedaban === 1
+      ? "Abajo, en «Anticipos entregados», sigue un pago que estaba de antes: si no es de este contrato, quitalo."
+      : `Abajo, en «Anticipos entregados», siguen ${quedaban} pagos que estaban de antes: los que no sean de este contrato, quitalos.`);
+  }
+  return partes.join(" ");
+}
+
+/**
+ * Se escribió una palabra para buscar («pintura») y se salió de la casilla sin
+ * elegir a nadie: no se guarda como proveedor, y se dice qué hacer.
+ * @param habia  ¿el contrato ya tenía proveedor?
+ */
+export function dichoDeLaBusquedaSinElegir(texto, habia = false) {
+  const t = String(texto || "").trim();
+  return `Con «${t}» buscaste por lo que se le compra, y no elegiste a nadie: ${habia ? "sigue el proveedor que estaba" : "el contrato todavía no tiene proveedor"}. `
+    + "Elegí uno de la lista; si es un proveedor nuevo que se llama así, tocá la última opción de la lista.";
+}
+
 // ── Los papeles del control, para anexarlos a una planilla ──
 
 const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
