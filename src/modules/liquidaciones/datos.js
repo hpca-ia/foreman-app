@@ -14,11 +14,13 @@ import { supabase } from "../../lib/supabase";
 import { subirArchivo as subirAlAlmacen } from "../../lib/archivos";
 import { buscarOCrear, nucleo, listarProveedores, esElMismo } from "../../lib/proveedores";
 import { rutaDelArchivo, nombreDelPapel, comprobantesDelAnticipo, sobreLaCotizacion, alCambiarDeProveedor } from "./reglas";
+import { ordenesDelContrato, papelesDeEsasOrdenes, cotizacionesDelContrato as armarCotizaciones, filasDelContrato } from "./renglonesDesdeCotizaciones";
 
 const BUCKET = "task-files";
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
 export const SIN_237 = "Falta correr la migración 237 (liquidaciones a proveedores) en esta base.";
 export const SIN_242 = "Falta correr la migración 242 (anticipos entregados y anexos) en esta base.";
+export const SIN_245 = "Falta correr la migración 245 (los renglones de las cotizaciones, al contrato) en esta base.";
 const dice = (e, sin = SIN_237) => (falta(e) ? sin : e?.message || "No se pudo guardar. Probá de nuevo.");
 const numero = v => (v == null || v === "" ? null : Number(v));
 
@@ -150,8 +152,73 @@ export async function agregarRubros(contratoId, filas = []) {
   const { error } = await supabase.from("liq_contrato_rubros").insert(filas.map(f => ({
     contrato_id: Number(contratoId), orden: f.orden, es_titulo: false, descripcion: f.descripcion, unidad: f.unidad || null,
     cantidad: Number(f.cantidad) || 0, precio_unitario: Number(f.precio_unitario) || 0, obra_rubro_id: numero(f.obra_rubro_id),
+    // De qué cotización de una orden de compra vino (migración 245). Lo escrito a mano y la oferta no lo llevan.
+    ...(f.cotizacion_adjunto_id ? { cotizacion_adjunto_id: Number(f.cotizacion_adjunto_id) } : {}),
   })));
-  return error ? { error: dice(error) } : {};
+  return error ? { error: dice(error, filas.some(f => f.cotizacion_adjunto_id) ? SIN_245 : SIN_237) } : {};
+}
+
+// ── Las cotizaciones de sus órdenes de compra, como renglones del contrato ──
+
+/**
+ * Las órdenes de compra de este contrato —las de sus anticipos y las
+ * aprobadas a su nombre en el proyecto—, cada una con su cotización y los
+ * renglones que se pueden traer. Qué cuenta lo dice renglonesDesdeCotizaciones.js.
+ *
+ * @param contrato  { id, obra_id, proveedor_nombre }
+ * @returns { cotizaciones } · { cotizaciones: [], sin245: true } · { cotizaciones: [], error }
+ */
+export async function cotizacionesDelContrato(contrato) {
+  const kid = Number(contrato?.id), obraId = Number(contrato?.obra_id);
+  if (!kid || !obraId) return { cotizaciones: [] };
+  const unicos = lista => [...new Set(lista.map(Number).filter(Boolean))];
+  const leer = async (consulta) => { const { data, error } = await consulta; if (error) throw error; return data || []; };
+  const en = (tabla, columnas, campo, valores, extra = q => q) =>
+    (valores.length ? leer(extra(supabase.from(tabla).select(columnas).in(campo, valores))) : Promise.resolve([]));
+  const DE_LA_ORDEN = "id,obra_id,descripcion,proveedor,estado,proforma_id,factura_id";
+  try {
+    const { data: rubros, error: e0 } = await supabase.from("liq_contrato_rubros").select("id,cotizacion_adjunto_id").eq("contrato_id", kid);
+    if (e0) return falta(e0) ? { cotizaciones: [], sin245: true } : { cotizaciones: [], error: e0.message };
+    const anticipos = await leer(supabase.from("liq_anticipos").select("id,origen,pago_id,factura_id,caja_gasto_id,solicitud_id,descartado_at").eq("contrato_id", kid));
+    const pagos = await en("obra_pagos", "id,factura_id", "id", unicos(anticipos.map(a => a.pago_id)));
+    // Las órdenes del proyecto, y las de sus anticipos aunque figuren en otro lado.
+    const [deLaObra, deLaTr, sinPapel] = await Promise.all([
+      leer(supabase.from("compras_solicitudes").select(DE_LA_ORDEN).eq("obra_id", obraId).limit(3000)),
+      en("compras_solicitudes", DE_LA_ORDEN, "factura_id", unicos([...pagos.map(x => x.factura_id), ...anticipos.map(a => a.factura_id)])),
+      en("compras_solicitudes", DE_LA_ORDEN, "id", unicos(anticipos.map(a => a.solicitud_id))),
+    ]);
+    const ordenes = [...new Map([...deLaObra, ...deLaTr, ...sinPapel].map(o => [Number(o.id), o])).values()];
+    const suyas = ordenesDelContrato({ contrato, anticipos, pagos, ordenes });
+    const adjuntos = await en("compras_adjuntos", "id,solicitud_id,tipo,storage_path,nombre,monto,proveedor,es_factura,papel_es,lectura", "solicitud_id",
+      unicos(suyas.map(s => s.orden.id)), q => q.eq("tipo", "cotizacion").order("id"));
+    const items = await en("compras_items", "id,solicitud_id,adjunto_id,orden,descripcion,cantidad,unidad,unitario,monto,aprobado,obra_rubro_id", "adjunto_id",
+      unicos(papelesDeEsasOrdenes(suyas, adjuntos, nucleo)), q => q.order("adjunto_id").order("orden"));
+    return { cotizaciones: armarCotizaciones({ contrato, anticipos, pagos, ordenes, adjuntos, items, rubros: rubros || [], nucleo }) };
+  } catch (e) {
+    return { cotizaciones: [], error: e?.message || "No se pudieron leer las cotizaciones de sus órdenes de compra." };
+  }
+}
+
+/**
+ * Traer al contrato los renglones de esas cotizaciones. La que ya está —otra
+ * pantalla la trajo un instante antes— no se trae de nuevo.
+ *
+ * @param rubrosObra  los rubros del presupuesto, para no arrastrar uno que ya no está a la vista
+ * @returns { traidas } las que entraron · { traidas: [], yaEstaban: true } · { error }
+ */
+export async function traerCotizaciones(contratoId, cotizaciones = [], rubrosObra = null) {
+  const kid = Number(contratoId);
+  const pedidas = (cotizaciones || []).filter(c => c?.papel?.id && c.renglones?.length);
+  if (!kid || !pedidas.length) return { traidas: [] };
+  const { data: hay, error } = await supabase.from("liq_contrato_rubros").select("orden,cotizacion_adjunto_id").eq("contrato_id", kid);
+  if (error) return { error: dice(error, SIN_245) };
+  const ya = new Set((hay || []).map(r => Number(r.cotizacion_adjunto_id)).filter(Boolean));
+  const faltan = pedidas.filter(c => !ya.has(Number(c.papel.id)));
+  if (!faltan.length) return { traidas: [], yaEstaban: true };
+  let orden = (hay || []).reduce((m, r) => Math.max(m, Number(r.orden) || 0), 0);
+  const filas = faltan.flatMap(c => filasDelContrato(c, 0, rubrosObra).map(f => ({ ...f, orden: ++orden })));
+  const r = await agregarRubros(kid, filas);
+  return r.error ? { error: r.error } : { traidas: faltan };
 }
 
 /** Un archivo guardado, para leerlo (la oferta, que lee NOVA). */

@@ -281,6 +281,9 @@ function deDondeSale(fila, { pagos = [], facturas = [], ordenes = [] } = {}) {
   return { pago, factura, susOrdenes };
 }
 
+/** Las órdenes de compra de las que sale un anticipo traído: la suya, o las de su TR. */
+export const ordenesDeUnAnticipo = (fila, fuentes = {}) => (fila && fila.origen !== "manual" ? deDondeSale(fila, fuentes).susOrdenes : []);
+
 /**
  * LA COTIZACIÓN CON LA QUE SE COMPRÓ en una orden de compra: la que se eligió
  * o, si la orden tiene una sola, esa. Una factura subida a la orden no es una
