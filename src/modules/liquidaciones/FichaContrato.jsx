@@ -6,13 +6,17 @@ import CampoProveedor from "../../components/CampoProveedor";
 import * as datos from "./datos";
 import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
-import RegistrarPago from "./RegistrarPago";
 import LeerOferta from "./LeerOferta";
+import AnticiposEntregados from "./AnticiposEntregados";
 
 // EL CONTRATO DEL PROVEEDOR: lo que se contrató, a qué precio, con qué
 // anticipo y qué garantía. Es la base de todas sus planillas de liquidación.
 // El anticipo y la garantía son opcionales (Hernán, 21/12/2026: «Garantía es
 // opcional así mismo no siempre se da anticipo»).
+//
+// EL ANTICIPO ES LO QUE SE ENTREGÓ (Hernán, 28/12/2026): al poner el
+// contratista se traen sus pagos del proyecto, y la caja «Anticipos
+// entregados» (AnticiposEntregados.jsx) los lista y dice cómo se descuentan.
 //
 // A PANTALLA COMPLETA Y CON LOS RENGLONES AL CREARLO (Hernán, 22/12/2026: «Al
 // crear el contrato debo poder ingresar renglones de la planilla. El espacio…
@@ -51,7 +55,6 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   const [busca, setBusca] = useState("");
   const [ocupado, setOcupado] = useState("");
   const [borrando, setBorrando] = useState(false);
-  const [pagandoAnticipo, setPagandoAnticipo] = useState(false);
   const [leyendoOferta, setLeyendoOferta] = useState(false);
   const [saliendo, setSaliendo] = useState(false);
   // El contrato nuevo, mientras todavía no existe en la base.
@@ -69,6 +72,7 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   // apenas se crea (al escribir el proveedor).
   const pendientes = useRef({});
   const subir = useRef(null);
+  const traidos = useRef(0); // cuántos pagos se trajeron al crear el contrato
 
   const cargar = useCallback(async (antes) => {
     if (!idRef.current) return;
@@ -108,6 +112,7 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   const liquidado = Number(d?.liquidado) || 0;
   const hayBorrador = planillas.some(p => p.estado === "borrador");
   const hayFinal = planillas.some(p => p.es_final);
+  const oficina = !!puede?.("liquidaciones.aprobar");
   const ultimoOrden = rubros.reduce((m, r) => Math.max(m, Number(r.orden) || 0), 0);
   const filas = rubros.filter(r => !r.es_titulo);
   const nroRubro = Object.fromEntries(filas.map((r, i) => [r.id, i + 1]));
@@ -149,12 +154,23 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
       if (b.garantia_pct != null) extra.garantia_pct = b.garantia_pct;
       if (Number(b.iva_pct) !== 15) extra.iva_pct = b.iva_pct;
       if (Object.keys(extra).length) { const r2 = await datos.guardarContrato(nid, extra); if (r2.error) setAviso(r2.error); }
+      // Los pagos que ya se le hicieron en este proyecto entran solos a sus
+      // anticipos entregados. Los carga la oficina: a otra persona no se le traen.
+      if (puede?.("liquidaciones.aprobar")) {
+        const r3 = await datos.traerAnticipos(nid);
+        if (!r3.error && Number(r3.dato) > 0) traidos.current = Number(r3.dato);
+      }
       idRef.current = nid;
       return nid;
     })();
     const nid = await creandoK.current;
     creandoK.current = null;
-    if (nid) { setAviso(""); setIdK(nid); onCambio?.(); }
+    if (nid) {
+      const n = traidos.current;
+      traidos.current = 0;
+      setAviso(n ? `Traje ${n === 1 ? "un pago que ya se le hizo" : `${n} pagos que ya se le hicieron`} a este contratista en el proyecto. ${n === 1 ? "Está" : "Están"} abajo, en «Anticipos entregados»: si ${n === 1 ? "no es" : "alguno no es"} de este contrato, quitalo con un toque.` : "");
+      setIdK(nid); onCambio?.();
+    }
     return nid;
   };
   /**
@@ -273,13 +289,12 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
             {!sin && <span style={{ fontSize: 13 }}>%</span>}
             {campo !== "iva_pct" && (
               <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 13, cursor: "pointer" }}>
-                <input type="checkbox" checked={sin} onChange={async e => guardar({ [campo]: e.target.checked ? null : campo === "anticipo_pct" ? 30 : 5 })} />
+                <input type="checkbox" checked={sin} onChange={async e => guardar({ [campo]: e.target.checked ? null : 5 })} />
                 {sinTexto}
               </label>
             )}
           </>
         )}
-        {campo === "anticipo_pct" && !sin && existe && <span style={{ fontSize: 13, color: colors.inkSoft }}>· {plata(d.anticipo_total)}</span>}
         {campo === "garantia_pct" && !sin && <span style={{ fontSize: 13, color: colors.inkSoft }}>de cada planilla, sin IVA</span>}
       </span>
     );
@@ -343,16 +358,19 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
           </Dato>
         </div>
         <div style={{ display: "flex", gap: "10px 26px", alignItems: "center", flexWrap: "wrap", borderTop: `1px solid ${colors.neutralSoft}`, marginTop: 12, paddingTop: 10 }}>
-          {porcentaje("anticipo_pct", "Anticipo", "sin anticipo")}
           {porcentaje("garantia_pct", "Fondo de garantía", "sin garantía")}
           {porcentaje("iva_pct", "IVA", "")}
         </div>
         <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 8 }}>
           {enUso
-            ? "El anticipo, la garantía y el IVA ya no cambian: este contrato tiene planillas enviadas."
-            : "El anticipo y la garantía son opcionales. Cuando se envíe la primera planilla, ya no cambian."}
+            ? "La garantía y el IVA ya no cambian: este contrato tiene planillas enviadas."
+            : "La garantía es opcional. Cuando se envíe la primera planilla, la garantía y el IVA ya no cambian."}
         </div>
       </Caja>
+
+      <AnticiposEntregados d={d} existe={existe} oficina={oficina} enUso={enUso} hayBorrador={hayBorrador}
+        cerrado={planillas.some(p => p.es_final && p.estado !== "borrador")}
+        onModo={v => guardar({ anticipo_pct: v })} onHecho={hecho} onAviso={setAviso} />
 
       <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", background: colors.brandSoft, border: "1px dashed #9cc3bf",
         borderRadius: 12, padding: "10px 14px", fontSize: 14, color: colors.inkSoft, marginBottom: 12 }}>
@@ -501,32 +519,6 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
             <Renglon texto="Saldo del contrato" valor={plata(total - liquidado)} raya />
             <div style={{ fontSize: 12, color: colors.inkSoft, marginTop: 6 }}>«Liquidado» suma solo las planillas aprobadas.</div>
           </Caja>
-          {k.anticipo_pct != null && (
-            <Caja titulo="ANTICIPO">
-              <Renglon texto={`${pct(k.anticipo_pct)} del contrato`} valor={plata(d.anticipo_total)} />
-              {k.anticipo_pagado != null && (
-                <Renglon texto={["Pagado", k.anticipo_tr ? `TR ${k.anticipo_tr}` : null, k.anticipo_fecha ? fechaLarga(k.anticipo_fecha) : null].filter(Boolean).join(" · ")}
-                  valor={plata(k.anticipo_pagado)} />
-              )}
-              <Renglon texto={`Amortizado${deCuales}`} valor={plata(-d.amortizado)} />
-              <Renglon texto="Por amortizar" valor={plata(Number(d.anticipo_total) - Number(d.amortizado))} raya />
-              <div style={{ fontSize: 12, color: colors.inkSoft, marginTop: 6 }}>
-                Cada planilla descuenta el {pct(k.anticipo_pct)} hasta que no quede anticipo. Si queda menos, descuenta solo lo que queda.
-              </div>
-              {puede?.("liquidaciones.aprobar") && (pagandoAnticipo ? (
-                <div style={{ marginTop: 10 }}>
-                  <RegistrarPago contratoId={k.id} sugerido={d.anticipo_total} texto="Registrar el pago del anticipo"
-                    antes={k.anticipo_pagado != null ? { monto: k.anticipo_pagado, fecha: k.anticipo_fecha, referencia: k.anticipo_referencia, facturaId: k.anticipo_factura_id } : null}
-                    onCancelar={() => setPagandoAnticipo(false)}
-                    onRegistrar={async pago => { const r = await datos.pagarAnticipo(k.id, pago); if (!r.error) { setPagandoAnticipo(false); await hecho(r, "Pago del anticipo registrado."); } return r; }} />
-                </div>
-              ) : (
-                <Boton tono="borde" chico onClick={() => setPagandoAnticipo(true)} style={{ marginTop: 8 }}>
-                  {k.anticipo_pagado == null ? "Registrar el pago del anticipo" : "Corregir el pago del anticipo"}
-                </Boton>
-              ))}
-            </Caja>
-          )}
           {k.garantia_pct != null && (
             <Caja titulo="FONDO DE GARANTÍA">
               <Renglon texto={`Retenido${deCuales}`} valor={plata(d.garantia_retenida)} />

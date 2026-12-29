@@ -3,9 +3,11 @@ import { colors } from "../../theme/colors";
 import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import * as datos from "./datos";
-import { plata, cantidad, pct, periodoLargo, fechaLarga, estadoDe, leTocaA, queMeToca, pagadaEnParte } from "./reglas";
+import { plata, cantidad, pct, periodoLargo, fechaLarga, fechaCorta, estadoDe, leTocaA, queMeToca, pagadaEnParte, cerradaSinPago } from "./reglas";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Pasos, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import RegistrarPago from "./RegistrarPago";
+import AnexosDeLaPlanilla from "./AnexosDeLaPlanilla";
+import PapelesDelControl from "./PapelesDelControl";
 
 // CDE (26/12/2026): «Enlace del Externo». Elegir a qué Externo se le muestra este
 // contrato. Es del CDE: se carga recién al tocar el botón, y el botón sale solo
@@ -25,8 +27,17 @@ const EnlaceDelExterno = lazy(() => import("../documentos/liquidacion/EnlaceDelE
 // En borrador se carga casilla por casilla y se guarda sola. Después, cada uno
 // ve lo que le toca: el residente da su visto o la observa, y lo mismo la
 // oficina. El botón de enviar no se apaga callado: dice qué falta.
+//
+// LOS ANTICIPOS Y LOS ANEXOS (Hernán, 28/12/2026). Lo que se paga resta los
+// anticipos entregados al contratista, que se cargan en el contrato: acá se ve
+// cuáles son y cuánto resta esta planilla. Y la caja «Anexos de la planilla»
+// junta los dibujos, las fotos y las facturas «que justifiquen lo que se está
+// cobrando o cualquier reducción»; una factura que ya está en el control se
+// toma de ahí, sin subirla de nuevo. Si los anticipos ya cubren la planilla,
+// no hay pago que registrar: se cierra.
 
 const MAX_COLUMNAS = 3; // planillas anteriores a la vista; las demás se juntan en «anteriores»
+const hoy = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 
 export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVolver, onAbrirContrato, onCambio }) {
   const [d, setD] = useState(null);
@@ -42,6 +53,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const [verTodo, setVerTodo] = useState(false);
   const [corrigiendoPago, setCorrigiendoPago] = useState(false);
   const [enlace, setEnlace] = useState(false); // CDE: el panel «Enlace del Externo»
+  const [delControl, setDelControl] = useState(null); // { linea, contratoRubroId, para }: a qué va el papel que se toma del control
   const subir = useRef(null);
   const subirPara = useRef(null);
 
@@ -74,6 +86,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const anteriores = cuentas.filter(c => c.numero < p.numero);
   const toca = queMeToca(p, currentUser, puede);
   const oficina = !!puede?.("liquidaciones.aprobar");
+  const puedeControl = !!puede?.("controlObra.ver");
   const editar = toca.editar;
   const estado = estadoDe({ ...p, total_a_pagar: esta.total_a_pagar });
   const falta = d.falta || [];
@@ -115,11 +128,11 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
     );
   };
 
-  const respaldos = ({ lista = [], linea, contratoRubroId }) => (
+  const respaldos = ({ lista = [], linea, contratoRubroId, para }) => (
     <div style={{ display: "flex", flexDirection: "column", gap: 3, alignItems: "flex-start" }}>
       {lista.map(a => (
         <span key={a.id} style={{ display: "inline-flex", gap: 5, alignItems: "center" }}>
-          <button type="button" onClick={() => abrirArchivo(a.storage_path, { nombre: a.nombre })}
+          <button type="button" onClick={() => abrirArchivo(a.storage_path, { nombre: a.nombre })} title={a.nota || ""}
             style={{ border: "none", background: "none", padding: 0, color: colors.inkSoft, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font, textAlign: "left" }}>
             📎 {a.nombre}
           </button>
@@ -128,10 +141,31 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
         </span>
       ))}
       {editar && (
-        <Boton tono="borde" chico onClick={() => { subirPara.current = { linea, contratoRubroId }; subir.current?.click(); }}>Subir</Boton>
+        <span style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>
+          <Boton tono="borde" chico onClick={() => { subirPara.current = { linea, contratoRubroId }; subir.current?.click(); }}>Subir</Boton>
+          {puedeControl && <Boton tono="borde" chico onClick={() => setDelControl({ linea: linea || null, contratoRubroId: contratoRubroId || null, para })}>Del control</Boton>}
+        </span>
       )}
     </div>
   );
+  // El papel del control va a toda la planilla o a un renglón. A cuál, lo dice `delControl`.
+  const lineaDelControl = delControl
+    ? delControl.linea || (delControl.contratoRubroId ? rubros.find(r => Number(r.id) === Number(delControl.contratoRubroId))?.linea_id : null) || null
+    : null;
+  const yaTomados = !delControl ? [] : (d.archivos || [])
+    .filter(a => a.factura_id && (delControl.linea || delControl.contratoRubroId ? lineaDelControl && Number(a.linea_id) === Number(lineaDelControl) : !a.linea_id))
+    .map(a => a.factura_id);
+  const tomarDelControl = async f => hecho(await datos.anexarDelControl({ contratoId: k.id, planillaId: p.id, lineaId: delControl.linea,
+    contratoRubroId: delControl.contratoRubroId, factura: f, quien: currentUser }), `Anexado: ${datos.nombreDelPapel(f)}.`);
+  const pdfConAnexos = () => conCandado("pdf-anexos", async () => {
+    try {
+      const { bajarPdfDeLiquidacion } = await import("./pdf");
+      const { faltaron } = await bajarPdfDeLiquidacion(d, { proyecto, conAnexos: true });
+      if (faltaron.length) {
+        setAviso(`El PDF salió, pero ${faltaron.length === 1 ? "un anexo no se pudo abrir" : `${faltaron.length} anexos no se pudieron abrir`}: su hoja lo dice.`);
+      }
+    } catch (e) { setAviso(`No se pudo armar el PDF: ${e?.message || e}`); }
+  });
 
   const alSubir = async e => {
     const files = [...(e.target.files || [])];
@@ -176,8 +210,20 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const hayDecision = !editar && (toca.aprobar || toca.observar);
   const hayPago = (p.estado === "lista_para_pago" && oficina) || p.estado === "pagada";
   const quien = !editar && !hayDecision && !hayPago ? leTocaA(p) : null;
-  const notaAnticipo = Number(esta.anticipo) < Math.round(Number(esta.base) * Number(k.anticipo_pct)) / 100 - 0.005
-    ? `lo que quedaba; el ${pct(k.anticipo_pct)} habría sido ${plata(Math.round(Number(esta.base) * Number(k.anticipo_pct)) / 100)}` : null;
+  // Los anticipos: lo entregado que esta planilla alcanza a ver, lo que restaron las anteriores y lo que resta esta.
+  const entregado = Number(d.anticipo_total) || 0;
+  const restadoAntes = Number(d.anticipos_antes) || 0;
+  const restaEsta = Number(esta.anticipo) || 0;
+  const quedaAnticipo = Math.round((entregado - restadoAntes - restaEsta) * 100) / 100;
+  const hayAnticipos = entregado > 0 || restadoAntes > 0 || restaEsta > 0;
+  const pctDeEsta = k.anticipo_pct != null ? Math.round(Number(esta.base) * Number(k.anticipo_pct)) / 100 : 0;
+  const notaAnticipo = !hayAnticipos ? null
+    : p.es_final ? (restaEsta > 0 ? "planilla final: resta todo lo que quedaba" : null)
+      : k.anticipo_pct != null
+        ? (restaEsta < pctDeEsta - 0.005 ? `lo que quedaba; el ${pct(k.anticipo_pct)} habría sido ${plata(pctDeEsta)}` : `el ${pct(k.anticipo_pct)} de lo que liquida esta planilla`)
+        : quedaAnticipo > 0.005 ? `la planilla no alcanza para todo: ${plata(quedaAnticipo)} pasan a la siguiente` : "todo lo entregado";
+  const nadaQuePagar = Number(esta.total_a_pagar) <= 0;
+  const sinPago = cerradaSinPago({ ...p, total_a_pagar: esta.total_a_pagar });
   const ant = anteriores[anteriores.length - 1];
   const otrosDelPago = [
     Number(esta.adicionales) > 0 && <Renglon key="ad" texto="+ Trabajos adicionales, con IVA" valor={plata(Number(esta.adicionales) + Number(esta.adicionales_iva))} />,
@@ -245,11 +291,30 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
 
       {p.estado === "lista_para_pago" && oficina && (
         <Caja titulo="EL PAGO">
-          <RegistrarPago contratoId={k.id} sugerido={esta.total_a_pagar}
-            onRegistrar={async pago => { const r = await datos.pagar(p.id, pago); if (!r.error) await hecho(r, "Pago registrado."); return r; }} />
+          {nadaQuePagar ? (
+            <div className="cerrar-sin-pago" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", fontSize: 14 }}>
+              <span style={{ flex: 1, minWidth: 240 }}>
+                {restaEsta > 0 ? "Los anticipos entregados ya cubren esta planilla" : "Esta planilla no deja nada por pagar"}: <b>no hay pago que registrar</b>.
+                {quedaAnticipo > 0.005 ? ` Quedan ${plata(quedaAnticipo)} de anticipo para la planilla siguiente.` : ""}
+              </span>
+              <Boton tono="ok" ocupado={ocupado === "cerrar"} onClick={() => conCandado("cerrar", async () =>
+                hecho(await datos.pagar(p.id, { monto: 0, fecha: hoy() }), "Planilla cerrada sin pago."))}>Cerrar la planilla sin pago</Boton>
+            </div>
+          ) : (
+            <RegistrarPago contratoId={k.id} sugerido={esta.total_a_pagar}
+              onRegistrar={async pago => { const r = await datos.pagar(p.id, pago); if (!r.error) await hecho(r, "Pago registrado."); return r; }} />
+          )}
         </Caja>
       )}
-      {p.estado === "pagada" && (
+      {p.estado === "pagada" && sinPago && (
+        <Caja titulo="EL PAGO">
+          <div style={{ fontSize: 14 }}>
+            <b>Cerrada sin pago</b>{p.pago_fecha ? ` el ${fechaLarga(p.pago_fecha)}` : ""}: no quedaba nada por pagar.
+            {p.pagado_nombre && <span style={{ fontSize: 12, color: colors.muted }}> La cerró {p.pagado_nombre}.</span>}
+          </div>
+        </Caja>
+      )}
+      {p.estado === "pagada" && !sinPago && (
         <Caja titulo="EL PAGO">
           {!corrigiendoPago ? (
             <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", fontSize: 14 }}>
@@ -353,7 +418,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
                     <td style={{ ...td, ...num }}>{plata(r.valor_esta)}</td>
                     <td style={td}>
                       {(r.respaldos?.length || editar || r.pasa)
-                        ? respaldos({ lista: r.respaldos, linea: r.linea_id, contratoRubroId: r.id })
+                        ? respaldos({ lista: r.respaldos, linea: r.linea_id, contratoRubroId: r.id, para: `Rubro: ${r.descripcion}` })
                         : <span style={{ color: colors.muted }}>—</span>}
                     </td>
                   </tr>
@@ -393,7 +458,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
                     <td style={{ ...td, ...num }}>{plata(l.valor_calculado)}</td>
                     <td style={{ ...td, ...num }}>{plata(l.iva)}</td>
                     <td style={td}>{marcaRubro({ rubroObraId: l.obra_rubro_id, onElegir: editar ? () => { setBusca(""); setEligiendo({ linea: l }); } : null })}</td>
-                    <td style={td}>{respaldos({ lista: l.respaldos, linea: l.id })}</td>
+                    <td style={td}>{respaldos({ lista: l.respaldos, linea: l.id, para: `Adicional: ${l.descripcion || `N° ${i + 1}`}` })}</td>
                     <td style={td}>
                       {l.precio_aprobado_at
                         ? <span style={{ fontSize: 11, color: colors.success, fontWeight: 700 }}>aprobado{l.precio_aprobado_nombre ? ` por ${l.precio_aprobado_nombre}` : ""}</span>
@@ -418,39 +483,40 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
         </Caja>
       )}
 
-      <div className="liq-dos-iguales">
-        <div>
-          {(editar || descuentos.length > 0) && (
-            <Caja titulo="DESCUENTOS DEL PERÍODO" extra="reparaciones, material repuesto, multas" sinRelleno>
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                <thead><tr><th style={th}>N°</th><th style={th}>DESCRIPCIÓN</th><th style={{ ...th, ...num }}>VALOR</th><th style={th}>RESPALDO</th>{editar && <th style={th} />}</tr></thead>
-                <tbody>
-                  {descuentos.map((l, i) => (
-                    <tr key={l.id}>
-                      <td style={td}>{i + 1}</td>
-                      <td style={{ ...td, minWidth: 200 }}><CampoTexto valor={l.descripcion} deshabilitado={!editar} placeholder="Por qué se descuenta" ariaLabel="Descripción del descuento"
-                        onGuardar={async v => hecho(await datos.guardarLinea(l.id, { descripcion: v }))} /></td>
-                      <td style={{ ...td, ...num }}><CampoNumero valor={l.valor} deshabilitado={!editar} ariaLabel="Valor del descuento"
-                        onGuardar={async v => hecho(await datos.guardarLinea(l.id, { valor: v }))} /></td>
-                      <td style={td}>{respaldos({ lista: l.respaldos, linea: l.id })}</td>
-                      {editar && <td style={td}><button type="button" aria-label="Quitar el descuento" onClick={async () => hecho(await datos.borrarLinea(l.id))}
-                        style={{ border: "none", background: "none", color: colors.muted, cursor: "pointer", fontSize: 14 }}>×</button></td>}
-                    </tr>
-                  ))}
-                  {editar && <tr><td colSpan={5} style={td}><Boton tono="borde" chico onClick={async () => hecho(await datos.agregarLinea(p.id, "descuento", descuentos.length + 1))}>+ Descuento</Boton></td></tr>}
-                </tbody>
-              </table>
-            </Caja>
-          )}
-          {!editar && !descuentos.length && (
-            <Caja titulo="DESCUENTOS DEL PERÍODO"><span style={{ fontSize: 13, color: colors.muted }}>Sin descuentos.</span></Caja>
-          )}
-        </div>
-        <Caja titulo="EL PAPEL DEL PROVEEDOR Y OTROS ANEXOS">
-          {respaldos({ lista: d.anexos, linea: null })}
-          {!editar && !(d.anexos || []).length && <span style={{ fontSize: 13, color: colors.muted }}>Sin anexos.</span>}
+      {(editar || descuentos.length > 0) && (
+        <Caja titulo="DESCUENTOS DEL PERÍODO" extra="reparaciones, material repuesto, multas" sinRelleno>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead><tr><th style={{ ...th, width: 36 }}>N°</th><th style={th}>DESCRIPCIÓN</th><th style={{ ...th, ...num, width: 130 }}>VALOR</th><th style={{ ...th, width: 240 }}>RESPALDO</th>{editar && <th style={{ ...th, width: 36 }} />}</tr></thead>
+              <tbody>
+                {descuentos.map((l, i) => (
+                  <tr key={l.id}>
+                    <td style={td}>{i + 1}</td>
+                    <td style={{ ...td, minWidth: 200 }}><CampoTexto valor={l.descripcion} deshabilitado={!editar} placeholder="Por qué se descuenta" ariaLabel="Descripción del descuento"
+                      onGuardar={async v => hecho(await datos.guardarLinea(l.id, { descripcion: v }))} /></td>
+                    <td style={{ ...td, ...num }}><CampoNumero valor={l.valor} deshabilitado={!editar} ariaLabel="Valor del descuento"
+                      onGuardar={async v => hecho(await datos.guardarLinea(l.id, { valor: v }))} /></td>
+                    <td style={td}>{respaldos({ lista: l.respaldos, linea: l.id, para: `Descuento: ${l.descripcion || `N° ${i + 1}`}` })}</td>
+                    {editar && <td style={td}><button type="button" aria-label="Quitar el descuento" onClick={async () => hecho(await datos.borrarLinea(l.id))}
+                      style={{ border: "none", background: "none", color: colors.muted, cursor: "pointer", fontSize: 14 }}>×</button></td>}
+                  </tr>
+                ))}
+                {editar && <tr><td colSpan={5} style={td}><Boton tono="borde" chico onClick={async () => hecho(await datos.agregarLinea(p.id, "descuento", descuentos.length + 1))}>+ Descuento</Boton></td></tr>}
+              </tbody>
+            </table>
+          </div>
         </Caja>
-      </div>
+      )}
+      {!editar && !descuentos.length && (
+        <Caja titulo="DESCUENTOS DEL PERÍODO"><span style={{ fontSize: 13, color: colors.muted }}>Sin descuentos.</span></Caja>
+      )}
+
+      <AnexosDeLaPlanilla archivos={d.archivos || []} editar={editar} puedeControl={puedeControl} ocupado={ocupado}
+        onSubir={() => { subirPara.current = { linea: null, contratoRubroId: null }; subir.current?.click(); }}
+        onDelControl={() => setDelControl({ linea: null, contratoRubroId: null, para: "Toda la planilla" })}
+        onNota={async (a, v) => hecho(await datos.guardarNotaDelArchivo(a.id, v))}
+        onQuitar={async a => hecho(await datos.quitarArchivo(a))}
+        onPdfConAnexos={pdfConAnexos} />
 
       <Caja titulo="LO QUE SE PAGA">
         <div className="liq-paga">
@@ -461,7 +527,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
           </div>
           <div>
             {k.garantia_pct != null && <Renglon texto={`− Fondo de garantía (${pct(k.garantia_pct)})`} valor={plata(-esta.garantia)} />}
-            {k.anticipo_pct != null && <Renglon texto="− Anticipo" valor={plata(-esta.anticipo)} nota={notaAnticipo} />}
+            {hayAnticipos && <Renglon texto="− Anticipos entregados" valor={plata(-restaEsta)} nota={notaAnticipo} />}
             <Renglon texto="Total de la planilla" valor={plata(esta.total)} raya />
           </div>
           <div>
@@ -477,6 +543,45 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
           Las retenciones del SRI se registran al pagar, en el control, como hoy. Las cuentas las hace la base.
         </div>
       </Caja>
+
+      {hayAnticipos && (
+        <Caja titulo="ANTICIPOS ENTREGADOS" extra="lo que ya se le pagó al contratista; se cargan en el contrato" sinRelleno>
+          <div style={{ display: "flex", gap: "10px 26px", flexWrap: "wrap", alignItems: "flex-start" }}>
+            <div style={{ flex: "3 1 460px", minWidth: 0, overflowX: "auto" }}>
+              <table className="anticipos-de-la-planilla" style={{ width: "100%", borderCollapse: "collapse" }}>
+                <thead><tr>
+                  <th style={{ ...th, width: 96 }}>FECHA</th><th style={th}>DE DÓNDE SALE</th><th style={th}>A NOMBRE DE</th><th style={th}>QUÉ ES</th>
+                  <th style={{ ...th, ...num, width: 120 }}>MONTO</th>
+                </tr></thead>
+                <tbody>
+                  {(d.anticipos || []).map(a => (
+                    <tr key={a.id}>
+                      <td style={{ ...td, whiteSpace: "nowrap" }}>{fechaCorta(a.fecha) || "—"}</td>
+                      <td style={{ ...td, whiteSpace: "nowrap" }}>{[a.de_donde || "A mano", a.tr ? `TR${a.tr}` : null].filter(Boolean).join(" · ")}</td>
+                      <td style={td}>{a.a_nombre_de || <span style={{ color: colors.muted }}>sin nombre</span>}</td>
+                      <td style={{ ...td, fontSize: 13, color: colors.inkSoft, overflowWrap: "anywhere" }}>
+                        {[a.detalle, a.nota].filter(Boolean).join(" · ")}
+                        {a.nuevo && anteriores.length > 0 && <Chip tono="ambar" style={{ marginLeft: 6 }}>nuevo en esta planilla</Chip>}
+                      </td>
+                      <td style={{ ...td, ...num, fontWeight: 700 }}>{plata(a.monto)}</td>
+                    </tr>
+                  ))}
+                  {!(d.anticipos || []).length && <tr><td colSpan={5} style={{ ...td, color: colors.muted, fontSize: 13 }}>Sin anticipos a la vista de esta planilla.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div style={{ flex: "1 1 260px", minWidth: 240, padding: "0 14px 12px" }}>
+              <Renglon texto="Entregado" valor={plata(entregado)} />
+              {restadoAntes > 0 && <Renglon texto="Lo restaron las planillas anteriores" valor={plata(-restadoAntes)} />}
+              <Renglon texto="Resta esta planilla" valor={plata(-restaEsta)} />
+              <Renglon texto="Queda por restar" valor={plata(quedaAnticipo)} raya />
+              <div style={{ marginTop: 8 }}>
+                <Boton tono="borde" chico onClick={() => onAbrirContrato(k.id)}>Ver los anticipos en el contrato</Boton>
+              </div>
+            </div>
+          </div>
+        </Caja>
+      )}
 
       <div className="liq-dos-iguales">
         <Caja titulo="ACTIVIDADES EJECUTADAS">
@@ -524,6 +629,10 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
           elegido={eligiendo.linea.obra_rubro_id ? `rubro:${eligiendo.linea.obra_rubro_id}` : null}
           onElegir={async r => { setEligiendo(null); await hecho(await datos.guardarLinea(eligiendo.linea.id, { obra_rubro_id: r.id })); }}
           onCerrar={() => setEligiendo(null)} />
+      )}
+      {delControl && (
+        <PapelesDelControl obraId={k.obra_id} para={delControl.para || "Toda la planilla"} tomados={yaTomados}
+          onElegir={tomarDelControl} onCerrar={() => setDelControl(null)} />
       )}
       {enlace && (
         <Suspense fallback={null}>

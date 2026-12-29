@@ -1,12 +1,15 @@
 // LIQUIDACIONES A PROVEEDORES: lo que se lee y se escribe en la base.
 //
 // Leer: las cuentas vienen hechas de la base (liq_resumen, liq_contrato,
-// liq_planilla, migración 237). La pantalla no suma nada por su cuenta.
+// liq_planilla, migraciones 237 y 242). La pantalla no suma nada por su cuenta.
 //
 // Escribir: lo del borrador se guarda directo en sus tablas, casilla por
 // casilla. Lo que cambia el recorrido (crear, enviar, aprobar, observar,
 // aprobar un precio) va SIEMPRE por las funciones de la 237, que comprueban el
 // paso y el permiso, firman con la persona de la sesión y anotan el historial.
+//
+// Los anticipos entregados (242) los carga solo la oficina y siempre por sus
+// funciones: la pantalla manda cuál pago es, y el valor lo lee la base.
 import { supabase } from "../../lib/supabase";
 import { subirArchivo as subirAlAlmacen } from "../../lib/archivos";
 import { buscarOCrear } from "../../lib/proveedores";
@@ -15,12 +18,13 @@ import { rutaDelArchivo } from "./reglas";
 const BUCKET = "task-files";
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
 export const SIN_237 = "Falta correr la migración 237 (liquidaciones a proveedores) en esta base.";
-const dice = e => (falta(e) ? SIN_237 : e?.message || "No se pudo guardar. Probá de nuevo.");
+export const SIN_242 = "Falta correr la migración 242 (anticipos entregados y anexos) en esta base.";
+const dice = (e, sin = SIN_237) => (falta(e) ? sin : e?.message || "No se pudo guardar. Probá de nuevo.");
 const numero = v => (v == null || v === "" ? null : Number(v));
 
-async function llamar(funcion, datos) {
+async function llamar(funcion, datos, sin = SIN_237) {
   const { data, error } = await supabase.rpc(funcion, datos);
-  return error ? { error: dice(error) } : { dato: data };
+  return error ? { error: dice(error, sin) } : { dato: data };
 }
 
 // ── Leer ──
@@ -188,10 +192,10 @@ export async function borrarLinea(id) {
 }
 
 /**
- * Un archivo de la planilla: el papel del proveedor (sin línea) o el respaldo
- * de una línea. Si la línea es de un rubro y todavía no existe, se crea.
+ * La línea de la planilla a la que va un respaldo. La de un rubro del contrato
+ * puede no existir todavía (nadie escribió su cantidad): se crea en cero.
  */
-export async function subirArchivo({ contratoId, planillaId, lineaId = null, contratoRubroId = null, file, quien = null }) {
+async function lineaDelRespaldo({ planillaId, lineaId = null, contratoRubroId = null }) {
   let linea = numero(lineaId);
   if (!linea && contratoRubroId) {
     const { data } = await supabase.from("liq_planilla_lineas").select("id")
@@ -203,6 +207,16 @@ export async function subirArchivo({ contratoId, planillaId, lineaId = null, con
       linea = r.lineaId;
     }
   }
+  return { linea };
+}
+
+/**
+ * Un archivo de la planilla: el papel del proveedor (sin línea) o el respaldo
+ * de una línea. Si la línea es de un rubro y todavía no existe, se crea.
+ */
+export async function subirArchivo({ contratoId, planillaId, lineaId = null, contratoRubroId = null, file, quien = null }) {
+  const { linea, error: e0 } = await lineaDelRespaldo({ planillaId, lineaId, contratoRubroId });
+  if (e0) return { error: e0 };
   const ruta = rutaDelArchivo({ contratoId, planillaId, nombre: file.name });
   const { error } = await subirAlAlmacen(ruta, file);
   if (error) return { error: `No se pudo subir «${file.name}»: ${error.message}` };
@@ -217,11 +231,84 @@ export async function subirArchivo({ contratoId, planillaId, lineaId = null, con
   return {};
 }
 
+/**
+ * Quita un anexo de la planilla. El archivo se borra solo si se subió acá: un
+ * papel tomado del control sigue siendo del control, y allá se queda.
+ */
 export async function quitarArchivo(archivo) {
   const { error } = await supabase.from("liq_archivos").delete().eq("id", Number(archivo.id));
   if (error) return { error: dice(error) };
-  await supabase.storage.from(BUCKET).remove([archivo.storage_path]);
+  if (!archivo.factura_id) await supabase.storage.from(BUCKET).remove([archivo.storage_path]);
   return {};
+}
+
+/** Para qué es un anexo: la nota que lo acompaña en la planilla. */
+export async function guardarNotaDelArchivo(id, nota) {
+  const { error } = await supabase.from("liq_archivos").update({ nota: String(nota || "").trim() || null }).eq("id", Number(id));
+  return error ? { error: dice(error, SIN_242) } : {};
+}
+
+/**
+ * Los papeles que ya están en el control de la obra: para anexarlos sin
+ * subirlos de nuevo. Solo las TR vivas que tienen su papel cargado.
+ */
+export async function papelesDelControl(obraId) {
+  const { data, error } = await supabase.from("obra_facturas")
+    .select("id,tr,fecha,numero_factura,razon_social,detalle,total,clase,archivo_url,archivo_nombre")
+    .eq("obra_id", Number(obraId)).is("anulada_at", null).not("archivo_url", "is", null)
+    .order("fecha", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).limit(2000);
+  if (error) return { papeles: [], error: dice(error) };
+  return { papeles: (data || []).filter(f => String(f.archivo_url || "").trim()) };
+}
+
+/** Cómo se llama en la planilla un papel del control: «TR52 · Factura 001-001-000123». */
+export function nombreDelPapel(f) {
+  const que = { factura: "Factura", recibo: "Recibo", nota_venta: "Nota de venta", proforma: "Proforma", anticipo: "Anticipo", pasaje: "Pasaje", nota_credito: "Nota de crédito" }[f?.clase] || "Papel";
+  return [f?.tr ? `TR${f.tr}` : null, [que, String(f?.numero_factura || "").trim()].filter(Boolean).join(" "), String(f?.razon_social || "").trim() || null]
+    .filter(Boolean).join(" · ");
+}
+
+/** Anexa a la planilla (o a uno de sus renglones) un papel del control. La ruta del archivo la pone la base. */
+export async function anexarDelControl({ contratoId, planillaId, lineaId = null, contratoRubroId = null, factura, quien }) {
+  const { linea, error: e0 } = await lineaDelRespaldo({ planillaId, lineaId, contratoRubroId });
+  if (e0) return { error: e0 };
+  const { error } = await supabase.from("liq_archivos").insert({
+    contrato_id: Number(contratoId), planilla_id: Number(planillaId), linea_id: linea, factura_id: Number(factura.id),
+    storage_path: factura.archivo_url, nombre: nombreDelPapel(factura),
+    subido_por: quien?.id ?? null, subido_nombre: quien?.name || null,
+  });
+  return error ? { error: dice(error, SIN_242) } : {};
+}
+
+// ── Los anticipos entregados ──
+
+/**
+ * Los pagos del proyecto que pueden ser anticipos de este contrato. Sin
+ * `busca`: los que están a nombre del contratista. Con `busca`: cualquier pago
+ * del proyecto, para los que salieron a otro nombre.
+ */
+export async function pagosDelContratista(contratoId, busca = "") {
+  const r = await llamar("liq_pagos_del_contratista", { p_contrato: Number(contratoId), p_busca: String(busca || "").trim() || null }, SIN_242);
+  return r.error ? { pagos: [], error: r.error } : { pagos: r.dato || [] };
+}
+/** Trae de una vez los pagos a nombre del contratista que todavía no están en la lista. Devuelve cuántos. */
+export const traerAnticipos = contratoId => llamar("liq_anticipos_traer", { p_contrato: Number(contratoId) }, SIN_242);
+/** Pone estos pagos en la lista; con `noEs`, anota que no son de este contrato. */
+export const tomarAnticipos = (contratoId, claves, noEs = false) =>
+  llamar("liq_anticipo_tomar", { p_contrato: Number(contratoId), p_claves: claves, p_no_es: !!noEs }, SIN_242);
+export const anticipoAMano = contratoId => llamar("liq_anticipo_a_mano", { p_contrato: Number(contratoId) }, SIN_242);
+export const guardarAnticipo = (id, cambios) => llamar("liq_anticipo_guardar", { p_anticipo: Number(id), p_cambios: cambios }, SIN_242);
+export const quitarAnticipo = (id, quitar = true) => llamar("liq_anticipo_quitar", { p_anticipo: Number(id), p_quitar: !!quitar }, SIN_242);
+export const anticipoAlDia = id => llamar("liq_anticipo_al_dia", { p_anticipo: Number(id) }, SIN_242);
+
+/** El papel de un anticipo escrito a mano: el recibo, la transferencia. */
+export async function subirPapelDelAnticipo({ contratoId, anticipoId, file }) {
+  const ruta = rutaDelArchivo({ contratoId, nombre: file.name });
+  const { error } = await subirAlAlmacen(ruta, file);
+  if (error) return { error: `No se pudo subir «${file.name}»: ${error.message}` };
+  const r = await guardarAnticipo(anticipoId, { archivo_path: ruta, archivo_nombre: file.name });
+  if (r.error) await supabase.storage.from(BUCKET).remove([ruta]);
+  return r;
 }
 
 // ── El pago ──
@@ -236,7 +323,6 @@ const datosDelPago = ({ monto, fecha, referencia = "", facturaId = null }) =>
   ({ p_monto: monto, p_fecha: fecha || null, p_referencia: referencia || null, p_factura: facturaId ? Number(facturaId) : null });
 
 export const pagar = (planillaId, pago) => conAvisos(llamar("liq_pagar", { p_planilla: Number(planillaId), ...datosDelPago(pago) }));
-export const pagarAnticipo = (contratoId, pago) => llamar("liq_pagar_anticipo", { p_contrato: Number(contratoId), ...datosDelPago(pago) });
 
 // ── El recorrido ──
 //

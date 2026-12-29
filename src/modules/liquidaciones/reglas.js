@@ -41,6 +41,12 @@ export function periodoLargo(desde, hasta) {
   return `${a.d} al ${fin}`;
 }
 
+/** «20/11/2026», para las listas. */
+export function fechaCorta(f) {
+  const a = partes(f);
+  return a ? `${String(a.d).padStart(2, "0")}/${String(a.m + 1).padStart(2, "0")}/${a.a}` : "";
+}
+
 /** «20 de noviembre de 2026». */
 export function fechaLarga(f) {
   const a = partes(f);
@@ -54,6 +60,10 @@ export const APROBADAS = ["revisada_oficina", "aprobada_fiscalizador", "lista_pa
 /** ¿Se pagó menos que el total a pagar? Lo que falta pasa a la siguiente. */
 export const pagadaEnParte = p => p?.estado === "pagada" && p.pagado != null && c2(p.pagado) < c2(p.total_a_pagar);
 
+/** Se cerró en cero: los anticipos entregados (o los descuentos) ya la cubrían y no quedó nada por pagar. */
+export const cerradaSinPago = p => p?.estado === "pagada" && p.pagado != null && c2(p.pagado) === 0
+  && p.total_a_pagar != null && c2(p.total_a_pagar) <= 0;
+
 /** Cómo se dice el estado de una planilla, y de qué color va. */
 export function estadoDe(p) {
   const e = p?.estado;
@@ -62,7 +72,10 @@ export function estadoDe(p) {
   if (e === "aprobada_residente") return { texto: "Aprobada por el residente", tono: "ambar" };
   if (e === "revisada_oficina" || e === "aprobada_fiscalizador") return { texto: "Aprobada", tono: "ambar" };
   if (e === "lista_para_pago") return { texto: "Lista para pago", tono: "gris" };
-  if (e === "pagada") return pagadaEnParte(p) ? { texto: "Pagada en parte", tono: "ok" } : { texto: "Pagada", tono: "ok" };
+  if (e === "pagada") {
+    if (cerradaSinPago(p)) return { texto: "Cerrada sin pago", tono: "ok" };
+    return pagadaEnParte(p) ? { texto: "Pagada en parte", tono: "ok" } : { texto: "Pagada", tono: "ok" };
+  }
   if (e === "anulada") return { texto: "Anulada", tono: "gris" };
   return { texto: e || "", tono: "gris" };
 }
@@ -152,4 +165,20 @@ export function leerNumero(texto) {
 export function rutaDelArchivo({ contratoId, planillaId = null, nombre }, ahora = Date.now()) {
   const limpio = String(nombre || "archivo").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").slice(-80);
   return `liquidaciones/${Number(contratoId)}/${planillaId ? `planilla-${Number(planillaId)}/` : ""}${ahora}-${limpio}`;
+}
+
+// ── Los papeles del control, para anexarlos a una planilla ──
+
+const sinTildes = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * ¿Este papel del control responde a lo que se escribió en el buscador? Cada
+ * palabra tiene que estar: en la TR, el nombre, el número, el detalle o el total.
+ */
+export function papelResponde(f, texto) {
+  const palabras = sinTildes(texto).split(/\s+/).filter(Boolean);
+  if (!palabras.length) return true;
+  const donde = sinTildes([f?.tr ? `tr${f.tr} tr ${f.tr}` : "", f?.razon_social, f?.numero_factura, f?.detalle, f?.archivo_nombre,
+    f?.total != null ? Number(f.total).toFixed(2) : ""].join(" "));
+  return palabras.every(p => donde.includes(p.replace(",", ".")));
 }
