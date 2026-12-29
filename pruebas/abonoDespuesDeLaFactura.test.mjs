@@ -54,7 +54,7 @@ test("los avisos al pedirlo hablan de pagar, no de anticipar", () => {
 test("la ventana: con la factura en el control el botón dice «Autorizar otro pago»", () => {
   const caja = codigoDe("../src/modules/compras/AnticiposDeLaOrden.jsx");
   assert.match(caja, /\{conFactura \? "Autorizar otro pago" : lista\.length \? "Otro anticipo" : "Pedir un anticipo"\}/);
-  assert.match(caja, /\{conFactura \? "ANTICIPOS Y ABONOS" : "ANTICIPOS"\}/);
+  assert.match(caja, /conFactura \? "ANTICIPOS Y ABONOS" : "ANTICIPOS"\}/);
   assert.match(caja, /nombreDe\(a, \{ conFactura \}\)/);
   const ventana = codigoDe("../src/modules/compras/ModalSolicitud.jsx");
   assert.match(ventana, /conFactura=\{!!facturaDeLaOrden\} cambiar=/);

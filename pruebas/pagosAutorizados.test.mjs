@@ -156,7 +156,7 @@ test("si la factura vino de una orden, el aviso va a esa orden: abre la orden y 
   assert.match(lista, /autorizadoPorPagar: autorizadoEnLista\(s\)\.porPagar/);
   assert.match(lista, /autorizados\.porOrden\[s\.id\]/);
   assert.match(lista, /\[anticiposEnLista\(s\)\.esperaVisto, autorizadoEnLista\(s\)\.esperaVisto\]/);
-  assert.match(lista, /anticiposEnLista\(s\)\.porPagar \|\| autorizadoEnLista\(s\)\.porPagar\)\) return comproYo/);
+  assert.match(lista, /anticiposEnLista\(s\)\.porPagar \|\| anticiposEnLista\(s\)\.alcancePorPagar > 0\.005 \|\| autorizadoEnLista\(s\)\.porPagar\)\) return comproYo/);
 });
 
 // Hernán, 10/12/2026: eligió «fila en Órdenes de compra» para las facturas sin orden.

@@ -46,7 +46,7 @@ test("SOLO SIN PAGO: un pago o un documento en el control traban editarla, y se 
   assert.match(trabaParaEditar(orden("aprobada", { pagado_monto: 50 })), /Ya tiene un pago/);
   assert.match(trabaParaEditar(orden("aprobada", { factura_id: 40 })), /documento en el control de obra/);
   // Lo que cambie va por donde decidió el 8/12.
-  assert.match(trabaParaEditar(orden("aprobada", { pagado_monto: 50 })), /«Otro anticipo» o por el control de obra/);
+  assert.match(trabaParaEditar(orden("aprobada", { pagado_monto: 50 })), /«Otro anticipo», por un «Alcance» o por el control de obra/);
 });
 
 test("«EDITAR LA ORDEN» en una aprobada: el Director o el admin, sin pago; nadie más, y en ningún otro paso", () => {

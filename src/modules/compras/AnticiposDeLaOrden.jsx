@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Plus, Check, X } from "lucide-react";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
-import { APROBADO, POR_APROBAR, NO_APROBADO, PROPUESTO, DIFERENCIA, nombreDe, anticipoNuevo } from "./anticipos.js";
+import { APROBADO, POR_APROBAR, NO_APROBADO, PROPUESTO, DIFERENCIA, ALCANCE, nombreDe, anticipoNuevo, alcanceNuevo } from "./anticipos.js";
 
 // LOS ANTICIPOS DE LA ORDEN, DE A UNO (Hernán, 8/12/2026: «se debería manejar
 // como segundo anticipo y debe volver a aprobación, para que [compras] lo
@@ -42,8 +42,12 @@ function enQueEsta(a) {
  * @param dentro       va adentro de «La plata de esta compra»: sin su propio recuadro
  * @param cambiar      lo de «cuánto se paga al comprar», para quien todavía lo puede
  *                     cambiar; se abre al tocar «Cambiarlo». null si no se puede.
+ * @param puedeAlcance a esta orden, ya pagada y sin factura, se le puede sumar un
+ *                     alcance (Hernán, 29/12/2026), y esta persona lo puede pedir
+ * @param onAlcance    ({ monto, nota }) => pide el alcance
  */
-export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir = false, apruebo = false, ocupado = false, onPedir, onResolver, mini = {}, conFactura = false, dentro = false, cambiar = null }) {
+export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir = false, apruebo = false, ocupado = false, onPedir, onResolver, mini = {}, conFactura = false, dentro = false, cambiar = null,
+  puedeAlcance = false, onAlcance }) {
   const [cambiando, setCambiando] = useState(false);
   const [pidiendo, setPidiendo] = useState(false);
   const [monto, setMonto] = useState("");
@@ -52,9 +56,23 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
   // De cuál se está escribiendo por qué no: el id de la fila.
   const [negando, setNegando] = useState(null);
   const [motivo, setMotivo] = useState("");
+  // El alcance que se está escribiendo.
+  const [alcanzando, setAlcanzando] = useState(false);
+  const [cuanto, setCuanto] = useState("");
+  const [paraQue, setParaQue] = useState("");
 
   const lista = anticipos?.lista || [];
-  if (!lista.length && !puedePedir) return null;
+  if (!lista.length && !puedePedir && !puedeAlcance) return null;
+  // Solo alcances (la orden se pagó entera): el cuadro no habla de anticipos.
+  const soloAlcance = !puedePedir && !lista.some(a => a.tipo !== ALCANCE);
+  const elAlcance = cuanto === "" ? null : alcanceNuevo({ escrito: cuanto, base });
+  const pedirElAlcance = async () => {
+    const r = alcanceNuevo({ escrito: cuanto, base });
+    if (r.error) { setAviso(r.error); return; }
+    setAviso("");
+    const hecho = await onAlcance?.({ monto: r.monto, nota: paraQue });
+    if (hecho) { setAlcanzando(false); setCuanto(""); setParaQue(""); }
+  };
 
   const esperan = (anticipos?.esperan || []).reduce((t, a) => t + (Number(a.monto) || 0), 0);
   const pedir = async () => {
@@ -74,11 +92,11 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
   return (
     <div className="anticipos-de-la-orden" style={dentro ? { display: "grid", gap: 5, borderTop: `1px solid ${colors.neutralSoft}`, paddingTop: 7, marginTop: 3 }
       : { border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: "9px 11px", display: "grid", gap: 5 }}>
-      <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>{conFactura ? "ANTICIPOS Y ABONOS" : "ANTICIPOS"}</div>
+      <div style={{ fontSize: 10, fontWeight: 700, color: colors.muted, letterSpacing: 0.4 }}>{soloAlcance ? "ALCANCE DE LA ORDEN" : conFactura ? "ANTICIPOS Y ABONOS" : "ANTICIPOS"}</div>
       {lista.map(a => {
         const e = enQueEsta(a);
         return (
-          <div key={a.id ?? `n${a.numero}`} className={`anticipo anticipo-${a.estado}`} style={{ display: "grid", gap: 3 }}>
+          <div key={a.id ?? `n${a.numero}`} className={`anticipo anticipo-${a.estado}${a.tipo === ALCANCE ? " es-alcance" : ""}`} style={{ display: "grid", gap: 3 }}>
             <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap", fontSize: 12.5, color: colors.ink }}>
               <span style={{ fontWeight: 600 }}>{nombreDe(a, { conFactura })}</span>
               <span style={{ color: e.color, fontSize: 11.5, fontWeight: 600 }}>{e.texto}</span>
@@ -133,7 +151,7 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
         </button>
       ))}
 
-      {puedePedir && (pidiendo ? (
+      {puedePedir && !alcanzando && (pidiendo ? (
         <div className="otro-anticipo" style={{ display: "grid", gap: 6, background: colors.bg, borderRadius: 8, padding: "8px 9px", marginTop: 2 }}>
           <div style={{ display: "grid", gridTemplateColumns: "130px 1fr", gap: 6 }}>
             <input type="number" step="0.01" value={monto} onChange={ev => setMonto(ev.target.value)} placeholder="¿Cuánto?" style={mini} />
@@ -162,6 +180,42 @@ export default function AnticiposDeLaOrden({ anticipos, base = null, puedePedir 
             color: colors.inkSoft, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
           <Plus size={12} /> {conFactura ? "Autorizar otro pago" : lista.length ? "Otro anticipo" : "Pedir un anticipo"}
         </button>
+      ))}
+      {/* EL ALCANCE (Hernán, 29/12/2026): la orden ya se pagó y todavía no
+          tiene factura. No se edita: se le suma plata, con su visto. */}
+      {puedeAlcance && !pidiendo && (alcanzando ? (
+        <div className="pedir-alcance" style={{ display: "grid", gap: 6, background: colors.bg, borderRadius: 8, padding: "8px 9px", marginTop: 2 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "130px 1fr", gap: 6 }}>
+            <input type="number" step="0.01" value={cuanto} onChange={ev => { setCuanto(ev.target.value); setAviso(""); }} placeholder="¿Cuánto más?" style={mini} />
+            <input value={paraQue} onChange={ev => setParaQue(ev.target.value)} placeholder="Para qué es (opcional)" style={mini} />
+          </div>
+          <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>
+            {elAlcance?.despues != null && <span className="como-queda" style={{ color: colors.ink, fontWeight: 600 }}>La orden pasa de {plata(elAlcance.antes)} a {plata(elAlcance.despues)}. </span>}
+            Lo que ya se pagó no se toca. No hace falta subir ningún papel: cuando llegue la factura, tiene que ser por esa suma.{" "}
+            {apruebo
+              ? "Lo aprobás vos al pedirlo: le llega a compras como una tarea para pagar."
+              : "Va a quien da el visto. Cuando lo apruebe, le llega a compras para pagar."}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <Button className="boton-pedir-alcance" variant="primary" size="sm" disabled={ocupado} onClick={pedirElAlcance}>
+              {apruebo ? "Aprobar el alcance y pasarlo a compras" : "Pedir el visto del alcance"}
+            </Button>
+            <Button variant="outline" size="sm" disabled={ocupado} onClick={() => { setAlcanzando(false); setAviso(""); }}>Cancelar</Button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: "grid", gap: 3, marginTop: 2 }}>
+          <button className="mas-alcance" onClick={() => setAlcanzando(true)} disabled={ocupado}
+            style={{ justifySelf: "start", background: "none", border: `1px dashed ${colors.border}`, borderRadius: 8, padding: "5px 10px",
+              color: colors.inkSoft, fontSize: 11.5, cursor: "pointer", fontFamily: colors.font, display: "flex", alignItems: "center", gap: 5 }}>
+            <Plus size={12} /> Alcance: sumarle plata a esta orden
+          </button>
+          {!lista.length && (
+            <div style={{ fontSize: 10.5, color: colors.muted, lineHeight: 1.45 }}>
+              La orden ya está comprada y todavía no tiene su factura. Si hay que pagarle más al proveedor, se pide acá, con su visto.
+            </div>
+          )}
+        </div>
       ))}
       {aviso && <div role="alert" style={{ fontSize: 11, color: colors.danger, lineHeight: 1.45 }}>{aviso}</div>}
     </div>
