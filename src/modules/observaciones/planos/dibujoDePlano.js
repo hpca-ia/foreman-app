@@ -37,7 +37,7 @@ export function abrirImagen(url) {
 
 /**
  * Abre el plano de una revisión.
- * @returns { hojas, hoja(n) → Promise<{ src, ancho, alto }>, afinar(n, pedazo) → Promise<{ lienzo, x, y, w, h } | null>, cancelar(), cerrar() } o { error }
+ * @returns { hojas, hoja(n) → Promise<{ src, ancho, alto, anchoPt, altoPt }>, afinar(n, pedazo) → Promise<{ lienzo, x, y, w, h } | null>, cancelar(), cerrar() } o { error }
  */
 export async function abrirPlano(revision) {
   const a = archivoParaDibujar(revision);
@@ -58,7 +58,8 @@ export async function abrirPlano(revision) {
     hojas: doc.numPages,
     async hoja(n) {
       const pagina = await doc.getPage(Math.max(1, Math.min(doc.numPages, n)));
-      const vista = pagina.getViewport({ scale: escalaPara(pagina.getViewport({ scale: 1 }).width, ANCHO_DEL_PLANO) });
+      const papel = pagina.getViewport({ scale: 1 });
+      const vista = pagina.getViewport({ scale: escalaPara(papel.width, ANCHO_DEL_PLANO) });
       const lienzo = document.createElement("canvas");
       lienzo.width = Math.ceil(vista.width); lienzo.height = Math.ceil(vista.height);
       const ctx = lienzo.getContext("2d");
@@ -68,7 +69,8 @@ export async function abrirPlano(revision) {
       const medida = { ancho: lienzo.width, alto: lienzo.height };
       // En un iPad, los lienzos grandes vivos se comen la memoria: se suelta enseguida.
       lienzo.width = 0; lienzo.height = 0;
-      return { src, ...medida };
+      // El tamaño del papel, en puntos de PDF (1/72 de pulgada): con él Materiales dice a qué escala quedó la hoja.
+      return { src, ...medida, anchoPt: papel.width, altoPt: papel.height };
     },
     /**
      * Dibuja nítido solo el pedazo que se ve. Lo hace en un lienzo aparte y lo

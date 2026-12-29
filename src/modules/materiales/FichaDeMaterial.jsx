@@ -54,7 +54,7 @@ const igual = (a, b) => String(a ?? "") === String(b ?? "");
 const FALLO = "Algo falló a mitad de camino. Mirá cómo quedó y probá de nuevo.";
 const numerito = { width: 22, height: 22, borderRadius: 11, background: colors.brand, color: "#fff", fontSize: 11, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 };
 
-export default function FichaDeMaterial({ materialId, proyectos = [], usuarios = [], quien, nivelDe = () => null, onVolver, onCambio }) {
+export default function FichaDeMaterial({ materialId, proyectos = [], usuarios = [], quien, nivelDe = () => null, onVolver, onCambio, onDondeVa }) {
   const [datos, setDatos] = useState(null);
   const [delProyecto, setDelProyecto] = useState(null);
   const [error, setError] = useState("");
@@ -492,8 +492,9 @@ export default function FichaDeMaterial({ materialId, proyectos = [], usuarios =
         </div>
 
         {/* ── La cantidad final, y la del presupuesto al lado ── */}
-        {(m.estado !== "anulado" || m.cantidad_final != null) && (
+        {(m.estado !== "anulado" || m.cantidad_final != null || m.medido != null) && (
           <CantidadFinal key={`${m.id}-${m.estado === "anulado"}`} material={m} referencia={referencia} conPresupuesto={!!delProyecto && obraId != null && !sinLeerElPresupuesto} sinLeer={sinLeerElPresupuesto} puede={puede.cantidad} quien={quien}
+            onDondeVa={onDondeVa ? pedido => onDondeVa(m, pedido) : undefined}
             onGuardada={nuevo => { setDatos(d => (d ? { ...d, material: { ...d.material, ...nuevo } } : d)); cargarMaterial(m.id).then(f => { if (!f.error) setDatos(d => (d ? { ...d, movimientos: f.movimientos } : d)); }); onCambio?.(); }} />
         )}
 

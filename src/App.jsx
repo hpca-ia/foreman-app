@@ -878,7 +878,7 @@ export default function App() {
             {/* LA APROBACIÓN DE MATERIALES (CDE, módulo 4): detrás de `cde.ver`. Quien revisa se elige entre
                 los del equipo que tienen el CDE: a otro no le aparecería el material para responderlo. */}
             {puede("cde.ver") && vista === "materiales" && (
-              <ModuloMateriales currentUser={usuario} users={conCde} nivelProyecto={nivelProyecto} onCambio={refrescarMateriales} />
+              <ModuloMateriales currentUser={usuario} users={conCde} nivelProyecto={nivelProyecto} puede={puede} onCambio={refrescarMateriales} />
             )}
             {puede("actas.ver") && vista === "actas" && (
               <ModuloActas currentUser={usuario} users={users} puede={puede} nivelProyecto={nivelObra} />

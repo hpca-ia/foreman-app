@@ -1,18 +1,22 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { Plus, ChevronLeft, ChevronRight, FileDown, PackageCheck } from "lucide-react";
+import { Plus, ChevronLeft, ChevronRight, FileDown, PackageCheck, MapPin } from "lucide-react";
 import { supabase } from "../../lib/supabase";
 import { loadFromStorage } from "../../lib/storage";
 import { colors } from "../../theme/colors";
 import Button from "../../components/ui/Button";
 import { inputStyle } from "../../components/ui/Input";
 import { FICHAS, cuentaDeFichas, cuentaPorProyecto, filtrarMateriales, enOrden, clienteDe, situacionDe, quienYCuandoDice, detalleDice, losQueMeEsperan, teEsperanDice,
-  cantidadDice, hoyEn, hayBorrador, borradorLimpio, claveDelBorrador } from "./reglas";
+  finalDice, aMediasDice, soloMarcadoDice, hoyEn, hayBorrador, borradorLimpio, claveDelBorrador } from "./reglas";
 import { cargarMateriales, SIN_MATERIALES, SIN_REGISTRO } from "./datos";
 import { titulo, enlace, TONO, Insignia } from "./partes";
+import { marcasViejas } from "./plano/datosDelPlano";
+import { versionViejaDice } from "./plano/medicion";
 
 // Se cargan recién cuando se abren.
 const MaterialNuevo = lazy(() => import("./MaterialNuevo"));
 const FichaDeMaterial = lazy(() => import("./FichaDeMaterial"));
+// El plano para marcar dónde va cada material (migración 528), con el lector de PDF.
+const DondeVa = lazy(() => import("./plano/DondeVa"));
 
 // MATERIALES: la lista de lo que hay que aprobar antes de comprarlo o
 // instalarlo, y en qué está cada cosa (lo que en otros lados llaman submittals).
@@ -25,6 +29,12 @@ const FichaDeMaterial = lazy(() => import("./FichaDeMaterial"));
 // Cada material tiene su número, su rubro, lo que se presentó, lo que contestó
 // quien lo revisa y, si corresponde, lo que contestó el cliente. Y su cantidad
 // final, la que se ejecuta, con la del presupuesto al lado como referencia.
+//
+// DÓNDE VA CADA MATERIAL (Hernán, 17/12/2026: «debería tener un pdf plano donde
+// se pueda señalar en dónde va tal material?»): adentro de un proyecto, el
+// botón «Dónde va» abre sus planos —los de Documentos— para marcar cada
+// material y medirlo. La lista avisa si un material quedó marcado sobre una
+// versión del plano que ya no es la vigente: nada cambia solo.
 //
 // DÓNDE VIVE: con su entrada en el menú, en Gestión técnica, debajo de «Punch
 // list». Va detrás del permiso del CDE (`cde.ver`).
@@ -60,7 +70,7 @@ function useLugarAncho(minimo) {
   return [setLugar, ancha];
 }
 
-export default function ModuloMateriales({ currentUser, users = [], nivelProyecto = () => null, onCambio }) {
+export default function ModuloMateriales({ currentUser, users = [], nivelProyecto = () => null, puede, onCambio }) {
   const [deLaBase, setDeLaBase] = useState(null);
   const [materiales, setMateriales] = useState([]);
   const [presentaciones, setPresentaciones] = useState({});
@@ -78,6 +88,10 @@ export default function ModuloMateriales({ currentUser, users = [], nivelProyect
   // Una sola cosa abierta a la vez, y mientras está abierta no se ve la lista.
   const [abierto, setAbierto] = useState(null);
   const [nuevo, setNuevo] = useState(null);
+  // null, o { leadId, volverA, pedido }: los planos de un proyecto para marcar dónde va cada material.
+  const [dondeVa, setDondeVa] = useState(null);
+  // { [material_id]: [{ codigo, marcada, vigente, es_nueva }] }: los marcados sobre una versión del plano que ya no es la vigente.
+  const [viejas, setViejas] = useState({});
   const [dondeMedir, ancha] = useLugarAncho(760);
 
   useEffect(() => {
@@ -95,8 +109,11 @@ export default function ModuloMateriales({ currentUser, users = [], nivelProyect
   const cargar = useCallback(async () => {
     // Solo vale la última respuesta: una que llega tarde no pisa a la nueva.
     const esta = ++vuelta.current;
-    const r = await cargarMateriales(ids ? ids.split(",").map(Number) : [], usuarioId);
+    const losIds = ids ? ids.split(",").map(Number) : [];
+    const r = await cargarMateriales(losIds, usuarioId);
     if (esta !== vuelta.current) return;
+    // Es un aviso en la lista: llega después, y si no se puede leer no frena nada.
+    if (!r.sinTablas) marcasViejas(losIds).then(v => { if (esta === vuelta.current) setViejas(v); });
     setSinTablas(!!r.sinTablas);
     if (r.error && !r.sinTablas) setAviso(r.error);
     setMateriales(r.materiales);
@@ -133,7 +150,12 @@ export default function ModuloMateriales({ currentUser, users = [], nivelProyect
   const aMedias = !nuevo && hayBorrador(borradorLimpio(loadFromStorage(claveDelBorrador(usuarioId), null)));
   const puedeAnotar = elegido ? !!nivelProyecto(elegido) : !!proyectos.length;
 
+  // Quién ve las versiones anteriores de un documento: lo mismo que en Documentos y en Observaciones.
+  const verAnteriores = currentUser?.role === "owner" || !!puede?.("cde.anteriores");
   const empezar = () => { setAviso(""); setAbierto(null); setNuevo(elegido ? { leadId: String(elegido), fijo: true } : { leadId: "" }); };
+  // Desde la lista, los planos del proyecto; desde la ficha de un material, su plano (o la lista, si todavía no está marcado).
+  const abrirDondeVa = (leadId, volverA, pedido = null) => { setAviso(""); setNuevo(null); setDondeVa({ leadId, volverA, pedido }); };
+  const cerrarDondeVa = hubo => { setDondeVa(null); if (hubo) alCambiar(); };
   const abrir = m => { setAviso(""); setNuevo(null); setAbierto(m.id); };
   const entrar = id => { setAviso(""); setFicha("todos"); setBusca(""); setSoloMios(false); setElegido(String(id)); };
 
@@ -163,12 +185,12 @@ export default function ModuloMateriales({ currentUser, users = [], nivelProyect
 
   const fila = (m, conProyecto) => (
     <Fila key={m.id} material={m} hoy={hoy} usuarioId={usuarioId} cliente={clientes[m.id] ?? null} presentacion={presentaciones[m.id] || null} rubros={rubros[m.id] || []}
-      proyecto={conProyecto ? nombres[m.lead_id] || "" : ""} ancha={ancha} onAbrir={() => abrir(m)} />
+      proyecto={conProyecto ? nombres[m.lead_id] || "" : ""} viejas={viejas[m.id] || null} ancha={ancha} onAbrir={() => abrir(m)} />
   );
   const botonNuevo = (variante = "primary") => (
     <Button variant={variante} size="md" onClick={empezar}><Plus size={14} /> {aMedias ? "Seguir el material a medio escribir" : "Material"}</Button>
   );
-  const enUnaVentana = !nuevo && !elAbierto;
+  const enUnaVentana = !nuevo && !elAbierto && !dondeVa;
 
   return (
     <div ref={dondeMedir} className="modulo-materiales" style={{ fontFamily: colors.font, maxWidth: 1040 }}>
@@ -179,6 +201,7 @@ export default function ModuloMateriales({ currentUser, users = [], nivelProyect
             <div style={{ fontSize: 20, fontWeight: 700, color: colors.ink }}>{elegido ? elProyecto?.nombre || "Proyecto" : "Materiales"}</div>
             {!elegido && <div style={{ fontSize: 12, color: colors.muted, marginTop: 2 }}>Lo que hay que aprobar antes de comprarlo o instalarlo, y en qué está cada cosa.</div>}
           </div>
+          {elegido && !!delProyecto.length && <Button variant="outline" size="md" onClick={() => abrirDondeVa(elegido, elProyecto?.nombre || "")}><MapPin size={14} /> Dónde va</Button>}
           {elegido && !!delProyecto.length && <Button variant="outline" size="md" onClick={bajarLaLista}><FileDown size={14} /> PDF de la lista</Button>}
           {puedeAnotar && botonNuevo()}
         </div>
@@ -200,10 +223,19 @@ export default function ModuloMateriales({ currentUser, users = [], nivelProyect
         </Suspense>
       )}
 
-      {elAbierto && !nuevo && (
+      {/* Mientras está abierto el plano, la ficha no está: al volver se lee de nuevo, con lo recién medido. */}
+      {elAbierto && !nuevo && !dondeVa && (
         <Suspense fallback={cargando}>
           <FichaDeMaterial key={elAbierto.id} materialId={elAbierto.id} proyectos={deLaBase || []} usuarios={users} quien={currentUser} nivelDe={id => nivelProyecto(id)}
-            onVolver={() => { setAbierto(null); setAviso(""); }} onCambio={() => { setAviso(""); return alCambiar(); }} />
+            onVolver={() => { setAbierto(null); setAviso(""); }} onCambio={() => { setAviso(""); return alCambiar(); }}
+            onDondeVa={(m, pedido = {}) => abrirDondeVa(m.lead_id, m.codigo, { ...pedido, materialId: m.id })} />
+        </Suspense>
+      )}
+
+      {dondeVa && (
+        <Suspense fallback={cargando}>
+          <DondeVa key={`${dondeVa.leadId}-${dondeVa.pedido?.documentoId ?? ""}`} leadId={dondeVa.leadId} volverA={dondeVa.volverA} quien={currentUser}
+            puede={!!nivelProyecto(dondeVa.leadId)} verAnteriores={verAnteriores} pedido={dondeVa.pedido} onCerrar={cerrarDondeVa} />
         </Suspense>
       )}
 
@@ -332,7 +364,7 @@ function Proyecto({ proyecto, cuenta, lead, onEntrar }) {
 }
 
 /** Un material en la lista. En pantalla ancha, en columnas; con poco lugar, una tarjeta. */
-function Fila({ material: m, hoy, usuarioId, cliente, presentacion, rubros, proyecto, ancha, onAbrir }) {
+function Fila({ material: m, hoy, usuarioId, cliente, presentacion, rubros, proyecto, viejas, ancha, onAbrir }) {
   const situacion = situacionDe(m, cliente, hoy);
   const tono = TONO[situacion.id] || TONO.otro;
   const quien = quienYCuandoDice(m, { cliente, usuarioId, hoy });
@@ -346,8 +378,13 @@ function Fila({ material: m, hoy, usuarioId, cliente, presentacion, rubros, proy
       <div style={{ fontSize: 13.5, fontWeight: 700, color: anulado ? colors.muted : colors.ink, lineHeight: 1.35, textDecoration: anulado ? "line-through" : "none", overflowWrap: "anywhere" }}>{m.nombre}</div>
       <div className="detalle" style={{ ...chico, overflowWrap: "anywhere" }}>
         {detalle.join(" · ")}
-        {m.cantidad_final != null && <> · <b style={{ color: colors.inkSoft }}>{cantidadDice(m.cantidad_final, m.cantidad_unidad)}</b></>}
+        {finalDice(m) && <> · <b style={{ color: colors.inkSoft }}>{finalDice(m)}</b></>}
+        {/* Una suma del plano a la que le faltan marcas por medir no se muestra como si estuviera completa. */}
+        {!anulado && (aMediasDice(m) || soloMarcadoDice(m)) && <span className="falta-medir" style={{ color: colors.warning, fontWeight: 600 }}> · {aMediasDice(m) || soloMarcadoDice(m)}</span>}
       </div>
+      {!anulado && (viejas || []).map(v => (
+        <div key={v.documento_id} className="version-vieja" style={{ ...chico, color: colors.warning, fontWeight: 600 }}>{v.codigo}: {versionViejaDice(v.marcada, v.vigente, v.es_nueva)}</div>
+      ))}
     </div>
   );
   const quienLoTiene = (

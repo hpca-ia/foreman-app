@@ -21,6 +21,7 @@
 import { pelado } from "../../lib/buscarRubros.js";
 import { hoyEn, diasEntre, diasHabilesDespues, esFecha, fechaCorta, fechaYHora, plazoDe as plazoDeConsulta, comoLlegoLaRespuesta as comoLlegoLaDeConsulta,
   POR_DONDE, MEDIOS, aQuienDe, porQueNoSube, TOPE_DE_ARCHIVO_MB, esImagen } from "../consultas/reglas.js";
+import { medidaDice } from "./plano/medicion.js";
 
 // Las fechas, por dónde llegó algo, a quién y los archivos se dicen igual que en Consultas.
 export { hoyEn, esFecha, fechaCorta, fechaYHora, MEDIOS, aQuienDe, porQueNoSube, TOPE_DE_ARCHIVO_MB, esImagen };
@@ -486,12 +487,13 @@ export function rubrosDice(numeros = []) {
  * @returns "" o «la final es 1,6 m² más» · «… menos» · «igual a la del presupuesto»
  */
 export function diferenciaDice(material, referencia) {
-  const final = material?.cantidad_final == null ? null : Number(material.cantidad_final);
+  const f = laFinalDe(material);
   const sumas = referencia?.sumas || [];
-  if (final == null || !Number.isFinite(final) || sumas.length !== 1 || !mismaUnidad(sumas[0].unidad, material.cantidad_unidad)) return "";
-  const d = Math.round((final - sumas[0].cantidad) * 10000) / 10000;
+  // Lo medido en el plano con marcas todavía sin medir es una suma a medias: no se compara.
+  if (f.cantidad == null || (f.origen === "plano" && f.plano.sinMedir > 0) || sumas.length !== 1 || !mismaUnidad(sumas[0].unidad, f.unidad)) return "";
+  const d = Math.round((f.cantidad - sumas[0].cantidad) * 10000) / 10000;
   if (d === 0) return "igual a la del presupuesto";
-  return `la final es ${cantidadDice(Math.abs(d), material.cantidad_unidad)} ${d > 0 ? "más" : "menos"}`;
+  return `la final es ${cantidadDice(Math.abs(d), f.unidad)} ${d > 0 ? "más" : "menos"}`;
 }
 
 /** De dónde salió la cantidad final. Hoy, a mano; el plano y Revit llegan con las entregas que siguen. */
@@ -501,6 +503,67 @@ export function origenDice(material) {
   const de = ORIGENES[material.cantidad_origen] || "";
   if (material.cantidad_origen !== "mano") return de;
   return texto(material.cantidad_nombre) ? `${de} · la escribió ${texto(material.cantidad_nombre)}` : de;
+}
+
+// ── La final: escrita a mano o medida en el plano ──
+
+/**
+ * LA CANTIDAD FINAL de un material, la que se ejecuta, sale de uno de dos
+ * lados (Hernán, 17/12/2026: «sale del pdf... sale de revit o sale de un
+ * ingreso manual?? o las 3»):
+ *   · ESCRITA A MANO (`cantidad_final`, migración 519), o
+ *   · MEDIDA EN EL PLANO (`medido`, migración 528): la suma de todo lo marcado
+ *     de ese material, en todas sus hojas.
+ * Con una sola, es esa. Con las dos, la que una persona eligió
+ * (`cantidad_vale`), y la otra queda a la vista; mientras nadie elija sigue
+ * valiendo la que ya estaba, y eso lo anota la base al aparecer la segunda.
+ * Ninguna pisa a la otra, y ninguna toca el presupuesto.
+ *
+ * Lo medido con marcas todavía sin medir —una hoja sin escala, una pared sin
+ * alto— es una suma a medias: `plano.sinMedir` dice cuántas faltan.
+ * @returns { origen: "" | "mano" | "plano", cantidad, unidad, mano, plano, hayDos }
+ *   `mano`: null o { cantidad, unidad } · `plano`: null o { cantidad, unidad, sinMedir }
+ */
+export function laFinalDe(m) {
+  const n = v => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+  const mano = n(m?.cantidad_final) != null ? { cantidad: n(m.cantidad_final), unidad: texto(m.cantidad_unidad) } : null;
+  const plano = n(m?.medido) != null ? { cantidad: n(m.medido), unidad: texto(m.medido_unidad), sinMedir: Math.max(0, Math.trunc(n(m.medido_sin_medir) || 0)) } : null;
+  const origen = mano && plano ? (m.cantidad_vale === "plano" ? "plano" : "mano") : plano ? "plano" : mano ? "mano" : "";
+  const vale = origen === "plano" ? plano : origen === "mano" ? mano : null;
+  return { origen, cantidad: vale ? vale.cantidad : null, unidad: vale ? vale.unidad : "", mano, plano, hayDos: !!mano && !!plano };
+}
+
+/** «falta medir 1 marca» · «faltan medir 3 marcas». Sin ninguna, nada. */
+export const faltanMedirDice = n => (!(n > 0) ? "" : n === 1 ? "falta medir 1 marca" : `faltan medir ${n} marcas`);
+
+/** Lo que le falta a la final para estar completa: «faltan medir 2 marcas», si es la medida en el plano y hay marcas sin medir. */
+export const aMediasDice = m => { const f = laFinalDe(m); return f.origen === "plano" ? faltanMedirDice(f.plano.sinMedir) : ""; };
+
+/** Marcado en el plano pero todavía sin ninguna medida (a la hoja le falta la escala, o a la pared su alto): «marcado en el plano · falta medir 1 marca». */
+export function soloMarcadoDice(m) {
+  const n = Math.max(0, Math.trunc(Number(m?.medido_sin_medir) || 0));
+  return laFinalDe(m).plano || !n ? "" : `marcado en el plano · ${faltanMedirDice(n)}`;
+}
+
+/** La final, dicha: «25,6 m²» si es la escrita a mano —como se escribió—; «4,80 m²» si es la medida, siempre con dos decimales. */
+export function finalDice(m) {
+  const f = laFinalDe(m);
+  return f.origen === "plano" ? medidaDice(f.cantidad, f.unidad) : f.origen === "mano" ? cantidadDice(f.cantidad, f.unidad) : "";
+}
+
+/** De dónde sale la final: «medida en el plano · faltan medir 2 marcas» · «a mano · la escribió Ana». */
+export function deDondeSaleDice(m) {
+  const f = laFinalDe(m);
+  if (f.origen === "plano") return ["medida en el plano", faltanMedirDice(f.plano.sinMedir)].filter(Boolean).join(" · ");
+  return f.origen === "mano" ? origenDice(m) : "";
+}
+
+/** Cuando hay las dos, la que NO vale: «escrita a mano: 25,6 m²» · «medida en el plano: 19,65 m²». Queda a la vista. */
+export function laOtraDice(m) {
+  const f = laFinalDe(m);
+  if (!f.hayDos) return "";
+  return f.origen === "plano" ? `escrita a mano: ${cantidadDice(f.mano.cantidad, f.mano.unidad)}`
+    : [`medida en el plano: ${medidaDice(f.plano.cantidad, f.plano.unidad)}`, faltanMedirDice(f.plano.sinMedir)].filter(Boolean).join(" · ");
 }
 
 /** La cantidad final, como la tiene el formulario: lo escrito, la unidad y la nota. */
@@ -565,7 +628,12 @@ export function archivosDe(presentacion, archivos = []) {
 
 // ── La historia ──
 
-const cantidadDeLaHistoria = t => { try { const j = JSON.parse(t); return j && j.cantidad != null ? cantidadDice(j.cantidad, j.unidad) : ""; } catch { return ""; } };
+const deLaHistoria = t => { try { const j = JSON.parse(t); return j && typeof j === "object" ? j : null; } catch { return null; } };
+const cantidadDeLaHistoria = t => {
+  const j = deLaHistoria(t);
+  if (!j || j.cantidad == null) return "";
+  return j.origen === "plano" ? medidaDice(j.cantidad, j.unidad) : cantidadDice(j.cantidad, j.unidad);
+};
 
 /** Una línea de la historia, dicha. */
 export function movimientoDice(m = {}, hoy = "") {
@@ -590,6 +658,11 @@ export function movimientoDice(m = {}, hoy = "") {
     case "pedido_al_cliente": return `le pidió la aprobación al cliente${detalle ? `, hasta el ${fechaCorta(detalle, hoy)}` : ""}`;
     case "cantidad": {
       const antes = cantidadDeLaHistoria(de), ahora = cantidadDeLaHistoria(a);
+      // Había dos —la escrita a mano y la medida en el plano— y eligió cuál es la final (migración 528).
+      if (/^Vale la /.test(detalle)) {
+        const cual = deLaHistoria(a)?.origen === "plano" ? "la medida en el plano" : "la escrita a mano";
+        return `eligió cuál es la cantidad final: ${cual}${ahora ? `, ${ahora}` : ""}${antes ? ` (la otra, ${antes}, queda a la vista)` : ""}`;
+      }
       if (!ahora) return `quitó la cantidad final${antes ? ` (era ${antes})` : ""}`;
       return antes ? `cambió la cantidad final: de ${antes} a ${ahora}` : `anotó la cantidad final: ${ahora}`;
     }
@@ -892,7 +965,8 @@ export function constanciaDeMaterial({ material, rubros = [], presentaciones = [
       ["Rubros", dicenLosRubros.join("\n")],
       ["Estado", estado],
       ["Cliente", delCliente],
-      ["Cantidad final", m.cantidad_final != null ? [cantidadDice(m.cantidad_final, m.cantidad_unidad), origenDice(m), texto(m.cantidad_nota)].filter(Boolean).join(" · ") : ""],
+      ["Cantidad final", finalDice(m) ? [finalDice(m), deDondeSaleDice(m), laFinalDe(m).origen === "mano" ? texto(m.cantidad_nota) : ""].filter(Boolean).join(" · ") : ""],
+      ["La otra cantidad", laOtraDice(m) ? `${laOtraDice(m)} · queda a la vista: no es la que vale` : ""],
       ["Presupuesto", laReferencia ? `${laReferencia} · es una referencia${diferenciaDice(m, ref) ? `: ${diferenciaDice(m, ref)}` : ""}` : ""],
       ["Lo anotó", [texto(m.creado_nombre), fechaYHora(m.created_at)].filter(Boolean).join(" · ")],
     ].filter(([, v]) => texto(v)),
@@ -921,7 +995,7 @@ export function listaDeMateriales({ materiales = [], clientes = {}, presentacion
       (rubros[m.id] || []).map(r => texto(r.rubro_numero)).filter(Boolean).join(", "),
       m.estado === "por_presentar" || m.estado === "anulado" ? "" : [texto(m.revisor_nombre), plazo ? (plazo.vencida ? plazo.dice : `para el ${fechaCorta(m.fecha_limite, h)}`) : ""].filter(Boolean).join("\n"),
       s.dice + (Number(m.presentacion_numero) > 1 && m.estado !== "anulado" ? `\n${presentacionDice(m.presentacion_numero)}` : ""),
-      cantidadDice(m.cantidad_final, m.cantidad_unidad),
+      [finalDice(m), aMediasDice(m)].filter(Boolean).join("\n"),
     ];
   });
   const partes = [[cuenta.en_revision, "en revisión"], [cuenta.vencidos, cuenta.vencidos === 1 ? "vencido" : "vencidos"], [cuenta.para_reenviar, "para reenviar"], [cuenta.cliente, cuenta.cliente === 1 ? "espera al cliente" : "esperan al cliente"],

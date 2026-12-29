@@ -277,7 +277,10 @@ test("Nada de esto agrega una función al servidor ni una migración, y la panta
   // la 525; las que vinieron después son de otra cosa, y ninguna guarda la cuenta.
   const delCde = readdirSync(new URL("../supabase/migrations/", import.meta.url)).filter(f => /^5\d\d_/.test(f)).sort();
   assert.ok(delCde.includes("525_punch_list_duplicar.sql"));
-  for (const f of delCde.filter(x => x.slice(0, 3) > "525")) assert.doesNotMatch(leer(`../supabase/migrations/${f}`), /faltan|por_resolver|esperan_/i, f);
+  // Se mira lo que cada migración HACE, no lo que dicen sus comentarios ni sus mensajes: la 528, de Materiales, le
+  // contesta a quien marca un plano «Faltan esquinas: una zona necesita al menos tres».
+  const loQueHace = sql => sql.replace(/--.*$/gm, "").replace(/'(?:[^']|'')*'/g, "''");
+  for (const f of delCde.filter(x => x.slice(0, 3) > "525")) assert.doesNotMatch(loQueHace(leer(`../supabase/migrations/${f}`)), /faltan|por_resolver|esperan_/i, f);
   assert.ok(leer("../src/modules/observaciones/ModuloObservaciones.jsx").split("\n").length < 1500);
   // Las reglas siguen sin traer nada de afuera: las cargan de entrada Observaciones y el enlace del cliente.
   assert.ok(!/^\s*import\s/m.test(leer(`${ENTREGA}estadosDelPunto.js`)));

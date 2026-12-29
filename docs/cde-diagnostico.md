@@ -860,7 +860,7 @@ Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde n
 **Dónde está.**
 
 - **La parte 1 —la aprobación, con la cantidad final escrita a mano— está en PRUEBAS CDE desde el 22/12/2026,** con la 519 corrida ese día en foreman-cde (y solo ahí). Antes pasó por dos revisiones aparte (abajo, «Lo que encontraron dos revisiones aparte»). **No está publicada:** falta que Hernán la pruebe y diga «publicá»; para publicarla, antes hay que correr la 519 en producción, desde ADMIN y con su sí. En foreman-cde la lista empieza vacía; el proyecto para probar es «PISO 2 DINERS CLUB» (tiene obra, rubros y el enlace del cliente prendido).
-- **La parte 2 —«dónde va y cuánto», sobre el plano— está en diseño.** El 20/12 se le mandaron tres dibujos más (abajo, en «La parte 2, dibujada»). **No se programa antes de su visto.**
+- **La parte 2 —«dónde va y cuánto», sobre el plano— está en diseño.** El 20/12 se le mandaron tres dibujos más (abajo, en «La parte 2, dibujada»). **No se programa antes de su visto.** *(Su visto llegó el 28/12/2026 —«Sí, programala»— y se programó: está en el §41.)*
 
 **Cómo se llegó.** El 17/12 se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo. Ese mismo día dio una definición que manda sobre el diseño: **la cantidad final de un material, la que se ejecuta, no es la del presupuesto, que es siempre referencial** (abajo, en «Dónde va»). A la pregunta del orden (A, primero la aprobación; B, primero el plano) contestó el 20/12: **«Las d»**, cortado. Se leyó **«las dos»** —las dos partes—, se le dijo así, y se empezó por la aprobación, que no depende del plano. **El 21/12 lo confirmó: «Las do», «Dos», «Continua»; y el 22/12, «Contina».** Falta que confirme la lectura de «esta» (abajo). Sobre las cuatro propuestas no dijo nada: la parte 1 se programó con ellas, y están en «Decidido por Claude, sin confirmar».
 
@@ -2646,3 +2646,82 @@ Las de después del diseño, sin confirmar:
 **Las decisiones de Claude.** Se le dijeron en la entrega (la lista primero si el Externo también tiene punch list; una observada deja de verse hasta que se envíe de nuevo; el enlace nuevo nace con 30 días, sin documentos y sin poder subir; el PDF con los nombres de quien aprobó). No comentó ninguna: siguen sin su confirmación expresa.
 
 **En PRUEBAS CDE** queda el contrato inventado «PRUEBA · Paisajismo Paz», hasta el próximo refresco. Esa base no tiene la 241 de ADMIN, que es posterior a su refresco del 26/12 a las 11:51.
+
+## 41. Materiales, parte 2: dónde va cada material y cuánto, sobre el plano (28/12/2026)
+
+**Sin publicar.** Programada el 28/12/2026 y mandada a PRUEBAS CDE (el detalle está al final de esta sección). Con la migración **528**, que todavía no se corrió en producción.
+
+Hernán, 17/12/2026:
+
+> «la aporbacion de materiales deberia tener un pdf plano dodne se pueda senalar en dodne va tal material? […] en esta seleccion de materiales se puede ver en planta y paredes? con metrajes?»
+
+y, el mismo día: «la del presupuesto no es siempre la final, esta es la final y que se ejecuta, el presupuesto siempre es referencial». El diseño son los tres dibujos del 20/12 (§20, «La parte 2, dibujada»). El 28/12 Claude le preguntó: «¿Programo la parte 2 de Materiales como está en los tres dibujos?». Contestó: **«Sí, programala»**.
+
+**Se hizo en dos entregas, y esta es la primera:** marcar y medir (los dibujos 5 y 6), y el aviso de que el plano tiene una versión nueva. La segunda —pasar lo marcado a la versión nueva, comparar y aplicar (el dibujo 7)— ya está aprobada con el mismo «sí» y se programa después.
+
+### Lo que hace
+
+**En Materiales, dentro de un proyecto, un botón nuevo: «Dónde va».** Abre la lista de los planos de ese proyecto —los que están en Documentos y son un PDF o una imagen, y que el cargo de quien mira ve— y, al elegir uno, el plano con seis herramientas:
+
+| Herramienta | Qué se hace | En qué sale |
+|---|---|---|
+| **Escala** | Una vez por hoja: se tocan las dos puntas de una cota y se escribe cuánto mide de verdad | — |
+| **Zona** | Se tocan las esquinas (pisos, cielos rasos). Se cierra tocando de nuevo la primera, o con «Listo» | m² |
+| **Pared** | Una línea sobre la pared, y se escribe el alto | m² |
+| **Línea** | Barrederas, cornisas, mesones | m |
+| **Punto** | Un toque por cada una: inodoros, luminarias | unidades |
+| **Elegir** | Tocar una marca muestra su cuenta; arrastrando una de sus puntas se corrige; «Borrar» | — |
+
+- **La escala.** Al guardarla dice a qué escala quedó la hoja —«Esta hoja quedó a escala 1:50. Comparala con la del rótulo del plano»— y deja probarla contra otra cota. Si quedó a un pelo de una escala común, lo dice («1:49,1. Está cerca de 1:50») y ofrece «Usar 1:50 exacto». De una imagen no se puede decir «1:50», porque no se sabe a qué tamaño se imprime: se mide igual. Si se cambia la escala, lo ya marcado en esa hoja se calcula de nuevo.
+- **Sin escala se puede marcar, pero no mide:** la marca queda «sin medir: falta la escala de esta hoja». A una pared sin alto le «falta el alto». No se estima nada.
+- **Puertas, ventanas y huecos no se descuentan solos: se marcan.** En la tarjeta de una pared, «Descontar una puerta o una ventana» (dos toques sobre la pared, su alto y su nombre); en la de una zona, «Descontar un hueco».
+- **La cuenta se lee entera:** «6,40 m × 2,40 m de alto = 15,36 m²», «menos la puerta, 0,80 × 2,00 = 1,60 m²», 13,76 m². Cada largo se redondea al centímetro antes de multiplicarlo, para que lo que se lee dé lo que dice.
+- **Se guarda solo.** Cada forma terminada y cada punto se guardan al instante. Cerrar, cambiar de herramienta, de hoja o de material guarda lo que se estaba dibujando, si ya es una forma. El único botón de guardar es «Guardar la escala».
+- **Un toque marca y un arrastre mueve el plano,** con cualquier herramienta; con dos dedos se acerca. Las puntas se pegan a las que ya están y se alinean con la anterior.
+
+**La cantidad, en la ficha del material.** «Medida en el plano» es la suma de todo lo marcado de ese material, en todas las hojas de todos los planos, con un renglón por hoja que abre el plano ahí. Si además hay una escrita a mano, quedan las dos a la vista y **vale la que una persona elija** («Que valga esta»); la primera vez que hay las dos sigue valiendo la que ya estaba. La elección queda en la historia. La lista de materiales y los dos PDF dicen la que vale.
+
+**Una suma con marcas sin medir está a medias:** se muestra con «faltan medir N marcas» al lado y no se compara con el presupuesto.
+
+**Nada cambia solo cuando el plano tiene una versión nueva.** Lo marcado sigue sobre la versión en la que se marcó, y la cantidad sigue saliendo de ahí. Se avisa —«marcado sobre la rev. 1; ya hay rev. 2»— en la lista de materiales, en la ficha, al elegir el plano y adentro del plano.
+
+**El presupuesto no se toca:** sigue siendo la referencia, al lado.
+
+### Decisiones de Claude
+
+Los tres dibujos los aprobó con su «Sí, programala». Lo que sigue no estaba en ellos, o lo decidió Claude al programar, y se le dijo al entregarlo:
+
+- **Dos entregas** (arriba), y el PDF del plano marcado, para más adelante.
+- **La escrita a mano y la medida en el plano son dos cantidades aparte.** Ninguna pisa a la otra; se elige cuál vale.
+- **Un material se mide en una sola unidad:** no se le suma una línea (m) a una zona (m²). La pantalla lo dice antes y la base lo rechaza.
+- **Un plano se marca sobre una sola versión.**
+- **Marca quien entra al proyecto,** igual que quien anota la cantidad a mano. Lo marcado lo ve quien ve ese plano por su cargo. Quien no ve las versiones anteriores no ve lo marcado sobre una.
+- **Una punta se arrastra solo con «Elegir»:** como se guarda solo y no hay «deshacer», con otra herramienta puesta un arrastre siempre mueve el plano.
+- **La tira que dice qué hacer tiene su lugar fijo,** y un aviso de error flota sobre el plano: el plano nunca se corre solo bajo el dedo.
+- **Cuánto se le perdona al dedo** al tocar una punta o cerrar una forma, y más al dedo que al mouse.
+
+### Lo que no hace
+
+- **No pasa lo marcado a la versión nueva de un plano** ni compara una versión con otra: es la segunda entrega.
+- **No arma un PDF del plano marcado.**
+- **No lo ven los Externos ni el cliente.**
+- **No lee Revit** ni reconoce paredes o cuartos: se marca a mano.
+- **No cambia el presupuesto** ni las órdenes de compra.
+- **No hay «deshacer»** de algo ya guardado: se corrige con «Elegir» o se borra. Mientras se dibuja, «Deshacer» quita la última punta.
+- **La precisión es la del toque:** con la hoja entera en pantalla, un píxel son unos centímetros. Para medir justo hay que acercar antes de tocar.
+
+### Dónde
+
+- Migración `528_materiales_donde_va.sql`: las tablas `material_escalas` y `material_marcas`, cinco columnas vacías en `materiales` (`medido`, `medido_unidad`, `medido_sin_medir`, `medido_at`, `cantidad_vale`) y las funciones que escriben. **La cuenta que vale es la de la base:** mide cada marca al guardarla y pone al día lo medido del material. Las dos tablas nacen con `organizacion_id` y protegidas: se leen si se ve el documento, y solo se escriben por sus funciones. `material_cantidad` (519) se vuelve a definir igual, con un paso más al final.
+- Pantallas, en `src/modules/materiales/plano/` (se cargan recién al abrir «Dónde va»): `DondeVa.jsx` (elegir el plano), `PlanoDeMateriales.jsx` (el plano y las herramientas), `CapaDeMateriales.jsx` (lo dibujado), `TarjetaDeMarca.jsx`, `LoMarcado.jsx`, `ElegirMaterial.jsx`, `MedidoEnElPlano.jsx` (en la ficha), `useHoja.js` (zoom y gestos), `medicion.js` (las cuentas, sin pantalla ni base) y `datosDelPlano.js` (lo que se lee y se escribe).
+- En lo que ya había de Materiales: `reglas.js` (cuál es la final y cómo se dice), `CantidadFinal.jsx`, `FichaDeMaterial.jsx` y `ModuloMateriales.jsx`. En `App.jsx`, un dato más que se le pasa al módulo.
+- **De Observaciones se usa lo que ya estaba, sin copiarlo:** cómo se abre y se dibuja un plano, los gestos y cuánto se perdona al tocar. Lo único que se le agregó: `dibujoDePlano.js` ahora también devuelve el tamaño del papel, para poder decir «1:50». `VisorDePlano.jsx` no se tocó.
+- Pruebas: `pruebas/materialesDondeVa.test.mjs` (47). En `pruebas/materiales.test.mjs`, el renglón de `App.jsx`. En `pruebas/punchListCuantoFalta.test.mjs`, la comprobación de que ninguna migración guarda la cuenta del punch list ahora mira lo que la migración hace y no sus mensajes (la 528 dice «Faltan esquinas…»).
+
+### Probado (28/12/2026)
+
+- **La migración, ensayada en la base de PRUEBAS CDE dentro de una transacción que se deshace:** 80 comprobaciones, todas bien (medidas, descuentos, cuál vale, permisos, un plano sobre una sola versión, la escala que recalcula).
+- **Las pruebas de las cuentas:** 47, ninguna falla. Contra una casa de medidas conocidas dibujada a 1:50: largos, superficies, la pared con su alto, los descuentos, la escala, y que la pantalla le mande a cada función de la base los parámetros que la función tiene.
+- **En el simulador, con un plano inventado dibujado de verdad a 1:50, los módulos de verdad y una base de mentira:** todo el recorrido con el mouse y con toques de dedo simulados, en tamaño de computadora y de teléfono; un plano de dos hojas; un plano que es una imagen; un cargo que no ve un plano; una base sin la 528.
+- **Lo que las pruebas encontraron y se corrigió:** el plano se corría al aparecer la tira de instrucciones; escribir el alto y tocar «puerta» enseguida borraba el alto; el número de una marca quedaba tapado por sus manijas o por el borde de otra.
+- **Sin probar:** en un iPad o un teléfono de verdad, con un PDF de Hernán, y adentro de PRUEBAS CDE o del FOREMAN de verdad (Claude no entra con el PIN).

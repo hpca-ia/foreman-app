@@ -1191,7 +1191,7 @@ test("Materiales va en el menú debajo de Punch list, detrás del permiso del CD
   assert.equal((app.match(/misMateriales\(/g) || []).length, 1, "no se pide en ningún otro lado");
   assert.ok(app.indexOf("const refrescarMateriales = useCallback(") < app.indexOf("if (!usuario) return <LoginScreen"), "los hooks van antes de la pantalla de ingreso");
   assert.match(app, /consultas: misCons\.length, materiales: misMats \}\}/);
-  assert.match(app, /\{puede\("cde\.ver"\) && vista === "materiales" && \(\s+<ModuloMateriales currentUser=\{usuario\} users=\{conCde\} nivelProyecto=\{nivelProyecto\} onCambio=\{refrescarMateriales\} \/>/);
+  assert.match(app, /\{puede\("cde\.ver"\) && vista === "materiales" && \(\s+<ModuloMateriales currentUser=\{usuario\} users=\{conCde\} nivelProyecto=\{nivelProyecto\} puede=\{puede\} onCambio=\{refrescarMateriales\} \/>/);
   // En el menú: una sola entrada, detrás del permiso, debajo de «Punch list».
   const menu = leer("../src/components/Sidebar.jsx");
   assert.match(menu, /puede\("cde\.ver"\) && item\("materiales", "Materiales", PackageCheck, "Material\."\),/);
