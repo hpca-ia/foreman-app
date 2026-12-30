@@ -271,6 +271,28 @@ test("cada paso deja la tarea en la base y la pantalla pide su correo", () => {
   for (const f of ["enviar", "aprobar", "observar", "pagar"]) assert.match(datos, new RegExp(`export const ${f} = .*conAvisos\\(llamar\\("liq_${f}"`));
 });
 
+test("248: la tarea de «Corregir» de una planilla que empezó el proveedor no se queda sin dueño", () => {
+  const funcion = sql => { const a = sql.indexOf("create or replace function public.liq_avisar("); return sql.slice(a, sql.indexOf("end $$;", a)); };
+  const renglones = t => t.split("\n").map(r => r.trim()).filter(Boolean);
+  const antes = renglones(funcion(codigoDe("../supabase/migrations/242_anticipos_entregados_y_anexos.sql")));
+  const sql = codigoDe("../supabase/migrations/248_liquidaciones_corregir_sin_quien_la_cargo.sql");
+  const ahora = funcion(sql);
+  // Es la función de la 242, entera y en su orden: no se pierde ningún renglón.
+  let van = 0;
+  const nuevos = [];
+  for (const r of renglones(ahora)) { if (r === antes[van]) van++; else nuevos.push(r); }
+  assert.equal(van, antes.length);
+  assert.ok(antes.length > 40);
+  // Lo único nuevo: sin quien la cargó, al residente del proyecto que no la observó y, si no hay otro, al Director.
+  assert.equal(nuevos.filter(r => !r.startsWith("--")).length, 8);
+  assert.match(ahora, /if p\.creado_por is not null then\s+v_para := array\[p\.creado_por\];\s+else\s/);
+  assert.match(ahora, /a\.lead_id = v_lead and x\.rol = 'residente' and coalesce\(x\.activo, true\) and x\.id is distinct from f\.id;\s+if v_para is null then\s+select array_agg\(x\.id\) into v_para from public\.usuarios x where x\.rol = 'owner' and coalesce\(x\.activo, true\);\s+end if;\s+end if;\s+v_titulo := format\('Corregir la planilla/);
+  // La app sigue sin poder llamarla, y fuera de la función no se toca ninguna tabla ni ningún dato.
+  const loDemas = sql.replace(ahora, "").split("\n").filter(r => !r.startsWith("--")).join("\n");
+  assert.match(loDemas, /revoke all on function public\.liq_avisar\(public\.liq_planillas\) from public, anon, authenticated;/);
+  assert.doesNotMatch(loDemas, /\b(alter|create table|drop|insert|update|delete|grant)\b/i);
+});
+
 test("NOVA lee la oferta con el mismo lector de las cotizaciones, y nada entra sin revisarlo", () => {
   const c = codigoDe("../src/modules/liquidaciones/LeerOferta.jsx");
   assert.match(c, /import\("\.\.\/controlObra\/cotizacionesOrden"\)/);

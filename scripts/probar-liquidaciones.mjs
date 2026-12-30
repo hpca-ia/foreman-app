@@ -1,4 +1,4 @@
-// LAS PRUEBAS DE LAS LIQUIDACIONES A PROVEEDORES (migraciones 237 y 242), EN LA BASE DE PRUEBAS.
+// LAS PRUEBAS DE LAS LIQUIDACIONES A PROVEEDORES (migraciones 237, 242 y 248), EN LA BASE DE PRUEBAS.
 //
 //   npm run probar-liquidaciones
 //
@@ -21,6 +21,7 @@ const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const { Client } = createRequire(import.meta.url)("pg");
 const sql = readFileSync(path.join(AQUI, "../supabase/migrations/237_liquidaciones_a_proveedores.sql"), "utf8");
 const sql242 = readFileSync(path.join(AQUI, "../supabase/migrations/242_anticipos_entregados_y_anexos.sql"), "utf8");
+const sql248 = readFileSync(path.join(AQUI, "../supabase/migrations/248_liquidaciones_corregir_sin_quien_la_cargo.sql"), "utf8");
 const c = new Client({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } });
 await c.connect();
 let ok = 0, mal = 0;
@@ -43,6 +44,8 @@ try {
   await c.query(sql); // se puede correr dos veces
   await c.query(sql242);
   await c.query(sql242); // esta también
+  await c.query(sql248);
+  await c.query(sql248); // y esta
   const { rows: [u] } = await c.query("select id from usuarios order by id limit 1");
   const { rows: [o] } = await c.query("select o.id from obras o where exists (select 1 from obra_rubros r where r.obra_id = o.id) order by o.id limit 1");
   // La obra puede tener ya contratos cargados para probar a mano: los códigos siguen desde ahí.
@@ -233,6 +236,44 @@ try {
   const t4 = await tareas(o2.tareas);
   igual("observada: a quien la cargó, para corregirla", t4.map(t => [Number(t.assignee_id), t.title]), [[Number(u.id), "Corregir la planilla de liquidación N° 2 · PINTURAS INVENTADAS"]]);
   igual("observada: la nota dice qué corregir", t4[0]?.notes.endsWith("«Revisá el empaste»"), true);
+
+  // 248 · La planilla que empezó el proveedor por su enlace no tiene a nadie del equipo como quien la cargó.
+  // Va en un tramo aparte que se deshace: lo que sigue no cambia.
+  await c.query("savepoint sin_quien_la_cargo");
+  await sinRol("update liq_planillas set creado_por = null where id = $1", [p2.id]);
+  await q("select liq_enviar($1)", [p2.id]);
+  const corregir = "Corregir la planilla de liquidación N° 2 · PINTURAS INVENTADAS";
+  if (lead && w) {
+    // La observa un residente y en el proyecto hay otro: le queda a ese otro.
+    await c.query("savepoint hay_otro");
+    await como("residente", v.id);
+    const [o3] = await q("select * from liq_observar($1, 'Revisá las cantidades')", [p2.id]);
+    const t5 = await tareas(o3.tareas);
+    igual("sin quien la cargó: le queda al residente del proyecto", t5.some(t => Number(t.assignee_id) === Number(w.id)), true);
+    igual("sin quien la cargó: a quien la observó no le llega", t5.some(t => Number(t.assignee_id) === Number(v.id)), false);
+    igual("sin quien la cargó: el título y el proyecto", [...new Set(t5.map(t => `${t.title} · ${Number(t.lead_id)}`))], [`${corregir} · ${Number(lead.id)}`]);
+    igual("sin quien la cargó: la nota dice qué corregir", t5.every(t => t.notes.endsWith("«Revisá las cantidades»")), true);
+    await c.query("rollback to savepoint hay_otro");
+    // La observa el único residente del proyecto: le queda al Director.
+    await sinRol("delete from lead_accesos a using usuarios x where x.id = a.usuario_id and a.lead_id = $1 and x.rol = 'residente' and x.id <> $2", [lead.id, w.id]);
+    await sinRol("delete from usuario_permisos where usuario_id = $1 and permiso like 'liquidaciones.%'", [w.id]);
+    await sinRol("insert into usuario_permisos (usuario_id, permiso, activo) values ($1, 'liquidaciones.ver', true)", [w.id]);
+    const directores = (await sinRol("select id from usuarios where rol = 'owner' and coalesce(activo, true) order by id")).map(x => Number(x.id));
+    await como("residente", w.id);
+    const [o4] = await q("select * from liq_observar($1, 'Revisá las cantidades')", [p2.id]);
+    const t6 = await tareas(o4.tareas);
+    igual("sin quien la cargó y sin otro residente: hay a quién dejársela", directores.length > 0, true);
+    igual("sin quien la cargó y sin otro residente: le queda al Director", t6.map(t => Number(t.assignee_id)).sort((a, b) => a - b), directores);
+    igual("sin quien la cargó y sin otro residente: el título", [...new Set(t6.map(t => t.title))], [corregir]);
+  } else {
+    await como("residente", v.id);
+    const [o3] = await q("select * from liq_observar($1, 'Revisá las cantidades')", [p2.id]);
+    const t5 = await tareas(o3.tareas);
+    igual("sin quien la cargó: la tarea tiene dueño", t5.every(t => t.assignee_id != null && t.title === corregir), true);
+  }
+  await c.query("rollback to savepoint sin_quien_la_cargo");
+  await como("residente", u.id);
+  await c.query("set local role authenticated");
   await q("select liq_enviar($1)", [p2.id]);
   await q("select liq_aprobar($1)", [p2.id]);
   await falla("el residente no da el visto de la oficina", "select liq_aprobar($1)", [p2.id], "lo da la oficina");
