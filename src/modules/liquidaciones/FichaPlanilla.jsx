@@ -3,7 +3,8 @@ import { colors } from "../../theme/colors";
 import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import * as datos from "./datos";
-import { plata, cantidad, pct, periodoLargo, fechaLarga, fechaCorta, estadoDe, leTocaA, queMeToca, pagadaEnParte, cerradaSinPago, conComprobantes, esComprobante, rotuloDelPapel } from "./reglas";
+import { plata, cantidad, pct, periodoLargo, fechaLarga, fechaCorta, estadoDe, leTocaA, queMeToca, pagadaEnParte, cerradaSinPago, conComprobantes, esComprobante, rotuloDelPapel, destinoDelRenglon, dichoDelDestino, detalleDelDestino } from "./reglas";
+import { ordenesParaGastar, ivaDelControl } from "../controlObra/gastosPorAprobar.js";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Pasos, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import RegistrarPago from "./RegistrarPago";
 import AnexosDeLaPlanilla from "./AnexosDeLaPlanilla";
@@ -49,6 +50,8 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   const [aviso, setAviso] = useState("");
   const [rubrosObra, setRubrosObra] = useState([]);
   const [eligiendo, setEligiendo] = useState(null); // { linea }
+  // Las órdenes de cambio de la obra: un adicional puede ir contra una que todavía no se aprobó (247).
+  const [ocs, setOcs] = useState({ ordenes: [], lineas: [] });
   const [busca, setBusca] = useState("");
   const [observando, setObservando] = useState("");
   const [ocupado, setOcupado] = useState("");
@@ -71,6 +74,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   useEffect(() => { cargar(); }, [cargar]);
   const obraId = d?.contrato?.obra_id;
   useEffect(() => { if (obraId) datos.rubrosDeLaObra(obraId).then(setRubrosObra); }, [obraId]);
+  useEffect(() => { if (obraId) datos.ordenesDeCambioDeLaObra(obraId).then(setOcs); }, [obraId]);
   // Los comprobantes de los anticipos (Hernán, 29/12/2026: «que jale los comprobantes a liquidación como
   // anexo»). Se leen aparte, cuando cambia la lista de anticipos, para no frenar la planilla.
   const planillaId = d?.planilla?.id;
@@ -89,6 +93,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
   }, [planillaId, huella]);
 
   const porIdObra = useMemo(() => new Map(rubrosObra.map(r => [Number(r.id), r])), [rubrosObra]);
+  const porAprobar = useMemo(() => ordenesParaGastar(ocs.ordenes, ocs.lineas, ivaDelControl(rubrosObra)), [ocs, rubrosObra]);
 
   if (error && !d) {
     return <PantallaCompleta volver="Liquidaciones" onVolver={onVolver} titulo="Planilla de liquidación">
@@ -145,11 +150,19 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
     return r ? (r.numero ?? r.codigo ?? "·") : null;
   };
   // Funciones y no componentes, para que no se rearmen en cada vuelta.
-  const marcaRubro = ({ rubroObraId, onElegir }) => {
+  const marcaRubro = ({ rubroObraId, partidaId = null, onElegir }) => {
     const nro = numeroDe(rubroObraId);
     const r = porIdObra.get(Number(rubroObraId));
     const estilo = { fontSize: 11, borderRadius: 6, padding: "2px 7px", whiteSpace: "nowrap", border: "none", fontFamily: colors.font,
       cursor: onElegir ? "pointer" : "default" };
+    // Contra una orden de cambio que todavía no se aprobó: en ámbar, como en el resto de FOREMAN.
+    if (!rubroObraId && partidaId) {
+      const destino = destinoDelRenglon({ orden_cambio_linea_id: partidaId }, { ordenes: ocs.ordenes, lineas: ocs.lineas });
+      return (
+        <button type="button" className="destino-por-aprobar" onClick={onElegir || undefined} title={detalleDelDestino(destino)}
+          style={{ ...estilo, color: "#7c3d06", background: colors.warningSoft }}>{dichoDelDestino(destino, { corto: true })}</button>
+      );
+    }
     if (!rubroObraId) {
       return onElegir
         ? <button type="button" onClick={onElegir} style={{ ...estilo, color: colors.danger, background: colors.dangerSoft }}>Elegir</button>
@@ -495,7 +508,7 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
                       onGuardar={async v => hecho(await datos.guardarLinea(l.id, { precio_unitario: v }))} /></td>
                     <td style={{ ...td, ...num }}>{plata(l.valor_calculado)}</td>
                     <td style={{ ...td, ...num }}>{plata(l.iva)}</td>
-                    <td style={td}>{marcaRubro({ rubroObraId: l.obra_rubro_id, onElegir: editar ? () => { setBusca(""); setEligiendo({ linea: l }); } : null })}</td>
+                    <td style={td}>{marcaRubro({ rubroObraId: l.obra_rubro_id, partidaId: l.orden_cambio_linea_id, onElegir: editar ? () => { setBusca(""); setEligiendo({ linea: l }); } : null })}</td>
                     <td style={td}>{respaldos({ lista: l.respaldos, linea: l.id, para: `Adicional: ${l.descripcion || `N° ${i + 1}`}` })}</td>
                     <td style={td}>
                       {l.precio_aprobado_at
@@ -700,8 +713,10 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
       {eligiendo && (
         <PresupuestoFlotante rubros={rubrosObra} busca={busca} onBusca={setBusca}
           eligiendo={{ texto: `¿Contra qué rubro va «${String(eligiendo.linea.descripcion || "el adicional").slice(0, 60)}»?` }}
-          elegido={eligiendo.linea.obra_rubro_id ? `rubro:${eligiendo.linea.obra_rubro_id}` : null}
+          elegido={eligiendo.linea.obra_rubro_id ? `rubro:${eligiendo.linea.obra_rubro_id}` : eligiendo.linea.orden_cambio_linea_id ? `ocl:${eligiendo.linea.orden_cambio_linea_id}` : null}
           onElegir={async r => { setEligiendo(null); await hecho(await datos.guardarLinea(eligiendo.linea.id, { obra_rubro_id: r.id })); }}
+          porAprobar={porAprobar} ordenEntera={false}
+          onElegirPorAprobar={async (_que, lineaId) => { const cual = eligiendo.linea; setEligiendo(null); await hecho(await datos.guardarPartida("liq_planilla_lineas", cual.id, lineaId)); }}
           onCerrar={() => setEligiendo(null)} />
       )}
       {delControl && (

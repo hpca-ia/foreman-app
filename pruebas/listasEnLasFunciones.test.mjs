@@ -58,11 +58,12 @@ test("ninguna función, en su última definición, le suma una frase suelta a un
   assert.deepEqual(malas, []);
 });
 
-test("liq_que_falta: la última es la de la 243, igual a la de la 237 salvo las cuatro frases", () => {
+test("liq_que_falta: la de la 243 es la de la 237 salvo las cuatro frases, y la última (247) las conserva", () => {
   const ultimas = ultimasDefiniciones();
   const clave = Object.keys(ultimas).find(k => k.startsWith("public.liq_que_falta("));
   assert.ok(clave, "no se encontró liq_que_falta");
-  assert.equal(ultimas[clave].archivo, "243_liq_que_falta_no_se_corta.sql");
+  // La 247 la vuelve a definir, partiendo de la 243 (pruebas/liquidacionesOrdenPorAprobar.test.mjs).
+  assert.equal(ultimas[clave].archivo, "247_liquidaciones_contra_orden_por_aprobar.sql");
   const de237 = readFileSync(new URL("237_liquidaciones_a_proveedores.sql", CARPETA), "utf8")
     .match(/create or replace function public\.liq_que_falta\([\s\S]*?\nend \$\$;/)[0];
   const de243 = readFileSync(new URL("243_liq_que_falta_no_se_corta.sql", CARPETA), "utf8")
@@ -74,5 +75,6 @@ test("liq_que_falta: la última es la de la 243, igual a la de la 237 salvo las 
   for (const frase of ["La planilla está vacía: falta la cantidad de algún rubro.", "Falta el período.",
     "A un trabajo adicional le falta la descripción.", "A un descuento le falta la descripción."]) {
     assert.ok(de243.includes(`falta := falta || '${frase}'::text;`), frase);
+    assert.ok(ultimas[clave].cuerpo.includes(`falta := falta || '${frase}'::text;`), `en la 247: ${frase}`);
   }
 });
