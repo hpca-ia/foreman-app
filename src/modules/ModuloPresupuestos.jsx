@@ -14,6 +14,8 @@ import { copiaDelRubro, filaConCopias, avisoDeCopias, ETIQUETA_DE_RECIEN, recien
 import { Trash2, Copy, Database, Archive, ArchiveRestore, Search, GanttChartSquare } from "lucide-react";
 import ConfirmarBorrado from "../components/ui/ConfirmarBorrado";
 import ElegirProyecto from "../components/ElegirProyecto";
+import ElegirCliente from "./presupuestos/ElegirCliente";
+import { filaDelCliente } from "./presupuestos/clienteDelPresupuesto.js";
 import { engancharAlProyecto } from "../lib/cadena";
 import { supabase } from "../lib/supabase";
 import { alimentarBase, resumenAlimentacion, preciosDeLaBase } from "../lib/baseRubros";
@@ -205,6 +207,12 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // tiene nada que hacer ahí, y lo que toque ahí sale en todos los que vengan.
   const puedeBD = puedeEditarPresupuestos;
   const [cambiandoProyecto, setCambiandoProyecto] = useState(false);
+  // El cliente también se puede cambiar: ver clienteDelPresupuesto.js.
+  const [cambiandoCliente, setCambiandoCliente] = useState(false);
+  const [guardandoCliente, setGuardandoCliente] = useState(false);
+  const [avisoCliente, setAvisoCliente] = useState("");
+  const idDelActivo = presupuestoActivo?.id ?? null;
+  useEffect(() => { setCambiandoCliente(false); setAvisoCliente(""); }, [idDelActivo]);
   const proyectoDelActivo = proyectos.find(x => x.id === presupuestoActivo?.lead_id) || null;
   // Para el bloc de notas: con un presupuesto abierto, la hoja es la de su proyecto.
   useProyectoALaVista("presupuestos", presupuestoActivo?.lead_id || null);
@@ -668,6 +676,34 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     }
     setPresupuestos(ps => ps.map(p => p.id === pre.id ? { ...p, archivado_at } : p));
     if (presupuestoActivo?.id === pre.id) setPresupuestoActivo(p => ({ ...p, archivado_at }));
+  }
+
+  /**
+   * Cambiar el cliente de este presupuesto: el que sale en el PDF y en el Excel.
+   *
+   * Un presupuesto armado como copia de otro se queda con el cliente del
+   * original, y no había dónde cambiarlo. Se cambia solo en un borrador: el que
+   * ya se envió le llegó a ese cliente con ese nombre.
+   */
+  async function cambiarCliente({ id, nombre, nuevo }) {
+    if (!presupuestoActivo || guardandoCliente || !puedeEditar || congelado(presupuestoActivo)) return;
+    if (!nuevo && String(id) === String(presupuestoActivo.cliente_id ?? "")) { setCambiandoCliente(false); return; }
+    setAvisoCliente(""); setGuardandoCliente(true);
+    try {
+      let cliente = { id, nombre };
+      if (nuevo) {
+        const { data, error } = await supabase.from("clientes").insert({ nombre }).select().single();
+        if (error || !data) { setAvisoCliente("No se pudo crear el cliente: " + (error?.message || "la base no contestó") + "."); return; }
+        cliente = data;
+        setClientes(prev => [...prev, data].sort((x, y) => String(x.nombre || "").localeCompare(String(y.nombre || ""), "es")));
+      }
+      const fila = filaDelCliente(cliente);
+      const { data: escrito, error } = await supabase.from("presupuestos").update(fila).eq("id", presupuestoActivo.id).select("id");
+      if (error || !(escrito || []).length) { setAvisoCliente("No se pudo cambiar el cliente: " + (error?.message || "la base no lo dejó guardar") + "."); return; }
+      setPresupuestoActivo(p => ({ ...p, ...fila }));
+      setPresupuestos(ps => ps.map(p => p.id === presupuestoActivo.id ? { ...p, ...fila } : p));
+      setCambiandoCliente(false);
+    } finally { setGuardandoCliente(false); }
   }
 
   async function renombrarPresupuesto(nombre) {
@@ -2513,7 +2549,13 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   {cambiandoProyecto?"cancelar":proyectoDelActivo?"cambiar":"asignar"}
                 </button>
               )}
-              <span style={{color:"var(--muted)"}}>· {presupuestoActivo.cliente_nombre} · {totPago
+              <span style={{color:"var(--muted)"}}>· <span className="cliente-del-presupuesto">{presupuestoActivo.cliente_nombre}</span>
+                {puedeEditar&&!bloqueado&&(
+                  <button className="cambiar-cliente" onClick={()=>{setAvisoCliente("");setCambiandoCliente(v=>!v);}}
+                    style={{background:"none",border:"1px solid var(--border)",borderRadius:12,padding:"1px 8px",marginLeft:5,fontSize:10,color:"var(--ink-soft)",cursor:"pointer",fontFamily:"var(--font)"}}>
+                    {cambiandoCliente?"cancelar":"cambiar cliente"}
+                  </button>
+                )} · {totPago
                 ? <span className="totales-de-arriba">Con factura (con IVA): <strong style={{color:"var(--ink)"}}>${fmt(totPago.total_factura)}</strong> · En efectivo: <strong style={{color:"var(--success)"}}>${fmt(totPago.efectivo)}</strong> · Gran total: <strong style={{color:"var(--brand)"}}>${fmt(presupuestoActivo.total)}</strong></span>
                 : <>Total: ${fmt(presupuestoActivo.total)}</>}</span>
               {/* DÓNDE SE VE EL IVA, a la vista: al lado del total. */}
@@ -2541,6 +2583,15 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
               <div style={{fontSize:10.5,color:"var(--muted)",marginTop:4,lineHeight:1.5}}>
                 Se mueve la cadena entera: este presupuesto, su obra en Control de Obra y la caja chica de esa obra.
               </div>
+            </div>
+          )}
+          {subVista==="detalle"&&presupuestoActivo&&cambiandoCliente&&puedeEditar&&!bloqueado&&(
+            <div className="elegir-cliente-caja" style={{maxWidth:420,marginTop:6}}>
+              <ElegirCliente clientes={clientes} value={presupuestoActivo.cliente_id} ocupado={guardandoCliente} onElegir={cambiarCliente} />
+              <div style={{fontSize:10.5,color:"var(--muted)",marginTop:4,lineHeight:1.5}}>
+                Es el cliente que sale en el PDF y en el Excel. Cambia solo en este presupuesto: los demás no se tocan.
+              </div>
+              {avisoCliente&&<div role="alert" style={{fontSize:11.5,color:"var(--danger)",marginTop:4}}>{avisoCliente}</div>}
             </div>
           )}
         </div>
