@@ -385,8 +385,13 @@ export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = 
           capitulo: l.capitulo, descripcion: l.descripcion, unidad: l.unidad, cantidad: r2(l.cantidad), utilidad_pct: 0,
           ...(trae === "costo" ? { precio_base: r2(l.precio), precio_unitario: r2(l.precio) } : { precio_unitario: r2(l.precio) }),
           total: r2(l.total),
-          ...(l.nota ? { nota: l.nota } : {}), ...(l.extra ? { extra: true } : {}),
-          ...(l.subcapitulo ? { subcapitulo: l.subcapitulo } : {}),
+          // TODOS LOS QUE ENTRAN LLEVAN LAS MISMAS COLUMNAS. Se escriben juntos,
+          // y a la base una columna que falta en un rubro y está en otro le
+          // llega vacía, no con su valor de siempre: «extra» no admite vacío, y
+          // con un extra y uno que no lo era la escritura se cortaba a la mitad
+          // (Hernán, 29/12/2026: «null value in column "extra"»).
+          nota: l.nota || null, extra: !!l.extra,
+          ...(sinLigar ? { subcapitulo: l.subcapitulo || null } : {}),
           ...ligado(l),
         },
       });

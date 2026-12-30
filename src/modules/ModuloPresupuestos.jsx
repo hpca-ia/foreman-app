@@ -477,18 +477,24 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
       const mal = res.find(r => r.error);
       if (mal) return fallo(mal.error);
     }
-    // 2. Lo que entra, al final de su capítulo.
+    // 2. Lo que ya no viene y se quitó.
+    if (quitar.length) {
+      const { error } = await supabase.from("presupuesto_items").delete().in("id", quitar);
+      if (error) return fallo(error);
+    }
+    // 3. Lo que entra, al final de su capítulo. TODO JUNTO Y AL FINAL: entra
+    // todo o no entra nada. Antes se escribía capítulo por capítulo; si uno
+    // fallaba, los anteriores ya estaban adentro, y cada «Aceptar» de nuevo los
+    // volvía a meter (Hernán, 29/12/2026: doce rubros quedaron siete veces).
+    // Así, si algo falla, repetir no duplica: lo de arriba da lo mismo dos veces.
+    const nuevos = [];
     for (const capN of [...new Set(entran.map(x => x.capitulo))]) {
       const c = capituloDe(capN);
       const ultimo = ultimoDe(capN, c.orden);
-      const { data, error } = await supabase.from("presupuesto_items")
-        .insert(entran.filter(x => x.capitulo === capN).map((x, k) => ({ presupuesto_id: pid, ...x.campos, orden: ultimo + 1 + k }))).select();
-      if (error) return fallo(error);
-      lista = [...lista, ...(data || [])];
+      entran.filter(x => x.capitulo === capN).forEach((x, k) => nuevos.push({ presupuesto_id: pid, ...x.campos, extra: !!x.campos.extra, orden: ultimo + 1 + k }));
     }
-    // 3. Lo que ya no viene y se quitó.
-    if (quitar.length) {
-      const { error } = await supabase.from("presupuesto_items").delete().in("id", quitar);
+    if (nuevos.length) {
+      const { error } = await supabase.from("presupuesto_items").insert(nuevos);
       if (error) return fallo(error);
     }
     // Los capítulos nuevos, guardados: si no, al recargar reaparecen al final.
