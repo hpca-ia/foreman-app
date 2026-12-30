@@ -14,6 +14,7 @@ import { esExcelDeForeman, leerExcelDeForeman, filaDelDetalle, descripcionYNota 
 import { interpretarPresupuesto } from "../src/modules/controlObra/leerPresupuesto.js";
 import {
   renglonesDeLaLectura, compararConElPresupuesto, eleccionesDeEntrada, planDeLaVersion, efectoEnPlata, conLosCapitulosDelPresupuesto,
+  dichoDeLoQueEntro, capitulosQueNoEstan,
 } from "../src/modules/presupuestos/versionesDelExcel.js";
 
 const codigoDe = r => readFileSync(new URL(r, import.meta.url), "utf8");
@@ -378,4 +379,87 @@ test("la pantalla lee el Excel de FOREMAN sin NOVA, pregunta la hoja y no quita 
   assert.match(p, /filas\[k\]\?\.tipo === "igual" \|\| filas\[k\]\?\.tipo === "falta" \? e : \{ \.\.\.e, si: true \}/);
   // Y sus avisos no piden el «Lo vi»: no frenan.
   assert.match(p, /className="nota-del-excel"/);
+});
+
+// ── NADA QUEDA AFUERA SIN QUE SE SEPA (Hernán, 29/12/2026: «no ingresó los
+// rubros nuevos, es decir, no lo leyó bien»). De 36 rubros nuevos se
+// escribieron 14 y la pantalla dijo solo «Entraron 14 cambios». ──
+
+test("un renglón con cantidad y precio y la descripción vacía se avisa con su número, y lo demás se lee", () => {
+  const filas = copia(HOJA);
+  const antes = leerExcelDeForeman(filas).rubros.length;
+  const k = fila(filas, "Tablero");
+  filas[k][1] = "";
+  const r = leerExcelDeForeman(filas);
+  assert.equal(r.rubros.length, antes - 1);
+  assert.deepEqual(r.sinDescripcion, [{ fila: k, texto: "N° 3.2" }]);
+  assert.match(r.notas[0].texto, /^Hay 1 renglón con cantidad o precio y la descripción vacía: NO se leyó\./);
+  assert.deepEqual(r.notas[0].filas, [{ fila: k, texto: "N° 3.2" }]);
+  assert.deepEqual(r.advertencias, []);                                  // avisa, no frena
+  assert.ok(r.rubros.some(x => x.descripcion === "Césped en rollo"));    // lo de abajo se lee
+  // La hoja recién exportada no tiene ninguno.
+  assert.deepEqual(leerExcelDeForeman(HOJA).sinDescripcion, []);
+});
+
+test("un rubro sin número ni descripción no se toma por el pie: lo de abajo se sigue leyendo", () => {
+  const filas = copia(HOJA);
+  const todos = leerExcelDeForeman(filas).rubros.map(x => x.descripcion);
+  const k = filas.findIndex(f => f[0] === "2.2");
+  filas[k][0] = ""; filas[k][1] = "";                                    // quedan «m²», 14, 18 y 252
+  assert.equal(esExcelDeForeman(filas), true);
+  const r = leerExcelDeForeman(filas);
+  assert.equal(r.rubros.length, todos.length - 1);
+  for (const d of ["Pintura de caucho, dos manos", "Papel tapiz en gerencia", "Tablero de distribución", "Césped en rollo"]) assert.ok(r.rubros.some(x => x.descripcion === d), d);
+  assert.equal(r.sinDescripcion.length, 1);
+  assert.match(r.sinDescripcion[0].texto, /^sin número, en ACABADOS/);
+  assert.match(r.notas[0].texto, /descripción vacía/);
+  // El pie de verdad se sigue reconociendo: el subtotal que dice el Excel.
+  assert.equal(r.subtotalExcel, leerExcelDeForeman(HOJA).subtotalExcel);
+});
+
+test("al terminar se cuenta lo que entró y lo que quedó sin marcar, y se dice entero", () => {
+  const filas = copia(HOJA);
+  filas[fila(filas, "Replanteo")][3] = 300;                              // cambia
+  filas[fila(filas, "Tablero")][4] = 950;                                // cambia
+  filas.splice(fila(filas, "Tablero") + 1, 0, ["3.3", "Luminaria de emergencia", "u", 6, 42, 252], ["3.4", "Canaleta metálica", "ml", 30, 9, 270]);
+  filas.splice(fila(filas, "Empaste"), 1);                               // falta en el Excel
+  const { comp } = comparar(filas);
+  const de = d => comp.filas.findIndex(f => (f.linea?.descripcion || f.item?.descripcion || "").startsWith(d));
+  const todo = eleccionesDeEntrada(comp.filas);
+  const completo = planDeLaVersion({ filas: comp.filas, elecciones: todo, trae: "final", sinLigar: true });
+  assert.deepEqual([completo.resumen.entran, completo.resumen.cambiosTomados, completo.resumen.quitan, completo.resumen.nuevosAfuera, completo.resumen.cambiosAfuera], [2, 2, 0, 0, 0]);
+  assert.deepEqual(dichoDeLoQueEntro(completo.resumen), { entro: "Entraron 2 rubros nuevos, cambiaron 2 rubros y se quitaron 0.", afuera: "" });
+
+  // Se desmarcan un nuevo y un cambio, y se marca para quitar el que falta.
+  const elegido = todo.map((e, i) => (i === de("Canaleta") || i === de("Tablero") ? { ...e, si: false } : i === de("Empaste") ? { ...e, si: true } : e));
+  const plan = planDeLaVersion({ filas: comp.filas, elecciones: elegido, trae: "final", sinLigar: true });
+  assert.deepEqual([plan.entran.length, plan.resumen.entran, plan.resumen.cambiosTomados, plan.resumen.quitan, plan.resumen.nuevosAfuera, plan.resumen.cambiosAfuera], [1, 1, 1, 1, 1, 1]);
+  assert.deepEqual(dichoDeLoQueEntro(plan.resumen), {
+    entro: "Entró 1 rubro nuevo, cambió 1 rubro y se quitó 1.",
+    afuera: "Quedaron sin marcar y NO entraron: 1 rubro nuevo y 1 cambio.",
+  });
+  assert.equal(dichoDeLoQueEntro({ entran: 14, cambiosTomados: 0, quitan: 0, nuevosAfuera: 22, cambiosAfuera: 10 }).afuera, "Quedaron sin marcar y NO entraron: 22 rubros nuevos y 10 cambios.");
+  assert.equal(dichoDeLoQueEntro({ entran: 3, nuevosAfuera: 1 }).afuera, "Quedó sin marcar y NO entró: 1 rubro nuevo.");
+  // La pantalla lo muestra: lo que entró, y aparte y en ámbar lo que no.
+  const p = codigoDe("../src/modules/presupuestos/ActualizarDesdeExcel.jsx");
+  assert.match(p, /setHecho\(\{ \.\.\.plan\.resumen, noAceptados: 0, deForeman: true,/);
+  assert.match(p, /hecho\.deForeman \? <span className="lo-que-entro">\{dichoDeLoQueEntro\(hecho\)\.entro\}<\/span>/);
+  assert.match(p, /hecho\.deForeman && dichoDeLoQueEntro\(hecho\)\.afuera && \(\s+<div className="lo-que-quedo-afuera"/);
+});
+
+test("un capítulo del Excel que el presupuesto no tiene se dice que es nuevo, antes de aceptar", () => {
+  const filas = copia(HOJA);
+  // En el Excel se le cambió el nombre al capítulo (en el detalle, no en el resumen de arriba).
+  filas[filas.findIndex((f, k) => k > filaDelDetalle(filas) && f[0] === "4" && f[1] === "JARDÍN")][1] = "ÁREAS VERDES";
+  const { lineas, comp } = comparar(filas);
+  const nombres = [...CAPITULOS.map(c => c.nombre), ...ITEMS.map(i => i.capitulo)];
+  assert.deepEqual([...capitulosQueNoEstan(lineas, nombres)], ["ÁREAS VERDES"]);
+  // Su rubro sale como nuevo en ese capítulo, y el del presupuesto como «no está en el Excel».
+  assert.equal(comp.filas.find(f => f.linea?.descripcion === "Césped en rollo").tipo, "nuevo");
+  assert.equal(comp.filas.find(f => f.item?.descripcion === "Césped en rollo").tipo, "falta");
+  // Sin acentos ni mayúsculas de por medio no es otro capítulo.
+  assert.equal(capitulosQueNoEstan(comparar(HOJA).lineas, nombres).size, 0);
+  const p = codigoDe("../src/modules/presupuestos/ActualizarDesdeExcel.jsx");
+  assert.match(p, /capsNuevos\.has\(cap\) && <span className="capitulo-nuevo"/);
+  assert.match(p, /Capítulo nuevo: no está en el presupuesto, entra al final/);
 });
