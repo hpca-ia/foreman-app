@@ -14,6 +14,7 @@ import { parteEnEfectivo, renglonesDePago, marcaDelRubro, segunElEfectivo, efect
 import { esOpcional, losQueSuman, losOpcionales, valorDeOpcionales, opcionalesDelDocumento } from "./opcionales";
 import { segundoLogo, alElegirElPrimero } from "./logosDelMembrete";
 import NotasExportacion from "./NotasExportacion";
+import AnexoDeFotos from "./AnexoDeFotos";
 import { compararVersiones, renglonesDeCambios, PROMPT_MEMORIA } from "./compararVersiones";
 import { supabase } from "../../lib/supabase";
 import { LECTURA, textoDeNova } from "../../lib/modelos";
@@ -55,6 +56,11 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: capitulosD
   // Sin marcar no salen: el cliente no los ve. Queda con el presupuesto, como
   // lo demás que se elige acá.
   const [conOpcionales, setConOpcionales] = useState(false);
+  // El anexo con las fotos de lo cotizado (Hernán, 30/12/2026): de qué documentos salen —se guarda con el
+  // presupuesto—, y las fotos ya emparejadas con sus rubros, que no se guardan: se sacan cada vez.
+  const [anexoDe, setAnexoDe] = useState([]);
+  const [fotos, setFotos] = useState(null);
+  const [leyendoFotos, setLeyendoFotos] = useState(false);
   const empresa = loadFromStorage("foreman_empresa", {}) || {};
   const [cargado, setCargado] = useState(false);
   const [catalogo, setCatalogo] = useState([]);
@@ -151,6 +157,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: capitulosD
       setLogo2Sel(typeof propia.logo2 === "string" ? propia.logo2 : "");
       setIvaRubros(propia.ivaEnRubros === true);
       setConOpcionales(propia.conOpcionales === true);
+      setAnexoDe(Array.isArray(propia.anexoDe) ? propia.anexoDe : []);
       setMarcadas(Array.isArray(propia.notas) ? propia.notas : cat.notas.filter(x => x.marcada && x.activa !== false).map(x => x.id));
       setTextos(propia.textos || {});
       if (propia.particulares != null) setParticulares(propia.particulares);
@@ -236,6 +243,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: capitulosD
     // presupuesto, no acá: se guarda como venía.
     ...(typeof presupuesto.exportacion?.conEfectivo === "boolean" ? { conEfectivo: presupuesto.exportacion.conEfectivo } : {}),
     ...(conOpcionales ? { conOpcionales: true } : {}),
+    ...(anexoDe.length ? { anexoDe } : {}),
     ...(notasCliente != null ? { notasCliente, origenNotas } : {}),
     ...(conResumen != null ? { conResumen } : {}),
   });
@@ -274,7 +282,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: capitulosD
     }, 700);
     return () => clearTimeout(t);
     // eslint-disable-next-line
-  }, [cargado, plantilla, formato, logoSel, logo2Sel, titulo, tituloTocado, validez, conIva, ivaRubros, conOpcionales, membrete, firma, aceptacion, marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera, carta, conCarta, desdeId, notasCliente, origenNotas, conResumen]);
+  }, [cargado, plantilla, formato, logoSel, logo2Sel, titulo, tituloTocado, validez, conIva, ivaRubros, conOpcionales, anexoDe, membrete, firma, aceptacion, marcadas, textos, particulares, paraCotizar, conM2, notasRubro, conNotas, notasFuera, carta, conCarta, desdeId, notasCliente, origenNotas, conResumen]);
 
   async function nuevoLogo(e, cual = "primero") {
     const file = e.target.files?.[0];
@@ -401,7 +409,7 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: capitulosD
   async function bajarPDF() {
     setGenerando("pdf"); setError("");
     try {
-      const doc = await pdfPresupuesto({ ...opciones, ...(await imagenesDeLosLogos("PDF")) });
+      const doc = await pdfPresupuesto({ ...opciones, fotos, ...(await imagenesDeLosLogos("PDF")) });
       doc.save(nombreArchivo("pdf"));
       recordarEleccion();
     } catch (e) {
@@ -613,6 +621,10 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: capitulosD
               </label>
             </div>
           )}
+
+          {/* ── Anexo: las fotos de la cotización, sin precios ── */}
+          <AnexoDeFotos presupuestoId={presupuesto.id} items={todosLosItems} elegidos={anexoDe} onElegir={setAnexoDe}
+            onFotos={setFotos} onLeyendo={setLeyendoFotos} noSale={formato === "cotizar"} seccion={seccion} etiqueta={etiqueta} />
 
           {/* ── Firma ── */}
           <div style={seccion}>
@@ -842,8 +854,8 @@ export default function ExportarPresupuesto({ presupuesto, capitulos: capitulosD
         <Button variant="outline" onClick={bajarExcel} disabled={!cargado || !items.length || !!generando}>
           {generando === "excel" ? <Loader2 size={14} /> : <FileSpreadsheet size={14} />} {generando === "excel" ? "Armando…" : "Descargar Excel"}
         </Button>
-        <Button variant="primary" onClick={bajarPDF} disabled={!cargado || !items.length || !!generando} style={{ background: colors.ink }}>
-          {generando === "pdf" ? <Loader2 size={14} /> : <FileText size={14} />} {generando === "pdf" ? "Armando…" : "Descargar PDF"}
+        <Button variant="primary" onClick={bajarPDF} disabled={!cargado || !items.length || !!generando || leyendoFotos} style={{ background: colors.ink }}>
+          {generando === "pdf" || leyendoFotos ? <Loader2 size={14} /> : <FileText size={14} />} {generando === "pdf" ? "Armando…" : leyendoFotos ? "Sacando las fotos…" : fotos?.size ? `Descargar PDF con ${fotos.size === 1 ? "1 foto" : `${fotos.size} fotos`}` : "Descargar PDF"}
         </Button>
       </div>
     </Modal>

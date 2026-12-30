@@ -79,6 +79,8 @@ export function estructura({ capitulos = [], items = [], desde = 0 }) {
       hayExtras: suyos.some(i => i.extra),
       subcapitulos: partes.subcapitulos.filter(s => s.rubros > 0).map(s => ({ numero: s.numero, nombre: s.nombre, subtotal: s.subtotal })),
       rubros: enFila.map(({ item: i, numero }) => ({
+        // El id viaja para colgarle al rubro lo que es suyo y no está en la tabla: su foto en el anexo.
+        id: i.id ?? null,
         numero, subcapitulo: i.extra ? "" : subDe(i),
         descripcion: i.descripcion || "", unidad: etiquetaUnidad(i.unidad),
         cantidad: n(i.cantidad), precio_unitario: n(i.precio_unitario), total: n(i.total),
