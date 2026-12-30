@@ -69,8 +69,12 @@ function delPie(f) {
   if (texto(f[0]) || texto(f[1])) return null;
   const i = f.findIndex((c, k) => k >= 2 && texto(c) && !dice(c));
   if (i < 0) return null;
-  let col = -1;
-  f.forEach((c, k) => { if (k > i && dice(c)) col = k; });
+  let col = -1, numeros = 0;
+  f.forEach((c, k) => { if (k > i && dice(c)) { col = k; numeros++; } });
+  // El pie trae la etiqueta y UN monto. Con cantidad, precio y total a la
+  // derecha es un rubro al que le faltan el número y la descripción: tomarlo
+  // por el pie cortaba ahí la lectura, y todo lo de abajo se perdía callado.
+  if (numeros > 1) return null;
   return { etiqueta: texto(f[i]), monto: col < 0 ? null : num(f[col]), sinIva: col === 5 };
 }
 
@@ -107,8 +111,8 @@ export function descripcionYNota(celda) {
  */
 export function leerExcelDeForeman(filas = [], { hoja = null } = {}) {
   const inicio = filaDelDetalle(filas);
-  const rubros = [], capitulos = [], pie = [], noMultiplican = [];
-  if (inicio < 0) return { deForeman: true, rubros, cargos: [], capitulos: [], advertencias: [], notas: [], descuadres: [], omitidas: [] };
+  const rubros = [], capitulos = [], pie = [], noMultiplican = [], sinDescripcion = [];
+  if (inicio < 0) return { deForeman: true, rubros, cargos: [], capitulos: [], advertencias: [], notas: [], descuadres: [], omitidas: [], sinDescripcion };
 
   let fase = "cuadro";      // cuadro | pie
   let bloque = null, cap = null, sub = null, enExtras = false, opcionales = false, conOpcionales = false;
@@ -135,7 +139,13 @@ export function leerExcelDeForeman(filas = [], { hoja = null } = {}) {
     // La banda con el nombre de la hoja del Excel original: una celda sola.
     // «OTROS» es la de los capítulos que no tienen hoja: su nombre va solo.
     if (A && !B && sinMedida && !texto(f[5])) { if (!esEntero(A)) { bloque = a === "otros" ? null : A; cap = null; sub = null; enExtras = false; } continue; }
-    if (!B) continue;
+    if (!B) {
+      // CANTIDAD O PRECIO, Y LA DESCRIPCIÓN VACÍA. No se puede leer como rubro,
+      // pero callarlo es perderlo: se avisa cuál es (Hernán, 29/12/2026: «no
+      // ingresó los rubros nuevos, es decir, no lo leyó bien»).
+      if (dice(f[3]) || dice(f[4])) sinDescripcion.push({ fila: k, texto: A ? `N° ${A}` : (cap ? `sin número, en ${cap.nombreSolo}` : "sin número") });
+      continue;
+    }
     // «SUBTOTAL CASA PRINCIPAL» cierra esa hoja.
     if (!A && sinMedida && /^subtotal\b/.test(llano(B))) { bloque = null; cap = null; sub = null; enExtras = false; continue; }
     // Los extras del capítulo: su título, con su suma, y debajo sus rubros.
@@ -182,6 +192,11 @@ export function leerExcelDeForeman(filas = [], { hoja = null } = {}) {
   // FOREMAN suma: un subtotal del Excel que no da es una fórmula que quedó
   // corta al agregar o borrar filas, no un rubro mal leído.
   const notas = [];
+  if (sinDescripcion.length) notas.push({
+    texto: sinDescripcion.length === 1
+      ? "Hay 1 renglón con cantidad o precio y la descripción vacía: NO se leyó. Para que entre, escribile la descripción en el Excel y volvé a subirlo."
+      : `Hay ${sinDescripcion.length} renglones con cantidad o precio y la descripción vacía: NO se leyeron. Para que entren, escribiles la descripción en el Excel y volvé a subirlo.`,
+    filas: sinDescripcion.slice(0, 8) });
   if (noMultiplican.length) notas.push({
     texto: `En ${noMultiplican.length} ${noMultiplican.length === 1 ? "renglón" : "renglones"} el total escrito en el Excel no es cantidad × precio. FOREMAN toma cantidad × precio.`,
     filas: noMultiplican.slice(0, 4) });
@@ -194,7 +209,7 @@ export function leerExcelDeForeman(filas = [], { hoja = null } = {}) {
   return {
     deForeman: true, conOpcionales,
     mapa: { fila_encabezado: inicio, col_item: 0, col_descripcion: 1, col_unidad: 2, col_cantidad: 3, col_precio: 4, col_total: 5, col_capitulo: null },
-    rubros, cargos: [], omitidas: [], capitulos: conRubros, descuadres: [], advertencias: [], notas,
+    rubros, cargos: [], omitidas: [], capitulos: conRubros, descuadres: [], advertencias: [], notas, sinDescripcion,
     ivaPorFila: null, ivaEnFilas: null, baseSinIva: null,
     subtotalExcel, totalExcel, ivaExcel: null, sumaRubros: suma, sumaCargos: 0,
     hojas: [{ nombre: hoja || "", rubros: rubros.length, total: suma, declarado: subtotalExcel }],

@@ -7,7 +7,7 @@ import { guardarOriginal } from "../../lib/archivosPresupuesto";
 import { etiquetaUnidad } from "../../lib/unidades";
 import {
   renglonesDeLaLectura, compararConElPresupuesto, eleccionesDeEntrada, efectoEnPlata, efectoDeLaFila, entraAlgo,
-  planDeLaVersion, cuadreDeLaLectura, etiquetaDeVersion, conLosCapitulosDelPresupuesto,
+  planDeLaVersion, cuadreDeLaLectura, etiquetaDeVersion, conLosCapitulosDelPresupuesto, dichoDeLoQueEntro, capitulosQueNoEstan,
 } from "./versionesDelExcel";
 import { esExcelDeForeman, leerExcelDeForeman } from "./leerExcelDeForeman";
 
@@ -175,7 +175,7 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
         const fallo = await onAplicar(plan);
         if (fallo) throw new Error(fallo);
         const g = await guardarOriginal(presupuesto.id, archivo, "presupuesto", currentUser);
-        setHecho({ ...plan.resumen, noAceptados: 0, etiqueta: "se actualizó con el Excel de FOREMAN", antes: plataAhora.antes, despues: plataAhora.despues, sinArchivo: !g.archivo, sinVersion: null });
+        setHecho({ ...plan.resumen, noAceptados: 0, deForeman: true, etiqueta: "se actualizó con el Excel de FOREMAN", antes: plataAhora.antes, despues: plataAhora.despues, sinArchivo: !g.archivo, sinVersion: null });
         setPaso("listo");
         return;
       }
@@ -305,6 +305,9 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
     const faltan = visibles.filter(x => x.f.tipo === "falta");
     const faltanMarcados = faltan.filter(x => elecciones[x.k]?.si).length;
     const marcarLosQueFaltan = si => setElecciones(es => es.map((e, k) => (filas[k]?.tipo === "falta" ? { ...e, si } : e)));
+    // Un capítulo del Excel que el presupuesto no tiene abre uno nuevo, al
+    // final: se dice en su título, antes de aceptar.
+    const capsNuevos = capitulosQueNoEstan(lectura.lineas, [...(presupuesto.capitulos || []).map(c => c?.nombre), ...items.map(i => i.capitulo)]);
     // Agrupado por capítulo, en el orden del Excel; lo que ya no viene, al final.
     const grupos = new Map();
     for (const x of visibles) {
@@ -381,7 +384,10 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
 
         {[...grupos.entries()].map(([cap, xs]) => (
           <div key={cap} className="grupo-de-cambios" style={{ background: "#fff", border: "1px solid var(--border)", borderRadius: 12, marginBottom: 10, overflow: "hidden" }}>
-            <div style={{ padding: "8px 12px", background: "var(--bg)", borderBottom: "1px solid var(--border)", fontSize: 12.5, fontWeight: 700 }}>{linda(cap)}</div>
+            <div style={{ padding: "8px 12px", background: "var(--bg)", borderBottom: "1px solid var(--border)", fontSize: 12.5, fontWeight: 700 }}>
+              {linda(cap)}
+              {capsNuevos.has(cap) && <span className="capitulo-nuevo" style={{ display: "inline-block", marginLeft: 8, fontSize: 11.5, fontWeight: 700, color: "var(--brand)", background: "var(--brand-soft)", borderRadius: 6, padding: "2px 7px" }}>Capítulo nuevo: no está en el presupuesto, entra al final</span>}
+            </div>
             {cap === NO_ESTAN && (
               <div className="los-que-no-estan" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", padding: "9px 12px", fontSize: 12.5, color: "var(--ink-soft)", lineHeight: 1.45 }}>
                 <span style={{ flex: 1, minWidth: 220 }}>
@@ -427,11 +433,19 @@ export default function ActualizarDesdeExcel({ presupuesto, items = [], currentU
       <div style={{ padding: 18 }}>
         <div className="version-aceptada" style={{ ...caja, background: "var(--success-soft)", borderColor: "var(--success-border)", fontSize: 13.5, lineHeight: 1.55 }}>
           <strong style={{ color: "var(--success)" }}>Listo: {hecho.etiqueta}.</strong>{" "}
+          {hecho.deForeman ? <span className="lo-que-entro">{dichoDeLoQueEntro(hecho).entro}</span> : <>
           Entraron {hecho.aceptados} {hecho.aceptados === 1 ? "cambio" : "cambios"}
           {hecho.noAceptados ? ` y ${hecho.noAceptados} ${hecho.noAceptados === 1 ? "quedó anotado" : "quedaron anotados"} como no aceptado${hecho.noAceptados === 1 ? "" : "s"}` : ""}.
+          </>}
           {" "}Los rubros pasaron de ${plata(hecho.antes)} a ${plata(hecho.despues)} sin IVA.
           {hecho.choques ? ` Donde no coincidían, la nota de cuál quedó está debajo de cada rubro.` : ""}
         </div>
+        {hecho.deForeman && dichoDeLoQueEntro(hecho).afuera && (
+          <div className="lo-que-quedo-afuera" style={{ ...caja, background: "var(--warning-soft)", borderColor: "var(--warning-border)", color: "var(--warning)", fontSize: 13.5, lineHeight: 1.55 }}>
+            <strong>{dichoDeLoQueEntro(hecho).afuera}</strong>{" "}
+            Si los querías, volvé a subir el mismo Excel y dejalos marcados: lo que ya entró no se repite.
+          </div>
+        )}
         {hecho.sinArchivo && <div style={{ fontSize: 12.5, color: "var(--warning)" }}>El Excel no se pudo guardar en Archivos; los cambios sí entraron.</div>}
         {hecho.sinVersion && <div style={{ fontSize: 12.5, color: "var(--warning)" }}>No se pudo anotar la versión: {hecho.sinVersion}</div>}
       </div>

@@ -361,7 +361,11 @@ export function notaDeLaEleccion(f, e, etiqueta) {
  */
 export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = "final", etiqueta = "Versión del Excel", sinLigar = false } = {}) {
   const actualizar = [], entran = [], quitar = [], noAceptados = [];
-  const cuenta = { cambian: 0, nuevos: 0, quitados: 0, faltan: 0, iguales: 0, aceptados: 0, noAceptados: 0, choques: 0 };
+  // `entran`, `cambiosTomados` y `quitan`: lo que se escribe. `nuevosAfuera` y
+  // `cambiosAfuera`: lo que estaba sin marcar y no se escribe. Se dicen los dos
+  // al terminar, para que nada quede afuera sin que se sepa.
+  const cuenta = { cambian: 0, nuevos: 0, quitados: 0, faltan: 0, iguales: 0, aceptados: 0, noAceptados: 0, choques: 0,
+    entran: 0, cambiosTomados: 0, quitan: 0, nuevosAfuera: 0, cambiosAfuera: 0 };
   const ligado = l => (sinLigar ? {} : { fuente_id: fuenteId, fuente_llave: l.llave, fuente_valores: valoresDe(l) });
   filas.forEach((f, k) => {
     const e = elecciones[k] || {};
@@ -376,8 +380,8 @@ export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = 
     }
     if (f.tipo === "nuevo") {
       cuenta.nuevos++;
-      if (!e.si) { cuenta.noAceptados++; noAceptados.push({ llave: f.linea.llave, valores: valoresDe(f.linea) }); return; }
-      cuenta.aceptados++;
+      if (!e.si) { cuenta.noAceptados++; cuenta.nuevosAfuera++; noAceptados.push({ llave: f.linea.llave, valores: valoresDe(f.linea) }); return; }
+      cuenta.aceptados++; cuenta.entran++;
       const l = f.linea;
       entran.push({
         capitulo: l.capitulo,
@@ -401,12 +405,12 @@ export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = 
       // No está en el Excel que exportó FOREMAN. Se quita solo si se marcó;
       // si no, queda como está, sin ligarlo a nada y sin nota.
       cuenta.faltan++;
-      if (e.si) { cuenta.aceptados++; quitar.push(f.item.id); }
+      if (e.si) { cuenta.aceptados++; cuenta.quitan++; quitar.push(f.item.id); }
       return;
     }
     if (f.tipo === "quitado") {
       cuenta.quitados++;
-      if (e.si) { cuenta.aceptados++; quitar.push(f.item.id); return; }
+      if (e.si) { cuenta.aceptados++; cuenta.quitan++; quitar.push(f.item.id); return; }
       // Se queda: deja de ser del Excel, para que no se vuelva a preguntar.
       cuenta.noAceptados++;
       actualizar.push({ id: f.item.id, campos: { fuente_id: null, fuente_llave: null, fuente_valores: null,
@@ -419,7 +423,7 @@ export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = 
     cuenta.choques += choques;
     const q = queda(f, e, trae);
     const tomados = Object.keys(q.toma);
-    if (tomados.length) cuenta.aceptados++; else cuenta.noAceptados++;
+    if (tomados.length) { cuenta.aceptados++; cuenta.cambiosTomados++; } else { cuenta.noAceptados++; cuenta.cambiosAfuera++; }
     const campos = { ...ligado(f.linea) };
     if ("cantidad" in q.toma || "precio" in q.toma) Object.assign(campos, { cantidad: q.cantidad, ...precioYTotal(f.item, q.cantidad, q.precio, trae) });
     if ("unidad" in q.toma) campos.unidad = q.unidad;
@@ -431,6 +435,31 @@ export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = 
     actualizar.push({ id: f.item.id, campos, mover: "capitulo" in q.toma ? q.capitulo : null });
   });
   return { actualizar, entran, quitar, noAceptados, resumen: cuenta };
+}
+
+/**
+ * LO QUE ENTRÓ Y LO QUE QUEDÓ AFUERA, dicho entero al terminar (Hernán,
+ * 29/12/2026: de 36 rubros nuevos se escribieron 14 y la pantalla dijo solo
+ * «Entraron 14 cambios»; de los otros 22 no dijo nada).
+ * @returns { entro, afuera }: `afuera` va vacío si no quedó nada sin marcar.
+ */
+export function dichoDeLoQueEntro(r = {}) {
+  const e = n(r.entran), c = n(r.cambiosTomados), q = n(r.quitan), na = n(r.nuevosAfuera), ca = n(r.cambiosAfuera);
+  const entro = `${e === 1 ? "Entró 1 rubro nuevo" : `Entraron ${e} rubros nuevos`}, ${c === 1 ? "cambió 1 rubro" : `cambiaron ${c} rubros`} y ${q === 1 ? "se quitó 1" : `se quitaron ${q}`}.`;
+  const partes = [];
+  if (na) partes.push(na === 1 ? "1 rubro nuevo" : `${na} rubros nuevos`);
+  if (ca) partes.push(ca === 1 ? "1 cambio" : `${ca} cambios`);
+  const afuera = !partes.length ? "" : `${na + ca === 1 ? "Quedó sin marcar y NO entró" : "Quedaron sin marcar y NO entraron"}: ${partes.join(" y ")}.`;
+  return { entro, afuera };
+}
+
+/**
+ * Los capítulos del Excel que el presupuesto no tiene: sus rubros abren un
+ * capítulo nuevo, al final. Se compara como conLosCapitulosDelPresupuesto().
+ */
+export function capitulosQueNoEstan(lineas = [], nombres = []) {
+  const suyos = new Set(nombres.map(llano).filter(Boolean));
+  return new Set(lineas.map(l => texto(l.capitulo)).filter(c => c && !suyos.has(llano(c))));
 }
 
 /**
