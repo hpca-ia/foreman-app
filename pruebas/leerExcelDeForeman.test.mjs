@@ -300,7 +300,40 @@ test("el rubro nuevo dentro de un subcapítulo entra en ese subcapítulo", () =>
   const nuevo = comp.filas.find(f => f.tipo === "nuevo");
   assert.equal(nuevo.linea.subcapitulo, "Pinturas");
   const plan = planDeLaVersion({ filas: comp.filas, elecciones: eleccionesDeEntrada(comp.filas), trae: "final", sinLigar: true });
-  assert.deepEqual(plan.entran[0].campos, { capitulo: B, descripcion: "Sellador acrílico", unidad: "m2", cantidad: 310.25, utilidad_pct: 0, precio_unitario: 1.2, total: 372.3, subcapitulo: "Pinturas" });
+  assert.deepEqual(plan.entran[0].campos, { capitulo: B, descripcion: "Sellador acrílico", unidad: "m2", cantidad: 310.25, utilidad_pct: 0, precio_unitario: 1.2, total: 372.3, nota: null, extra: false, subcapitulo: "Pinturas" });
+});
+
+// Hernán, 29/12/2026: «null value in column "extra" of relation
+// "presupuesto_items" violates not-null constraint». Los rubros nuevos se
+// escriben juntos; la columna que falta en uno y está en otro le llega vacía a
+// la base. Entraban un extra y uno que no lo era, y la escritura se cortaba.
+test("los rubros que entran llevan todos las mismas columnas, y «extra» nunca va vacío", () => {
+  const filas = copia(HOJA);
+  filas.splice(fila(filas, "Microcemento"), 0, ["", "Zócalo de vinil", "ml", 40, 6.5, 260]);                    // un extra
+  filas.splice(fila(filas, "Empaste") + 1, 0, ["", "Sellador acrílico\n⚠ Va antes del empaste", "m2", 310.25, 1.2, 372.3]);  // en un subcapítulo, con nota
+  filas.splice(fila(filas, "Tablero") + 1, 0, ["", "Puesta a tierra", "glb", 1, 180, 180]);                     // uno común, en otro capítulo
+  const { comp } = comparar(filas);
+  const columnas = campos => Object.keys(campos).sort().join(",");
+  for (const sinLigar of [true, false]) {
+    const plan = planDeLaVersion({ filas: comp.filas, elecciones: eleccionesDeEntrada(comp.filas), fuenteId: 5, trae: "final", sinLigar });
+    assert.equal(plan.entran.length, 3);
+    assert.equal(new Set(plan.entran.map(x => columnas(x.campos))).size, 1);
+    assert.deepEqual(plan.entran.map(x => x.campos.extra).sort(), [false, false, true]);
+    assert.deepEqual(plan.entran.map(x => x.campos.nota).sort(), ["Va antes del empaste", null, null]);
+  }
+});
+
+test("lo nuevo entra todo junto y al final: si algo falla, repetir no duplica", () => {
+  const m = codigoDe("../src/modules/ModuloPresupuestos.jsx");
+  const f = m.slice(m.indexOf("async function aplicarVersionDelExcel"), m.indexOf("async function aplicarVersionDelExcel") + 4000);
+  // Una sola escritura para todos los rubros nuevos, no una por capítulo.
+  assert.equal(f.split('.from("presupuesto_items").insert(').length - 1, 1);
+  assert.match(f, /if \(nuevos\.length\) \{\s+const \{ error \} = await supabase\.from\("presupuesto_items"\)\.insert\(nuevos\);/);
+  // Y va después de lo que da lo mismo hacer dos veces: actualizar y quitar.
+  assert.ok(f.indexOf(".update(u.campos)") > 0 && f.indexOf(".update(u.campos)") < f.indexOf('.delete().in("id", quitar)'));
+  assert.ok(f.indexOf('.delete().in("id", quitar)') < f.indexOf(".insert(nuevos)"));
+  // «extra» no admite vacío en la base: nunca sale sin valor.
+  assert.match(f, /nuevos\.push\(\{ presupuesto_id: pid, \.\.\.x\.campos, extra: !!x\.campos\.extra, orden: ultimo \+ 1 \+ k \}\)/);
 });
 
 test("con un Excel de otro lado nada cambia: lo que no está no se toca ni se muestra", () => {
