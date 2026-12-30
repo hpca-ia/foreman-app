@@ -2647,7 +2647,7 @@ Las de después del diseño, sin confirmar:
 
 **En PRUEBAS CDE** queda el contrato inventado «PRUEBA · Paisajismo Paz», hasta el próximo refresco. Esa base no tiene la 241 de ADMIN, que es posterior a su refresco del 26/12 a las 11:51.
 
-### El anticipo se muestra por lo entregado, no por el % (28/12/2026; sin publicar)
+### El anticipo se muestra por lo entregado, no por el % (28/12/2026; publicado el 30/12/2026, con el §43)
 
 **Por qué.** El 28/12 ADMIN publicó los anticipos entregados de Liquidaciones (`main` b56bde1, con su migración 242 corrida en producción). Desde ahí el anticipo ya no es «un % del contrato»: es la lista de lo que de verdad se le entregó al contratista, y `anticipo_total` es esa suma. Cada contrato elige cómo lo descuenta: un % de cada planilla, o «todo en la planilla que sigue», que no tiene % (`anticipo_pct` vacío).
 
@@ -2825,7 +2825,7 @@ El dibujo lo aprobó. Lo que sigue no estaba en él, o lo decidió Claude al pro
 
 ## 43. El proveedor llena su planilla de liquidación por su enlace (29/12/2026)
 
-**Sin publicar.** Programado el 29/12/2026. Con la migración **530**, que todavía no se corrió en producción: para publicar, primero la corre ADMIN, cuando Hernán se lo pida en ese chat.
+**Publicado el 30/12/2026** (cómo se publicó está al final de esta sección). Programado el 29/12/2026. Con la migración **530**, corrida en producción por ADMIN el 30/12. Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «solo en foreman-cde», así estaba al escribirlo.
 
 Hernán, 29/12/2026:
 
@@ -2904,3 +2904,29 @@ El dibujo lo aprobó. Lo que sigue lo decidió Claude al programar, y se le dijo
 - **Lo que se cargó para tener qué mirar,** inventado, con las funciones de Liquidaciones y la sesión del Director; queda hasta el próximo refresco: el contrato CT-04, «PRUEBA · Carpintería Inventada», con cuatro renglones bajo dos títulos, garantía del 5 %, anticipo del 20 % y $500 entregados; su planilla 1, aprobada, con $621,00 a pagar; y un Externo, «PRUEBA · Carla Proveedora», que ve ese contrato y puede llenar sus planillas. La planilla 2 no está empezada: la empieza el proveedor desde su enlace. Sobre esa base ya migrada se ensayó el camino del proveedor (empezar la planilla 2 y escribir una cantidad) y se deshizo.
 - **Con el refresco se perdió** lo que hubiera cargado ahí para probar, también el contrato «PRUEBA · Paisajismo Paz» (§40). La base sigue sin ningún documento y sin ningún material: para probar Materiales (§41 y §42) hay que volver a subir un plano.
 - **Sin probar:** lo mismo que dice «Probado», arriba. Claude no entra a PRUEBAS CDE.
+
+### Publicado el 30/12/2026 (Hernán: «PUBLICA»)
+
+**Qué se le preguntó.** Con este §43 en PRUEBAS CDE (cde 53e5f6a) y dicho qué tocar para verlo: «¿Publico «el proveedor llena su planilla» en el FOREMAN de verdad?». Contestó «PUBLICA» el 29/12/2026. No dijo si lo había probado ahí.
+
+**El paso que faltaba.** La 530 tenía que estar antes en producción, y ADMIN la corre solo cuando Hernán se lo pide en su chat. Se le dijo ese paso, solo y primero, y se le repitió en cada nota; el 30/12 también se le pidió a ADMIN que se lo recordara. Lo pidió ese día («Corre 530»). ADMIN corrió **solo la 530** —ni la 528 ni la 529—, con la huella del archivo comprobada antes, y después verificó leyendo: la columna `llena` apagada en todos los enlaces, la tabla de entregas vacía y protegida, y las 18 funciones con sus permisos.
+
+**Mientras tanto ADMIN publicó siete cambios suyos** (`main` pasó de a74ff9c a ed20394). Cada vez se trajeron a `cde` y lo que se iba a publicar se rehízo encima, con la revisión completa y el armado. Uno solo tocaba algo de esto: Liquidaciones contra una orden de cambio por aprobar (`main` 98a8217, con la migración 247 de ADMIN), que cambia `FichaPlanilla.jsx`. Se unió sin choque: la planilla lleva las dos cosas.
+
+**La 530 con la 247 de ADMIN.** La 530 no redefine `liq_que_falta`: tiene la suya, `liq_externo_que_falta`, que no pregunta por el rubro del presupuesto, porque eso lo pone el equipo. Sus `insert` nombran sus columnas, y corregir un trabajo adicional cambia solo qué, cuánto y a qué precio. Se ensayó en la base de PRUEBAS CDE, en una transacción que se deshizo entera, con la 245 y la 247 puestas adentro del ensayo, la 530 corrida otra vez y el recorrido completo del proveedor: **117 de 117**. Lo nuevo que se comprobó:
+
+- Un renglón del contrato que va contra una partida por aprobar: el proveedor lo llena, la base hace las cuentas y no le pide nada más.
+- El trabajo adicional del proveedor nace sin rubro y sin partida. El equipo le pone la partida, y se queda cuando el proveedor lo corrige después de una devolución.
+- La planilla se envía a aprobación con el botón de siempre, con el renglón y el adicional contra la orden por aprobar.
+- Al aprobarse la orden, el renglón y el adicional pasan solos al rubro nuevo, aunque la planilla la haya empezado el proveedor y ya esté enviada; si se deshace la aprobación, vuelven a su partida.
+- `liq_planilla` trae ahora la partida (`orden_cambio_linea_id`) en cada renglón. A la página del Externo —la de llenar y la de solo ver— no le llega, ni el rubro del presupuesto, ni las rutas del depósito: los dos servidores mandan una lista cerrada de campos, y se comprobó con lo que devuelve la base.
+
+**Qué se publicó.** Este §43, con la migración 530, y el arreglo del anticipo del §40, que va junto por decisión de Claude, dicha a Hernán: la hoja que llena el proveedor usa esa regla. `main` quedó en **0c7b2ec**: `main` ed20394 más los 16 archivos de este cambio, iguales a los de `cde` 53e5f6a salvo `FichaPlanilla.jsx`, que además lleva lo de ADMIN. **Materiales parte 2 (§41 y §42) no se publicó:** Hernán dijo «dejalo para después»; la 528 y la 529 siguen sin correrse en producción.
+
+**Cómo se comprobó.** Sobre lo que se publicó: `npm run revisar` (3.831 pruebas, ninguna falla) y el armado con `CI=true`. Vercel armó 0c7b2ec como Production y, leyendo el programa público, la dirección real sirve 0c7b2ec y ya trae «Dejar que llene las planillas», «Llenar la planilla», «Enviar a revisión» y «Devolver al proveedor».
+
+**Sin probar:** en un iPad o un teléfono de verdad; el depósito de verdad (subir, abrir y borrar un archivo) y el correo de verdad; y adentro del FOREMAN de verdad, donde Claude no entra.
+
+**Queda abierto, y es de ADMIN:** `liq_avisar` le da la tarea de «Corregir…» a quien creó la planilla, y la que empezó un proveedor no tiene a nadie ahí. ADMIN lo sabe.
+
+**La base de PRUEBAS CDE** sigue con los datos del 29/12/2026: no tiene la 245, la 246 ni la 247 de ADMIN, que llegan con el próximo refresco. Mientras tanto, ahí no se puede elegir una partida por aprobar en Liquidaciones: la pantalla dice qué migración falta.
