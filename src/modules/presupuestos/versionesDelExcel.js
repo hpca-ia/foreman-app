@@ -34,6 +34,7 @@
 
 import { normalizarUnidad, etiquetaUnidad } from "../../lib/unidades.js";
 import { alCambiarElPrecio } from "./precioYUtilidad.js";
+import { nombresOpcionales } from "./opcionales.js";
 
 /** El capítulo de los cargos del pie (imprevistos, honorarios), el mismo de «Desde Excel». */
 export const CAP_CARGOS = "HONORARIOS Y CARGOS";
@@ -73,6 +74,10 @@ export function renglonesDeLaLectura(r, { hojas = [] } = {}) {
       cantidad, precio, total: cantidad > 0 && precio > 0 ? r2(cantidad * precio) : r2(n(x.total) / f),
       hoja: x.hoja || null, fila: x.fila ?? null, codigo: texto(x.codigo), pendiente: !!x.pendiente,
       nota: texto(x.nota) || null, extra: !!x.extra,
+      // Del Excel que exporta FOREMAN (leerExcelDeForeman.js): el rubro que
+      // NO COTIZA sale sin precio a propósito, y su celda no dice nada.
+      ...(x.noCotiza ? { noCotiza: true } : {}),
+      ...(x.subcapitulo && !x.extra ? { subcapitulo: texto(x.subcapitulo) } : {}),
     });
   }
   for (const c of r?.cargos || []) {
@@ -108,12 +113,20 @@ const valoresDe = l => ({ capitulo: l.capitulo, descripcion: l.descripcion, unid
  * @param lineas     renglonesDeLaLectura()
  * @param trae       "costo" | "final"
  * @param yaNo       lo que se dijo que no en versiones anteriores de este Excel: [{ llave, valores }]
+ * @param deForeman  el Excel lo exportó FOREMAN de este presupuesto (Hernán,
+ *                   29/12/2026: «es el mismo presupuesto exportado por ti a
+ *                   Excel»). Va por compararConElDeForeman: no es la versión de
+ *                   un Excel ajeno, es el presupuesto mismo, ida y vuelta.
+ * @param conOpcionales  si el Excel trae el cuadro de los extras opcionales. Al
+ *                   exportar se elige si salen: si no salieron, no «faltan».
+ * @param capitulos  los capítulos del presupuesto, que dicen cuáles son opcionales
  * @returns { filas, iguales, igualesPorCap, sinTocar, deOtroExcel, yaDijisteQueNo }
- *   cada fila: { tipo: "cambia" | "nuevo" | "quitado", linea?, item?, campos?, ligar?, mover? }
+ *   cada fila: { tipo: "cambia" | "nuevo" | "quitado" | "falta" | "igual", linea?, item?, campos?, ligar?, mover? }
  *   cada campo: { campo, foreman, excel, choque }
  *   `ligar`: el rubro todavía no es de este Excel y se reconoce ahora.
  */
-export function compararConElPresupuesto({ items = [], fuenteId = null, lineas = [], trae = "final", yaNo = [] } = {}) {
+export function compararConElPresupuesto({ items = [], fuenteId = null, lineas = [], trae = "final", yaNo = [], deForeman = false, conOpcionales = true, capitulos = [] } = {}) {
+  if (deForeman) return compararConElDeForeman({ items, lineas, conOpcionales, capitulos });
   const deEste = fuenteId == null ? [] : items.filter(i => i.fuente_id != null && String(i.fuente_id) === String(fuenteId));
   const libres = items.filter(i => i.fuente_id == null);
   const deOtroExcel = items.length - deEste.length - libres.length;
@@ -168,6 +181,7 @@ export function compararConElPresupuesto({ items = [], fuenteId = null, lineas =
     const enForeman = { cantidad: n(item.cantidad), precio: precioEnForeman(item, trae), unidad: texto(item.unidad), capitulo: texto(item.capitulo) };
     const campos = [];
     for (const campo of ["cantidad", "precio", "unidad", ...(mover ? ["capitulo"] : [])]) {
+      if (campo === "precio" && l.noCotiza) continue;
       const excel = campo === "unidad" ? l.unidad : campo === "capitulo" ? l.capitulo : r2(l[campo]);
       const foreman = enForeman[campo];
       if (igual(campo, excel, foreman)) continue;
@@ -195,10 +209,69 @@ export function compararConElPresupuesto({ items = [], fuenteId = null, lineas =
   return { filas, iguales, igualesPorCap, sinTocar, deOtroExcel, yaDijisteQueNo };
 }
 
-/** Lo que se elige de entrada: lo del Excel, salvo donde choca con lo de FOREMAN. */
+/**
+ * EL EXCEL QUE EXPORTÓ FOREMAN, contra el presupuesto como está ahora.
+ *
+ * No es la versión nueva de un Excel ajeno: es el presupuesto mismo, que salió
+ * a Excel, se modificó ahí y vuelve. Por eso:
+ *   · se compara con TODOS los rubros, vengan del Excel que vengan, por su
+ *     capítulo y su descripción de ahora (el Excel salió con esos);
+ *   · NADA SE LIGA a este archivo. Ligado, un rubro renombrado después en
+ *     FOREMAN volvería en el Excel siguiente como «nuevo», y el de siempre como
+ *     «ya no viene», marcado para quitar: se borraría y se crearía otro,
+ *     perdiendo lo que cuelga de él;
+ *   · lo distinto es lo que se cambió en el Excel, no un choque entre dos
+ *     fuentes: se propone lo del Excel y no deja nota;
+ *   · el que NO COTIZA no compara el precio: su celda sale vacía a propósito;
+ *   · los rubros que no están en el Excel se muestran (tipo "falta"), SIN
+ *     marcar: se borraron en el Excel o se agregaron en FOREMAN después de
+ *     exportar, y eso no se puede saber. Se quitan solo si se los marca. Los de
+ *     un capítulo opcional no «faltan» si el Excel salió sin los opcionales.
+ */
+function compararConElDeForeman({ items = [], lineas = [], conOpcionales = true, capitulos = [] } = {}) {
+  const ordenados = [...items].sort((a, b) => n(a.orden) - n(b.orden));
+  const vistos = new Map(), porLlave = new Map();
+  for (const i of ordenados) {
+    const b = base(i.capitulo, i.descripcion);
+    const k = (vistos.get(b) || 0) + 1;
+    vistos.set(b, k);
+    porLlave.set(`${b}|${k}`, i);
+  }
+  const usados = new Set(), filas = [], igualesPorCap = {};
+  let iguales = 0;
+  for (const l of lineas) {
+    const item = porLlave.get(l.llave);
+    if (!item || usados.has(item.id)) { filas.push({ tipo: "nuevo", linea: l }); continue; }
+    usados.add(item.id);
+    const enForeman = { cantidad: n(item.cantidad), precio: n(item.precio_unitario), unidad: texto(item.unidad) };
+    const campos = [];
+    for (const campo of ["cantidad", "precio", "unidad"]) {
+      if (campo === "precio" && l.noCotiza) continue;
+      const excel = campo === "unidad" ? l.unidad : r2(l[campo]);
+      if (!igual(campo, excel, enForeman[campo])) campos.push({ campo, foreman: enForeman[campo], excel, choque: false });
+    }
+    if (campos.length) filas.push({ tipo: "cambia", linea: l, item, campos, ligar: false, mover: false });
+    else {
+      iguales++;
+      igualesPorCap[l.capitulo] = (igualesPorCap[l.capitulo] || 0) + 1;
+      filas.push({ tipo: "igual", linea: l, item, ligar: false });
+    }
+  }
+  const sueltos = ordenados.filter(i => !usados.has(i.id));
+  const opcionales = nombresOpcionales(capitulos);
+  const faltan = sueltos.filter(i => conOpcionales || !opcionales.has(i.capitulo));
+  for (const i of faltan) filas.push({ tipo: "falta", item: i });
+  return { filas, iguales, igualesPorCap, sinTocar: sueltos.length - faltan.length, deOtroExcel: 0, yaDijisteQueNo: 0 };
+}
+
+/**
+ * Lo que se elige de entrada: lo del Excel, salvo donde choca con lo de
+ * FOREMAN. Lo que está en el presupuesto y no en el Excel de FOREMAN ("falta")
+ * va sin marcar: quitarlo se decide a propósito.
+ */
 export function eleccionesDeEntrada(filas = []) {
   return filas.map(f => ({
-    si: f.tipo !== "igual",
+    si: f.tipo !== "igual" && f.tipo !== "falta",
     campos: Object.fromEntries((f.campos || []).filter(c => c.choque).map(c => [c.campo, "foreman"])),
   }));
 }
@@ -237,7 +310,7 @@ export function efectoEnPlata(filas = [], elecciones = [], trae = "final", items
   filas.forEach((f, k) => {
     const e = elecciones[k];
     if (f.tipo === "nuevo") { if (e?.si) mueve += f.linea.total; return; }
-    if (f.tipo === "quitado") { if (e?.si) mueve -= n(f.item.total); return; }
+    if (f.tipo === "quitado" || f.tipo === "falta") { if (e?.si) mueve -= n(f.item.total); return; }
     if (f.tipo !== "cambia") return;
     const q = queda(f, e, trae);
     if (!Object.keys(q.toma).length) return;
@@ -283,15 +356,18 @@ export function notaDeLaEleccion(f, e, etiqueta) {
  *   noAceptados:[{ llave, valores }]   nuevos que se dijo que no, para no volver a preguntarlos
  *   resumen
  * }
+ * @param sinLigar  el Excel lo exportó FOREMAN: los rubros no quedan ligados a
+ *                  ese archivo (ver compararConElDeForeman) y no se deja nota.
  */
-export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = "final", etiqueta = "Versión del Excel" } = {}) {
+export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = "final", etiqueta = "Versión del Excel", sinLigar = false } = {}) {
   const actualizar = [], entran = [], quitar = [], noAceptados = [];
-  const cuenta = { cambian: 0, nuevos: 0, quitados: 0, iguales: 0, aceptados: 0, noAceptados: 0, choques: 0 };
-  const ligado = l => ({ fuente_id: fuenteId, fuente_llave: l.llave, fuente_valores: valoresDe(l) });
+  const cuenta = { cambian: 0, nuevos: 0, quitados: 0, faltan: 0, iguales: 0, aceptados: 0, noAceptados: 0, choques: 0 };
+  const ligado = l => (sinLigar ? {} : { fuente_id: fuenteId, fuente_llave: l.llave, fuente_valores: valoresDe(l) });
   filas.forEach((f, k) => {
     const e = elecciones[k] || {};
     if (f.tipo === "igual") {
       cuenta.iguales++;
+      if (sinLigar) return;
       const v = valoresDe(f.linea);
       const yaEsta = !f.ligar && texto(f.item.fuente_llave) === f.linea.llave
         && JSON.stringify(f.item.fuente_valores || null) === JSON.stringify(v);
@@ -310,9 +386,17 @@ export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = 
           ...(trae === "costo" ? { precio_base: r2(l.precio), precio_unitario: r2(l.precio) } : { precio_unitario: r2(l.precio) }),
           total: r2(l.total),
           ...(l.nota ? { nota: l.nota } : {}), ...(l.extra ? { extra: true } : {}),
+          ...(l.subcapitulo ? { subcapitulo: l.subcapitulo } : {}),
           ...ligado(l),
         },
       });
+      return;
+    }
+    if (f.tipo === "falta") {
+      // No está en el Excel que exportó FOREMAN. Se quita solo si se marcó;
+      // si no, queda como está, sin ligarlo a nada y sin nota.
+      cuenta.faltan++;
+      if (e.si) { cuenta.aceptados++; quitar.push(f.item.id); }
       return;
     }
     if (f.tipo === "quitado") {
@@ -335,11 +419,24 @@ export function planDeLaVersion({ filas = [], elecciones = [], fuenteId, trae = 
     if ("cantidad" in q.toma || "precio" in q.toma) Object.assign(campos, { cantidad: q.cantidad, ...precioYTotal(f.item, q.cantidad, q.precio, trae) });
     if ("unidad" in q.toma) campos.unidad = q.unidad;
     if ("capitulo" in q.toma) campos.capitulo = q.capitulo;
-    const nota = notaDeLaEleccion(f, e, etiqueta);
+    const nota = sinLigar ? null : notaDeLaEleccion(f, e, etiqueta);
     if (nota) campos.fuente_nota = nota;
+    // Sin ligar y sin tomar nada no hay nada que escribir en ese rubro.
+    if (!Object.keys(campos).length) return;
     actualizar.push({ id: f.item.id, campos, mover: "capitulo" in q.toma ? q.capitulo : null });
   });
   return { actualizar, entran, quitar, noAceptados, resumen: cuenta };
+}
+
+/**
+ * Los capítulos del Excel con el nombre que ya tienen en el presupuesto. El
+ * Excel de FOREMAN los escribe en mayúsculas: sin esto, un rubro nuevo de
+ * «Acabados» abriría otro capítulo, «ACABADOS», al final.
+ */
+export function conLosCapitulosDelPresupuesto(lineas = [], nombres = []) {
+  const suyo = new Map();
+  for (const nombre of nombres) { const k = llano(nombre); if (k && !suyo.has(k)) suyo.set(k, texto(nombre)); }
+  return lineas.map(l => (suyo.has(llano(l.capitulo)) ? { ...l, capitulo: suyo.get(llano(l.capitulo)) } : l));
 }
 
 /**
