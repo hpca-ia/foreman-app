@@ -97,6 +97,34 @@ test("por período sigue siendo por fechas, con los devueltos aparte", () => {
   assert.equal(r.difiere, null);
 });
 
+// «Quiero sacar reporte de caja chica con los comprobantes… que han sido
+// devueltos» (Hernán, 30/12/2026).
+test("solo los devueltos: todos los de la caja, sin fechas ni cierre, y aparte los ya corregidos", () => {
+  const caja = [
+    ...gastos,
+    // Devuelto después de cerrada su vuelta: sigue marcado con el cierre.
+    { id: 7, fecha: "2026-10-28", monto: 12.5, cierre_id: 17, estado: "devuelto", devuelto_at: "2026-11-02T15:00:00Z", archivo_url: "b" },
+    // Se devolvieron y ya se corrigieron: uno espera el visto, el otro ya lo tiene.
+    { id: 8, fecha: "2026-10-12", monto: 30, cierre_id: 15, estado: "pendiente", devuelto_at: "2026-10-13T15:00:00Z" },
+    { id: 9, fecha: "2026-11-06", monto: 20, cierre_id: null, estado: "aprobado", devuelto_at: "2026-11-07T15:00:00Z" },
+  ];
+  const r = contenidoDelReporte({ gastos: caja, anticipos, cierres, modo: "devueltos", desde: "2026-11-01", hasta: "2026-11-30", cierreId: 15 });
+  assert.equal(r.modo, "devueltos");
+  assert.deepEqual(r.devueltosF.map(g => g.id), [5, 7]);
+  assert.deepEqual(r.corregidosF.map(g => g.id), [8, 9]);
+  assert.equal(r.totalDevueltos, 92.5);
+  assert.equal(r.totalCorregidos, 50);
+  // No es la cuenta de la caja: no trae gastos, anticipos ni cierres.
+  assert.deepEqual([r.gastosF.length, r.anticiposF.length, r.cierresF.length, r.reposiciones.length, r.totalGastos, r.totalAnticipos], [0, 0, 0, 0, 0, 0]);
+  assert.equal(r.nombre, "Devueltos");
+  assert.equal(r.difiere, null);
+});
+
+test("solo los devueltos, en una caja que no devolvió nada, sale vacío", () => {
+  const r = contenidoDelReporte({ gastos: gastos.filter(g => g.estado !== "devuelto"), anticipos, cierres, modo: "devueltos" });
+  assert.deepEqual([r.devueltosF.length, r.corregidosF.length, r.totalDevueltos, r.totalCorregidos], [0, 0, 0, 0]);
+});
+
 test("por período sin «desde» va desde el inicio", () => {
   const r = contenidoDelReporte({ ...todo, modo: "periodo", desde: "", hasta: "2026-10-15" });
   assert.deepEqual(r.gastosF.map(g => g.id), [1]);

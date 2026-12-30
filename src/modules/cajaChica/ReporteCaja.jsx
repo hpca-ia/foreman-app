@@ -7,20 +7,22 @@ import SelectorContenido, { CONTENIDO, contenidoQueSale } from "../../components
 import { exportarExcel, exportarPDF, construirPDF, money } from "../../lib/exportar";
 import { enlaceArchivo, enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { contenidoDelReporte, cierresParaElegir } from "./reporte.js";
+import { dondeEsta } from "./lista.js";
 import { codigoTR, trazaEnTexto } from "../../lib/trazabilidad";
 
 const primerDiaMes = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().split("T")[0]; };
 const hoy = () => new Date().toISOString().split("T")[0];
 
-// POR PERÍODO O POR CIERRE (qué entra en cada uno: reporte.js). `cierreInicial`
-// es el cierre desde el que se abrió el reporte, si se abrió desde uno.
-export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usuarios = [], cierreInicial = null, trazas = {} }) {
+// POR PERÍODO, POR CIERRE O SOLO LOS DEVUELTOS (qué entra en cada uno:
+// reporte.js). `cierreInicial` es el cierre desde el que se abrió el reporte, si
+// se abrió desde uno; `modoInicial`, "devueltos" si se abrió desde esa lista.
+export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usuarios = [], cierreInicial = null, modoInicial = null, trazas = {} }) {
   // El código de cada gasto: su TR con el proyecto, y en el Excel la traza
   // entera (orden de compra, caja, planilla del control).
   const tr = g => codigoTR(g.tr, caja.lead_id);
   const trazaDe = g => trazaEnTexto(trazas[g.id]) || tr(g);
   const elegibles = useMemo(() => cierresParaElegir(cierres), [cierres]);
-  const [modo, setModo] = useState(cierreInicial ? "cierre" : "periodo");
+  const [modo, setModo] = useState(cierreInicial ? "cierre" : modoInicial || "periodo");
   const [cierreId, setCierreId] = useState(cierreInicial ? String(cierreInicial) : "");
   const [desde, setDesde] = useState(primerDiaMes());
   const [hasta, setHasta] = useState(hoy());
@@ -31,29 +33,113 @@ export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usu
   const [contenido, setContenido] = useState("completo");
 
   const porCierre = modo === "cierre";
+  const soloDevueltos = modo === "devueltos";
+  // «Devueltos» se ofrece si en esta caja alguna vez se devolvió un gasto.
+  const hayDevueltos = useMemo(() => gastos.some(g => g.estado === "devuelto" || g.devuelto_at), [gastos]);
+  const modos = [["periodo", "Por período"], ...(elegibles.length ? [["cierre", "Por cierre"]] : []), ...(hayDevueltos ? [["devueltos", "Devueltos"]] : [])];
   // Sin elegir, el último: es el que se acaba de rendir.
   const elegido = cierreId || (elegibles[0] ? String(elegibles[0].id) : "");
   const r = useMemo(() => contenidoDelReporte({ gastos, anticipos, cierres, modo, desde, hasta, cierreId: elegido }),
     [gastos, anticipos, cierres, modo, desde, hasta, elegido]);
   const { gastosF, devueltosF, anticiposF, reposiciones, cierresF, totalGastos, totalAnticipos, totalDevueltos, totalReposicion, queEs, difiere } = r;
 
+  const corregidosF = r.corregidosF || [];
+  const totalCorregidos = r.totalCorregidos || 0;
+  // Lo que se lista: los gastos o, en «Devueltos», los que siguen devueltos y los ya corregidos.
+  const listados = soloDevueltos ? [...devueltosF, ...corregidosF] : gastosF;
+
   const periodo = r.etiqueta;
   // Cómo se nombra en el papel y en el archivo.
-  const rotulo = porCierre ? periodo : `Período: ${periodo}`;
+  const rotulo = soloDevueltos ? "Devueltos al residente, de todas las vueltas" : porCierre ? periodo : `Período: ${periodo}`;
   const archivo = `Caja Chica - ${caja.proyecto_nombre} - ${r.nombre}`;
   // Lo firmado contra lo de hoy, cuando no coinciden.
   const aviso = difiere
     ? `Este cierre se firmó con ${difiere.firmado.gastos} ${difiere.firmado.gastos === 1 ? "gasto" : "gastos"} por $${money(difiere.firmado.total)} y $${money(difiere.firmado.entregado)} entregados. `
       + `Hoy tiene ${difiere.hoy.gastos} por $${money(difiere.hoy.total)} y $${money(difiere.hoy.entregado)} entregados: algo se corrigió después de cerrar.`
     : "";
-  const conAdjunto = gastosF.filter(g => g.archivo_url).length;
+  const conAdjunto = listados.filter(g => g.archivo_url).length;
   // Lo que va a salir en el PDF: lo elegido, o solo el reporte si en lo que se
   // pide no hay ningún sustento.
   const sale = contenidoQueSale(contenido, conAdjunto);
 
+  // ── SOLO LOS DEVUELTOS: quién lo cargó, quién lo devolvió, por qué y dónde está ──
+  const diaLocal = iso => {
+    const d = iso ? new Date(iso) : null;
+    return d && !Number.isNaN(d.getTime()) ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "";
+  };
+  const comoEsta = g => (g.estado === "aprobado" ? "Aprobado" : "Corregido, falta aprobarlo");
+
+  function filasDeDevueltos() {
+    const cabeza = ultimo => ["FECHA", "PROVEEDOR", "RUC", "N° FACTURA", "DESCRIPCIÓN", "MONTO", "CARGÓ", "DEVOLVIÓ", "DEVUELTO EL", ultimo, "DÓNDE ESTÁ", "ADJUNTO", "TR"];
+    const fila = (g, ultimo) => [g.fecha, g.proveedor || "", g.ruc || "", g.numero_factura || "", g.descripcion || "", Number(g.monto) || 0,
+      g.subido_por_nombre || "", g.devuelto_nombre || "", diaLocal(g.devuelto_at), ultimo, dondeEsta(g, cierres), g.archivo_url ? "Sí" : "No", trazaDe(g)];
+    return [
+      [`CAJA CHICA — ${caja.proyecto_nombre}`],
+      [`Responsable: ${caja.responsable_nombre}`, "", rotulo],
+      [],
+      ["SIGUEN DEVUELTOS — falta corregirlos"],
+      ...(devueltosF.length ? [
+        cabeza("MOTIVO"),
+        ...devueltosF.map(g => fila(g, g.devuelto_motivo || "")),
+        ["", "", "", "", "TOTAL DEVUELTO", totalDevueltos],
+      ] : [["Ninguno: no queda ningún gasto devuelto sin corregir."]]),
+      ...(corregidosF.length ? [
+        [],
+        ["SE DEVOLVIERON Y YA SE CORRIGIERON"],
+        cabeza("CÓMO ESTÁ HOY"),
+        ...corregidosF.map(g => fila(g, comoEsta(g))),
+        ["", "", "", "", "TOTAL", totalCorregidos],
+      ] : []),
+    ];
+  }
+
+  async function datosPDFDeDevueltos(modoDelPdf) {
+    const columnas = ultimo => ["Fecha", "Proveedor", "N° factura · TR", "Descripción", ultimo, "Cargó · devolvió", "Dónde está", "Monto"];
+    const fila = (g, ultimo) => [String(g.fecha || "").slice(0, 10), g.proveedor || "—", [g.numero_factura || "—", tr(g)].filter(Boolean).join("\n"),
+      g.descripcion || "", ultimo,
+      [g.subido_por_nombre || "—", [g.devuelto_nombre, diaLocal(g.devuelto_at)].filter(Boolean).join(" · ")].filter(Boolean).join("\n"),
+      dondeEsta(g, cierres), money(g.monto)];
+    const anchos = { 0: { cellWidth: 52 }, 1: { cellWidth: 120 }, 2: { cellWidth: 84 }, 5: { cellWidth: 110 }, 6: { cellWidth: 66 }, 7: { cellWidth: 52, halign: "right" } };
+    const bloques = [];
+    if (devueltosF.length) {
+      bloques.push({ titulo: "Siguen devueltos — falta corregirlos", columnas: columnas("Motivo"),
+        filas: devueltosF.map(g => fila(g, g.devuelto_motivo || "—")), anchos });
+    }
+    if (corregidosF.length) {
+      bloques.push({ titulo: "Se devolvieron y ya se corrigieron", columnas: columnas("Cómo está hoy"),
+        filas: corregidosF.map(g => fila(g, comoEsta(g))), anchos });
+    }
+    // El comprobante de cada uno, en el mismo orden de las dos listas.
+    const conArchivo = listados.filter(g => g.archivo_url);
+    const urls = await enlacesArchivos(conArchivo.map(g => g.archivo_url));
+    const adjuntos = conArchivo
+      .map((g, i) => ({ url: urls[i], titulo: `${g.proveedor || "Gasto"} — ${g.fecha} — $${money(g.monto)} — ${g.estado === "devuelto" ? "devuelto" : "devuelto y ya corregido"}` }))
+      .filter(a => a.url);
+    const soloAnexos = modoDelPdf === "anexos";
+    return {
+      nombreArchivo: `${archivo}${soloAnexos ? " (anexos)" : ""}`,
+      titulo: soloAnexos ? `Anexos — Devueltos de caja chica ${caja.proyecto_nombre}` : `Caja Chica — ${caja.proyecto_nombre} — Devueltos al residente`,
+      pie: { elemento: `${soloAnexos ? "Anexos de caja chica" : "Caja chica"} · devueltos al residente`, proyecto: caja.proyecto_nombre },
+      subtitulo: `Responsable: ${caja.responsable_nombre} · Gastos devueltos a quien los cargó, de todas las vueltas`,
+      indiceAdjuntos: soloAnexos,
+      bloques: soloAnexos ? [] : bloques,
+      adjuntos: modoDelPdf === "reporte" ? [] : adjuntos,
+      resumen: soloAnexos ? [] : [
+        { label: "Siguen devueltos", valor: String(devueltosF.length), color: [185, 28, 28] },
+        { label: "Total devuelto", valor: `$${money(totalDevueltos)}` },
+        { label: "Ya corregidos", valor: String(corregidosF.length) },
+      ],
+      onProgreso: (i, t) => setProgreso(`Adjuntando sustentos ${i}/${t}...`),
+    };
+  }
+
   async function generarExcel() {
     setGenerando("excel");
     try {
+      if (soloDevueltos) {
+        await exportarExcel(archivo, [{ nombre: "Devueltos", filas: filasDeDevueltos(), anchos: [11, 28, 14, 18, 42, 12, 18, 18, 12, 40, 14, 9, 34] }]);
+        return;
+      }
       const filasGastos = [
         [`CAJA CHICA — ${caja.proyecto_nombre}`],
         [`Responsable: ${caja.responsable_nombre}`, "", rotulo],
@@ -142,6 +228,7 @@ export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usu
   }
 
   async function datosPDF(modo = sale) {
+    if (soloDevueltos) return datosPDFDeDevueltos(modo);
     const bloques = [{
         titulo: porCierre ? `Gastos del cierre N° ${r.cierre?.numero}` : "Gastos del período",
         // EL TR VA DEBAJO DEL NÚMERO DE FACTURA: la hoja ya va justa de ancho
@@ -299,10 +386,10 @@ export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usu
     <div style={{ background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd, padding: 16 }}>
       <div style={{ fontSize: 13, fontWeight: 600, color: colors.ink, marginBottom: 12 }}>Reporte de caja chica</div>
 
-      {/* POR PERÍODO O POR CIERRE. Solo se ofrece si la caja ya tiene alguno. */}
-      {elegibles.length > 0 && (
-        <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-          {[["periodo", "Por período"], ["cierre", "Por cierre"]].map(([m, txt]) => (
+      {/* POR PERÍODO, POR CIERRE O SOLO LOS DEVUELTOS. Cada uno se ofrece si la caja tiene con qué. */}
+      {modos.length > 1 && (
+        <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
+          {modos.map(([m, txt]) => (
             <button key={m} onClick={() => setModo(m)} aria-pressed={modo === m}
               style={{ ...pastilla, background: modo === m ? colors.brand : colors.neutralSoft, color: modo === m ? "#fff" : colors.inkSoft }}>
               {txt}
@@ -311,7 +398,12 @@ export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usu
         </div>
       )}
 
-      {porCierre ? (
+      {soloDevueltos ? (
+        <div className="reporte-de-devueltos" style={{ fontSize: 11.5, color: colors.inkSoft, marginBottom: 14, lineHeight: 1.5 }}>
+          Salen todos los gastos de esta caja que se devolvieron a quien los cargó, estén en la vuelta abierta o en un cierre ya hecho.
+          Primero los que siguen devueltos y, aparte, los que ya se corrigieron. Cada uno dice quién lo cargó, quién lo devolvió, por qué y dónde está.
+        </div>
+      ) : porCierre ? (
         <div style={{ marginBottom: 14 }}>
           <label style={lbl} htmlFor="reporte-cierre">CIERRE</label>
           <select id="reporte-cierre" value={elegido} onChange={e => setCierreId(e.target.value)} style={inputStyle}>
@@ -347,13 +439,20 @@ export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usu
       </>)}
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(110px,1fr))", gap: 8, marginBottom: 14 }}>
-        <Mini label="Gastos" valor={gastosF.length} moneda={false} />
-        <Mini label="Total gastado" valor={totalGastos} destacado />
-        <Mini label={porCierre ? "Entregado" : "Anticipos"} valor={totalAnticipos} />
-        {porCierre && <Mini label="Saldo del cierre" valor={totalAnticipos - totalGastos} />}
-        {porCierre && <Mini label="Reposición" valor={reposiciones.length ? totalReposicion : "sin cargar"} moneda={reposiciones.length > 0} />}
-        {devueltosF.length > 0 && <Mini label="Devueltos, fuera" valor={totalDevueltos} />}
-        <Mini label="Con factura" valor={`${conAdjunto}/${gastosF.length}`} moneda={false} />
+        {soloDevueltos ? (<>
+          <Mini label="Siguen devueltos" valor={devueltosF.length} moneda={false} destacado />
+          <Mini label="Total devuelto" valor={totalDevueltos} />
+          <Mini label="Ya corregidos" valor={corregidosF.length} moneda={false} />
+          <Mini label="Con comprobante" valor={`${conAdjunto}/${listados.length}`} moneda={false} />
+        </>) : (<>
+          <Mini label="Gastos" valor={gastosF.length} moneda={false} />
+          <Mini label="Total gastado" valor={totalGastos} destacado />
+          <Mini label={porCierre ? "Entregado" : "Anticipos"} valor={totalAnticipos} />
+          {porCierre && <Mini label="Saldo del cierre" valor={totalAnticipos - totalGastos} />}
+          {porCierre && <Mini label="Reposición" valor={reposiciones.length ? totalReposicion : "sin cargar"} moneda={reposiciones.length > 0} />}
+          {devueltosF.length > 0 && <Mini label="Devueltos, fuera" valor={totalDevueltos} />}
+          <Mini label="Con factura" valor={`${conAdjunto}/${gastosF.length}`} moneda={false} />
+        </>)}
       </div>
 
       {aviso && (
@@ -365,18 +464,19 @@ export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usu
       <SelectorContenido valor={contenido} onChange={setContenido} conAdjunto={conAdjunto} />
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Button variant="outline" onClick={generarExcel} disabled={!!generando || !gastosF.length}>
+        <Button variant="outline" onClick={generarExcel} disabled={!!generando || !listados.length}>
           <FileSpreadsheet size={14} /> {generando === "excel" ? "Generando..." : "Excel"}
         </Button>
-        <Button variant="primary" onClick={generarPDF} disabled={!!generando || !gastosF.length}>
+        <Button variant="primary" onClick={generarPDF} disabled={!!generando || !listados.length}>
           {generando === "pdf" ? <Loader2 size={14} /> : <FileText size={14} />}
           {generando === "pdf" ? (progreso || "Generando...") : `PDF · ${CONTENIDO[sale].label}`}
         </Button>
       </div>
 
-      {!gastosF.length && <div style={{ fontSize: 11, color: colors.muted, marginTop: 10 }}>{porCierre ? "Ese cierre no tiene gastos." : "No hay gastos en este período."}</div>}
+      {!listados.length && <div style={{ fontSize: 11, color: colors.muted, marginTop: 10 }}>{soloDevueltos ? "En esta caja no hay gastos devueltos." : porCierre ? "Ese cierre no tiene gastos." : "No hay gastos en este período."}</div>}
 
-      <div style={{ borderTop: `1px solid ${colors.border}`, marginTop: 16, paddingTop: 14 }}>
+      {/* El correo lleva la cuenta de la caja: va con el reporte por período o por cierre. */}
+      {!soloDevueltos && <div style={{ borderTop: `1px solid ${colors.border}`, marginTop: 16, paddingTop: 14 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: colors.ink, marginBottom: 6 }}>Enviar por correo</div>
         <div style={{ fontSize: 11, color: colors.inkSoft, marginBottom: 8 }}>
           Va a <strong>{caja.responsable_nombre}</strong> (responsable) y a los usuarios con rol <strong>Admin</strong>.
@@ -392,7 +492,7 @@ export default function ReporteCaja({ caja, gastos, anticipos, cierres = [], usu
             {envio.ok && <Check size={12} />}{envio.mensaje}
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

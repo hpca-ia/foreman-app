@@ -19,7 +19,7 @@
 //
 // Sin base ni pantalla: se puede probar (pruebas/reporteDeCaja.test.mjs).
 
-import { deLaVuelta, paraElReporte } from "./lista.js";
+import { deLaVuelta, paraElReporte, devueltoAlResidente } from "./lista.js";
 import { resumenDeLaCaja } from "./resumen.js";
 
 const n = v => Number(v) || 0;
@@ -30,7 +30,7 @@ const suma = lista => r2(lista.reduce((t, x) => t + n(x.monto), 0));
 const mismo = (a, b) => a != null && b != null && String(a) === String(b);
 
 /**
- * @param modo      "periodo" | "cierre"
+ * @param modo      "periodo" | "cierre" | "devueltos"
  * @param desde     con modo "periodo": desde qué día (vacío = desde el inicio)
  * @param hasta     con modo "periodo": hasta qué día (vacío = hasta hoy)
  * @param cierreId  con modo "cierre": cuál
@@ -48,6 +48,20 @@ export function contenidoDelReporte({ gastos = [], anticipos = [], cierres = [],
   // lo dice la pantalla de la caja.
   const filas = new Map(resumenDeLaCaja({ anticipos, cierres }).filter(f => f.anticipo).map(f => [String(f.anticipo.id), f]));
   const queEs = a => filas.get(String(a.id))?.dice || "Anticipo";
+
+  // SOLO LOS DEVUELTOS, de toda la caja (Hernán, 30/12/2026: «quiero sacar
+  // reporte de caja chica con los comprobantes… que han sido devueltos»). No va
+  // por fechas ni por cierre: salen todos, estén en la vuelta abierta o en un
+  // cierre ya hecho. Primero los que siguen devueltos; aparte, los que se
+  // devolvieron y ya se corrigieron o se aprobaron, para saber dónde quedaron.
+  if (modo === "devueltos") {
+    const devueltosF = gastos.filter(devueltoAlResidente).sort(porDia);
+    const corregidosF = gastos.filter(g => g.devuelto_at && !devueltoAlResidente(g)).sort(porDia);
+    return { modo, cierre: null, etiqueta: "Devueltos al residente", nombre: "Devueltos",
+      gastosF: [], devueltosF, corregidosF, anticiposF: [], reposiciones: [], cierresF: [],
+      totalGastos: 0, totalAnticipos: 0, totalDevueltos: suma(devueltosF), totalCorregidos: suma(corregidosF), totalReposicion: 0,
+      queEs, difiere: null };
+  }
 
   if (modo === "cierre") {
     const cierre = cierres.find(c => mismo(c.id, cierreId)) || null;

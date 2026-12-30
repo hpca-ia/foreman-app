@@ -63,14 +63,29 @@ export function paraElReporte(gastos = []) {
 export function partesDeLaVuelta(gastos = [], prop = null) {
   const abiertos = gastos.filter(g => !g.cierre_id);
   const porRendir = abiertos.filter(g => !devueltoAlResidente(g));
+  // LOS DEVUELTOS SON TODOS LOS DE LA CAJA (Hernán, 30/12/2026: «desaparecieron
+  // los que estaban devueltos»). El que se devuelve después de cerrada su
+  // vuelta sigue marcado con ese cierre; contando solo los abiertos no salía en
+  // ninguna lista, y ni quien lo devolvió ni quien tenía que corregirlo lo
+  // encontraba.
+  const devueltos = gastos.filter(devueltoAlResidente);
   return {
     abiertos,
     porRendir,
     sinAprobar: porRendir.filter(g => g.estado !== "aprobado"),
-    devueltos: abiertos.filter(devueltoAlResidente),
+    devueltos,
+    devueltosAbiertos: devueltos.filter(g => !g.cierre_id),
+    devueltosDeCierres: devueltos.filter(g => g.cierre_id),
     entran: prop?.gastos || [],
     quedan: prop?.quedan || [],
   };
+}
+
+/** Dónde está hoy un gasto: en la vuelta abierta, o en qué cierre. */
+export function dondeEsta(g, cierres = []) {
+  if (!g?.cierre_id) return "Vuelta abierta";
+  const c = cierres.find(x => String(x.id) === String(g.cierre_id));
+  return c?.numero != null ? `Cierre N° ${c.numero}` : "Un cierre";
 }
 
 export const NOMBRE_DE_PARTE = {

@@ -3,7 +3,7 @@ import { proponerCierre, cerrarCaja, cargarCierres, reabrirCierre } from "./caja
 import { ultimoCorte } from "./cajaChica/vuelta.js";
 import { resumenDeLaCaja } from "./cajaChica/resumen.js";
 import { efectivoGastado, valesPorUsar } from "./cajaChica/efectivo";
-import { porFecha, deLaVuelta, partesDeLaVuelta, NOMBRE_DE_PARTE } from "./cajaChica/lista";
+import { porFecha, deLaVuelta, partesDeLaVuelta, dondeEsta, NOMBRE_DE_PARTE } from "./cajaChica/lista";
 import { inputStyle } from "../components/ui/Input";
 import { Trash2, X, PanelRight } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -96,6 +96,8 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
   const [viendoCierre, setViendoCierre] = useState(null);
   // El cierre desde el que se abrió el reporte, si se abrió desde uno.
   const [reporteDeCierre, setReporteDeCierre] = useState(null);
+  // El reporte abierto desde la lista de devueltos arranca en «Devueltos».
+  const [reporteDeDevueltos, setReporteDeDevueltos] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [novaLeyendo, setNovaLeyendo] = useState(false);
   const [gastoForm, setGastoForm] = useState({ descripcion:"", proveedor:"", ruc:"", numero_factura:"", monto:"", fecha:new Date().toISOString().split("T")[0], tipo:"factura", notas:"", presupuesto_id:"" });
@@ -1203,7 +1205,10 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
   const partes = partesDeLaVuelta(gastos, sinCierres ? null
     : proponerCierre({ anticipos, gastos, cierres, hasta: cerrando?.hasta || null }));
   const enParte = !viendoCierre && parte && partes[parte] ? new Set(partes[parte].map(g => g.id)) : null;
-  const gastosALaVista = porFecha(deLaVuelta(gastos, viendoCierre).filter(g => !enParte || enParte.has(g.id)));
+  // Los devueltos se buscan en toda la caja: el que se devolvió después de
+  // cerrada su vuelta quedó adentro de ese cierre.
+  const deDonde = !viendoCierre && parte === "devueltos" ? gastos : deLaVuelta(gastos, viendoCierre);
+  const gastosALaVista = porFecha(deDonde.filter(g => !enParte || enParte.has(g.id)));
   // Tocar un número del aviso: la lista muestra esos, y se baja hasta ella.
   const mostrar = k => {
     setViendoCierre(null); setParte(k);
@@ -1248,14 +1253,14 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
           {subVista==="detalle"&&<>
             {admin&&<button onClick={()=>setSubVista("anticipo")} style={{background:"#7C3AED",border:"none",borderRadius:8,padding:"7px 12px",color:"#fff",fontSize:12,fontWeight:600,cursor:"pointer"}}>+ Anticipo</button>}
             <button onClick={()=>setSubVista("gasto")} style={{background:"var(--brand)",border:"none",borderRadius:8,padding:"7px 12px",color:"#fff",fontSize:12,fontWeight:600,cursor:"pointer"}}>+ Gasto</button>
-            <button onClick={()=>{setReporteDeCierre(null);setSubVista("reporte");}} style={{background:"var(--neutral-soft)",border:"none",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Reporte</button>
+            <button onClick={()=>{setReporteDeCierre(null);setReporteDeDevueltos(false);setSubVista("reporte");}} style={{background:"var(--neutral-soft)",border:"none",borderRadius:8,padding:"7px 12px",color:"var(--ink-soft)",fontSize:12,fontWeight:600,cursor:"pointer"}}>Reporte</button>
           </>}
         </div>
       </div>
 
       {subVista==="reporte"&&cajaActiva&&(
-        <ReporteCaja key={reporteDeCierre||"periodo"} caja={cajaActiva} gastos={gastos} anticipos={anticipos} cierres={cierres} usuarios={users} trazas={trazas}
-          cierreInicial={reporteDeCierre}/>
+        <ReporteCaja key={reporteDeCierre||(reporteDeDevueltos?"devueltos":"periodo")} caja={cajaActiva} gastos={gastos} anticipos={anticipos} cierres={cierres} usuarios={users} trazas={trazas}
+          cierreInicial={reporteDeCierre} modoInicial={reporteDeDevueltos?"devueltos":null}/>
       )}
 
       {borrarCaja&&(
@@ -1740,7 +1745,7 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
                   </button>
                   {/* EL REPORTE DE ESTE CIERRE, desde el cierre: su Excel, su
                       PDF con las facturas y el correo. */}
-                  <button onClick={()=>{setReporteDeCierre(String(f.cierre.id));setSubVista("reporte");}}
+                  <button onClick={()=>{setReporteDeCierre(String(f.cierre.id));setReporteDeDevueltos(false);setSubVista("reporte");}}
                     style={{background:"none",border:"none",color:"var(--brand)",fontSize:11,cursor:"pointer",fontFamily:"inherit"}}>
                     reporte
                   </button>
@@ -1852,13 +1857,30 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
           <div ref={listaRef} style={{fontSize:12,fontWeight:600,color:"var(--ink-soft)",marginBottom:8,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",scrollMarginTop:12}}>
             <span>📋 {cierreMirado ? `Gastos del cierre ${cierreMirado.numero}`
               : parte ? NOMBRE_DE_PARTE[parte]
-              : partes.devueltos.length ? "Gastos abiertos" : "Gastos por rendir"} ({gastosALaVista.length})</span>
+              : partes.devueltosAbiertos.length ? "Gastos abiertos" : "Gastos por rendir"} ({gastosALaVista.length})</span>
             {/* LO QUE NO COINCIDÍA: la lista abierta trae también los devueltos,
                 que no se rinden. Se dice la cuenta entera. */}
-            {!cierreMirado && !parte && partes.devueltos.length > 0 && (
+            {!cierreMirado && !parte && partes.devueltosAbiertos.length > 0 && (
               <span style={{fontWeight:400,color:"var(--muted)"}}>
-                = {partes.porRendir.length} por rendir + <span style={{color:"var(--danger)"}}>{partes.devueltos.length} {partes.devueltos.length===1?"devuelto":"devueltos"}</span>
+                = {partes.porRendir.length} por rendir + <span style={{color:"var(--danger)"}}>{partes.devueltosAbiertos.length} {partes.devueltosAbiertos.length===1?"devuelto":"devueltos"}</span>
               </span>
+            )}
+            {/* LOS QUE NO SE VEÍAN: devueltos después de cerrada su vuelta. */}
+            {!cierreMirado && parte !== "devueltos" && partes.devueltosDeCierres.length > 0 && (
+              <button className="devueltos-de-cierres" onClick={()=>mostrar("devueltos")}
+                style={{background:"none",border:"none",color:"var(--danger)",fontSize:11.5,fontWeight:600,cursor:"pointer",
+                  fontFamily:"inherit",textDecoration:"underline",padding:0}}>
+                {partes.devueltosDeCierres.length===1
+                  ? "1 devuelto está en un cierre ya hecho: ver"
+                  : `${partes.devueltosDeCierres.length} devueltos están en cierres ya hechos: ver`}
+              </button>
+            )}
+            {!cierreMirado && parte === "devueltos" && (
+              <button className="reporte-de-devueltos" onClick={()=>{setReporteDeCierre(null);setReporteDeDevueltos(true);setSubVista("reporte");}}
+                style={{background:"none",border:"1px solid var(--border)",borderRadius:6,color:"var(--ink-soft)",fontSize:11.5,fontWeight:600,cursor:"pointer",
+                  fontFamily:"inherit",padding:"2px 8px"}}>
+                Reporte de devueltos
+              </button>
             )}
             {!cierreMirado && parte && (
               <button onClick={()=>setParte(null)}
@@ -1880,7 +1902,7 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
               </span>
             )}
           </div>
-          {!cierreMirado && partes.abiertos.length > 0 && (
+          {!cierreMirado && (partes.abiertos.length > 0 || partes.devueltos.length > 0) && (
             <div style={{display:"flex",gap:5,flexWrap:"wrap",marginBottom:8}}>
               {["porRendir","sinAprobar","devueltos","entran","quedan"]
                 .filter(k => partes[k].length > 0)
@@ -1922,6 +1944,9 @@ export default function ModuloCajaChica({ currentUser, puede, users, nivelObra =
                     <div style={{fontSize:11,color:"var(--danger)",background:"var(--danger-soft)",border:"1px solid var(--danger-border)",borderRadius:8,padding:"6px 9px",marginTop:5,lineHeight:1.45}}>
                       <strong>Devuelto{g.devuelto_nombre?` por ${g.devuelto_nombre}`:""}:</strong> {g.devuelto_motivo||"sin motivo"}
                       <div style={{color:"var(--ink-soft)",marginTop:2}}>Corregilo y vuelve a quedar pendiente de aprobación.</div>
+                      {g.cierre_id&&!cierreMirado&&(
+                        <div style={{color:"var(--ink-soft)",marginTop:2}}>Se devolvió después de cerrar su vuelta: sigue en el {dondeEsta(g, cierres).replace(/^C/, "c").replace(/^Un/, "un")}.</div>
+                      )}
                     </div>
                   )}
                   {cajaActiva?.obra_id&&(
