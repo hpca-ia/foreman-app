@@ -166,7 +166,7 @@ test("Del contrato salen sus totales y la lista de las planillas ya enviadas, la
   assert.equal(c.contratado, 10000);
   assert.equal(c.liquidado, 2000);
   assert.equal(c.por_liquidar, 8000);
-  assert.deepEqual(c.anticipo, { total: 3000, recibido: 3000, fecha: "2026-11-05", amortizado: 600, por_amortizar: 2400 });
+  assert.deepEqual(c.anticipo, { total: 3000, fecha: "2026-11-05", amortizado: 600, por_amortizar: 2400 });
   assert.equal(c.garantia_retenida, 100);
   assert.deepEqual(c.planillas.map(p => p.numero), [3, 2, 1]);
   assert.deepEqual(c.planillas.map(p => p.total_a_pagar), [1015, 800, 800]);
@@ -209,10 +209,26 @@ test("Un contrato sin anticipo o sin fondo de garantía no muestra esos renglone
   assert.equal(c.garantia_retenida, null);
 });
 
-test("Si el anticipo todavía no figura como pagado, no se dice que lo recibió", () => {
-  const c = contratoQueVe({ ...detalleDel5, contrato: { ...contrato5, anticipo_pagado: null, anticipo_fecha: null } }, planillasDel5);
-  assert.equal(c.anticipo.recibido, null);
-  assert.equal(c.anticipo.total, 3000);
+// EL ANTICIPO ES LO ENTREGADO, NO UN % DEL CONTRATO (242 de ADMIN, 28/12/2026). `anticipo_total`
+// es la suma de lo que se le entregó, y cada contrato elige cómo lo descuenta: un % de cada
+// planilla, o «todo en la planilla que sigue», que no tiene % (`anticipo_pct` vacío).
+test("Un contrato con % pero sin nada entregado ni amortizado no dice que recibió un anticipo", () => {
+  const c = contratoQueVe({ ...detalleDel5, contrato: { ...contrato5, anticipo_pagado: null, anticipo_fecha: null }, anticipo_total: 0, amortizado: 0 }, planillasDel5);
+  assert.equal(c.anticipo, null);
+});
+
+test("Un contrato SIN % que amortiza «todo en la planilla que sigue» muestra el anticipo que se le entregó", () => {
+  const c = contratoQueVe({ ...detalleDel5, contrato: { ...contrato5, anticipo_pct: null }, anticipo_total: 3000, amortizado: 1150 }, planillasDel5);
+  assert.deepEqual(c.anticipo, { total: 3000, fecha: "2026-11-05", amortizado: 1150, por_amortizar: 1850 });
+  const filas = cifrasDelContrato(c);
+  assert.equal(filas[3].texto, "Anticipo recibido");
+  assert.equal(filas[3].valor, plata(3000));
+  assert.equal(filas[3].nota, `Amortizado ${plata(1150)} · por amortizar ${plata(1850)}`);
+});
+
+test("Lo amortizado se muestra aunque lo entregado ya no figure, y lo que falta nunca es negativo", () => {
+  const c = contratoQueVe({ ...detalleDel5, anticipo_total: 0, amortizado: 600 }, planillasDel5);
+  assert.deepEqual(c.anticipo, { total: 0, fecha: "2026-11-05", amortizado: 600, por_amortizar: 0 });
 });
 
 // ── Una planilla abierta ──
@@ -416,11 +432,10 @@ test("«Tu contrato» dice lo contratado, lo liquidado, lo que falta, el anticip
   assert.deepEqual(cifrasDelContrato(null), []);
 });
 
-test("Un anticipo que todavía no se pagó no aparece como recibido", () => {
-  const filas = cifrasDelContrato(contratoQueVe({ ...detalleDel5, contrato: { ...contrato5, anticipo_pagado: null } }, planillasDel5));
-  assert.equal(filas[3].texto, "Anticipo del contrato (30 %)");
-  assert.equal(filas[3].nota, "Todavía no figura como pagado.");
-  const sinNada = cifrasDelContrato(contratoQueVe({ ...detalleDel5, contrato: { ...contrato5, anticipo_pct: null, garantia_pct: null } }, planillasDel5));
+test("Un anticipo que todavía no se entregó no aparece en «Tu contrato», tenga o no un % el contrato", () => {
+  const sinEntregar = cifrasDelContrato(contratoQueVe({ ...detalleDel5, contrato: { ...contrato5, anticipo_pagado: null }, anticipo_total: 0, amortizado: 0 }, planillasDel5));
+  assert.deepEqual(sinEntregar.map(f => f.texto), ["Contratado", "Liquidado y aprobado", "Por liquidar", "Fondo de garantía retenido"]);
+  const sinNada = cifrasDelContrato(contratoQueVe({ ...detalleDel5, contrato: { ...contrato5, anticipo_pct: null, garantia_pct: null }, anticipo_total: 0, amortizado: 0 }, planillasDel5));
   assert.deepEqual(sinNada.map(f => f.texto), ["Contratado", "Liquidado y aprobado", "Por liquidar"]);
 });
 
@@ -457,10 +472,38 @@ test("«Lo que se paga»: cada renglón con su signo, y sumados dan el total que
   assert.equal(pago.pagado, null);
 });
 
+test("«Lo que se paga» de un contrato SIN % que amortiza «todo en la planilla que sigue» nombra la amortización, y la cuenta cierra", () => {
+  // Se le entregaron 3.000 y el contrato no tiene %: la planilla 1 amortiza todo lo que puede.
+  const d = delaPlanilla13();
+  Object.assign(d.contrato, { anticipo_pct: null });
+  const pago = loQueSePaga(planillaQueVe(d));
+  assert.deepEqual(pago.renglones.find(r => r.texto === "Amortización del anticipo"), { texto: "Amortización del anticipo", valor: -300 });
+  assert.equal(pago.renglones.reduce((s, r) => s + r.valor, 0), pago.total);
+});
+
+test("La amortización se nombra por lo entregado o lo amortizado, no por el % del contrato", () => {
+  const con = (cambios, cuentas) => {
+    const d = delaPlanilla13();
+    Object.assign(d.contrato, cambios.contrato || {});
+    if ("anticipo_total" in cambios) d.anticipo_total = cambios.anticipo_total;
+    if (cuentas) d.cuentas = cuentas;
+    return loQueSePaga(planillaQueVe(d)).renglones.map(r => r.texto).includes("Amortización del anticipo");
+  };
+  const enCero = { anticipo: 0, total: 1100, total_a_pagar: 1100 };
+  // Con % y sin nada entregado ni amortizado, en ninguna planilla: no se nombra.
+  assert.equal(con({ anticipo_total: 0 }, [cuenta(11, 1, "pagada", enCero), cuenta(12, 2, "revisada_oficina", enCero), cuenta(13, 3, "enviada", enCero)]), false);
+  // Sin %, con algo entregado que esta planilla todavía no amortiza: se nombra, en cero.
+  assert.equal(con({ contrato: { anticipo_pct: null }, anticipo_total: 3000 }, [cuenta(11, 1, "pagada", enCero), cuenta(12, 2, "revisada_oficina", enCero), cuenta(13, 3, "enviada", enCero)]), true);
+  // Sin % y ya sin nada entregado a la vista, pero una planilla anterior amortizó: se nombra.
+  assert.equal(con({ contrato: { anticipo_pct: null }, anticipo_total: 0 }, [cuenta(11, 1, "pagada"), cuenta(12, 2, "revisada_oficina", enCero), cuenta(13, 3, "enviada", enCero)]), true);
+});
+
 test("«Lo que se paga» de un contrato sin anticipo ni garantía no nombra esos renglones, y una pagada dice cuánto se pagó", () => {
   const d = delaPlanilla13();
   Object.assign(d.contrato, { anticipo_pct: null, garantia_pct: null });
+  d.anticipo_total = 0;
   Object.assign(d.planilla, { estado: "pagada", pagado: 900 });
+  d.cuentas = [cuenta(11, 1, "pagada", { garantia: 0, anticipo: 0, total: 1150, total_a_pagar: 1150, pagado: 1150 }), cuenta(12, 2, "revisada_oficina", { garantia: 0, anticipo: 0, total: 1150, total_a_pagar: 1150 }), d.cuentas[2]];
   d.cuentas[2] = cuenta(13, 3, "pagada", { garantia: 0, anticipo: 0, total: 1150, total_a_pagar: 1150, pagado: 900 });
   const pago = loQueSePaga(planillaQueVe(d));
   assert.deepEqual(pago.renglones.map(r => r.texto), ["Planilla sin IVA", "IVA 15 %"]);

@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { X, Copy, Check, UserPlus } from "lucide-react";
 import { colors } from "../../../theme/colors";
-import { cargarEnlaces, mostrarContrato, otroExterno, enlaceDelExterno } from "./datosDelEnlace";
+import { cargarEnlaces, mostrarContrato, dejarLlenar, otroExterno, enlaceDelExterno } from "./datosDelEnlace";
 import { tituloDelContrato, enlaceDice, ultimaAperturaDice, venceEnTreintaDias } from "./reglasDelEnlace";
+import { puedeLlenarDice } from "./reglasDeLlenar";
 
 // «ENLACE DEL EXTERNO», EN LA PLANILLA DE LIQUIDACIÓN (CDE)
 //
@@ -17,6 +18,12 @@ import { tituloDelContrato, enlaceDice, ultimaAperturaDice, venceEnTreintaDias }
 //
 // Quien abre el enlace ve el contrato y sus planillas ya enviadas, y las baja
 // en PDF. No cambia nada. Se le deja de mostrar con un toque.
+//
+// «DEJAR QUE LLENE LAS PLANILLAS» (Hernán, 29/12/2026: «Aceso de porveedores a
+// la planilla para su llenado») es un permiso aparte, de ese Externo en este
+// contrato, que nace apagado. Con él, por su enlace escribe el período, las
+// cantidades, los trabajos adicionales y sus respaldos, y la envía a revisión:
+// la planilla sigue en borrador y la revisa el equipo. Se le quita con un toque.
 
 const hoyEnEcuador = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
 const rotulo = { fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5 };
@@ -52,6 +59,15 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
     setOcupado(null);
   };
 
+  const llenar = async (a, si) => {
+    if (ocupado) return;
+    setOcupado(`ll${a.id}`); setAviso("");
+    const e = await dejarLlenar(contrato.id, a.id, si);
+    if (e) setAviso(e);
+    await cargar();
+    setOcupado(null);
+  };
+
   const copiar = async a => {
     const enlace = enlaceDelExterno(a);
     try { await navigator.clipboard.writeText(enlace); setCopiado(a.id); setTimeout(() => setCopiado(c => (c === a.id ? null : c)), 2500); }
@@ -82,7 +98,7 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
           <button type="button" style={boton} onClick={onCerrar}><X size={14} /> Cerrar</button>
         </div>
         <div style={{ fontSize: 12.5, color: colors.inkSoft, lineHeight: 1.5, margin: "8px 0 12px" }}>
-          Quien abra el enlace ve <b>este contrato y sus planillas ya enviadas</b>, y las baja en PDF. Una planilla en borrador le sale solo como «en preparación». No ve nada más de Liquidaciones y no puede cambiar nada.
+          Quien abra el enlace ve <b>este contrato y sus planillas ya enviadas</b>, y las baja en PDF. Una planilla en borrador le sale solo como «en preparación». No ve nada más de Liquidaciones y no puede cambiar nada, salvo que le dejes llenar las planillas.
         </div>
 
         {error && <div role="alert" style={{ fontSize: 13, color: colors.danger, background: colors.dangerSoft, border: `1px solid ${colors.dangerBorder}`, borderRadius: 8, padding: "9px 11px", lineHeight: 1.5 }}>{error}</div>}
@@ -101,6 +117,7 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
                   <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 14.5, fontWeight: 700, color: colors.ink, overflowWrap: "anywhere" }}>{a.nombre}{a.empresa ? ` · ${a.empresa}` : ""}</span>
                     {a.ve && <span style={{ fontSize: 11, fontWeight: 700, color: colors.success }}>VE ESTE CONTRATO</span>}
+                    {a.ve && a.llena && <span className="puede-llenar" style={{ fontSize: 11, fontWeight: 700, color: colors.warning }}>PUEDE LLENAR LAS PLANILLAS</span>}
                   </div>
                   <div style={{ fontSize: 12, color: enlace.vale ? colors.muted : colors.warning, marginTop: 2 }}>{enlace.dice}</div>
                   {a.ve && <div style={{ fontSize: 12, color: colors.muted, marginTop: 1 }}>{ultimaAperturaDice(a)}</div>}
@@ -115,6 +132,18 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
                     )}
                   </div>
                   {a.ve && !enlace.vale && <div style={{ fontSize: 11.5, color: colors.warning, marginTop: 6, lineHeight: 1.45 }}>Con el enlace así no puede abrir nada. Se le cambia la fecha o se activa en Documentos → Externos.</div>}
+                  {a.ve && datos.con530 && (
+                    <div className="dejar-llenar" style={{ marginTop: 9, paddingTop: 9, borderTop: `1px dashed ${colors.border}` }}>
+                      <button type="button" style={boton} disabled={!!ocupado} onClick={() => llenar(a, !a.llena)}>
+                        {ocupado === `ll${a.id}` ? "Guardando…" : a.llena ? "Que solo las vea" : "Dejar que llene las planillas"}
+                      </button>
+                      <div style={{ fontSize: 11.5, color: colors.muted, marginTop: 5, lineHeight: 1.45 }}>
+                        {a.llena
+                          ? `${puedeLlenarDice(a)}. Escribe el período, las cantidades, los trabajos adicionales y sus respaldos, y la envía a revisión. No aprueba nada: te llega en borrador para revisarla.`
+                          : "Con eso, por su enlace escribe el período, las cantidades, los trabajos adicionales y sus respaldos, y la envía a revisión. No aprueba nada: te llega en borrador para revisarla."}
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

@@ -22,13 +22,17 @@
 // la oferta, ni los respaldos, ni los anexos, ni el historial, ni con qué se
 // observó una planilla, ni la factura o la TR del control con que se pagó.
 //
-// No cambia nada: el Externo solo mira. Las cuentas las hace la base
+// Acá no cambia nada: el Externo solo mira. Las cuentas las hace la base
 // (`liq_contrato` y `liq_planilla`, migración 237). Acá se suma en un solo
 // caso, el del borrador anterior: se junta lo que la base ya calculó para cada
 // planilla que sí se muestra.
 //
+// SI ADEMÁS SE LE DEJÓ LLENAR (29/12/2026, migración 530), de cada contrato
+// sale también qué planilla tiene para llenar y si puede empezar la que sigue.
+// Lo que escribe no pasa por acá: va por _llenarLaPlanilla.js.
+//
 // En una base sin la 237 o sin la 527, la página del Externo sale igual, sin
-// esta parte.
+// esta parte; sin la 530, sale como antes: solo para ver.
 
 import { rest } from "./_supabase.js";
 
@@ -47,16 +51,18 @@ export const SE_VE = ["enviada", "aprobada_residente", "revisada_oficina", "apro
 export const seVe = estado => SE_VE.includes(estado);
 
 /** Se deja pasar solo lo nombrado: lo que no está en la lista no viaja. */
-const solo = (fila, campos) => Object.fromEntries(campos.filter(c => fila && fila[c] !== undefined).map(c => [c, fila[c]]));
+export const solo = (fila, campos) => Object.fromEntries(campos.filter(c => fila && fila[c] !== undefined).map(c => [c, fila[c]]));
 
-const DEL_CONTRATO = ["id", "codigo", "objeto", "fecha", "proveedor_nombre", "proveedor_ruc", "anticipo_pct", "garantia_pct", "iva_pct", "estado", "anticipo_pagado", "anticipo_fecha"];
+export const DEL_CONTRATO = ["id", "codigo", "objeto", "fecha", "proveedor_nombre", "proveedor_ruc", "anticipo_pct", "garantia_pct", "iva_pct", "estado", "anticipo_pagado", "anticipo_fecha"];
 const DE_LA_PLANILLA = ["id", "contrato_id", "numero", "desde", "hasta", "es_final", "devuelve_garantia", "estado", "actividades", "observaciones",
   "pagado", "pago_fecha", "residente_nombre", "residente_at", "oficina_nombre", "oficina_at"];
-const DE_LA_CUENTA = ["planilla_id", "numero", "estado", "es_final", "base", "iva", "valor", "garantia", "anticipo", "total",
+export const DE_LA_CUENTA = ["planilla_id", "numero", "estado", "es_final", "base", "iva", "valor", "garantia", "anticipo", "total",
   "adicionales", "adicionales_iva", "descuentos", "devolucion", "saldo_anterior", "total_a_pagar", "pagado"];
-const DEL_RUBRO = ["id", "orden", "es_titulo", "descripcion", "unidad", "contratado", "precio_unitario", "por_planilla", "acumulado", "saldo", "esta", "valor_esta", "valor_acumulado", "pasa"];
-const DE_LO_DEMAS = ["id", "tipo", "orden", "descripcion", "unidad", "cantidad", "precio_unitario", "valor", "valor_calculado", "iva", "precio_aprobado_nombre", "precio_aprobado_at"];
+export const DEL_RUBRO = ["id", "orden", "es_titulo", "descripcion", "unidad", "contratado", "precio_unitario", "por_planilla", "acumulado", "saldo", "esta", "valor_esta", "valor_acumulado", "pasa"];
+export const DE_LO_DEMAS = ["id", "tipo", "orden", "descripcion", "unidad", "cantidad", "precio_unitario", "valor", "valor_calculado", "iva", "precio_aprobado_nombre", "precio_aprobado_at"];
 const DE_LA_LISTA = ["id", "numero", "desde", "hasta", "es_final", "estado", "pagado", "pago_fecha", "residente_at", "oficina_at"];
+// En qué está una planilla que llena el proveedor (`liq_planilla_entregas`, 530): si la envió a revisión, o si se la devolvieron y con qué nota.
+export const DE_LA_ENTREGA = ["estado", "entregada_at", "devuelta_at", "devuelta_texto", "devuelta_nombre"];
 
 /**
  * El contrato como lo ve el Externo: sus totales y la lista de sus planillas.
@@ -76,13 +82,16 @@ export function contratoQueVe(detalle, planillas = []) {
     contratado: total,
     liquidado,
     por_liquidar: c2(total - liquidado),
-    anticipo: k.anticipo_pct == null ? null : {
+    // EL ANTICIPO ES LO QUE SE LE ENTREGÓ, no un % del contrato (242 de ADMIN, 28/12/2026):
+    // `anticipo_total` es la suma de lo entregado. Se muestra cuando hay algo entregado o algo
+    // amortizado, tenga o no un % el contrato: el que amortiza «todo en la planilla que sigue»
+    // no tiene %, y descuenta igual.
+    anticipo: anticipoTotal > 0 || amortizado > 0 ? {
       total: anticipoTotal,
-      recibido: k.anticipo_pagado == null ? null : c2(k.anticipo_pagado),
       fecha: k.anticipo_fecha || null,
       amortizado,
       por_amortizar: c2(Math.max(anticipoTotal - amortizado, 0)),
-    },
+    } : null,
     garantia_retenida: k.garantia_pct == null ? null : c2(detalle.garantia_retenida),
     planillas: lista.filter(p => seVe(p.estado)).map(p => ({
       ...solo(p, DE_LA_LISTA),
@@ -128,15 +137,51 @@ export function planillaQueVe(d) {
   };
 }
 
-/** Los contratos que este enlace puede ver: los que le mostraron, de SU proyecto y sin anular. */
-export async function contratosDelAcceso(acceso, leer = rest) {
+/**
+ * Lo que este enlace tiene para LLENAR de un contrato que además se le dejó llenar (530).
+ * @param detalle    lo que devuelve liq_contrato
+ * @param planillas  las filas de liq_planillas de ese contrato
+ * @param entregas   las filas de liq_planilla_entregas de sus borradores
+ * @returns { llena, para_llenar: [{ id, numero, entrega }], puede_empezar, siguiente }
+ */
+export function loQueLlenaDelContrato(detalle, planillas = [], entregas = []) {
+  // Un contrato terminado ya no se llena: queda como el de un enlace que solo mira.
+  if (detalle?.contrato?.estado !== "vigente") return { llena: false, para_llenar: [], puede_empezar: false, siguiente: null };
+  const todas = (Array.isArray(planillas) ? planillas : []).filter(Boolean);
+  const vivas = todas.filter(p => p.estado !== "anulada");
+  const borradores = vivas.filter(p => p.estado === "borrador").sort((a, b) => Number(a.numero) - Number(b.numero));
+  const enQueEsta = new Map((Array.isArray(entregas) ? entregas : []).map(e => [Number(e.planilla_id), e]));
+  return {
+    llena: true,
+    para_llenar: borradores.map(p => ({ id: p.id, numero: Number(p.numero), entrega: enQueEsta.has(Number(p.id)) ? solo(enQueEsta.get(Number(p.id)), DE_LA_ENTREGA) : null })),
+    // Las mismas reglas con que la base deja empezar una (liq_externo_empezar): ninguna abierta, ninguna final, y renglones cargados.
+    puede_empezar: !borradores.length && !vivas.some(p => p.es_final) && (detalle.rubros || []).some(r => r && !r.es_titulo),
+    siguiente: Math.max(0, ...todas.map(p => Number(p.numero) || 0)) + 1,
+  };
+}
+
+/**
+ * Los contratos que le mostraron a este enlace, de SU proyecto y sin anular, y de cada uno si además lo puede llenar.
+ * @returns [{ id, llena }]
+ */
+export async function losDelAcceso(acceso, leer = rest) {
   if (!acceso?.id || !acceso?.lead_id) return [];
-  const atados = enteros((await filasDe(await leer(`liq_contrato_accesos?acceso_id=eq.${Number(acceso.id)}&select=contrato_id`))).map(f => f.contrato_id));
+  // Con la 530, cada fila dice además si ese enlace puede llenar. En una base sin la 530 la columna no está: se lee sin ella.
+  let pedido = await leer(`liq_contrato_accesos?acceso_id=eq.${Number(acceso.id)}&select=contrato_id,llena`);
+  if (!pedido?.ok) pedido = await leer(`liq_contrato_accesos?acceso_id=eq.${Number(acceso.id)}&select=contrato_id`);
+  const filas = await filasDe(pedido);
+  const atados = enteros(filas.map(f => f.contrato_id));
   if (!atados.length) return [];
   const [proyecto] = await filasDe(await leer(`leads?id=eq.${Number(acceso.lead_id)}&select=id,obra_id`));
   if (!proyecto?.obra_id) return [];
   const contratos = await filasDe(await leer(`liq_contratos?id=in.(${atados.join(",")})&obra_id=eq.${Number(proyecto.obra_id)}&estado=neq.anulado&select=id&order=id`));
-  return enteros(contratos.map(c => c.id));
+  const llenan = new Set(filas.filter(f => f.llena === true).map(f => Number(f.contrato_id)));
+  return enteros(contratos.map(c => c.id)).map(id => ({ id, llena: llenan.has(id) }));
+}
+
+/** Los contratos que este enlace puede ver: los que le mostraron, de SU proyecto y sin anular. */
+export async function contratosDelAcceso(acceso, leer = rest) {
+  return (await losDelAcceso(acceso, leer)).map(c => c.id);
 }
 
 const llamar = (leer, funcion, cuerpo) => leer(`rpc/${funcion}`, { method: "POST", body: JSON.stringify(cuerpo) });
@@ -144,15 +189,23 @@ const llamar = (leer, funcion, cuerpo) => leer(`rpc/${funcion}`, { method: "POST
 /** Lo que va en la página del Externo: sus contratos, cada uno con sus planillas. Si algo falla, no sale nada de esto. */
 export async function liquidacionesDelExterno(acceso, leer = rest) {
   try {
-    const ids = await contratosDelAcceso(acceso, leer);
+    const suyos = await losDelAcceso(acceso, leer);
     const salida = [];
-    for (const id of ids) {
+    for (const { id, llena } of suyos) {
       const [detalle, planillas] = await Promise.all([
         llamar(leer, "liq_contrato", { p_contrato: id }).then(objetoDe),
         leer(`liq_planillas?contrato_id=eq.${id}&select=${DE_LA_LISTA.join(",")}&order=numero`).then(filasDe),
       ]);
       const ve = contratoQueVe(detalle, planillas);
-      if (ve) salida.push(ve);
+      if (!ve) continue;
+      if (!llena) { salida.push(ve); continue; }
+      // Además lo puede llenar: sus borradores dejan de ser «en preparación» y pasan a ser los que tiene para llenar.
+      const borradores = enteros(planillas.filter(p => p.estado === "borrador").map(p => p.id));
+      const entregas = borradores.length
+        ? await filasDe(await leer(`liq_planilla_entregas?planilla_id=in.(${borradores.join(",")})&select=planilla_id,${DE_LA_ENTREGA.join(",")}`))
+        : [];
+      const paraLlenar = loQueLlenaDelContrato(detalle, planillas, entregas);
+      salida.push(paraLlenar.llena ? { ...ve, en_preparacion: [], ...paraLlenar } : ve);
     }
     return salida;
   } catch {

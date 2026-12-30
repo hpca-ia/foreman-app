@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { ChevronRight, ChevronLeft, Download } from "lucide-react";
 import { colors } from "../../../theme/colors";
 import { plata, cantidad, pct, periodoLargo } from "../../liquidaciones/reglas";
@@ -6,6 +6,10 @@ import {
   tituloDelContrato, estadoDice, queFaltaDice, loQueVale, enPreparacionDice, cifrasDelContrato,
   rubrosDeLaPlanilla, adicionalesDe, descuentosDe, loQueSePaga, aprobacionesDice,
 } from "./reglasDelEnlace";
+import { paraLlenarDice } from "./reglasDeLlenar";
+
+// La hoja para llenar se carga recién cuando el proveedor abre una: quien solo mira no la baja.
+const LlenarLaPlanilla = lazy(() => import("./LlenarLaPlanilla"));
 
 // LO QUE UN EXTERNO VE DE LIQUIDACIONES, EN SU ENLACE (CDE)
 //
@@ -15,6 +19,10 @@ import {
 // El contrato que el equipo le mostró, con sus totales y sus planillas ya
 // enviadas; al tocar una planilla se abre con sus rubros y con lo que se paga,
 // y se baja en PDF: la misma hoja que baja el equipo. Solo mira: no cambia nada.
+//
+// SI ADEMÁS SE LE DEJÓ LLENAR (29/12/2026: «Aceso de porveedores a la planilla
+// para su llenado»), arriba de sus planillas sale la que tiene para llenar, o el
+// botón para empezar la que sigue. Eso se abre en otra hoja: LlenarLaPlanilla.jsx.
 //
 // Qué sale y qué no lo decide el servidor (api/_liquidacionDelExterno.js); cómo
 // se dice cada cosa está en reglasDelEnlace.js.
@@ -48,10 +56,15 @@ export default function PlanillasDelExterno({ liquidaciones = [], pedir, proyect
   const [abierta, setAbierta] = useState(null); // { id, cargando } o { id, d }
   const [aviso, setAviso] = useState("");
   const [bajando, setBajando] = useState(false);
+  // Los contratos como están ahora: después de llenar una planilla se vuelven a pedir.
+  const [lista, setLista] = useState(liquidaciones);
+  // La planilla que está llenando: { clave, cargando } o { d, topeMb }
+  const [llenando, setLlenando] = useState(null);
   const raiz = useRef(null);
+  useEffect(() => { setLista(liquidaciones); }, [liquidaciones]);
 
   // Con una planilla abierta, la página guarda lo demás (PortalExterno.jsx).
-  const hayAbierta = !!abierta?.d;
+  const hayAbierta = !!abierta?.d || !!llenando?.d;
   useEffect(() => { onAbierta?.(hayAbierta); }, [hayAbierta, onAbierta]);
 
   // Al volver, la página queda donde están las planillas, y no arriba de todo.
@@ -69,6 +82,31 @@ export default function PlanillasDelExterno({ liquidaciones = [], pedir, proyect
     if (typeof window !== "undefined") window.scrollTo?.(0, 0);
   };
 
+  // ── Llenar una planilla (solo si al enlace se le dejó) ──
+  const alDia = async () => {
+    const r = await pedir({ que: "liq-llenar-lista" });
+    if (Array.isArray(r?.liquidaciones)) setLista(r.liquidaciones);
+  };
+  const abrirLaHoja = async (clave, pedido, siNo) => {
+    setAviso("");
+    setLlenando({ clave, cargando: true });
+    const r = await pedir(pedido);
+    if (!r?.planilla) { setLlenando(null); setAviso(r?.error || siNo); alDia(); return; }
+    setLlenando({ d: r.planilla, topeMb: r.topeMb });
+    if (typeof window !== "undefined") window.scrollTo?.(0, 0);
+    // Si recién la empezó, la lista de atrás se pone al día ya: al volver sin conexión tiene que mostrar la planilla abierta.
+    if (pedido.que === "liq-llenar-empezar") alDia();
+  };
+  const llenar = p => abrirLaHoja(`p${p.id}`, { que: "liq-llenar-ver", planillaId: p.id }, "No se pudo abrir la planilla. Probá de nuevo.");
+  const empezar = c => abrirLaHoja(`k${c.contrato.id}`, { que: "liq-llenar-empezar", contratoId: c.contrato.id }, "No se pudo empezar la planilla. Probá de nuevo.");
+  // Al volver de la hoja, la lista se pide de nuevo: la planilla pudo quedar enviada a revisión.
+  const volverDeLlenar = async motivo => {
+    setLlenando(null); setAviso(motivo || "");
+    if (typeof window !== "undefined") window.scrollTo?.(0, 0);
+    await alDia();
+    setTimeout(() => raiz.current?.scrollIntoView?.({ block: "start" }), 60);
+  };
+
   const bajar = async () => {
     if (bajando || !abierta?.d) return;
     setBajando(true); setAviso("");
@@ -84,6 +122,17 @@ export default function PlanillasDelExterno({ liquidaciones = [], pedir, proyect
   const elAviso = aviso && (
     <div role="alert" style={{ fontSize: 12.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "8px 11px", marginBottom: 10, lineHeight: 1.5 }}>{aviso}</div>
   );
+
+  // ── La planilla que está llenando ──
+  if (llenando?.d) {
+    return (
+      <div className="planilla-del-externo" ref={raiz}>
+        <Suspense fallback={<div style={{ color: colors.muted, fontSize: 13, padding: "14px 0" }}>Abriendo la planilla…</div>}>
+          <LlenarLaPlanilla planilla={llenando.d} topeMb={llenando.topeMb} pedir={pedir} onVolver={volverDeLlenar} />
+        </Suspense>
+      </div>
+    );
+  }
 
   // ── Una planilla abierta ──
   if (abierta?.d) {
@@ -168,10 +217,11 @@ export default function PlanillasDelExterno({ liquidaciones = [], pedir, proyect
   }
 
   // ── Los contratos y sus planillas ──
+  const ocupada = !!abierta?.cargando || !!llenando?.cargando;
   return (
     <div className="planillas-del-externo" ref={raiz} style={{ marginBottom: 18 }}>
       {elAviso}
-      {liquidaciones.map(c => (
+      {lista.map(c => (
         <div key={c.contrato.id} className="contrato-del-externo">
           <div style={caja}>
             <div style={rotulo}>TU CONTRATO</div>
@@ -181,14 +231,37 @@ export default function PlanillasDelExterno({ liquidaciones = [], pedir, proyect
           </div>
 
           <div style={{ ...rotulo, margin: "2px 0 7px" }}>PLANILLAS</div>
-          {!c.planillas.length && !c.en_preparacion.length && (
+          {(c.para_llenar || []).map(p => {
+            const dice = paraLlenarDice(p), cargando = llenando?.clave === `p${p.id}`;
+            return (
+              <button key={`ll${p.id}`} type="button" className="planilla-para-llenar" onClick={() => llenar(p)} disabled={ocupada}
+                style={{ ...caja, background: "#FFFBF4", border: `1px solid ${colors.warningBorder}`, display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", cursor: "pointer", fontFamily: colors.font, marginBottom: 9, opacity: ocupada && !cargando ? 0.6 : 1 }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 15, fontWeight: 700, color: colors.ink }}>Planilla N° {p.numero}</span>
+                    <Sello estado={dice.sello} />
+                  </div>
+                  <div style={{ fontSize: 12.5, color: colors.inkSoft, marginTop: 3 }}>{cargando ? "Abriendo…" : dice.dice}</div>
+                  {dice.nota && <div style={{ fontSize: 12, color: colors.danger, marginTop: 3, lineHeight: 1.4, overflowWrap: "anywhere" }}>{dice.nota}</div>}
+                </div>
+                <ChevronRight size={17} color={colors.muted} />
+              </button>
+            );
+          })}
+          {c.puede_empezar && (
+            <button type="button" className="empezar-la-planilla" onClick={() => empezar(c)} disabled={ocupada}
+              style={{ ...boton, background: colors.brand, color: "#fff", border: "none", width: "100%", justifyContent: "center", padding: "12px 13px", marginBottom: 9, opacity: ocupada && llenando?.clave !== `k${c.contrato.id}` ? 0.6 : 1 }}>
+              {llenando?.clave === `k${c.contrato.id}` ? "Abriendo…" : `Llenar la planilla N° ${c.siguiente}`}
+            </button>
+          )}
+          {!c.planillas.length && !c.en_preparacion.length && !(c.para_llenar || []).length && (
             <div style={{ ...caja, fontSize: 13, color: colors.muted, textAlign: "center" }}>Todavía no hay ninguna planilla enviada.</div>
           )}
           {c.planillas.map(p => {
             const vale = loQueVale(p), falta = queFaltaDice(p), cargando = abierta?.id === p.id && abierta.cargando;
             return (
-              <button key={p.id} type="button" className="planilla-en-la-lista" onClick={() => abrir(p)} disabled={!!abierta?.cargando}
-                style={{ ...caja, display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", cursor: "pointer", fontFamily: colors.font, marginBottom: 9, opacity: abierta?.cargando && !cargando ? 0.6 : 1 }}>
+              <button key={p.id} type="button" className="planilla-en-la-lista" onClick={() => abrir(p)} disabled={ocupada}
+                style={{ ...caja, display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left", cursor: "pointer", fontFamily: colors.font, marginBottom: 9, opacity: ocupada && !cargando ? 0.6 : 1 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span style={{ fontSize: 15, fontWeight: 700, color: colors.ink }}>Planilla N° {p.numero}{p.es_final ? " · final" : ""}</span>

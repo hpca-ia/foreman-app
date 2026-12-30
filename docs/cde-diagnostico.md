@@ -860,7 +860,7 @@ Hernán, 16/12/2026, con el §17 y el §18 ya en PRUEBAS CDE: «en pruebas cde n
 **Dónde está.**
 
 - **La parte 1 —la aprobación, con la cantidad final escrita a mano— está en PRUEBAS CDE desde el 22/12/2026,** con la 519 corrida ese día en foreman-cde (y solo ahí). Antes pasó por dos revisiones aparte (abajo, «Lo que encontraron dos revisiones aparte»). **No está publicada:** falta que Hernán la pruebe y diga «publicá»; para publicarla, antes hay que correr la 519 en producción, desde ADMIN y con su sí. En foreman-cde la lista empieza vacía; el proyecto para probar es «PISO 2 DINERS CLUB» (tiene obra, rubros y el enlace del cliente prendido).
-- **La parte 2 —«dónde va y cuánto», sobre el plano— está en diseño.** El 20/12 se le mandaron tres dibujos más (abajo, en «La parte 2, dibujada»). **No se programa antes de su visto.**
+- **La parte 2 —«dónde va y cuánto», sobre el plano— está en diseño.** El 20/12 se le mandaron tres dibujos más (abajo, en «La parte 2, dibujada»). **No se programa antes de su visto.** *(Su visto llegó el 28/12/2026 —«Sí, programala»— y se programó: está en el §41.)*
 
 **Cómo se llegó.** El 17/12 se le mandaron cuatro pantallas dibujadas, con datos de ejemplo —la lista de un proyecto, un material esperando la revisión, uno aprobado por la revisión técnica y por el cliente y, por su pregunta de ese mismo día, dónde va cada material sobre el plano—, cuatro propuestas, y la pregunta de en qué orden programarlo. Ese mismo día dio una definición que manda sobre el diseño: **la cantidad final de un material, la que se ejecuta, no es la del presupuesto, que es siempre referencial** (abajo, en «Dónde va»). A la pregunta del orden (A, primero la aprobación; B, primero el plano) contestó el 20/12: **«Las d»**, cortado. Se leyó **«las dos»** —las dos partes—, se le dijo así, y se empezó por la aprobación, que no depende del plano. **El 21/12 lo confirmó: «Las do», «Dos», «Continua»; y el 22/12, «Contina».** Falta que confirme la lectura de «esta» (abajo). Sobre las cuatro propuestas no dijo nada: la parte 1 se programó con ellas, y están en «Decidido por Claude, sin confirmar».
 
@@ -2524,7 +2524,7 @@ Hernán, 26/12/2026, mientras se terminaba el §38:
 
 ## 40. El enlace del Externo en Liquidaciones: su contrato y sus planillas (26/12/2026)
 
-**En PRUEBAS CDE desde el 26/12/2026,** con los datos de ese día (11:51) y un contrato inventado para probar (cómo se entregó está al final de esta sección). **Sin publicar.** Con la migración **527**, corrida solo en la base de PRUEBAS CDE: en producción la corre ADMIN, antes de publicar y cuando Hernán se lo pida.
+**Publicado el 26/12/2026** (cómo se publicó está al final de esta sección). Con la migración **527**, corrida en producción por ADMIN ese mismo día. Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
 
 Hernán, 26/12/2026:
 
@@ -2630,3 +2630,277 @@ Las de después del diseño, sin confirmar:
 - **Quedaron seis tareas en la base de pruebas,** las que deja Liquidaciones al enviar y aprobar: cuatro cerradas y dos abiertas, para los residentes de ese proyecto. No salió ningún correo.
 
 **Qué tiene que tocar para verlo.** Liquidaciones → la planilla N° 3 de «PRUEBA · Paisajismo Paz» → «Enlace del Externo» → «Otro Externo…» → «Crear el enlace y mostrarle el contrato» → «Copiar el enlace», y abrir ese enlace en Safari. En la copia no hay ningún Externo con enlace: por eso se crea uno ahí.
+
+### Publicado el 26/12/2026 (Hernán: «Si»)
+
+**Qué se le preguntó.** Al entregarle este §40 en PRUEBAS CDE (cde ce60f2e), con lo que había que tocar para verlo, las decisiones de Claude, lo que no hace y los dos pasos suyos para publicar: «¿Publico el enlace del Externo en el FOREMAN de verdad?», con las opciones «Sí, publicá» y «Todavía no». Contestó «Si». Claude lo tomó como sí y se lo dijo.
+
+**El paso que faltaba.** La 527 tenía que estar antes en producción, y ADMIN la corre solo cuando Hernán se lo pide en su chat. Al recibir el «Si», ADMIN confirmó que todavía no se la había pedido: no se publicó nada, y a Hernán se le dijo ese paso, solo y primero. Mientras tanto pidió «Trae lo de admin»: se trajo `main` 3d12836 (Órdenes de compra, de ADMIN, con su migración 241) a `cde` (f8bc428), sin choques, con la revisión completa sobre la unión (3.599 pruebas, ninguna falla), el armado con `CI=true` bien y PRUEBAS CDE armada con ese commit. Después le escribió a ADMIN «TAMBIEN corre la 527»: ADMIN la corrió sola en producción y avisó que la tabla `liq_contrato_accesos` (con sus reglas y sin filas) y la función `liq_enlace_del_externo` ya estaban.
+
+**Qué se publicó.** Este §40, con la migración 527. `main` quedó en **a355e15**, un commit nuevo con el mismo contenido que `cde` f8bc428. Al ir a publicar, `main` seguía en 3d12836, ya contenido en `cde`: recibió solo los 13 archivos de este cambio.
+
+**Cómo se comprobó.** Vercel armó a355e15 como Production y, leyendo el programa público, la dirección real sirve a355e15 y ya trae las piezas del enlace («Enlace del Externo», «Mostrarle este contrato», «Dejar de mostrarle este contrato», «Volver a las planillas», el pedido «liq-planilla» y la llamada a `liq_enlace_del_externo`).
+
+**Sin comprobar.** Claude no entra con el PIN, ni a PRUEBAS CDE ni al FOREMAN de verdad, y Hernán no dijo si lo había mirado antes de contestar. Que la 527 está en producción lo dijo ADMIN: Claude no lee esa base. En los datos reales no había, al 26/12, ningún contrato de Liquidaciones ni ningún Externo con enlace: el botón recién se va a ver con la primera planilla de un contrato de verdad. No se vio en un iPad ni en un teléfono de verdad, ni el PDF en papel.
+
+**Las decisiones de Claude.** Se le dijeron en la entrega (la lista primero si el Externo también tiene punch list; una observada deja de verse hasta que se envíe de nuevo; el enlace nuevo nace con 30 días, sin documentos y sin poder subir; el PDF con los nombres de quien aprobó). No comentó ninguna: siguen sin su confirmación expresa.
+
+**En PRUEBAS CDE** queda el contrato inventado «PRUEBA · Paisajismo Paz», hasta el próximo refresco. Esa base no tiene la 241 de ADMIN, que es posterior a su refresco del 26/12 a las 11:51.
+
+### El anticipo se muestra por lo entregado, no por el % (28/12/2026; sin publicar)
+
+**Por qué.** El 28/12 ADMIN publicó los anticipos entregados de Liquidaciones (`main` b56bde1, con su migración 242 corrida en producción). Desde ahí el anticipo ya no es «un % del contrato»: es la lista de lo que de verdad se le entregó al contratista, y `anticipo_total` es esa suma. Cada contrato elige cómo lo descuenta: un % de cada planilla, o «todo en la planilla que sigue», que no tiene % (`anticipo_pct` vacío).
+
+**Qué fallaba.** El enlace del Externo mostraba el anticipo solo si el contrato tenía un %. En un contrato de «todo en la planilla que sigue», la planilla restaba el anticipo y el renglón no salía: lo que el Externo leía no sumaba el total. Además, a un contrato con % y sin nada entregado le decía «Anticipo del contrato (30 %) · Todavía no figura como pagado», con un monto que ya no existe.
+
+**Qué cambió,** con la misma regla que la hoja de liquidación del equipo (`liquidaciones/hoja.js`):
+
+- **«Tu contrato»:** el renglón «Anticipo recibido», con lo amortizado y lo que falta amortizar, sale cuando hay algo entregado o algo amortizado. Sin nada entregado, no sale.
+- **«Lo que se paga»** de cada planilla: el renglón «Amortización del anticipo» sale cuando hay algo entregado, o algo amortizado en esa planilla o en una anterior. Los renglones siguen sumando el total que calculó la base.
+
+**Dónde.** `api/_liquidacionDelExterno.js` (`contratoQueVe`) y `src/modules/documentos/liquidacion/reglasDelEnlace.js` (`cifrasDelContrato`, `loQueSePaga`). Sin migración. Pruebas: `pruebas/liquidacionDelExterno.test.mjs` (55).
+
+**Lo que no cambia.** Al Externo no se le muestra la lista de pagos del anticipo ni los anexos de la planilla: traen nombres de a quién se le pagó y papeles del control.
+
+**Sin comprobar.** En la base de PRUEBAS CDE no se puede ver todavía: no tiene la 242, que es de ADMIN y le llega con el próximo refresco. Al 28/12 en producción no había ningún contrato ni ninguna planilla (lo dijo ADMIN).
+
+## 41. Materiales, parte 2: dónde va cada material y cuánto, sobre el plano (28/12/2026)
+
+**Sin publicar.** Programada el 28/12/2026 y mandada a PRUEBAS CDE (el detalle está al final de esta sección). Con la migración **528**, que todavía no se corrió en producción.
+
+Hernán, 17/12/2026:
+
+> «la aporbacion de materiales deberia tener un pdf plano dodne se pueda senalar en dodne va tal material? […] en esta seleccion de materiales se puede ver en planta y paredes? con metrajes?»
+
+y, el mismo día: «la del presupuesto no es siempre la final, esta es la final y que se ejecuta, el presupuesto siempre es referencial». El diseño son los tres dibujos del 20/12 (§20, «La parte 2, dibujada»). El 28/12 Claude le preguntó: «¿Programo la parte 2 de Materiales como está en los tres dibujos?». Contestó: **«Sí, programala»**.
+
+**Se hizo en dos entregas, y esta es la primera:** marcar y medir (los dibujos 5 y 6), y el aviso de que el plano tiene una versión nueva. La segunda —pasar lo marcado a la versión nueva, comparar y aplicar (el dibujo 7)— está en §42.
+
+### Lo que hace
+
+**En Materiales, dentro de un proyecto, un botón nuevo: «Dónde va».** Abre la lista de los planos de ese proyecto —los que están en Documentos y son un PDF o una imagen, y que el cargo de quien mira ve— y, al elegir uno, el plano con seis herramientas:
+
+| Herramienta | Qué se hace | En qué sale |
+|---|---|---|
+| **Escala** | Una vez por hoja: se tocan las dos puntas de una cota y se escribe cuánto mide de verdad | — |
+| **Zona** | Se tocan las esquinas (pisos, cielos rasos). Se cierra tocando de nuevo la primera, o con «Listo» | m² |
+| **Pared** | Una línea sobre la pared, y se escribe el alto | m² |
+| **Línea** | Barrederas, cornisas, mesones | m |
+| **Punto** | Un toque por cada una: inodoros, luminarias | unidades |
+| **Elegir** | Tocar una marca muestra su cuenta; arrastrando una de sus puntas se corrige; «Borrar» | — |
+
+- **La escala.** Al guardarla dice a qué escala quedó la hoja —«Esta hoja quedó a escala 1:50. Comparala con la del rótulo del plano»— y deja probarla contra otra cota. Si quedó a un pelo de una escala común, lo dice («1:49,1. Está cerca de 1:50») y ofrece «Usar 1:50 exacto». De una imagen no se puede decir «1:50», porque no se sabe a qué tamaño se imprime: se mide igual. Si se cambia la escala, lo ya marcado en esa hoja se calcula de nuevo.
+- **Sin escala se puede marcar, pero no mide:** la marca queda «sin medir: falta la escala de esta hoja». A una pared sin alto le «falta el alto». No se estima nada.
+- **Puertas, ventanas y huecos no se descuentan solos: se marcan.** En la tarjeta de una pared, «Descontar una puerta o una ventana» (dos toques sobre la pared, su alto y su nombre); en la de una zona, «Descontar un hueco».
+- **La cuenta se lee entera:** «6,40 m × 2,40 m de alto = 15,36 m²», «menos la puerta, 0,80 × 2,00 = 1,60 m²», 13,76 m². Cada largo se redondea al centímetro antes de multiplicarlo, para que lo que se lee dé lo que dice.
+- **Se guarda solo.** Cada forma terminada y cada punto se guardan al instante. Cerrar, cambiar de herramienta, de hoja o de material guarda lo que se estaba dibujando, si ya es una forma. El único botón de guardar es «Guardar la escala».
+- **Un toque marca y un arrastre mueve el plano,** con cualquier herramienta; con dos dedos se acerca. Las puntas se pegan a las que ya están y se alinean con la anterior.
+
+**La cantidad, en la ficha del material.** «Medida en el plano» es la suma de todo lo marcado de ese material, en todas las hojas de todos los planos, con un renglón por hoja que abre el plano ahí. Si además hay una escrita a mano, quedan las dos a la vista y **vale la que una persona elija** («Que valga esta»); la primera vez que hay las dos sigue valiendo la que ya estaba. La elección queda en la historia. La lista de materiales y los dos PDF dicen la que vale.
+
+**Una suma con marcas sin medir está a medias:** se muestra con «faltan medir N marcas» al lado y no se compara con el presupuesto.
+
+**Nada cambia solo cuando el plano tiene una versión nueva.** Lo marcado sigue sobre la versión en la que se marcó, y la cantidad sigue saliendo de ahí. Se avisa —«marcado sobre la rev. 1; ya hay rev. 2»— en la lista de materiales, en la ficha, al elegir el plano y adentro del plano.
+
+**El presupuesto no se toca:** sigue siendo la referencia, al lado.
+
+### Decisiones de Claude
+
+Los tres dibujos los aprobó con su «Sí, programala». Lo que sigue no estaba en ellos, o lo decidió Claude al programar, y se le dijo al entregarlo:
+
+- **Dos entregas** (arriba), y el PDF del plano marcado, para más adelante.
+- **La escrita a mano y la medida en el plano son dos cantidades aparte.** Ninguna pisa a la otra; se elige cuál vale.
+- **Un material se mide en una sola unidad:** no se le suma una línea (m) a una zona (m²). La pantalla lo dice antes y la base lo rechaza.
+- **Un plano se marca sobre una sola versión.**
+- **Marca quien entra al proyecto,** igual que quien anota la cantidad a mano. Lo marcado lo ve quien ve ese plano por su cargo. Quien no ve las versiones anteriores no ve lo marcado sobre una.
+- **Una punta se arrastra solo con «Elegir»:** como se guarda solo y no hay «deshacer», con otra herramienta puesta un arrastre siempre mueve el plano.
+- **La tira que dice qué hacer tiene su lugar fijo,** y un aviso de error flota sobre el plano: el plano nunca se corre solo bajo el dedo.
+- **Cuánto se le perdona al dedo** al tocar una punta o cerrar una forma, y más al dedo que al mouse.
+
+### Lo que no hace
+
+- **No pasa lo marcado a la versión nueva de un plano** ni compara una versión con otra: es la segunda entrega (§42).
+- **No arma un PDF del plano marcado.**
+- **No lo ven los Externos ni el cliente.**
+- **No lee Revit** ni reconoce paredes o cuartos: se marca a mano.
+- **No cambia el presupuesto** ni las órdenes de compra.
+- **No hay «deshacer»** de algo ya guardado: se corrige con «Elegir» o se borra. Mientras se dibuja, «Deshacer» quita la última punta.
+- **La precisión es la del toque:** con la hoja entera en pantalla, un píxel son unos centímetros. Para medir justo hay que acercar antes de tocar.
+
+### Dónde
+
+- Migración `528_materiales_donde_va.sql`: las tablas `material_escalas` y `material_marcas`, cinco columnas vacías en `materiales` (`medido`, `medido_unidad`, `medido_sin_medir`, `medido_at`, `cantidad_vale`) y las funciones que escriben. **La cuenta que vale es la de la base:** mide cada marca al guardarla y pone al día lo medido del material. Las dos tablas nacen con `organizacion_id` y protegidas: se leen si se ve el documento, y solo se escriben por sus funciones. `material_cantidad` (519) se vuelve a definir igual, con un paso más al final.
+- Pantallas, en `src/modules/materiales/plano/` (se cargan recién al abrir «Dónde va»): `DondeVa.jsx` (elegir el plano), `PlanoDeMateriales.jsx` (el plano y las herramientas), `CapaDeMateriales.jsx` (lo dibujado), `TarjetaDeMarca.jsx`, `LoMarcado.jsx`, `ElegirMaterial.jsx`, `MedidoEnElPlano.jsx` (en la ficha), `useHoja.js` (zoom y gestos), `medicion.js` (las cuentas, sin pantalla ni base) y `datosDelPlano.js` (lo que se lee y se escribe).
+- En lo que ya había de Materiales: `reglas.js` (cuál es la final y cómo se dice), `CantidadFinal.jsx`, `FichaDeMaterial.jsx` y `ModuloMateriales.jsx`. En `App.jsx`, un dato más que se le pasa al módulo.
+- **De Observaciones se usa lo que ya estaba, sin copiarlo:** cómo se abre y se dibuja un plano, los gestos y cuánto se perdona al tocar. Lo único que se le agregó: `dibujoDePlano.js` ahora también devuelve el tamaño del papel, para poder decir «1:50». `VisorDePlano.jsx` no se tocó.
+- Pruebas: `pruebas/materialesDondeVa.test.mjs` (47). En `pruebas/materiales.test.mjs`, el renglón de `App.jsx`. En `pruebas/punchListCuantoFalta.test.mjs`, la comprobación de que ninguna migración guarda la cuenta del punch list ahora mira lo que la migración hace y no sus mensajes (la 528 dice «Faltan esquinas…»).
+
+### Probado (28/12/2026)
+
+- **La migración, ensayada en la base de PRUEBAS CDE dentro de una transacción que se deshace:** 80 comprobaciones, todas bien (medidas, descuentos, cuál vale, permisos, un plano sobre una sola versión, la escala que recalcula).
+- **Las pruebas de las cuentas:** 47, ninguna falla. Contra una casa de medidas conocidas dibujada a 1:50: largos, superficies, la pared con su alto, los descuentos, la escala, y que la pantalla le mande a cada función de la base los parámetros que la función tiene.
+- **En el simulador, con un plano inventado dibujado de verdad a 1:50, los módulos de verdad y una base de mentira:** todo el recorrido con el mouse y con toques de dedo simulados, en tamaño de computadora y de teléfono; un plano de dos hojas; un plano que es una imagen; un cargo que no ve un plano; una base sin la 528.
+- **Lo que las pruebas encontraron y se corrigió:** el plano se corría al aparecer la tira de instrucciones; escribir el alto y tocar «puerta» enseguida borraba el alto; el número de una marca quedaba tapado por sus manijas o por el borde de otra.
+- **Sin probar:** en un iPad o un teléfono de verdad, con un PDF de Hernán, y adentro de PRUEBAS CDE o del FOREMAN de verdad (Claude no entra con el PIN).
+
+### En PRUEBAS CDE (28/12/2026)
+
+- **Lo que se mandó:** `cde` = aa5a3a6 (el commit 4adb4ce con lo último de ADMIN traído, `main` 568460b). Sobre ese commit, la revisión completa (`npm run revisar`): 3.652 pruebas, ninguna falla; y el armado con `CI=true`, bien. Vercel lo armó como vista previa.
+- **La 528 se corrió en la base de PRUEBAS CDE** con `npm run cde-en-pruebas`, y solo ahí. Quedaron las dos tablas, las cinco columnas, las funciones y las dos reglas. **En producción no se corrió:** para publicar, primero la corre ADMIN, cuando Hernán se lo pida en ese chat.
+- **Los datos de esa base son del 26/12/2026 a las 11:51.** No tiene ningún documento ni ningún material: son copias sin archivos, y en el FOREMAN de verdad todavía no se cargó ninguno. Claude no pudo cargarle un plano de ejemplo: subir un archivo pide entrar con el PIN.
+- **Qué tiene que tocar para verlo:** en Documentos, subir un plano en PDF a un proyecto; en Materiales, en ese proyecto, anotar un material (alcanza con el nombre); y ahí, «Dónde va» → el plano → «Escala». Se le mandó un plano de ejemplo dibujado a 1:50, con sus cotas, por si no tiene uno a mano, y dos imágenes del simulador.
+- **Sin probar:** en un iPad o un teléfono de verdad, con un PDF suyo, y adentro de PRUEBAS CDE.
+
+## 42. Materiales, parte 2, segunda entrega: cuando llega una versión nueva del plano (28/12/2026)
+
+**Sin publicar.** Programada el 28/12/2026 y mandada a PRUEBAS CDE el 29/12 (el detalle está al final de esta sección). Con la migración **529**, que todavía no se corrió en producción. Necesita antes la **528** (§41), que tampoco.
+
+Es el dibujo 7 de los tres que Hernán aprobó el 28/12 con su «Sí, programala» (§41): «Cuando llega una revisión nueva del plano. Nada cambia solo: primero se ve cuánto cambia». Al entregarle la primera parte, Claude le preguntó: «¿Arranco ya a programar la segunda entrega de Materiales?». Contestó: **«Sí, arrancá»**.
+
+### Lo que hace
+
+Cuando en Documentos se sube una versión nueva de un plano que ya tiene materiales marcados, lo marcado sigue sobre la versión anterior y la cantidad sigue saliendo de ahí (§41). Lo nuevo es lo que se hace con eso, en tres pasos:
+
+1. **Pasar.** Adentro del plano, el cartel naranja ahora trae un botón: **«Pasar lo marcado a la rev. 2»**. FOREMAN pone las mismas formas en el mismo lugar de la hoja nueva. **Pasar no cambia ninguna cantidad:** lo pasado todavía no cuenta.
+2. **Ver cuánto cambia.** Se abren las dos versiones lado a lado —«REV. 1, donde está marcado hoy» y «REV. 2, la que llegó»— y debajo la tabla **«Antes de aplicar»**: de cada material, lo que mide con una versión, lo que mide con la otra y la diferencia («+1,96 m²», «−1,50 m», «igual»). Con **«Corregir en la rev. 2»** se abre el plano nuevo con las herramientas de siempre: se arrastran las puntas de las formas que se movieron, se borran las que ya no van y se marcan las que faltan. Al volver («Ver antes y después»), cada forma corregida lleva un recuadro y la palabra «cambió»; una marcada ahí, «nueva»; y una que se borró, «ya no está» del lado de la versión anterior. La tabla ya trae las cantidades nuevas.
+3. **Aplicar, o no.** **«Aplicar la rev. 2»** pregunta antes, ahí mismo. Al aplicar, lo medido de cada material pasa a salir de la versión nueva; lo marcado sobre la anterior queda guardado, pero ya no cuenta ni se cambia. **«Seguir con la rev. 1»** cierra sin tocar nada: lo pasado queda guardado, y al volver a abrir el plano se cae otra vez en el antes y el después. **«Descartar lo pasado»** (también pregunta) borra lo que se pasó y lo que se corrigió, y deja todo como estaba.
+
+Además:
+
+- **La escala pasa sola solo si la hoja mide igual:** el mismo ancho de papel y la misma forma, con una milésima de diferencia como máximo. Si no —otro tamaño de hoja, o una imagen, que no dice cuánto mide—, las formas pasan «sin medir» y se avisa: «Las formas se pusieron en el mismo lugar de la hoja y pueden haber quedado corridas: miralas y corregilas antes de aplicar».
+- **No se aplica con una escala faltante.** Si una hoja que tenía escala en la versión anterior no la tiene en la nueva, «Aplicar» queda apagado, dice cuál falta y ofrece «Dar la escala de la hoja N». Sin eso, un material se quedaría sin medida por un olvido.
+- **Lo que no pasa, se dice.** Si la versión nueva tiene menos hojas, lo marcado en las que ya no están no se pone en otra: se avisa cuántas marcas son y de qué hoja.
+- **Mientras hay algo pasado sin aplicar, la versión anterior no se toca:** se corrige en la nueva, o se descarta lo pasado. Así el «antes» no se mueve mientras se compara.
+- **Queda en la historia del material,** una línea por cada material cuya medida cambió al aplicar: «aplicó la rev. 2 del plano RBG-ARQ-101 (estaba marcado sobre la rev. 1): lo medido pasó de 23,00 m² a 24,96 m²». Y en la base, quién pasó, quién aplicó o descartó, y cuándo.
+- **Al elegir el plano** se ve cuál está a medio pasar: «pasándose a la rev. 2: falta aplicar».
+- **Lo que cambia al aplicar es lo medido en el plano.** Si la cantidad final de un material es la escrita a mano, esa no cambia, y la tabla lo dice en su renglón. Si el material también está marcado en otros planos, la tabla muestra el total del material, y lo dice.
+- **El presupuesto no se toca:** sigue de referencia.
+
+### Decisiones de Claude
+
+El dibujo lo aprobó. Lo que sigue no estaba en él, o lo decidió Claude al programar, y se le dijo al entregarlo:
+
+- **Pasar y aplicar son dos pasos, y entre uno y otro puede pasar tiempo:** lo pasado queda guardado aunque se cierre el plano.
+- **La versión anterior queda quieta mientras hay algo pasado** (arriba).
+- **«Seguir con la rev. 1» no borra nada.** Para borrar lo pasado está «Descartar lo pasado», aparte.
+- **«Aplicar» no tiene «deshacer»** en la pantalla. Lo de la versión anterior queda guardado en la base.
+- **El antes y el después los calcula la base, con la misma cuenta que después aplica:** lo que se lee es lo que queda.
+- **Un material con marcas sin medir no se compara:** dice «no se compara: hay marcas sin medir» y no entra en la cuenta de los que cambian.
+- **Pasa, aplica y descarta quien puede marcar:** quien entra al proyecto y ve ese plano por su cargo. Quien no ve las versiones anteriores en Documentos también puede pasar, sin que se le muestre la anterior.
+- **Si mientras tanto llegó otra versión más,** lo pasado se puede aplicar y después pasar de nuevo, o descartar y pasar directo. Si la versión a la que se pasó se anuló en Documentos, solo se puede descartar.
+- **En el teléfono** las dos versiones van una debajo de la otra, y la tabla es una tarjeta por material.
+
+### Lo que no hace
+
+- **No adivina qué cambió en el dibujo.** Pone las formas donde estaban; las que se movieron las corrige una persona.
+- **No compara los dos PDF** ni resalta las diferencias entre un dibujo y otro.
+- **No hay «deshacer» de «Aplicar»,** ni una pantalla para ver lo que quedó marcado sobre una versión ya reemplazada.
+- **No deja agrandar la versión anterior** mientras se compara: se ve la hoja entera, al lado.
+- **La lista de materiales no dice «pasándose»:** sigue avisando «marcado sobre la rev. 1; ya hay rev. 2» hasta que se aplique. Lo dice la lista de planos.
+- **No arma un PDF del plano marcado,** no lo ven los Externos ni el cliente, y no toca el presupuesto ni las órdenes de compra (igual que en §41).
+- **En una base sin la 529,** «Dónde va» entero muestra solo «Falta la migración 529 del CDE en esta base». Por eso la 529 se corre antes de que llegue el código.
+
+### Dónde
+
+- Migración `529_materiales_version_nueva_del_plano.sql`. A `material_marcas` le agrega `estado` (`vale`, `pasada` o `anterior`; todo lo ya marcado queda en `vale`) y `copia_de`; a `material_escalas`, `copiada_de`. Crea la tabla `material_pasadas` (una abierta por plano, con quién pasó y quién la cerró), que nace con `organizacion_id` y protegida: se lee si se ve el documento, y solo se escribe por sus funciones. Funciones nuevas para la pantalla: `material_pasar`, `material_pasada_comparar`, `material_pasada_aplicar` y `material_pasada_descartar`. Vuelve a definir seis de la 528 con los mismos parámetros, para que cuenten solo lo que vale y respeten lo pasado. A la lista de lo que se anota en la historia (519) le suma `medido`. No borra ni cambia nada de lo que había.
+- Pantallas, en `src/modules/materiales/plano/`: `VersionNueva.jsx` (las dos versiones y la tabla; se carga recién cuando hay algo pasado) y `versiones.js` (las reglas, sin pantalla ni base). Cambios en `PlanoDeMateriales.jsx`, `DondeVa.jsx`, `LoMarcado.jsx`, `CapaDeMateriales.jsx` y `datosDelPlano.js`. En `reglas.js`, la frase de la historia.
+- **De Observaciones:** `dibujoDePlano.js` ahora también mide el papel de una hoja sin dibujarla, y puede dibujarla más chica. Si no se le pide, dibuja como siempre. `VisorDePlano.jsx` no se tocó.
+- Pruebas: `pruebas/materialesVersiones.test.mjs` (23). En `pruebas/materialesDondeVa.test.mjs`, dos comprobaciones puestas al día.
+
+### Probado (28 y 29/12/2026)
+
+- **La migración, ensayada en la base de PRUEBAS CDE dentro de una transacción que se deshace:** 88 comprobaciones, todas bien. Entre ellas: pasar no cambia ninguna cantidad; lo pasado se corrige y sigue sin contar; el antes y el después dan lo que después queda; aplicar y descartar; la escala copiada y la que dio una persona; la hoja que ya no está; que la versión anterior no se mueve; y los permisos (sin sesión, un cargo que no ve el plano, la pantalla escribiendo a mano).
+- **Las pruebas:** 23 nuevas, ninguna falla. Se comprobó que muerden: rompiendo a propósito 19 reglas, una por vez, las 19 roturas se detectaron.
+- **En el simulador, con planos inventados, los módulos de verdad y una base de mentira:** el recorrido entero con el mouse (pasar, comparar, corregir arrastrando, marcar y borrar, «Seguir con la rev. 1», volver a abrir, aplicar y la línea en la historia; descartar; la escala faltante); con toques de dedo simulados en tamaño de tableta; en tamaño de teléfono; una versión nueva con menos hojas, con otro tamaño de hoja, y un plano que es una imagen; un cargo que no ve las versiones anteriores; la versión anulada; otra versión que llega mientras tanto; y una base sin la 529.
+- **Lo que las pruebas encontraron y se corrigió:** en el teléfono la tabla se cortaba (ahora es una tarjeta por material) y la tira de «lo pasado» tapaba el plano; recién pasado decía «todas las formas están donde estaban» aunque en una hoja de otro tamaño se vieran corridas (ahora, «todavía no se corrigió ninguna forma»); y a un cargo que no ve las versiones anteriores se le habría mostrado la versión a la que se pasó cuando dejaba de ser la vigente.
+- **Sin probar:** en un iPad o un teléfono de verdad, con un PDF de Hernán, y adentro de PRUEBAS CDE o del FOREMAN de verdad (Claude no entra con el PIN). La pantalla de quien no entra al proyecto no se pudo ver en el simulador: se comprobó leyendo el código.
+
+### En PRUEBAS CDE (29/12/2026)
+
+- **Lo que se mandó:** `cde` = 0c9717e, con lo último de ADMIN (`main` b56bde1). Sobre ese commit, la revisión completa (`npm run revisar`): 3.691 pruebas, ninguna falla; y el armado con `CI=true`, bien. Vercel lo armó como vista previa. En el mismo envío fue el arreglo del enlace del Externo en Liquidaciones (5cdefac, §40).
+- **La 529 se corrió en la base de PRUEBAS CDE** con `npm run cde-en-pruebas`, antes de subir el código, y solo ahí. **En producción no se corrió, y la 528 tampoco:** para publicar, primero las corre ADMIN, cuando Hernán se lo pida en ese chat.
+- **Los datos de esa base son del 26/12/2026 a las 11:51,** y no tiene ningún documento ni ningún material. Para verlo hay que cargar un plano, marcar algo y subirle una revisión nueva: se le mandaron dos planos de ejemplo a 1:50 —la versión 1 y la versión 2, con la sala medio metro más ancha— y una imagen del simulador.
+- **Esa base no tiene la 242 de ADMIN** (sus datos son de antes): ahí las pantallas de Liquidaciones van a pedir lo que les falta hasta el próximo refresco.
+- **Sin probar:** en un iPad o un teléfono de verdad, con un PDF suyo, y adentro de PRUEBAS CDE.
+
+## 43. El proveedor llena su planilla de liquidación por su enlace (29/12/2026)
+
+**Sin publicar.** Programado el 29/12/2026. Con la migración **530**, que todavía no se corrió en producción: para publicar, primero la corre ADMIN, cuando Hernán se lo pida en ese chat.
+
+Hernán, 29/12/2026:
+
+> «Aceso de porveedores a la planilla para su llenado, no pueden topar botones unicamente los delllenado de planilla.»
+
+Se le llevó dibujado, con la pregunta «¿Programo que el proveedor llene su planilla desde su enlace, como en el dibujo?». Contestó: **«Si programalo....»**. De «liquidación y planillas» el CDE toca solo esto, y solo por el enlace del Externo (§40): el módulo Liquidaciones sigue siendo de ADMIN.
+
+### Lo que hace
+
+**El equipo lo permite, contrato por contrato.** En Liquidaciones, adentro del contrato, el panel «Enlace del Externo» (§40) le suma un botón a cada Externo que ya ve ese contrato: **«Dejar que llene las planillas»**. Para sacárselo, «Que solo las vea». Queda con el sello «PUEDE LLENAR LAS PLANILLAS» y con quién se lo permitió. Nace apagado: los enlaces que ya había siguen solo para ver. Lo cambia el Director o quien da el visto de la oficina (`liquidaciones.aprobar`).
+
+**El proveedor, en su enlace** (…/?docs=LLAVE, sin cuenta ni PIN), debajo de su contrato:
+
+1. **Empieza o sigue.** «Llenar la planilla N° 2» empieza la que sigue. Si el equipo ya abrió una en borrador, llena esa: «Planilla N° 2 · Para llenar».
+2. **Escribe solo lo suyo,** en las casillas naranjas: el período, la cantidad de este período de cada renglón del contrato, los trabajos adicionales (qué se hizo, unidad, cantidad y su precio, que queda «precio por aprobar»), el respaldo de cada renglón, los anexos de la planilla y las actividades ejecutadas. **Se guarda solo,** al dejar de escribir y al salir de la casilla: no hay botón «Guardar».
+3. **Ve las cuentas, no las hace.** Lo de las planillas anteriores, el acumulado, el saldo, el valor de cada renglón y «Lo que se paga» —planilla sin IVA, IVA, fondo de garantía, amortización del anticipo, adicionales y el total «antes de la revisión»— los calcula la base, con las mismas cuentas de Liquidaciones. La hoja no suma ni multiplica.
+4. **Lo que pasa lo contratado** queda en rojo, «pasa lo contratado: +0,50 ml · necesita respaldo», hasta que el renglón tenga un respaldo. Con él, en ámbar: «con respaldo».
+5. **«Enviar a revisión».** Mientras falte algo, el botón está apagado y encima dice qué falta, con las palabras de la base: el período, alguna cantidad, el respaldo de lo que pasa lo contratado y, de cada adicional, su descripción, cantidad, precio y respaldo. Antes de enviar pregunta: «¿La enviás a revisión? Después ya no podés cambiarla.»
+6. **Después de enviarla la ve y no la cambia.** Si se la devuelven, vuelve a quedar para corregir, con la nota de quién se la devolvió y qué le pide.
+
+**El equipo, del otro lado:**
+
+- Al enviarla, al residente del proyecto (si no hay ninguno, al Director) le queda una tarea, «Revisar la planilla de liquidación N° 2 que llenó …», y le llega un correo.
+- **La planilla sigue en borrador,** en Liquidaciones, con una franja arriba: «… la llenó por su enlace y la envió a revisión el …». El equipo revisa las cantidades, completa lo que pone la obra (el rubro del presupuesto de cada adicional y los descuentos) y la envía a aprobación **con el botón de siempre**. O toca **«Devolver al proveedor…»**, escribe qué tiene que corregir (es obligatorio) y se la devuelve.
+- Mientras el proveedor la está llenando, la franja lo dice. Lo que el equipo cambie ahí, él también lo ve.
+- En el historial de la planilla, lo que hizo el proveedor queda firmado «Nombre · Empresa (por su enlace)».
+
+### Decisiones de Claude
+
+El dibujo lo aprobó. Lo que sigue lo decidió Claude al programar, y se le dijo al entregarlo:
+
+- **«Enviar a revisión» no es «Enviar a aprobación».** El proveedor entrega; la planilla sigue en borrador hasta que el equipo la revisa y la envía. Así los descuentos y el rubro de cada adicional los sigue poniendo la obra, y el recorrido de aprobación de ADMIN no cambia.
+- **El permiso es por contrato y por enlace,** y nace apagado.
+- **El proveedor puede empezar él la planilla que sigue,** con un toque. Valen las reglas de «Nueva planilla de liquidación»: contrato vigente y con renglones, ninguna otra en borrador y ninguna final.
+- **Sus archivos van a una carpeta propia de su enlace,** y son los únicos que ve y que puede quitar. De los que subió el equipo le llega solo un sí o un no: si el renglón ya tiene respaldo.
+- **La franja de la planilla la ve quien ve la planilla, tenga o no `cde.ver`:** sale sola cuando un proveedor la tocó, porque quien revisa es el residente. Detrás de `cde.ver` queda la puerta: el panel «Enlace del Externo».
+- **La tarea y el correo van al residente del proyecto;** si no hay, al Director.
+- **Topes:** 40 trabajos adicionales y 40 archivos por planilla y por enlace; números hasta 9.999.999; cada archivo, hasta el tope de la organización. Las fotos se achican antes de subir.
+- **«+ Trabajo adicional» crea el renglón vacío en el momento.** Uno vacío se quita sin preguntar; uno con algo escrito pregunta antes.
+- **Lo de las planillas anteriores va en una sola columna:** «PLANILLA 1», «PLANILLAS 1 A 3».
+- **En pantallas de menos de 1.000 puntos de ancho** (un teléfono, un iPad de pie) cada renglón es una tarjeta; en las más anchas, una tabla.
+- **Lo que quedó sin guardar se guarda antes** de volver a la lista, de enviar y de subir un archivo, y cuando la página se esconde o se cierra.
+- **Al proveedor se le habla de vos.**
+
+### Lo que no hace
+
+- **El proveedor no aprueba, no paga y no pone descuentos.** Tampoco elige el rubro del presupuesto de un adicional ni cambia el contrato.
+- **No ve** la oferta, el historial, los archivos del equipo ni los papeles del control.
+- **No se le avisa** cuando se la devuelven ni cuando se aprueba: lo ve al abrir su enlace.
+- **Dos a la vez:** si el equipo y el proveedor cambian la misma casilla, queda lo último que se guardó. Si el equipo la envía a aprobación mientras él escribe, la hoja se le cierra con el aviso «Esa planilla ya pasó a aprobación».
+- **No trabaja sin conexión.** Si se corta, avisa «No hay conexión» y lo escrito queda en su casilla, marcado «No se guardó», hasta que vuelva.
+- **Una planilla que empezó el proveedor y después se observa en la aprobación** no le deja a nadie la tarea de corregirla: la regla de ADMIN se la deja a quien la creó, y a esa no la creó nadie del equipo. Se ve en Liquidaciones, en borrador. Se le avisó a ADMIN.
+- **En una base sin la 530,** el panel sale como en §40, sin «Dejar que llene las planillas», y la franja no se dibuja. Por eso la 530 se corre antes de que llegue el código.
+
+### Dónde
+
+- Migración `530_liquidaciones_el_proveedor_llena.sql`. A `liq_contrato_accesos` (527) le agrega `llena`, `llena_nombre` y `llena_at`. Crea la tabla `liq_planilla_entregas` (una fila por planilla que tocó un proveedor: llenando, entregada o devuelta), que nace con `organizacion_id` y con sus reglas: la lee quien ve Liquidaciones y nadie la escribe a mano. Funciones: `liq_enlace_llena` y `liq_externo_devolver`, para el equipo; y las `liq_externo_*` que usa el servidor, que solo puede llamar la llave del servidor. **No redefine ninguna función de ADMIN.**
+- Servidor: `api/_llenarLaPlanilla.js` (nuevo), llamado desde `api/_externo.js`. No se agregó ninguna función de Vercel. Cada pedido vuelve a comprobar la llave del enlace, y la base vuelve a comprobar que ese enlace pueda llenar ESA planilla. A la página le llega una lista corta de campos. `api/_liquidacionDelExterno.js` ahora dice también qué planillas tiene para llenar.
+- Pantallas, en `src/modules/documentos/liquidacion/`: `LlenarLaPlanilla.jsx` (la hoja del proveedor; se carga recién cuando abre una), `reglasDeLlenar.js` (cómo se dice cada cosa, sin pantalla ni base), `EntregaDelProveedor.jsx` y `datosDeLaEntrega.js` (la franja del equipo). Cambios en `PlanillasDelExterno.jsx`, `EnlaceDelExterno.jsx` y `datosDelEnlace.js`.
+- **De ADMIN se tocó un solo archivo,** `src/modules/liquidaciones/FichaPlanilla.jsx`, en dos lugares: una línea que carga la franja cuando hace falta y el bloque que la dibuja, solo en una planilla en borrador. Se le avisó a ADMIN antes y después.
+- Pruebas: `pruebas/llenarLaPlanilla.test.mjs` (82).
+
+### Probado (29/12/2026)
+
+- **La migración, ensayada en la base de PRUEBAS CDE dentro de una transacción que se deshace:** 97 comprobaciones, todas bien, con las migraciones 241 a 243 de ADMIN puestas solo adentro del ensayo, que es como va a quedar esa base después del refresco. Antes, sobre la base como está hoy (hasta la 240): 96 de 96. Entre ellas: un enlace que ya veía no empieza a llenar solo; el que solo ve no escribe nada; uno no llena el contrato de otro; lo enviado no se cambia; la devolución pide su nota; la migración se puede correr dos veces.
+- **Las pruebas:** 82, ninguna falla. Entre ellas, que la hoja no hace ninguna cuenta, que cada pedido de la página lo atiende el servidor y ninguno del servidor queda sin usar, y que las frases son las mismas en la página, el servidor y la base.
+- **En el simulador:** la página de verdad del Externo y el código de verdad del servidor, contra la base de PRUEBAS CDE adentro de una sola transacción que siempre se deshace, con un contrato inventado, los archivos en la memoria y el correo solo anotado (no salió ninguno). Tres pasadas, en tamaño de computadora (tabla), de teléfono y de iPad de pie (tarjetas): empezar la planilla 2, cantidades, período, un adicional, subir y quitar respaldos y anexos, «Enviar a revisión», la franja del equipo, «Devolver al proveedor» con su nota, corregir y volver a enviar; el enlace que solo ve; el corte de conexión; el período al revés; y el equipo enviándola a aprobación mientras el proveedor escribía. La última pasada, con las 241 a 243 de ADMIN y un anticipo inventado: la amortización sale bien en «Lo que se paga». Después de cada pasada se comprobó que en la base no quedó nada.
+- **Lo que el simulador encontró y se corrigió:** al bajar con «Enter» y escribir enseguida se perdía la primera tecla («4,5» quedaba «,5»); el renglón que pasa lo contratado seguía diciendo «necesita respaldo» después de subirlo; el nombre de un archivo se partía letra por letra en la tabla; al volver a la lista la pantalla quedaba a mitad de página.
+- **Sin probar:** en un iPad o un teléfono de verdad; el depósito de verdad (el permiso de subida, el enlace para abrir un archivo y borrarlo) y el correo de verdad, que en el simulador son de mentira; y adentro de PRUEBAS CDE o del FOREMAN de verdad (Claude no entra con el PIN).
+
+### En PRUEBAS CDE (29/12/2026)
+
+- **Lo que se mandó:** `cde` con lo último de ADMIN (`main` a74ff9c), en el commit que lleva esta nota. Sobre ese commit, la revisión completa (`npm run revisar`) y el armado con `CI=true`. En el mismo envío fue todo lo que estaba guardado solo en la computadora desde el 29/12.
+- **La base de PRUEBAS CDE se refrescó el 29/12/2026 a las 17:33,** con el «si» de Hernán a «¿Refresco la base de PRUEBAS CDE?». Al final, el refresco corrió la 528, la 529 y **la 530**, antes de subir el código y solo ahí. **En producción no se corrió ninguna de las tres:** para publicar, primero las corre ADMIN, cuando Hernán se lo pida en ese chat.
+- **Esa base tiene ahora las migraciones de ADMIN hasta la 244:** las pantallas de Liquidaciones ya no piden lo que les faltaba, y el arreglo del anticipo en el enlace del Externo (§40) ya se puede ver. **No tiene la 245,** que ADMIN corrió en producción mientras se hacía la copia: en esa base el cuadro de las cotizaciones de las órdenes de compra no aparece en el contrato hasta el próximo refresco; lo demás anda igual.
+- **Lo que se cargó para tener qué mirar,** inventado, con las funciones de Liquidaciones y la sesión del Director; queda hasta el próximo refresco: el contrato CT-04, «PRUEBA · Carpintería Inventada», con cuatro renglones bajo dos títulos, garantía del 5 %, anticipo del 20 % y $500 entregados; su planilla 1, aprobada, con $621,00 a pagar; y un Externo, «PRUEBA · Carla Proveedora», que ve ese contrato y puede llenar sus planillas. La planilla 2 no está empezada: la empieza el proveedor desde su enlace. Sobre esa base ya migrada se ensayó el camino del proveedor (empezar la planilla 2 y escribir una cantidad) y se deshizo.
+- **Con el refresco se perdió** lo que hubiera cargado ahí para probar, también el contrato «PRUEBA · Paisajismo Paz» (§40). La base sigue sin ningún documento y sin ningún material: para probar Materiales (§41 y §42) hay que volver a subir un plano.
+- **Sin probar:** lo mismo que dice «Probado», arriba. Claude no entra a PRUEBAS CDE.

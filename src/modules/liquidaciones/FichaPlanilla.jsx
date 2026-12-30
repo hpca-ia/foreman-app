@@ -14,6 +14,10 @@ import PapelesDelControl from "./PapelesDelControl";
 // contrato. Es del CDE: se carga recién al tocar el botón, y el botón sale solo
 // para quien ve el CDE y da el visto de la oficina.
 const EnlaceDelExterno = lazy(() => import("../documentos/liquidacion/EnlaceDelExterno"));
+// CDE (29/12/2026): «el proveedor llena su planilla por su enlace». La franja que dice si un proveedor
+// la está llenando o ya la envió a revisión, y deja devolvérsela con una nota. Sale solo si un proveedor
+// tocó esa planilla; si no, no dibuja nada.
+const EntregaDelProveedor = lazy(() => import("../documentos/liquidacion/EntregaDelProveedor"));
 
 // LA PLANILLA DE LIQUIDACIÓN (Hernán, 21/12/2026: «Se llama planilla de
 // liquidación»). Armada como su formato: los renglones del contrato con una
@@ -284,6 +288,11 @@ export default function FichaPlanilla({ id, currentUser, puede, proyectoDe, onVo
       <input ref={subir} type="file" multiple hidden onChange={alSubir} />
       <Pasos estado={p.estado} />
 
+      {p.estado === "borrador" && (
+        <Suspense fallback={null}>
+          <EntregaDelProveedor planillaId={p.id} onCambio={() => hecho({})} />
+        </Suspense>
+      )}
       {p.observada_texto && (
         <div style={{ background: colors.dangerSoft, border: `1px solid ${colors.dangerBorder}`, color: "#7f1d1d", borderRadius: 10, padding: "10px 14px", fontSize: 14, marginBottom: 10 }}>
           <b>Observada{p.observada_nombre ? ` por ${p.observada_nombre}` : ""}:</b> «{p.observada_texto}»
