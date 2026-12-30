@@ -37,6 +37,7 @@ import { parteEnEfectivo, renglonesDePago, porcentajeDice, cuadroDePago, marcaDe
 import { subtotalesPorEtapa, tieneEtapas, SIN_ETAPA } from "./etapas";
 import { etiquetaUnidad } from "../../lib/unidades";
 import { dosLogosEnElPdf, dosLogosEnElExcel } from "./logosDelMembrete.js";
+import { gruposDelAnexo, dibujarAnexo } from "./anexoEnElPdf.js";
 // La estructura vive aparte porque es lo único de este archivo que se puede
 // probar sin un navegador: acá adentro hay jsPDF y ExcelJS, que no corren en
 // una prueba. Y había que poder probarla —se le escaparon la etapa y la nota
@@ -289,7 +290,7 @@ function tabla(caps, formato, incluirNota = () => true, conEtapas = false, hojas
  * @param logo2  el logo de una colaboración: va al lado del primero
  */
 export async function pdfPresupuesto({ presupuesto, capitulos: losCapitulos, items: losItems, formato = "detallado", plantilla = "minimalista", logo, logo2, empresa = {},
-  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], carta = "", resumen = false, proyecto = "", opcionales: losExtras = null }) {
+  titulo, validez, conIva = true, ivaEnRubros = false, notas = [], firma = {}, aceptacion = false, membrete, notasRubro = true, notasFuera = [], carta = "", resumen = false, proyecto = "", opcionales: losExtras = null, fotos = null }) {
   const { items, capitulos, opcionales } = comoSeCuenta(presupuesto, losItems, losCapitulos, losExtras);
   await cargarPDF();
   const t = PLANTILLAS[plantilla] || PLANTILLAS.minimalista;
@@ -901,6 +902,11 @@ export async function pdfPresupuesto({ presupuesto, capitulos: losCapitulos, ite
       ]);
     }
   }
+
+  // ── Anexo: las fotos de lo cotizado, sin precios (Hernán, 30/12/2026) ──
+  // Al final, en hojas aparte, y solo de los rubros que salen en este
+  // documento. El que se manda a cotizar no lo lleva: es para el cliente.
+  if (fotos?.size && !cotizar) dibujarAnexo(doc, { grupos: gruposDelAnexo([...caps, ...(O?.caps || [])], fotos), t, M, W, H });
 
   // ── Pie en cada página: qué es, de qué proyecto y cuándo se emitió ──
   const paginas = doc.getNumberOfPages();
