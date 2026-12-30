@@ -6,6 +6,7 @@
 // la lista cae cada planilla y cómo se escriben los números.
 
 import { papelDe, esDeVenta } from "../compras/quePapelEs.js";
+import { laPartida } from "../controlObra/gastosPorAprobar.js";
 
 const n = v => (v == null || v === "" || Number.isNaN(Number(v)) ? 0 : Number(v));
 const c2 = v => Math.round(n(v) * 100) / 100;
@@ -406,4 +407,48 @@ export function conComprobantes(d, papeles, notas = {}) {
   const anticipos = (d.anticipos || []).map(a => ({ ...a, papeles: papeles[a.id] || [], sobre_la_cotizacion: notas?.[a.id] || "" }));
   const propios = (d.archivos || []).filter(a => !a.de_anticipo);
   return { ...d, anticipos, archivos: [...propios, ...anexosDeLosAnticipos(anticipos, papeles, propios.map(a => a.storage_path))] };
+}
+
+// ── A qué va un renglón: un rubro, o una orden de cambio por aprobar ──
+//
+// Hernán, 29/12/2026: «para qué se pondría a qué rubro del presupuesto se pone
+// cada rubro?... se debe poder escoger de las ODC aún no aprobadas también».
+// El trabajo de una orden de cambio que el cliente todavía no aprobó no tiene
+// rubro en el presupuesto de la obra: el renglón va contra su adición, y al
+// aprobarse pasa solo al rubro que sale de ella (migración 247). Es lo mismo
+// que ya hacen las facturas del control, la caja chica y las órdenes de compra.
+
+/**
+ * @param fila    { obra_rubro_id, orden_cambio_linea_id }: un renglón del contrato o un trabajo adicional
+ * @param rubro   el rubro de la obra de `obra_rubro_id`, si está a la vista
+ * @param ordenes, lineas  las órdenes de cambio de la obra y sus partidas (vacías para quien no las ve)
+ * @returns { tipo: "rubro" | "partida" | "falta", numero, texto, espera, porque }
+ *          `espera`: true si la orden todavía se puede aprobar, false si ya no, null si no se sabe
+ */
+export function destinoDelRenglon(fila, { rubro = null, ordenes = [], lineas = [] } = {}) {
+  if (fila?.obra_rubro_id) {
+    return { tipo: "rubro", numero: String(rubro?.numero ?? rubro?.codigo ?? "·"), texto: rubro?.descripcion || "", espera: null, porque: "" };
+  }
+  if (!fila?.orden_cambio_linea_id) return { tipo: "falta", numero: "", texto: "", espera: null, porque: "" };
+  const p = laPartida(fila.orden_cambio_linea_id, ordenes, lineas);
+  // Sin el código es que esta persona no ve las órdenes de cambio: no se dice ni que espera ni que no.
+  if (!p.codigo) return { tipo: "partida", numero: "Orden de cambio", texto: "", espera: null, porque: "" };
+  return { tipo: "partida", numero: p.codigo, texto: p.texto, espera: p.espera, porque: p.espera ? "" : p.porque };
+}
+
+/** Cómo se dice ese destino en su botón. `corto`: sin la descripción, para una columna angosta. */
+export function dichoDelDestino(d, { corto = false, largo = 28 } = {}) {
+  if (!d || d.tipo === "falta") return corto ? "Elegir" : "Elegir rubro";
+  if (d.tipo === "rubro") return corto ? d.numero : `${d.numero} ${String(d.texto || "").slice(0, largo)}`.trim();
+  if (d.espera === false) return corto ? `${d.numero}: elegir` : `${d.numero} ya no espera: elegir rubro`;
+  const cabeza = d.espera ? `${d.numero} por aprobar` : d.numero;
+  return corto || !d.texto ? cabeza : `${cabeza} · ${String(d.texto).slice(0, Math.max(8, largo - 10))}`;
+}
+
+/** Lo que se lee al dejar el cursor encima: la descripción entera, o por qué ya no espera. */
+export function detalleDelDestino(d) {
+  if (!d || d.tipo === "falta") return "";
+  if (d.tipo === "rubro") return d.texto || "";
+  if (d.espera === false) return `${d.porque} Hay que elegirle un rubro.`.trim();
+  return [d.texto, d.espera ? "Al aprobarse la orden de cambio, pasa solo a su rubro." : ""].filter(Boolean).join(" · ");
 }

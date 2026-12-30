@@ -4,7 +4,8 @@ import { abrirArchivo } from "../../lib/archivos";
 import PresupuestoFlotante from "../../components/PresupuestoFlotante";
 import CampoProveedor from "../../components/CampoProveedor";
 import * as datos from "./datos";
-import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte, dichoDelCambioDeProveedor, dichoDeLaBusquedaSinElegir } from "./reglas";
+import { plata, cantidad, pct, fechaLarga, estadoDe, pagadaEnParte, dichoDelCambioDeProveedor, dichoDeLaBusquedaSinElegir, destinoDelRenglon, dichoDelDestino, detalleDelDestino } from "./reglas";
+import { ordenesParaGastar, ivaDelControl } from "../controlObra/gastosPorAprobar.js";
 import { Chip, Caja, CampoNumero, CampoTexto, CampoFecha, Boton, Renglon, PantallaCompleta, CifraDeArriba, th, td, num } from "./piezas";
 import LeerOferta from "./LeerOferta";
 import CotizacionesDelContrato from "./CotizacionesDelContrato";
@@ -54,6 +55,8 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   const [aviso, setAviso] = useState("");
   const [rubrosObra, setRubrosObra] = useState([]);
   const [eligiendo, setEligiendo] = useState(null); // el rubro del contrato
+  // Las órdenes de cambio de la obra: un renglón puede ir contra una que todavía no se aprobó (247).
+  const [ocs, setOcs] = useState({ ordenes: [], lineas: [] });
   const [busca, setBusca] = useState("");
   const [ocupado, setOcupado] = useState("");
   const [borrando, setBorrando] = useState(false);
@@ -96,6 +99,8 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
   const obraId = d?.contrato?.obra_id || obraNueva;
   useEffect(() => { if (obraId) datos.rubrosDeLaObra(obraId).then(setRubrosObra); }, [obraId]);
   const porIdObra = useMemo(() => new Map(rubrosObra.map(r => [Number(r.id), r])), [rubrosObra]);
+  useEffect(() => { if (obraId) datos.ordenesDeCambioDeLaObra(obraId).then(setOcs); }, [obraId]);
+  const porAprobar = useMemo(() => ordenesParaGastar(ocs.ordenes, ocs.lineas, ivaDelControl(rubrosObra)), [ocs, rubrosObra]);
 
   // Mientras se crea, se sigue mostrando la hoja: no hay «Cargando» en el medio.
   if (id && error && !d) {
@@ -502,6 +507,7 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
                   vacío, al volverse renglón, conserva sus casillas y el cursor. */}
               {[...rubros.map((r, i) => {
                 const obra = porIdObra.get(Number(r.obra_rubro_id));
+                const destino = destinoDelRenglon(r, { rubro: obra, ordenes: ocs.ordenes, lineas: ocs.lineas });
                 const clave = claves[r.id] || `r${r.id}`;
                 const fila = (nroRubro[r.id] || 0) - 1;
                 const flechas = (
@@ -537,10 +543,10 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
                           onGuardar={async v => hecho(await datos.guardarRubro(r.id, { precio_unitario: v }))} />}</td>
                     <td style={{ ...td, ...num }}>{plata(r.total)}</td>
                     <td style={td}>
-                      <button type="button" onClick={() => { setBusca(""); setEligiendo(r); }}
+                      <button type="button" onClick={() => { setBusca(""); setEligiendo(r); }} title={detalleDelDestino(destino)}
                         style={{ border: `1.5px solid ${r.obra_rubro_id ? "#9cc3bf" : colors.warningBorder}`, borderRadius: 8, padding: "6px 10px", fontSize: 13, cursor: "pointer", fontFamily: colors.font, textAlign: "left",
                           color: r.obra_rubro_id ? colors.brand : "#7c3d06", background: r.obra_rubro_id ? colors.brandSoft : colors.warningSoft }}>
-                        {r.obra_rubro_id ? `${obra?.numero ?? obra?.codigo ?? "·"} ${String(obra?.descripcion || "").slice(0, 28)}` : "Elegir rubro"}
+                        {dichoDelDestino(destino)}
                       </button>
                     </td>
                     {conLiquidado && <>
@@ -644,8 +650,10 @@ export default function FichaContrato({ id = null, obraNueva = null, puede, proy
       {eligiendo && (
         <PresupuestoFlotante rubros={rubrosObra} busca={busca} onBusca={setBusca}
           eligiendo={{ texto: `¿A qué rubro del presupuesto corresponde «${String(eligiendo.descripcion || "este renglón").slice(0, 60)}»?` }}
-          elegido={eligiendo.obra_rubro_id ? `rubro:${eligiendo.obra_rubro_id}` : null}
+          elegido={eligiendo.obra_rubro_id ? `rubro:${eligiendo.obra_rubro_id}` : eligiendo.orden_cambio_linea_id ? `ocl:${eligiendo.orden_cambio_linea_id}` : null}
           onElegir={async r => { const cual = eligiendo; setEligiendo(null); await hecho(await datos.guardarRubro(cual.id, { obra_rubro_id: r.id })); }}
+          porAprobar={porAprobar} ordenEntera={false}
+          onElegirPorAprobar={async (_que, lineaId) => { const cual = eligiendo; setEligiendo(null); await hecho(await datos.guardarPartida("liq_contrato_rubros", cual.id, lineaId)); }}
           onCerrar={() => setEligiendo(null)} />
       )}
     </PantallaCompleta>

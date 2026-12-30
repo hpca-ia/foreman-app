@@ -20,6 +20,7 @@ const BUCKET = "task-files";
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
 export const SIN_237 = "Falta correr la migración 237 (liquidaciones a proveedores) en esta base.";
 export const SIN_242 = "Falta correr la migración 242 (anticipos entregados y anexos) en esta base.";
+export const SIN_247 = "Falta correr la migración 247 (liquidaciones contra una orden de cambio por aprobar) en esta base.";
 export const SIN_245 = "Falta correr la migración 245 (los renglones de las cotizaciones, al contrato) en esta base.";
 const dice = (e, sin = SIN_237) => (falta(e) ? sin : e?.message || "No se pudo guardar. Probá de nuevo.");
 const numero = v => (v == null || v === "" ? null : Number(v));
@@ -61,7 +62,21 @@ export async function cargarContrato(id) {
   const r = await llamar("liq_contrato", { p_contrato: Number(id) });
   if (r.error) return { error: r.error };
   if (!r.dato) return { error: "No se encontró el contrato." };
-  return { contrato: r.dato };
+  return { contrato: { ...r.dato, rubros: await conSusPartidas(id, r.dato.rubros) } };
+}
+
+/**
+ * A qué orden de cambio por aprobar va cada renglón del contrato (247). La
+ * función de la base no lo trae, y no se la cambió para eso: lo que ella
+ * devuelve también lo lee el enlace del proveedor. Sin la 247, o sin ninguno,
+ * los renglones quedan como vinieron.
+ */
+async function conSusPartidas(contratoId, rubros = []) {
+  const { data, error } = await supabase.from("liq_contrato_rubros").select("id,orden_cambio_linea_id")
+    .eq("contrato_id", Number(contratoId)).not("orden_cambio_linea_id", "is", null);
+  if (error || !data?.length) return rubros || [];
+  const partida = new Map(data.map(x => [Number(x.id), Number(x.orden_cambio_linea_id)]));
+  return (rubros || []).map(x => (partida.has(Number(x.id)) ? { ...x, orden_cambio_linea_id: partida.get(Number(x.id)) } : x));
 }
 
 /** Una planilla con todo lo suyo y sus cuentas. */
@@ -78,6 +93,22 @@ export async function rubrosDeLaObra(obraId) {
   const { data } = await supabase.from("obra_rubros").select("*").eq("obra_id", Number(obraId))
     .order("capitulo_orden").order("orden").limit(3000);
   return (data || []).filter(r => !r.oculto && !r.anulado_por_oc);
+}
+
+/**
+ * Las órdenes de cambio de la obra y sus partidas, para elegir al costado una
+ * adición de una orden que todavía no se aprobó (247). Todas, y no solo las que
+ * esperan: así se puede decir también por qué una partida ya no espera nada.
+ * Quien no ve las órdenes de cambio recibe la lista vacía.
+ */
+export async function ordenesDeCambioDeLaObra(obraId) {
+  if (!obraId) return { ordenes: [], lineas: [] };
+  const { data: ordenes } = await supabase.from("ordenes_cambio")
+    .select("id,codigo,numero,titulo,estado,anulada,reemplazada_at,revision_de").eq("obra_id", Number(obraId));
+  if (!ordenes?.length) return { ordenes: [], lineas: [] };
+  const { data: lineas } = await supabase.from("orden_cambio_lineas")
+    .select("id,orden_id,tipo,item,descripcion,unidad,cantidad,precio_unitario,orden").in("orden_id", ordenes.map(o => o.id));
+  return { ordenes, lineas: lineas || [] };
 }
 
 // ── El contrato ──
@@ -268,6 +299,20 @@ export async function agregarLinea(planillaId, tipo, orden = 0) {
   const { data, error } = await supabase.from("liq_planilla_lineas")
     .insert({ planilla_id: Number(planillaId), tipo, orden, descripcion: "" }).select().single();
   return error ? { error: dice(error) } : { linea: data };
+}
+
+/**
+ * Un renglón del contrato o un trabajo adicional, contra una adición de una
+ * orden de cambio que todavía no se aprobó (247): queda sin rubro hasta que se
+ * apruebe, y ese día la base le pone el que sale de la partida. Al elegirle
+ * después un rubro, la base sola le saca la partida.
+ * @param tabla  "liq_contrato_rubros" | "liq_planilla_lineas"
+ */
+export async function guardarPartida(tabla, id, lineaId) {
+  const { error } = await supabase.from(tabla)
+    .update({ obra_rubro_id: null, orden_cambio_linea_id: Number(lineaId) }).eq("id", Number(id));
+  if (!error) return {};
+  return { error: /orden_cambio_linea_id/.test(error.message || "") ? SIN_247 : dice(error) };
 }
 
 export async function guardarLinea(id, cambios) {
