@@ -2927,6 +2927,6 @@ El dibujo lo aprobó. Lo que sigue lo decidió Claude al programar, y se le dijo
 
 **Sin probar:** en un iPad o un teléfono de verdad; el depósito de verdad (subir, abrir y borrar un archivo) y el correo de verdad; y adentro del FOREMAN de verdad, donde Claude no entra.
 
-**Queda abierto, y es de ADMIN:** `liq_avisar` le da la tarea de «Corregir…» a quien creó la planilla, y la que empezó un proveedor no tiene a nadie ahí. ADMIN lo sabe.
+**Lo que quedaba abierto, y ADMIN cerró el mismo día.** `liq_avisar` le daba la tarea de «Corregir…» a quien creó la planilla, y la que empieza un proveedor no tiene a nadie ahí. ADMIN lo arregló con su migración 248 (`main` 19537f6, corrida en producción el 30/12/2026, a pedido de Hernán en ese chat): esa tarea va a los residentes del proyecto que no sean quien la observó y, si no hay otro, a los Directores. Se ensayó junto con la 530 en la base de PRUEBAS CDE, en una transacción que se deshizo entera, con la 245, la 247 y la 248 puestas adentro del ensayo: **120 de 120**. Observada una planilla que empezó el proveedor, la tarea les quedó a los residentes de ese proyecto y no a quien la observó.
 
-**La base de PRUEBAS CDE** sigue con los datos del 29/12/2026: no tiene la 245, la 246 ni la 247 de ADMIN, que llegan con el próximo refresco. Mientras tanto, ahí no se puede elegir una partida por aprobar en Liquidaciones: la pantalla dice qué migración falta.
+**La base de PRUEBAS CDE** sigue con los datos del 29/12/2026: no tiene la 245, la 246, la 247 ni la 248 de ADMIN, que llegan con el próximo refresco. Mientras tanto, ahí no se puede elegir una partida por aprobar en Liquidaciones: la pantalla dice qué migración falta.
