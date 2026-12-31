@@ -11,6 +11,7 @@ import { supabase } from "../../lib/supabase";
 import { enlacesArchivos, subirArchivo } from "../../lib/archivos";
 import { subirPesado } from "./subida";
 import { seLeeEntero } from "./subidaReglas";
+import { losEnlacesDelCde } from "./enlacesDelCde";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, escribirleAlCliente, enlaceDelClienteDe } from "../leads/proyecto";
 import { claseDeArchivo, rutaDeRevision, puedePasar, estadoDice, tituloDelPedido, codigoLimpio, revisionLimpia, siglaLimpia, esquemaDe, cargosLimpios, cargosAlGuardar, quienLoVeDice, esDeDocumentos, sinLosRestringidos, cambioDeElegidos, losQueSiguenALaDisciplina, enTandas } from "./reglas";
 
@@ -494,11 +495,12 @@ export const enlaceDelExterno = acceso => `${window.location.origin}/?docs=${acc
 
 /**
  * Los enlaces de un proyecto, cada uno con los documentos que ve (`elegidos`,
- * ids) y lo último que hizo.
+ * ids) y lo último que hizo. Son los del CDE: los que son solo de Liquidaciones
+ * (migración 531) no salen acá, se manejan en su contrato.
  * @returns { accesos } o { accesos: [], error }
  */
 export async function cargarAccesos(leadId) {
-  const { data: accesos, error } = await supabase.from("documento_accesos").select("*").eq("lead_id", leadId).order("created_at", { ascending: false });
+  const { data: accesos, error } = await losEnlacesDelCde(soloDelCde => soloDelCde(supabase.from("documento_accesos").select("*").eq("lead_id", leadId)).order("created_at", { ascending: false }));
   if (error) return { accesos: [], sinTablas: falta(error), error: error.message };
   const ids = (accesos || []).map(a => a.id);
   if (!ids.length) return { accesos: [] };
@@ -513,14 +515,21 @@ export async function cargarAccesos(leadId) {
   })) };
 }
 
-/** Un enlace nuevo para alguien de afuera, con los documentos que va a ver. @returns { acceso } o { error } */
-export async function crearAcceso({ lead, nombre, empresa = "", email = "", venceEl = null, documentoIds = [], puedeSubir = false, veTodo = false, disciplinas = [], quien = null }) {
+/**
+ * Un enlace nuevo para alguien de afuera, con los documentos que va a ver.
+ * `soloLiquidaciones` (migración 531): el enlace del proveedor, que abre sus planillas y nada del CDE. Lo crea el
+ * panel del contrato, sin documentos. La columna se manda solo en ese caso: lo demás anda igual en una base sin la 531.
+ * @returns { acceso } o { error }
+ */
+export async function crearAcceso({ lead, nombre, empresa = "", email = "", venceEl = null, documentoIds = [], puedeSubir = false, veTodo = false, disciplinas = [], quien = null, soloLiquidaciones = false }) {
   if (!String(nombre || "").trim()) return { error: "Falta el nombre de la persona." };
+  if (soloLiquidaciones && (documentoIds.length || puedeSubir || veTodo || disciplinas.length)) return { error: "Un enlace solo de Liquidaciones no lleva documentos." };
   const { data, error } = await supabase.from("documento_accesos").insert({
     lead_id: lead.id, nombre: String(nombre).trim(), empresa: String(empresa).trim() || null, email: String(email).trim() || null,
     token: nuevaLlave(), vence_el: venceEl || null, puede_subir: !!puedeSubir, ve_todo: !!veTodo, disciplinas: veTodo ? [] : disciplinas, creado_por: quien?.id ?? null, creado_nombre: quien?.name || null,
+    ...(soloLiquidaciones ? { solo_liquidaciones: true } : {}),
   }).select().single();
-  if (error) return { error: falta(error) ? "Falta correr la migración 503 del CDE." : error.message };
+  if (error) return { error: soloLiquidaciones && /solo_liquidaciones/.test(error.message || "") ? "Falta la migración 531 del CDE en esta base." : falta(error) ? "Falta correr la migración 503 del CDE." : error.message };
   if (documentoIds.length) {
     const e = await elegirDocumentos(data.id, [], documentoIds);
     if (e) return { acceso: { ...data, elegidos: [], descargas: 0 }, error: `El enlace se creó, pero no se pudieron elegir los documentos: ${e}` };

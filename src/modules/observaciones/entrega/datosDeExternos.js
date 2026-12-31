@@ -20,6 +20,7 @@ import { supabase } from "../../../lib/supabase";
 import { buscarOCrear } from "../../../lib/proveedores";
 import { seGuardaEnLaLista } from "./externosParaElegir";
 import { nombreLlano } from "./responsablesDeEntrega";
+import { losEnlacesDelCde } from "../../documentos/enlacesDelCde";
 
 /** Cuánto vale lo leído antes de pedirlo de nuevo: abrir la lista en veinte puntos seguidos no la pide veinte veces. */
 const VALE_MS = 60 * 1000;
@@ -33,7 +34,8 @@ const filas = r => (r && !r.error && Array.isArray(r.data) ? r.data : []);
 async function leer(leadId) {
   const [o, a, p] = await Promise.all([
     leadId == null ? null : supabase.from("obra_observaciones").select("responsable_externo").eq("lead_id", leadId).not("responsable_externo", "is", null).limit(3000),
-    leadId == null ? null : supabase.from("documento_accesos").select("id,nombre,empresa,cortado_at").eq("lead_id", leadId).order("nombre"),
+    // Los Externos del CDE. El enlace de un proveedor que es solo de Liquidaciones (migración 531) no cuenta: su nombre sale igual por «proveedores».
+    leadId == null ? null : losEnlacesDelCde(soloDelCde => soloDelCde(supabase.from("documento_accesos").select("id,nombre,empresa,cortado_at").eq("lead_id", leadId)).order("nombre")),
     supabase.from("proveedores").select("id,nombre,ruc").order("nombre").limit(3000),
   ]);
   return {

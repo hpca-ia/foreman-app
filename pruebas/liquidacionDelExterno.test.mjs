@@ -598,9 +598,11 @@ test("El panel no escribe la tabla a mano: muestra y deja de mostrar con la func
   assert.match(datos, /supabase\.rpc\("liq_enlace_del_externo", \{ p_contrato: contratoId, p_acceso: accesoId, p_ve: !!ve \}\)/);
   assert.ok(!/from\("liq_contrato_accesos"\)\.(insert|update|delete|upsert)/.test(datos));
   assert.ok(!/\.(insert|update|delete|upsert)\(/.test(datos), "lo único que crea es el enlace, con crearAcceso de Documentos");
-  // Los enlaces son los mismos de Documentos, y sus columnas se piden por nombre.
-  assert.match(datos, /import \{ crearAcceso, enlaceDelExterno \} from "\.\.\/datos";/);
-  assert.match(datos, /from\("documento_accesos"\)\.select\("id,nombre,empresa,email,token,vence_el,cortado_at,ultima_apertura_at,created_at"\)/);
+  // El enlace se crea y se cambia con lo de Documentos (es la misma tabla), y sus columnas se piden por nombre.
+  // Desde la 531 ese enlace va aparte, solo de Liquidaciones: eso se prueba en enlaceSoloDeLiquidaciones.test.mjs.
+  assert.match(datos, /import \{ crearAcceso, enlaceDelExterno, activarAcceso, cambiarVencimiento \} from "\.\.\/datos";/);
+  assert.match(datos, /const DEL_ENLACE = "id,nombre,empresa,email,token,vence_el,cortado_at,ultima_apertura_at,created_at";/);
+  assert.match(datos, /from\("documento_accesos"\)\.select\(DEL_ENLACE\)/);
   assert.ok(!/select\(\s*\)|select\("\*"\)/.test(datos));
 });
 

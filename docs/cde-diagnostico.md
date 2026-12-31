@@ -2526,6 +2526,8 @@ Hernán, 26/12/2026, mientras se terminaba el §38:
 
 **Publicado el 26/12/2026** (cómo se publicó está al final de esta sección). Con la migración **527**, corrida en producción por ADMIN ese mismo día. Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
 
+**Desde el §44 (31/12/2026, migración 531; en PRUEBAS CDE, sin publicar)** el enlace de este panel es aparte, solo de Liquidaciones: ya no es el mismo que abre documentos y el punch list.
+
 Hernán, 26/12/2026:
 
 > «En Dodne está el módulo de liquidaciones ? Está pueden verla residente y también exterinos si compartimos un link.»
@@ -2930,3 +2932,90 @@ El dibujo lo aprobó. Lo que sigue lo decidió Claude al programar, y se le dijo
 **Lo que quedaba abierto, y ADMIN cerró el mismo día.** `liq_avisar` le daba la tarea de «Corregir…» a quien creó la planilla, y la que empieza un proveedor no tiene a nadie ahí. ADMIN lo arregló con su migración 248 (`main` 19537f6, corrida en producción el 30/12/2026, a pedido de Hernán en ese chat): esa tarea va a los residentes del proyecto que no sean quien la observó y, si no hay otro, a los Directores. Se ensayó junto con la 530 en la base de PRUEBAS CDE, en una transacción que se deshizo entera, con la 245, la 247 y la 248 puestas adentro del ensayo: **120 de 120**. Observada una planilla que empezó el proveedor, la tarea les quedó a los residentes de ese proyecto y no a quien la observó.
 
 **La base de PRUEBAS CDE** sigue con los datos del 29/12/2026: no tiene la 245, la 246, la 247 ni la 248 de ADMIN, que llegan con el próximo refresco. Mientras tanto, ahí no se puede elegir una partida por aprobar en Liquidaciones: la pantalla dice qué migración falta.
+
+## 44. Un enlace aparte, solo de Liquidaciones, para los proveedores (31/12/2026)
+
+**En PRUEBAS CDE, sin publicar.** Programado el 31/12/2026. Con la migración **531**, corrida solo en foreman-cde. Para publicarlo, antes la corre ADMIN en producción, cuando Hernán se lo pida en ese chat.
+
+Hernán, 31/12/2026:
+
+> «a ver pero hay porveedores que oslo deberina poder ingresar a liquidaciones y no al resto del cde, me explico? Al CDE pueden entrar clientes. El ingreso a liquidaciones deberia ser unico»
+
+Se le llevó el diseño en cuatro renglones: un enlace aparte, solo para Liquidaciones; muestra las planillas y nada más, y no se le pueden dar documentos ni punch list; los Externos del CDE (clientes, consultores) no ven Liquidaciones por su enlace; y un proveedor que además necesite documentos o el punch list tiene dos enlaces, uno para cada cosa. Con la pregunta «¿Programo un enlace aparte, solo para Liquidaciones, para los proveedores?». Contestó: **«Sí, programalo»**.
+
+Hasta acá (§40 y §43) el contrato se le mostraba a un enlace del CDE: el mismo que abre documentos y el punch list. Desde la 531 hay dos clases de enlace, y ninguno hace de otro.
+
+### Lo que hace
+
+**Dos clases de enlace.**
+
+- **El enlace del CDE,** el de siempre: documentos, consultas, materiales y el punch list. Ya no se le muestra un contrato de Liquidaciones.
+- **El enlace solo de Liquidaciones:** abre el contrato que se le mostró, sus planillas y, si se le dejó, llenarlas (§43). Nada más.
+
+**El panel «Enlace del Externo» del contrato** (Liquidaciones, adentro de un contrato):
+
+- **«Otro Externo…» crea un enlace solo de Liquidaciones.** Nace con 30 días, o con la fecha que se elija ahí.
+- **Lista solo los enlaces de Liquidaciones del proyecto.** Arriba, los que ya ven este contrato; después los demás, para mostrárselo con un toque: el mismo enlace sirve para varios contratos del mismo proyecto. Los Externos del CDE no salen.
+- **Ese enlace se extiende y se desactiva ahí mismo,** porque no aparece en Documentos → Externos: «Extender su enlace 30 días» (sale cuando ya venció o vale menos de 30 días; nunca lo acorta), «Desactivar el enlace» (pregunta antes) y «Activar el enlace».
+- Arriba dice: «Es un enlace aparte, solo de Liquidaciones: no abre documentos ni el punch list del CDE.»
+
+**El proveedor, al abrirlo,** ve «PLANILLAS DE LIQUIDACIÓN», su contrato y sus planillas. No ve documentos, ni «Subir un documento nuevo», ni la lista de entrega, aunque algún punto lo nombre.
+
+**En el CDE esos enlaces no salen:** ni en Documentos → Externos, ni en Envíos, ni en Consultas, ni en Materiales, ni en el punch list («¿Quién lo arregla?» y «Mandar a los responsables»).
+
+**Lo decide el servidor y lo cuida la base,** no la pantalla:
+
+- **El servidor** le atiende a ese enlace tres cosas: su página, ver una planilla y llenarla. A cualquier otro pedido —un archivo, comentar, subir, el punch list— le contesta «Este enlace es solo para las planillas de liquidación.» Para armar su página no lee ni la lista de los documentos del proyecto.
+- **La base** no deja darle a ese enlace un documento, ni «ve todo», ni «puede subir», ni disciplinas. Y no deja mostrarle un contrato a un enlace del CDE. Cada freno contesta con su frase, que es la que ve el equipo.
+
+**Los enlaces que ya había.** La 531 los acomoda al correr:
+
+- **El que ya veía un contrato y no tenía nada del CDE** pasa a ser solo de Liquidaciones. Es el mismo enlace: el proveedor sigue abriendo sus planillas con la dirección que ya tiene.
+- **El que ya veía un contrato y además tiene algo del CDE** se deja como está: no se le corta nada. En el panel sale marcado, «Este enlace es del CDE: además de este contrato abre documentos o el punch list», con cómo separarlo: crearle uno con «Otro Externo…» y dejar de mostrarle el contrato por el viejo. No se puede crear ninguno mezclado nuevo.
+- **Los demás** siguen siendo del CDE, sin ningún cambio.
+
+### Decisiones de Claude
+
+El diseño lo aprobó. Lo que sigue lo decidió Claude al programar, y se le dijo al entregarlo:
+
+- **Qué cuenta como «algo del CDE».** Que el enlace vea todo, pueda subir o tenga disciplinas; o que tenga un documento dado, un archivo subido, un comentario, un envío, una consulta, un material, o un aviso o una foto del punch list. **Que un punto del punch list lo nombre no cuenta:** al proveedor con contrato casi siempre lo nombra alguno, y su enlace quedaría mezclado para siempre.
+- **Por eso, un proveedor nombrado en el punch list deja de verlo por su enlace de Liquidaciones.** Para eso se le da un enlace del CDE: en «Mandar a los responsables» sale sin enlace y ahí mismo se le crea. Son dos enlaces, uno para cada cosa, como en el diseño.
+- **La clase no se elige a mano.** Mostrarle un contrato a un enlace que no tiene nada del CDE lo deja solo de Liquidaciones, y mientras muestre un contrato no vuelve a ser del CDE.
+- **Extender es un botón, no una fecha.** En el iPad el casillero de fecha del sistema da problemas (22/12/2026). Es el mismo «30 días» del punch list.
+- **En el panel no se borra un enlace ni se le escribe la fecha a mano** (al crearlo sí se elige). Se desactiva: para el proveedor es lo mismo, y se puede deshacer.
+- **Un enlace desactivado que no ve este contrato no sale en la lista.** Uno vencido sí sale.
+- **No se le cambió el nombre a nada:** el botón sigue siendo «Enlace del Externo» y el de crear, «Otro Externo…».
+- **El enlace mezclado de antes no se corta solo.** Lo separa el equipo cuando quiera.
+- **Los avisos por correo del punch list y de los envíos no se tocaron.**
+
+### Lo que no hace
+
+- **No hay una pantalla con todos los enlaces de Liquidaciones del proyecto.** Se ven desde el panel de cada contrato.
+- **Un enlace desactivado al que además se le dejó de mostrar el contrato ya no sale en ninguna pantalla.** Si esa persona vuelve, se le crea otro.
+- **No le avisa al proveedor.** El enlace se copia y se le manda a mano, como antes.
+- **Quien necesita las dos cosas tiene dos direcciones distintas.**
+- **No cambia nada de lo que el proveedor ve o llena adentro** (§40 y §43), ni ninguna cuenta.
+- **En una base sin la 531 todo sale como antes** (§40 y §43): las listas del CDE traen todos los enlaces, y el panel no dice nada de clases. Por eso el código puede llegar antes que la migración sin romper nada. Al revés también: con la 531 puesta y el programa viejo, el enlace que el panel viejo crea y al que le muestra el contrato queda solo de Liquidaciones.
+
+### Dónde
+
+- Migración `531_enlace_solo_de_liquidaciones.sql`. A `documento_accesos` (503) le agrega `solo_liquidaciones`, que nace apagada, con su regla. Crea `cde_enlace_en_uso` (interna: dice si un enlace ya tiene algo del CDE) y dos frenos: uno en `documento_accesos`, para que un enlace sea de una sola clase, y otro en `documento_acceso_items`, para que a uno de Liquidaciones no se le dé un documento. Vuelve a escribir `liq_enlace_del_externo` desde su última definición (527): igual, más el bloque de la clase. Al final acomoda los enlaces que ya había. No cambia nada de la 530, no borra ninguna fila y se puede correr dos veces.
+- Servidor: `api/_externo.js`. Lee el enlace con su clase (`elAcceso`), frena lo que no le toca (`loAbreElDeLiquidaciones`) y arma su página (`loQueVeElDeLiquidaciones`). No se agregó ninguna función de Vercel.
+- Pantallas: `src/modules/documentos/enlacesDelCde.js` (nuevo: «solo los enlaces del CDE», que también sirve en una base sin la 531), usado por `documentos/datos.js`, `consultas/datos.js`, `materiales/datos.js` y, en `observaciones/entrega/`, `datosDeExternos.js` y `datosDeResponsables.js`. En `documentos/liquidacion/`: `EnlaceDelExterno.jsx`, `datosDelEnlace.js` y `reglasDelEnlace.js` (a quién lista el panel y hasta cuándo se extiende, sin pantalla ni base). Y `documentos/PortalExterno.jsx`.
+- **De ADMIN no se tocó ningún archivo.**
+- Pruebas: `pruebas/enlaceSoloDeLiquidaciones.test.mjs` (25), y una de `pruebas/liquidacionDelExterno.test.mjs` puesta al día.
+
+### Probado (31/12/2026)
+
+- **La migración, ensayada en la base de PRUEBAS CDE dentro de una transacción que se deshace:** 53 comprobaciones, todas bien. Entre ellas: se corre dos veces sin repetir nada; el enlace que ya veía un contrato pasa a solo de Liquidaciones y sigue abriendo y llenando su planilla (530); a uno de Liquidaciones no se le da un documento ni «puede subir», ni con la sesión del equipo; a uno del CDE no se le muestra un contrato; el mezclado de antes queda como estaba, se le puede dejar de mostrar el contrato y no se le puede mostrar otro; el residente no puede mostrar un contrato; un enlace de otro proyecto no entra. Al terminar, la base quedó como estaba.
+- **Las pruebas:** las 1.074 de lo tocado, ninguna falla. Las 25 nuevas miran, entre otras cosas, el orden del freno en el servidor (primero la llave, después la clase, y recién después lo del CDE), que el enlace no se lea nunca «como del CDE» si la base falla por otra cosa, y que la función de la 527 quedó igual salvo el bloque nuevo.
+- **En el simulador:** el panel de verdad, la página de verdad del Externo y las funciones de verdad del servidor, contra la base de PRUEBAS CDE adentro de una sola transacción que siempre se deshace, con la 531 puesta adentro y enlaces inventados. Se vio: el que ya veía el contrato quedó solo de Liquidaciones; el mezclado salió marcado; el cliente del CDE no salió en el panel; extender, desactivar, activar, mostrar el contrato y «Otro Externo…» andan; Consultas y «Mandar a los responsables» no traen los de Liquidaciones; y ese enlace recibe «Este enlace es solo para las planillas de liquidación.» al pedir la lista de entrega, un archivo, comentar, subir o resolver un punto.
+- **Sin probar:** en un iPad o un teléfono de verdad; adentro de PRUEBAS CDE o del FOREMAN de verdad (Claude no entra con el PIN); y el servidor corriendo en Vercel: el simulador usa sus mismas funciones, pero el despacho lo repite a mano. La lista «¿Quién lo arregla?» no se vio en el simulador, al que le falta una pieza para esa lectura: la cubre su prueba.
+
+### En PRUEBAS CDE (31/12/2026)
+
+- **Lo que se mandó:** `cde` con lo último de ADMIN (`main` fff5f6e), en el commit que lleva esta nota. Sobre ese commit, la revisión completa (`npm run revisar`) y el armado con `CI=true`.
+- **La 531 se corrió en foreman-cde** con `npm run cde-en-pruebas`, antes de subir el código y solo ahí. **En producción no se corrió.**
+- **Los datos de esa base son del 29/12/2026 a las 17:33.** No se refrescó.
+- **Qué hay para mirar:** el contrato CT-04, «PRUEBA · Carpintería Inventada», y su Externo, «PRUEBA · Carla Proveedora» (§43). Su enlace ya veía el contrato y no tenía nada del CDE: con la 531 quedó solo de Liquidaciones. Sale en el panel del contrato, con «Extender su enlace 30 días» y «Desactivar el enlace», y ya no sale en Documentos → Externos.
+- **Sin probar:** lo mismo que dice «Probado», arriba.

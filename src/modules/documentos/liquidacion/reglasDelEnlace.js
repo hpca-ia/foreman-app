@@ -124,6 +124,37 @@ export function venceEnTreintaDias(hoy) {
   return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 30)).toISOString().slice(0, 10);
 }
 
+/**
+ * A quién lista el panel de un contrato (31/12/2026, migración 531).
+ *
+ * Hernán: «hay porveedores que oslo deberina poder ingresar a liquidaciones y no al resto del cde […] El ingreso
+ * a liquidaciones deberia ser unico». Un contrato se le muestra a un enlace SOLO DE LIQUIDACIONES. Los del CDE
+ * (documentos, punch list) no salen acá, con una excepción: el que ya veía este contrato desde antes de separarlos
+ * sale marcado (`delCde`), para que el equipo lo separe; nada se le corta solo.
+ *
+ * Un enlace desactivado que no ve este contrato tampoco sale: no hay nada que hacer con él acá.
+ * En una base sin la 531 no hay clases: salen todos, como antes.
+ *
+ * Arriba, los que ya ven este contrato; después los demás, en el orden en que llegaron.
+ * @param accesos  los enlaces del proyecto, cada uno con `ve` (si ve este contrato) y, con la 531, `solo_liquidaciones`
+ */
+export function enlacesDelPanel(accesos = [], con531 = true) {
+  const lista = (Array.isArray(accesos) ? accesos : [])
+    .filter(a => a && (!con531 || a.ve || (a.solo_liquidaciones === true && !a.cortado_at)))
+    .map(a => ({ ...a, delCde: !!con531 && a.solo_liquidaciones !== true }));
+  return [...lista.filter(a => a.ve), ...lista.filter(a => !a.ve)];
+}
+
+/**
+ * Hasta cuándo queda un enlace al extenderlo: 30 días desde hoy. "" si no hay nada que extender: ya vale hasta ese
+ * día o más, o no tiene vencimiento. Extender nunca acorta.
+ */
+export function extenderHasta(acceso, hoy) {
+  const nueva = venceEnTreintaDias(hoy);
+  const actual = String(acceso?.vence_el || "").slice(0, 10);
+  return nueva && actual && actual < nueva ? nueva : "";
+}
+
 /** En qué está el enlace de ese Externo: { vale, dice }. Vale todo el día en que vence. */
 export function enlaceDice(acceso, hoy) {
   if (acceso?.cortado_at) return { vale: false, dice: "Su enlace está desactivado: no abre" };
