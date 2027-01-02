@@ -46,6 +46,7 @@ import { rubrosParaLaOrden, conElRubro, loQueYaSeMovio, cantidadSinEstaOrden, co
 import EnCuantoQueda from "./EnCuantoQueda";
 import { baseSinIva } from "./contratoDeLaObra.js";
 import CotizacionesSimples from "./CotizacionesSimples";
+import AceptacionDelCliente from "./AceptacionDelCliente";
 
 // Las órdenes de cambio de una obra.
 //
@@ -1515,6 +1516,12 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                     </>
                   )}
                 </div>
+
+                {/* LA ACEPTACIÓN DEL CLIENTE, GUARDADA CON LA ORDEN (Hernán,
+                    02/01/2027). El correo, la captura o el papel firmado con
+                    que dijo que sí. Se adjunta en cualquier estado: hace falta
+                    justo cuando la orden ya está aprobada. Es de la oficina. */}
+                <AceptacionDelCliente orden={o} puedeEditar={puedeEditar} currentUser={currentUser} />
 
                 {/* LA COTIZACIÓN DEL PROVEEDOR, GUARDADA CON LA ORDEN.
                     Es el papel que dice cuánto cuesta lo que se cobra: con él

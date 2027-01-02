@@ -13,7 +13,7 @@ delete process.env.VERCEL_ENV;
 delete process.env.SUPABASE_URL;
 
 const R = await import("../src/modules/controlObra/cotizacionSimple.js");
-const { default: avisoDeCotizacion, correoDeLaCotizacion, totalesDeLaCotizacion } = await import("../api/_aviso-cotizacion.js");
+const { default: avisoDeCotizacion, correoDeLaCotizacion, totalesDeLaCotizacion, esRutaDelPdf: rutaDelServidor, TOPE_DEL_ADJUNTO } = await import("../api/_aviso-cotizacion.js");
 const leer = ruta => readFileSync(new URL(`../${ruta}`, import.meta.url), "utf8");
 
 const cot = (mas = {}) => ({ id: 7, obra_id: 3, numero: 3, titulo: "Mesón adicional en la cocina", para_quien: "Cliente Inventado", para_correo: "cliente@prueba.invalid",
@@ -169,7 +169,7 @@ async function pedir(body, quien = 2) {
 test("el servidor la manda solo al correo guardado, con el PDF adjunto, y la deja «enviada»", async () => {
   base();
   const r = await pedir({ cotizacionId: 7, pdf: PDF, nombre: "Cotizacion COT-03 - Casa Inventada.pdf", para: "otro@prueba.invalid" });
-  assert.deepEqual(r.cuerpo, { ok: true, correo: "cliente@prueba.invalid" });
+  assert.deepEqual(r.cuerpo, { ok: true, correo: "cliente@prueba.invalid", comoFue: "adjunto" });
   assert.equal(correos.length, 1);
   // De la pantalla no llega ninguna dirección: un «para» de más se ignora.
   assert.deepEqual(correos[0].to, ["cliente@prueba.invalid"]);
@@ -253,8 +253,8 @@ test("la fila nueva trae todas sus casillas y la línea nace entera, al salir de
   assert.match(fila, /if \(fila\.contains\(e\.relatedTarget\)\) return;/);
   assert.match(fila, /!fila\.contains\(document\.activeElement\)\) crear\(\)/);
   // Va todo junto a la base, no solo la descripción.
-  assert.match(fila, /onAgregar\(\{ descripcion: x\.descripcion, unidad: [^}]*cantidad: x\.cantidad, precio_unitario: x\.precio_unitario \}\)/);
-  assert.match(pantalla, /<LineaNueva fila=\{lineas\.length\} onAgregar=\{linea => guardar\(\(\) => agregarLineaDeCotizacion\(c\.id, linea, lineas\.length \+ 1\)\)\} \/>/);
+  assert.match(fila, /onAgregar\(\{ descripcion: x\.descripcion, unidad: [^}]*cantidad: x\.cantidad, precio_unitario: x\.precio_unitario,/);
+  assert.match(pantalla, /<LineaNueva fila=\{lineas\.length\} conCosto=\{conCosto\} onAgregar=\{linea => guardar\(\(\) => agregarLineaDeCotizacion\(c\.id, linea, lineas\.length \+ 1\)\)\} \/>/);
   // Si no se pudo guardar, lo escrito vuelve a la fila.
   assert.match(fila, /if \(r\?\.error && vivo\.current && !algoEscrito\(escrito\.current\)\) vaciar\(x\);/);
   // Sin cantidad escrita vale 1, como siempre; y lo que se manda llega a la base.
@@ -305,8 +305,8 @@ test("el PDF sale con el diseño minimalista de los presupuestos, sin rellenos d
   assert.match(pdf, /pieDePdf\(doc, \{ elemento: tituloDoc, proyecto,/);
   // La pantalla le pasa el estilo de la oficina, leído donde lo guarda Presupuestos.
   const pantalla = leer("src/modules/controlObra/CotizacionesSimples.jsx");
-  assert.match(pantalla, /Promise\.all\(\[import\("\.\/pdfCotizacionSimple\.js"\), estiloDeLaOficina\(\)\]\)/);
-  assert.match(pantalla, /pdfDeCotizacionSimple\(\{ cotizacion: k, lineas: k\.lineas, proyecto, estilo \}\)/);
+  assert.match(pantalla, /Promise\.all\(\[import\("\.\/pdfCotizacionSimple\.js"\), estiloDeLaOficina\(\), enlacesDeAnexos\(k\.anexos \|\| \[\]\)\]\)/);
+  assert.match(pantalla, /pdfDeCotizacionSimple\(\{ cotizacion: k, lineas: k\.lineas, proyecto, estilo,/);
   const enLaBase = leer("src/modules/controlObra/cotizacionSimpleEnLaBase.js");
   assert.match(enLaBase, /import \{ leerPredeterminados \} from "\.\.\/presupuestos\/datosExportacion";/);
   assert.match(enLaBase, /return estiloDelPdf\(pred, logos, loadFromStorage\("foreman_empresa", \{\}\) \|\| \{\}\);/);
@@ -340,3 +340,209 @@ test("la migración 244: dos tablas nuevas, con la misma regla que las órdenes 
   // No toca ninguna tabla que ya exista.
   assert.ok(!/alter table public\.(?!%I)|drop table|delete from|update public\./i.test(sql));
 });
+
+// ─────────── Hernán, 02/01/2027: anexos y costo en la cotización simple ───────────
+// «Quiero en las cotizaciones simples poner anexos, eso para que envíe al
+// cliente una foto referencial o un plano. En las mismas cotizaciones simples,
+// agregar el costo para que en beneficios y pérdidas se registre esa ganancia.»
+
+const CON_COSTO = [
+  { id: 1, descripcion: "Mesón de granito", unidad: "m", cantidad: 2, precio_unitario: 50, costo_unitario: 30 },
+  { id: 2, descripcion: "Instalación", unidad: "glb", cantidad: 1, precio_unitario: 20, costo_unitario: 0 },
+];
+
+test("el costo: la ganancia se dice solo cuando todas las líneas lo tienen, y cero es un costo", () => {
+  assert.deepEqual(R.gananciaDe(CON_COSTO), { seSabe: true, lineas: 2, sinCosto: 0, conCosto: 2, cobrado: 120, costo: 60, ganancia: 60, pct: 50 });
+  // Con una sin costo no se inventa una ganancia: se dice cuántas faltan.
+  const falta = R.gananciaDe([CON_COSTO[0], { ...CON_COSTO[1], costo_unitario: null }]);
+  assert.equal(falta.seSabe, false);
+  assert.deepEqual([falta.sinCosto, falta.lineas, falta.costo, falta.ganancia, falta.pct], [1, 2, null, null, null]);
+  assert.equal(R.gananciaDe([{ ...CON_COSTO[0], costo_unitario: "" }]).seSabe, false);
+  // Una línea a medio escribir no cuenta, ni para cobrar ni para el costo.
+  assert.equal(R.gananciaDe([...CON_COSTO, { descripcion: "  ", cantidad: 9, precio_unitario: 9 }]).lineas, 2);
+  // Cuesta más de lo que se cobra: es una pérdida, y se dice.
+  assert.equal(R.gananciaDe([{ descripcion: "a", cantidad: 1, precio_unitario: 10, costo_unitario: 12.5 }]).ganancia, -2.5);
+  assert.equal(R.gananciaDe([]).seSabe, false);
+  assert.equal(R.costoDeLinea({ cantidad: 3, costo_unitario: 1.115 }), 3.35);
+  assert.equal(R.costoDeLinea({ cantidad: 3 }), null);
+});
+
+test("al pasar a orden de cambio el costo va a cada partida, y la que no lo tiene nace sin él", () => {
+  const plan = R.paraLaOrdenDeCambio(cot({ estado: "aprobada" }), [CON_COSTO[0], { ...CON_COSTO[1], costo_unitario: null }]);
+  assert.deepEqual(plan.lineas, [
+    { tipo: "aumenta", clase: "nuevo", descripcion: "Mesón de granito", unidad: "m", cantidad: 2, precio_unitario: 50, orden: 1, costo_unitario: 30 },
+    { tipo: "aumenta", clase: "nuevo", descripcion: "Instalación", unidad: "glb", cantidad: 1, precio_unitario: 20, orden: 2 },
+  ]);
+  // La orden de cambio ya guarda ese costo y con él anota lo que deja en Beneficios.
+  const ordenes = leer("src/modules/controlObra/ordenesDeCambio.js");
+  assert.match(ordenes, /costo_unitario/);
+  assert.match(leer("src/modules/controlObra/cuentaOrdenCambio.js"), /origen: "orden_cambio"/);
+});
+
+test("el costo es de la oficina: no sale en el PDF ni en el correo, y sin la 249 la cotización sigue andando", () => {
+  assert.ok(!/costo/i.test(leer("src/modules/controlObra/pdfCotizacionSimple.js")));
+  const servidor = leer("api/_aviso-cotizacion.js");
+  assert.ok(!/costo/i.test(servidor));
+  // El correo no lo lleva aunque la línea lo traiga.
+  const html = correoDeLaCotizacion({ cotizacion: cot(), lineas: [{ ...CON_COSTO[0], costo_unitario: 31.77 }] }).html;
+  assert.ok(!html.includes("31,77") && !html.includes("31.77"));
+  const pantalla = leer("src/modules/controlObra/CotizacionesSimples.jsx");
+  // Lo ve quien arma las cotizaciones, y solo con la migración corrida.
+  assert.match(pantalla, /const conCosto = puedeEditar && !sin249;/);
+  assert.match(pantalla, /\{conCosto && <th [^>]*>COSTO U\.<\/th>\}/);
+  assert.match(pantalla, /SOLO PARA LA OFICINA · no sale en el PDF/);
+  // Vacío es «no se sabe»: la casilla deja borrar el costo.
+  assert.match(pantalla, /<CampoNumero valor=\{l\.costo_unitario\} deshabilitado=\{!puede\.editar\} permitirVacio/);
+  const enLaBase = leer("src/modules/controlObra/cotizacionSimpleEnLaBase.js");
+  assert.match(enLaBase, /if \(e2 && sinCosto\(e2\)\) \{ sin249 = true; \(\{ data: lineas, error: e2 \} = await leer\(SIN_EL_COSTO\)\); \}/);
+  assert.match(enLaBase, /limpio\.costo_unitario = tieneCosto\(limpio\) \? Math\.max\(0, Number\(limpio\.costo_unitario\) \|\| 0\) : null;/);
+});
+
+test("los anexos: fotos o PDF, con tope, y cada uno con su título en su hoja", () => {
+  assert.equal(R.claseDeAnexo({ type: "image/jpeg", name: "foto.jpg" }), "foto");
+  assert.equal(R.claseDeAnexo({ type: "image/png", name: "f.png" }), "foto");
+  assert.equal(R.claseDeAnexo({ type: "application/pdf", name: "plano.pdf" }), "pdf");
+  // Un aparato que no dice el tipo: vale el nombre.
+  assert.equal(R.claseDeAnexo({ type: "", name: "Plano.PDF" }), "pdf");
+  assert.equal(R.claseDeAnexo({ type: "video/mp4", name: "obra.mp4" }), "");
+  assert.equal(R.claseDeAnexo({ type: "image/heic", name: "foto.heic" }), "");
+  assert.equal(R.porQueNoVa({ type: "image/png", name: "f.png", size: 1000 }), "");
+  assert.match(R.porQueNoVa({ type: "video/mp4", name: "obra.mp4", size: 10 }), /«obra\.mp4» no es una foto \(JPG o PNG\) ni un PDF/);
+  assert.match(R.porQueNoVa({ type: "application/pdf", name: "p.pdf", size: 30 * 1024 * 1024 }), /pesa 30,0 MB: el tope de un anexo es 20,0 MB/);
+  assert.match(R.porQueNoVa({ type: "image/png", name: "f.png", size: 0 }), /está vacío/);
+  assert.match(R.porQueNoVa(null), /No llegó/);
+  // Se guarda en la carpeta de su cotización, con un nombre que cualquier aparato acepta.
+  assert.equal(R.rutaDelAnexo(cot(), { name: "Plano de la cocina (v2).PDF" }, 1700000000000), "cotizaciones/3/7/anexos/1700000000000-Plano_de_la_cocina_v2.pdf");
+  assert.equal(R.rutaDelAnexo(cot(), { name: "" }, 1700000000000), "cotizaciones/3/7/anexos/1700000000000-anexo");
+  assert.equal(R.esPdfGuardado({ nombre: "Plano.PDF" }), true);
+  assert.equal(R.esPdfGuardado({ nombre: "foto.jpg" }), false);
+  // En el PDF: en su orden, numerados, con lo que se le escribió o el nombre del archivo.
+  const paraElPdf = R.anexosParaElPdf([{ id: 2, orden: 2, nombre: "foto-referencial.jpg" }, { id: 1, orden: 1, nombre: "plano.pdf", descripcion: "Plano de la cocina" }], { 1: "enlace-1" });
+  assert.deepEqual(paraElPdf.map(a => [a.titulo, a.url]), [["Anexo 1 de 2 · Plano de la cocina", "enlace-1"], ["Anexo 2 de 2 · foto-referencial", null]]);
+  assert.equal(R.anexosParaElPdf([{ id: 1, nombre: "plano.pdf" }], {})[0].titulo, "Anexo 1 · plano");
+  assert.match(paraElPdf[1].siFalta, /no se pudo incluir/);
+});
+
+test("el PDF lleva los anexos detrás, los anuncia en la primera hoja, y se abre aunque lleve un plano", () => {
+  const pdf = leer("src/modules/controlObra/pdfCotizacionSimple.js");
+  assert.match(pdf, /import \{ cargarPDF, money, pegarSustentos, cerrarConSustentos \} from "\.\.\/\.\.\/lib\/exportar";/);
+  // Después de las firmas y antes del pie: el pie se pone también en las hojas de los anexos.
+  const orden = ["Aceptación del cliente", "await pegarSustentos(doc,", "pieDePdf(doc,", "return cerrarConSustentos(doc, porIncrustar);"].map(x => pdf.indexOf(x));
+  assert.ok(orden.every(i => i > 0) && orden.every((i, k) => k === 0 || i > orden[k - 1]), String(orden));
+  assert.match(pdf, /doc\.text\("ANEXOS", M, y,/);
+  // Con el tamaño de cada hoja: un plano acostado no queda con la raya del pie fuera del papel.
+  assert.match(pdf, /const w = doc\.internal\.pageSize\.getWidth\(\), h = doc\.internal\.pageSize\.getHeight\(\);/);
+  // Con un anexo en PDF el documento no es un jsPDF: «Ver el PDF» lo abre igual.
+  assert.match(leer("src/lib/adjuntosDelPdf.js"), /if \(tipo === "bloburl" \|\| tipo === "bloburi"\) return URL\.createObjectURL\(blob\(\)\);/);
+  assert.match(leer("src/lib/abrirPdf.js"), /output\("bloburl"\)/);
+  const pantalla = leer("src/modules/controlObra/CotizacionesSimples.jsx");
+  // Un anexo que no abre no se le manda al cliente: se avisa y no sale.
+  assert.match(pantalla, /if \(faltaron\.length\) \{ setDicho\(\{ tono: "ojo", texto: `\$\{noAbrieron\(faltaron\)\}: no se mandó\./);
+  assert.match(pantalla, /if \(faltaron\.length\) \{ setDicho\(\{ tono: "ojo", texto: `\$\{noAbrieron\(faltaron\)\}: no se armó el envío\./);
+});
+
+test("la pieza de anexos: la foto entera, sin ventanas que pregunten, y se quita en dos toques", () => {
+  const pieza = leer("src/modules/controlObra/AnexosDeCotizacion.jsx");
+  assert.ok(!/window\.confirm|[^.]confirm\(|alert\(|window\.prompt/.test(pieza));
+  assert.match(pieza, /objectFit: "contain"/);
+  assert.ok(!/objectFit: "cover"/.test(pieza));
+  assert.match(pieza, /accept=\{ANEXOS_QUE_VAN\} multiple/);
+  assert.match(pieza, /<Boton tono="mal" chico onClick=\{async \(\) => \{ setPorQuitar\(null\); await guardar\(\(\) => quitarAnexoDeCotizacion\(a\)\); \}\}>Sí, quitar<\/Boton>/);
+  // Qué es cada anexo se guarda al salir de la casilla.
+  assert.match(pieza, /onGuardar=\{v => guardar\(\(\) => guardarAnexoDeCotizacion\(a\.id, v\)\)\}/);
+  const pantalla = leer("src/modules/controlObra/CotizacionesSimples.jsx");
+  // Se agregan y se quitan mientras el cliente no contestó: después quedan a la vista.
+  assert.match(pantalla, /<AnexosDeCotizacion c=\{c\} editable=\{puede\.editar\} currentUser=\{currentUser\} guardar=\{guardar\} onAviso=\{setDicho\} \/>/);
+  const enLaBase = leer("src/modules/controlObra/cotizacionSimpleEnLaBase.js");
+  // Si no se pudo anotar, el archivo no queda suelto; y al borrar la cotización se van sus archivos.
+  assert.match(enLaBase, /if \(e2\) \{ await deposito\.remove\(\[ruta\]\);/);
+  assert.match(enLaBase, /if \(data\?\.length && rutas\.length\) await supabase\.storage\.from\("task-files"\)\.remove\(rutas\);/);
+});
+
+test("la ruta del PDF que se sube para mandar se revisa igual en la pantalla y en el servidor", () => {
+  const c = cot();
+  const buena = R.rutaDelPdf(c, 1700000000000);
+  assert.equal(buena, "cotizaciones/3/7-1700000000000.pdf");
+  const casos = [buena, "cotizaciones/3/8-1700000000000.pdf", "cotizaciones/4/7-1700000000000.pdf", "cotizaciones/3/7/anexos/1700000000000-plano.pdf",
+    "cotizaciones/3/7-1700000000000.pdf/../../otra.pdf", "libros/3/7-1700000000000.pdf", "cotizaciones/3/7-abc.pdf", "", null];
+  for (const ruta of casos) assert.equal(R.esRutaDelPdf(ruta, c), rutaDelServidor(ruta, c), String(ruta));
+  assert.deepEqual(casos.map(r => R.esRutaDelPdf(r, c)), [true, false, false, false, false, false, false, false, false]);
+  assert.equal(R.esRutaDelPdf(buena, { id: 7 }), false);
+});
+
+// El depósito de mentira: firma la ruta que le piden y entrega los bytes que se le cargaron.
+let enElDeposito;
+const fetchDeAntes = globalThis.fetch;
+globalThis.fetch = async (url, op = {}) => {
+  const u = new URL(url);
+  if (u.pathname === "/storage/v1/object/sign/task-files" && op.method === "POST") {
+    const { paths } = JSON.parse(op.body);
+    return contesta(200, paths.map(p => (enElDeposito?.[p] ? { path: p, signedURL: `/object/sign/task-files/${p}?token=de-prueba` } : { path: p, error: "no está" })));
+  }
+  if (u.pathname.startsWith("/storage/v1/object/sign/task-files/")) {
+    const bytes = enElDeposito?.[decodeURIComponent(u.pathname.replace("/storage/v1/object/sign/task-files/", ""))];
+    if (!bytes) return contesta(404, {});
+    return { ok: true, status: 200, headers: { get: k => (k === "content-length" ? String(bytes.anunciado ?? bytes.length) : null) }, arrayBuffer: async () => bytes };
+  }
+  return fetchDeAntes(url, op);
+};
+
+test("un PDF que pesa llega por el depósito: va adjunto si entra en un correo", async () => {
+  base();
+  const ruta = R.rutaDelPdf(cot(), 1700000000000);
+  enElDeposito = { [ruta]: Buffer.from("%PDF-1.4 con un plano adentro") };
+  const r = await pedir({ cotizacionId: 7, ruta, nombre: "Cotizacion COT-03.pdf" });
+  assert.deepEqual(r.cuerpo, { ok: true, correo: "cliente@prueba.invalid", comoFue: "adjunto" });
+  assert.deepEqual(correos[0].attachments, [{ filename: "Cotizacion COT-03.pdf", content: Buffer.from("%PDF-1.4 con un plano adentro").toString("base64") }]);
+  assert.match(correos[0].html, /El PDF va adjunto a este correo\./);
+  assert.equal(tablas.cotizaciones_simples[0].estado, "enviada");
+});
+
+test("si no entra como adjunto, el correo lleva el botón para descargarlo y lo dice", async () => {
+  base();
+  const ruta = R.rutaDelPdf(cot(), 1700000000000);
+  const bytes = Buffer.from("%PDF-1.4 enorme"); bytes.anunciado = TOPE_DEL_ADJUNTO + 1024 * 1024;
+  enElDeposito = { [ruta]: bytes };
+  const r = await pedir({ cotizacionId: 7, ruta });
+  assert.deepEqual(r.cuerpo, { ok: true, correo: "cliente@prueba.invalid", comoFue: "enlace" });
+  assert.ok(!correos[0].attachments?.length);
+  const texto = correos[0].html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  assert.match(texto, /pesa 16,0 MB y no entra como adjunto en un correo\. Se descarga desde acá: Descargar la cotización \(PDF\) El enlace vale 30 días\./);
+  assert.match(correos[0].html, /href="[^"]*\/storage\/v1\/object\/sign\/task-files\/cotizaciones\/3\/7-1700000000000\.pdf\?token=de-prueba"/);
+});
+
+test("el servidor no manda un archivo que no sea el PDF de esa cotización", async () => {
+  base();
+  const ajena = "cotizaciones/3/8-1700000000000.pdf";
+  enElDeposito = { [ajena]: Buffer.from("%PDF-1.4 de otra"), "libros/3/x.pdf": Buffer.from("%PDF-1.4 un libro") };
+  assert.match((await pedir({ cotizacionId: 7, ruta: ajena })).cuerpo.error, /no es el PDF de esta cotización/);
+  assert.match((await pedir({ cotizacionId: 7, ruta: "libros/3/x.pdf" })).cuerpo.error, /no es el PDF de esta cotización/);
+  // La ruta está bien, pero no hay nada ahí; o lo que hay no es un PDF.
+  const ruta = R.rutaDelPdf(cot(), 1700000000000);
+  assert.match((await pedir({ cotizacionId: 7, ruta })).cuerpo.error, /No se encontró el PDF/);
+  enElDeposito = { [ruta]: Buffer.from("<html>no soy un pdf</html>") };
+  assert.match((await pedir({ cotizacionId: 7, ruta })).cuerpo.error, /no es un PDF/);
+  assert.equal(correos.length, 0);
+  assert.equal(tablas.cotizaciones_simples[0].estado, "borrador");
+  // La pantalla lo sube solo cuando no entra en el pedido.
+  const enLaBase = leer("src/modules/controlObra/cotizacionSimpleEnLaBase.js");
+  assert.match(enLaBase, /if \(pdf\.length > TOPE_EN_EL_PEDIDO\) \{\s+const ruta = rutaDelPdf\(c\);/);
+  assert.ok(R.TOPE_EN_EL_PEDIDO < 4.5 * 1024 * 1024 * 0.75);
+});
+
+test("la migración 249: una columna y dos tablas nuevas, sin tocar nada de lo que hay", () => {
+  const sql = leer("supabase/migrations/249_cotizacion_anexos_costo_y_aceptacion.sql");
+  assert.match(sql, /alter table public\.cotizacion_simple_lineas add column if not exists costo_unitario numeric;/);
+  assert.match(sql, /check \(costo_unitario is null or costo_unitario >= 0\)/);
+  assert.match(sql, /create table if not exists public\.cotizacion_simple_anexos/);
+  assert.match(sql, /cotizacion_id bigint not null references public\.cotizaciones_simples\(id\) on delete cascade/);
+  assert.match(sql, /create table if not exists public\.orden_cambio_aceptaciones/);
+  assert.match(sql, /orden_id\s+bigint not null references public\.ordenes_cambio\(id\) on delete cascade/);
+  assert.match(sql, /enable row level security/);
+  assert.match(sql, /revoke all on public\.%I from anon/);
+  // No borra ni cambia ningún dato.
+  assert.ok(!/drop table|drop column|delete from|update public\.|truncate/i.test(sql));
+  // Es de ADMIN: nunca en el rango del CDE.
+  assert.ok(!/\b5\d\d_/.test("249_cotizacion_anexos_costo_y_aceptacion.sql"));
+});
+

@@ -1,4 +1,4 @@
-import { cargarPDF, money } from "../../lib/exportar";
+import { cargarPDF, money, pegarSustentos, cerrarConSustentos } from "../../lib/exportar";
 import { pieDePdf } from "../../lib/piePdf";
 import { medible } from "../../lib/textoDelPdf.js";
 import { PLANTILLAS } from "../presupuestos/documentoPresupuesto";
@@ -40,9 +40,12 @@ async function logoDeLaCasa(url) {
  * @param proyecto    el nombre del proyecto
  * @param estilo      cómo salen los presupuestos de la oficina:
  *                    { logoUrl, sinLogo, membrete: [renglones junto al logo], firma: { nombre, cargo }, aceptacion, ciudad }
- * @returns el jsPDF
+ * @param anexos      [{ titulo, url, siFalta }] la foto referencial o el plano: van detrás, una hoja cada uno
+ *                    (un PDF, una por cada hoja suya). Lo arma anexosParaElPdf.
+ * @param onFalta     (anexo) se llama por cada anexo que no se pudo abrir: su hoja lo dice
+ * @returns el PDF: el jsPDF o, si lleva un anexo en PDF, uno con sus mismas salidas (guardar, blob, base64)
  */
-export async function pdfDeCotizacionSimple({ cotizacion: c, lineas = [], proyecto = "", estilo = {} }) {
+export async function pdfDeCotizacionSimple({ cotizacion: c, lineas = [], proyecto = "", estilo = {}, anexos = [], onFalta = null }) {
   const { jsPDF, autoTable } = await cargarPDF();
   const t = PLANTILLAS.minimalista;
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
@@ -164,6 +167,22 @@ export async function pdfDeCotizacionSimple({ cotizacion: c, lineas = [], proyec
     y += 10;
   }
 
+  // ── Los anexos se anuncian acá: quien lee la primera hoja sabe que hay más ──
+  if (anexos.length) {
+    if (y > H - 150) { doc.addPage(); y = 56; }
+    doc.setFont(t.fuenteTitulo, "bold"); doc.setFontSize(9.5); doc.setTextColor(...t.acento);
+    doc.text("ANEXOS", M, y, { charSpace: 1.2 });
+    y += 14;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(8.3); doc.setTextColor(...t.texto);
+    anexos.forEach(a => {
+      const partes = doc.splitTextToSize(seguro(a.titulo), W - 2 * M);
+      if (y + partes.length * 10.5 > H - 64) { doc.addPage(); y = 56; }
+      doc.text(partes, M, y);
+      y += partes.length * 10.5 + 3;
+    });
+    y += 12;
+  }
+
   // ── Firmas: quién la elabora y, si la oficina lo pide en sus presupuestos, el lugar para la del cliente ──
   const firma = estilo.firma || {};
   if (y + 86 > H - 50) { doc.addPage(); y = 70; }
@@ -191,12 +210,20 @@ export async function pdfDeCotizacionSimple({ cotizacion: c, lineas = [], proyec
     ]);
   }
 
+  // ── Los anexos, detrás: cada uno en su hoja, con su título. Un plano acostado va acostado. ──
+  const porIncrustar = anexos.length
+    ? await pegarSustentos(doc, anexos.map(a => ({ ...a, titulo: seguro(a.titulo) })), { onFalta: a => onFalta?.(a) })
+    : [];
+
   // ── Pie en cada página: qué es, de qué proyecto y cuándo se emitió ──
   const paginas = doc.getNumberOfPages();
   for (let i = 1; i <= paginas; i++) {
     doc.setPage(i);
-    doc.setDrawColor(...t.linea); doc.setLineWidth(0.4); doc.line(M, H - 38, W - M, H - 38);
+    // Con el tamaño de cada hoja: la de un plano puede ir acostada.
+    const w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
+    doc.setDrawColor(...t.linea); doc.setLineWidth(0.4); doc.line(M, h - 38, w - M, h - 38);
   }
   pieDePdf(doc, { elemento: tituloDoc, proyecto, margen: M * 25.4 / 72, abajo: 26 * 25.4 / 72, color: t.gris });
-  return doc;
+  // Con un anexo en PDF, sus hojas se dibujan al cerrar.
+  return cerrarConSustentos(doc, porIncrustar);
 }
