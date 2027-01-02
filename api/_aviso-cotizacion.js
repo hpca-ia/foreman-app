@@ -10,14 +10,52 @@
 // «enviada». En una vista previa o sobre una base de pruebas no sale nada
 // (_vistaPrevia.js).
 //
-// POST { cotizacionId, pdf (base64), nombre }
+// CON ANEXOS EL PDF PESA (Hernán, 02/01/2027: «poner anexos… una foto
+// referencial o un plano»). Uno que no entra en el pedido llega subido al
+// depósito, y acá se toma de ahí: va adjunto si entra en un correo y, si no,
+// con un botón para descargarlo. La ruta se revisa: tiene que ser el PDF de
+// ESA cotización, porque el servidor manda por correo lo que le digan.
+//
+// POST { cotizacionId, pdf (base64), nombre }   o   { cotizacionId, ruta, nombre }
 
-import { rest, configurado, usuarioDeToken } from "./_supabase.js";
+import { rest, deposito, SUPABASE_URL, configurado, usuarioDeToken } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
 
 const json = async r => (r.ok ? (await r.json().catch(() => [])) || [] : []);
 const esCorreo = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || "").trim());
 const TOPE_DEL_PDF = 6 * 1024 * 1024;   // en base64: una hoja con el logo pesa cien veces menos
+/** Hasta cuántos bytes de PDF van como adjunto; más que eso, va el enlace. */
+export const TOPE_DEL_ADJUNTO = 15 * 1024 * 1024;
+const enMegas = bytes => `${((Number(bytes) || 0) / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+
+/** La misma regla que la pantalla (cotizacionSimple.js): el PDF subido para mandar ESA cotización. */
+export function esRutaDelPdf(ruta, c) {
+  const obra = Number(c?.obra_id), id = Number(c?.id);
+  if (!Number.isInteger(obra) || obra <= 0 || !Number.isInteger(id) || id <= 0) return false;
+  return new RegExp(`^cotizaciones/${obra}/${id}-[0-9]{10,16}\\.pdf$`).test(String(ruta || ""));
+}
+
+/**
+ * El PDF que la pantalla subió al depósito para mandar.
+ * @returns { contenido } en base64 si entra como adjunto, { descarga: { url, peso } } si no, o { error }
+ */
+async function pdfDelDeposito(ruta, c) {
+  if (!esRutaDelPdf(ruta, c)) return { error: "Ese archivo no es el PDF de esta cotización." };
+  // Un enlace de treinta días: sirve para tomarlo ahora y, si va como enlace, es el que recibe el cliente.
+  const r = await deposito("object/sign/task-files", { method: "POST", body: JSON.stringify({ expiresIn: 60 * 60 * 24 * 30, paths: [ruta] }) });
+  const firmados = r.ok ? await r.json().catch(() => null) : null;
+  const firmado = Array.isArray(firmados) ? firmados.find(x => x?.signedURL)?.signedURL : null;
+  if (!firmado) return { error: "No se encontró el PDF de la cotización en el depósito. Probá mandarla de nuevo." };
+  const url = `${SUPABASE_URL}/storage/v1${firmado}`;
+  const archivo = await fetch(url);
+  if (!archivo.ok) return { error: "No se pudo leer el PDF de la cotización del depósito. Probá mandarla de nuevo." };
+  const anunciado = Number(archivo.headers?.get?.("content-length")) || 0;
+  if (anunciado > TOPE_DEL_ADJUNTO) return { descarga: { url, peso: enMegas(anunciado) } };
+  const bytes = Buffer.from(await archivo.arrayBuffer());
+  if (!bytes.length || bytes.subarray(0, 5).toString("latin1") !== "%PDF-") return { error: "Lo que llegó al depósito no es un PDF. Probá mandarla de nuevo." };
+  if (bytes.length > TOPE_DEL_ADJUNTO) return { descarga: { url, peso: enMegas(bytes.length) } };
+  return { contenido: bytes.toString("base64") };
+}
 
 // Las mismas cuentas que la pantalla (src/modules/controlObra/cotizacionSimple.js):
 // si cambia una, cambia la otra. Una prueba las compara.
@@ -43,7 +81,7 @@ function valeHasta(c) {
 }
 
 /** Lo que le llega al cliente. Sin red, para poder probarlo y mirarlo. */
-export function correoDeLaCotizacion({ cotizacion: c, lineas = [], proyecto = "", quien = null }) {
+export function correoDeLaCotizacion({ cotizacion: c, lineas = [], proyecto = "", quien = null, descarga = null }) {
   const t = totalesDeLaCotizacion(lineas, c.iva_pct), conIva = n(c.iva_pct) > 0, hasta = valeHasta(c), codigo = codigoDe(c);
   const celda = "padding:7px 8px;border-top:1px solid #F3F4F6;vertical-align:top";
   const filas = valen(lineas).map(l => `<tr>
@@ -64,7 +102,10 @@ export function correoDeLaCotizacion({ cotizacion: c, lineas = [], proyecto = ""
       subtitulo: [proyecto, c.titulo].map(x => String(x || "").trim()).filter(Boolean).join(" · "),
       cuerpo: `
         <p style="margin:0 0 12px">${primero ? `${esc(primero)}:` : "Buen día:"}</p>
-        <p style="margin:0 0 14px">Le enviamos la cotización <strong>${esc(codigo)}</strong>${proyecto ? ` del proyecto ${esc(proyecto)}` : ""}: ${esc(c.titulo || "")}. El PDF va adjunto a este correo.</p>
+        <p style="margin:0 0 14px">Le enviamos la cotización <strong>${esc(codigo)}</strong>${proyecto ? ` del proyecto ${esc(proyecto)}` : ""}: ${esc(c.titulo || "")}. ${descarga ? `El PDF, con sus anexos, pesa ${esc(descarga.peso)} y no entra como adjunto en un correo. Se descarga desde acá:` : "El PDF va adjunto a este correo."}</p>
+        ${descarga ? `<p style="margin:0 0 16px"><a href="${descarga.url}" style="display:inline-block;background:#0F3D3E;color:#fff;text-decoration:none;
+          padding:10px 18px;border-radius:7px;font-size:14px;font-weight:700">Descargar la cotización (PDF)</a>
+          <span style="display:block;font-size:12px;color:#6B7280;margin-top:6px">El enlace vale 30 días.</span></p>` : ""}
         <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;font-size:13px;border-collapse:collapse">
           <tr>
             <th style="padding:6px 8px;text-align:left;font-size:11px;color:#6B7280">DESCRIPCIÓN</th>
@@ -94,9 +135,13 @@ export default async function handler(req, res) {
   const id = Number(req.body?.cotizacionId);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "Falta la cotización." });
   const pdf = String(req.body?.pdf || "");
-  // Tiene que ser un PDF de verdad («%PDF-» en base64) y de un tamaño razonable.
-  if (!pdf.startsWith("JVBERi0") || !/^[A-Za-z0-9+/=]+$/.test(pdf.slice(0, 4000))) return res.status(400).json({ error: "Falta el PDF de la cotización." });
-  if (pdf.length > TOPE_DEL_PDF) return res.status(200).json({ ok: false, error: "El PDF pesa demasiado para un correo." });
+  // O llega el PDF, o la ruta del que se subió al depósito porque no entraba en el pedido.
+  const ruta = String(req.body?.ruta || "");
+  if (!ruta) {
+    // Tiene que ser un PDF de verdad («%PDF-» en base64) y de un tamaño razonable.
+    if (!pdf.startsWith("JVBERi0") || !/^[A-Za-z0-9+/=]+$/.test(pdf.slice(0, 4000))) return res.status(400).json({ error: "Falta el PDF de la cotización." });
+    if (pdf.length > TOPE_DEL_PDF) return res.status(200).json({ ok: false, error: "El PDF pesa demasiado para un correo." });
+  }
 
   const [c] = await json(await rest(`cotizaciones_simples?id=eq.${id}&select=id,obra_id,numero,titulo,para_quien,para_correo,fecha,validez_dias,iva_pct,nota,estado`));
   if (!c) return res.status(404).json({ error: "No se encontró la cotización." });
@@ -118,10 +163,17 @@ export default async function handler(req, res) {
     if (lead?.nombre) proyecto = lead.nombre;
   }
 
-  const { asunto, html } = correoDeLaCotizacion({ cotizacion: c, lineas, proyecto, quien });
+  let contenido = pdf, descarga = null;
+  if (ruta) {
+    const delDeposito = await pdfDelDeposito(ruta, c);
+    if (delDeposito.error) return res.status(200).json({ ok: false, error: delDeposito.error });
+    contenido = delDeposito.contenido || ""; descarga = delDeposito.descarga || null;
+  }
+
+  const { asunto, html } = correoDeLaCotizacion({ cotizacion: c, lineas, proyecto, quien, descarga });
   const nombre = String(req.body?.nombre || "").replace(/[^A-Za-z0-9 ._-]+/g, " ").trim().slice(0, 90) || `Cotizacion ${codigoDe(c)}.pdf`;
   const r = await enviarCorreo({
-    to: [correo], subject: asunto, html, adjuntos: [{ filename: /\.pdf$/i.test(nombre) ? nombre : `${nombre}.pdf`, content: pdf }],
+    to: [correo], subject: asunto, html, adjuntos: descarga ? [] : [{ filename: /\.pdf$/i.test(nombre) ? nombre : `${nombre}.pdf`, content: contenido }],
     responderA: esCorreo(quien?.email) ? [String(quien.email).trim()] : null,
   });
   if (!r?.ok) return res.status(200).json({ ok: false, error: r?.error || "No salió el correo.", ...(r?.vistaPrevia ? { vistaPrevia: true } : {}) });
@@ -130,5 +182,5 @@ export default async function handler(req, res) {
   await rest(`cotizaciones_simples?id=eq.${id}&estado=in.(borrador,enviada)`, {
     method: "PATCH", body: JSON.stringify({ estado: "enviada", enviada_at: new Date().toISOString(), enviada_a: correo }),
   });
-  return res.status(200).json({ ok: true, correo });
+  return res.status(200).json({ ok: true, correo, comoFue: descarga ? "enlace" : "adjunto" });
 }

@@ -4,13 +4,14 @@ import { Chip, Boton, CampoTexto, CampoNumero, CampoFecha, th, td, num } from ".
 import { mostrarPdf } from "../../lib/abrirPdf";
 import {
   plata, pct, estadoDe, codigoDe, totales, totalDeLinea, valeHasta, vencida, fechaLarga, queFalta, queFaltaParaElCorreo,
-  quePuede, nombreDelPdf, tituloDelEnvio, mensajeDelEnvio, lineasQueValen,
+  quePuede, nombreDelPdf, tituloDelEnvio, mensajeDelEnvio, lineasQueValen, gananciaDe, anexosParaElPdf,
 } from "./cotizacionSimple.js";
 import {
   SIN_244, cargarCotizaciones, crearCotizacion, guardarCotizacion, agregarLineaDeCotizacion, guardarLineaDeCotizacion,
   borrarLineaDeCotizacion, borrarCotizacion, anotarEnvio, anotarRespuesta, guardarNotaDeLaRespuesta, deshacerRespuesta, estiloDeLaOficina,
-  pasarAOrdenDeCambio, enlaceDelPdf, mandarPorCorreo,
+  pasarAOrdenDeCambio, enlaceDelPdf, mandarPorCorreo, enlacesDeAnexos, SIN_249,
 } from "./cotizacionSimpleEnLaBase.js";
+import AnexosDeCotizacion from "./AnexosDeCotizacion";
 import { codigoDe as codigoDeLaOrden } from "./nombreOrden";
 
 // LAS COTIZACIONES SIMPLES DEL PROYECTO, junto a sus órdenes de cambio.
@@ -23,6 +24,10 @@ import { codigoDe as codigoDeLaOrden } from "./nombreOrden";
 // casilla. Cuando el cliente dice que sí se anota acá, a mano, y con un toque
 // pasa a orden de cambio con las mismas líneas. Si dice que no, queda anotado
 // y no gastó un número de orden de cambio ni tocó el control.
+//
+// Hernán, 02/01/2027: lleva ANEXOS (la foto referencial o el plano, detrás de
+// la cotización en el mismo PDF) y el COSTO de cada línea, que es de la oficina
+// y no sale en ningún papel: al pasar a orden de cambio va a cada partida.
 
 const cuando = f => (f ? new Date(f).toLocaleDateString("es-EC", { day: "numeric", month: "long", timeZone: "America/Guayaquil" }) : "");
 
@@ -50,8 +55,8 @@ function Dato({ titulo, ancho = 160, crece = false, children }) {
   );
 }
 
-const LINEA_VACIA = { descripcion: "", unidad: "", cantidad: null, precio_unitario: null };
-const algoEscrito = x => !!String(x.descripcion || "").trim() || !!String(x.unidad || "").trim() || x.cantidad != null || x.precio_unitario != null;
+const LINEA_VACIA = { descripcion: "", unidad: "", cantidad: null, precio_unitario: null, costo_unitario: null };
+const algoEscrito = x => !!String(x.descripcion || "").trim() || !!String(x.unidad || "").trim() || x.cantidad != null || x.precio_unitario != null || x.costo_unitario != null;
 
 /**
  * LA FILA VACÍA DEL FINAL, CON TODAS SUS CASILLAS (Hernán, 29/12/2026: «no se
@@ -64,7 +69,7 @@ const algoEscrito = x => !!String(x.descripcion || "").trim() || !!String(x.unid
  * dejan el cursor en la descripción de la siguiente. La fila se vacía en el
  * momento, sin esperar a la base, para que se pueda seguir escribiendo.
  */
-function LineaNueva({ fila, onAgregar }) {
+function LineaNueva({ fila, onAgregar, conCosto = false }) {
   const [vuelta, setVuelta] = useState(0);
   const [b, setB] = useState(LINEA_VACIA);
   const escrito = useRef(LINEA_VACIA);
@@ -80,7 +85,8 @@ function LineaNueva({ fila, onAgregar }) {
     if (seguir) seguirAca.current = true;
     vaciar();
     let r;
-    try { r = await onAgregar({ descripcion: x.descripcion, unidad: String(x.unidad || "").trim() || null, cantidad: x.cantidad, precio_unitario: x.precio_unitario }); }
+    try { r = await onAgregar({ descripcion: x.descripcion, unidad: String(x.unidad || "").trim() || null, cantidad: x.cantidad, precio_unitario: x.precio_unitario,
+      ...(conCosto && x.costo_unitario != null ? { costo_unitario: x.costo_unitario } : {}) }); }
     catch { r = { error: true }; }
     // Si no se pudo guardar, lo escrito vuelve a la fila (salvo que ya se haya escrito otra cosa).
     if (r?.error && vivo.current && !algoEscrito(escrito.current)) vaciar(x);
@@ -124,6 +130,8 @@ function LineaNueva({ fila, onAgregar }) {
         celda={{ fila, col: "u" }} onGuardar={async v => poner({ unidad: v })} /></td>
       <td style={{ ...td, ...num }}><CampoNumero key={`c${vuelta}`} valor={b.cantidad} permitirVacio ancho={84} placeholder="1" ariaLabel="Cantidad de la línea nueva"
         celda={{ fila, col: "c" }} onGuardar={async v => poner({ cantidad: v })} /></td>
+      {conCosto && <td style={{ ...td, ...num }}><CampoNumero key={`k${vuelta}`} valor={b.costo_unitario} permitirVacio ancho={92} placeholder="costo" ariaLabel="Costo unitario de la línea nueva"
+        celda={{ fila, col: "k" }} onGuardar={async v => poner({ costo_unitario: v })} /></td>}
       <td style={{ ...td, ...num }}><CampoNumero key={`p${vuelta}`} valor={b.precio_unitario} permitirVacio ancho={96} placeholder="0,00" ariaLabel="Precio unitario de la línea nueva"
         celda={{ fila, col: "p" }} onGuardar={async v => poner({ precio_unitario: v })} /></td>
       <td style={td} colSpan={2} />
@@ -131,7 +139,7 @@ function LineaNueva({ fila, onAgregar }) {
   );
 }
 
-function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVerOrden, onPasada, onBorrada }) {
+function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVerOrden, onPasada, onBorrada, sin249 = false }) {
   const [ocupado, setOcupado] = useState("");
   const [dicho, setDicho] = useState(null);
   const [porBorrar, setPorBorrar] = useState(false);
@@ -181,33 +189,48 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
     try { await trabajo(); } catch (e) { setDicho({ tono: "mal", texto: `No se pudo: ${e?.message || "error"}` }); }
     setOcupado("");
   };
+  /**
+   * El PDF, con sus anexos detrás. `faltaron` dice cuáles no se pudieron abrir:
+   * su hoja lo dice, y así no se le manda al cliente.
+   */
   const armar = async k => {
     // Con el diseño de los presupuestos de la oficina: su logo, su texto y su firma.
-    const [{ pdfDeCotizacionSimple }, estilo] = await Promise.all([import("./pdfCotizacionSimple.js"), estiloDeLaOficina()]);
-    return pdfDeCotizacionSimple({ cotizacion: k, lineas: k.lineas, proyecto, estilo });
+    const [{ pdfDeCotizacionSimple }, estilo, enlaces] = await Promise.all([import("./pdfCotizacionSimple.js"), estiloDeLaOficina(), enlacesDeAnexos(k.anexos || [])]);
+    const faltaron = [];
+    const doc = await pdfDeCotizacionSimple({ cotizacion: k, lineas: k.lineas, proyecto, estilo,
+      anexos: anexosParaElPdf(k.anexos || [], enlaces), onFalta: a => faltaron.push(a.que || a.titulo) });
+    return { doc, faltaron };
   };
+  const noAbrieron = faltaron => `No se pudo abrir ${faltaron.length === 1 ? `el anexo «${faltaron[0]}»` : `${faltaron.length} anexos (${faltaron.map(x => `«${x}»`).join(", ")})`}`;
 
   const verPdf = () => hacer("pdf", async () => {
     const k = await alDia();
     const falta = queFalta(k, k.lineas);
     if (falta) { setDicho({ tono: "ojo", texto: falta }); return; }
-    const como = mostrarPdf(await armar(k), nombreDelPdf(k, proyecto));
-    if (como === "bajado") setDicho({ tono: "ok", texto: "El PDF se descargó: buscalo en Descargas." });
+    const { doc, faltaron } = await armar(k);
+    const como = mostrarPdf(doc, nombreDelPdf(k, proyecto));
+    if (faltaron.length) setDicho({ tono: "ojo", texto: `${noAbrieron(faltaron)}: en el PDF su hoja lo dice. Quitalo y volvé a subirlo antes de mandarla.` });
+    else if (como === "bajado") setDicho({ tono: "ok", texto: "El PDF se descargó: buscalo en Descargas." });
   });
   const porCorreo = () => hacer("correo", async () => {
     const k = await alDia();
     const falta = queFaltaParaElCorreo(k, k.lineas);
     if (falta) { setDicho({ tono: "ojo", texto: falta }); return; }
-    const r = await mandarPorCorreo(k, await armar(k), nombreDelPdf(k, proyecto));
+    const { doc, faltaron } = await armar(k);
+    if (faltaron.length) { setDicho({ tono: "ojo", texto: `${noAbrieron(faltaron)}: no se mandó. Quitalo y volvé a subirlo.` }); return; }
+    const r = await mandarPorCorreo(k, doc, nombreDelPdf(k, proyecto));
     if (r.error) { setDicho({ tono: r.vistaPrevia ? "ojo" : "mal", texto: r.vistaPrevia ? "Estás en PRUEBAS: acá no sale ningún correo. En el FOREMAN de verdad se manda con el PDF adjunto." : r.error }); return; }
-    await hecho({}, `Se mandó a ${r.correo}, con el PDF adjunto. Si responde, te llega a tu correo.`);
+    await hecho({}, r.comoFue === "enlace"
+      ? `Se mandó a ${r.correo}. El PDF con sus anexos pesa mucho para ir adjunto: el correo lleva un botón para descargarlo, que vale 30 días. Si responde, te llega a tu correo.`
+      : `Se mandó a ${r.correo}, con el PDF adjunto. Si responde, te llega a tu correo.`);
   });
   const porWhatsapp = () => hacer("whatsapp", async () => {
     setListo(null);
     const k = await alDia();
     const falta = queFalta(k, k.lineas);
     if (falta) { setDicho({ tono: "ojo", texto: falta }); return; }
-    const doc = await armar(k);
+    const { doc, faltaron } = await armar(k);
+    if (faltaron.length) { setDicho({ tono: "ojo", texto: `${noAbrieron(faltaron)}: no se armó el envío. Quitalo y volvé a subirlo.` }); return; }
     const nombre = nombreDelPdf(k, proyecto);
     const titulo = tituloDelEnvio(k, proyecto), texto = mensajeDelEnvio(k, k.lineas, proyecto);
     const archivo = new File([doc.output("blob")], nombre, { type: "application/pdf" });
@@ -238,6 +261,9 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
   });
 
   const lineas = c.lineas || [];
+  // El costo es de la oficina: lo ve quien arma las cotizaciones, y solo con la 249 corrida.
+  const conCosto = puedeEditar && !sin249;
+  const ganancia = conCosto ? gananciaDe(lineas) : null;
   return (
     <div className="ficha-de-cotizacion" style={{ borderTop: `1px solid ${colors.border}`, padding: "12px 14px 14px", background: colors.bg }}>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
@@ -273,10 +299,12 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
       </div>
 
       <div style={{ overflowX: "auto", background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: colors.radiusMd }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 560 }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: conCosto ? 670 : 560 }}>
           <thead><tr>
             <th style={{ ...th, width: 26 }}>N°</th><th style={th}>DESCRIPCIÓN</th><th style={{ ...th, width: 70 }}>UND</th>
-            <th style={{ ...th, ...num, width: 96 }}>CANTIDAD</th><th style={{ ...th, ...num, width: 108 }}>P. UNITARIO</th>
+            <th style={{ ...th, ...num, width: 96 }}>CANTIDAD</th>
+            {conCosto && <th style={{ ...th, ...num, width: 104 }} title="Lo que le cuesta a la oficina cada unidad, sin IVA. No sale en el PDF ni en el correo.">COSTO U.</th>}
+            <th style={{ ...th, ...num, width: 108 }}>P. UNITARIO</th>
             <th style={{ ...th, ...num, width: 92 }}>TOTAL</th><th style={{ ...th, width: 34 }} />
           </tr></thead>
           <tbody>
@@ -289,6 +317,8 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
                   onGuardar={v => guardar(() => guardarLineaDeCotizacion(l.id, { unidad: v || null }))} /></td>
                 <td style={{ ...td, ...num }}><CampoNumero valor={l.cantidad} deshabilitado={!puede.editar} ancho={84} ariaLabel="Cantidad" celda={{ fila: i, col: "c" }}
                   onGuardar={v => guardar(() => guardarLineaDeCotizacion(l.id, { cantidad: v }))} /></td>
+                {conCosto && <td style={{ ...td, ...num }}><CampoNumero valor={l.costo_unitario} deshabilitado={!puede.editar} permitirVacio ancho={92} placeholder="—" ariaLabel="Costo unitario" celda={{ fila: i, col: "k" }}
+                  onGuardar={v => guardar(() => guardarLineaDeCotizacion(l.id, { costo_unitario: v }))} /></td>}
                 <td style={{ ...td, ...num }}><CampoNumero valor={l.precio_unitario} deshabilitado={!puede.editar} ancho={96} ariaLabel="Precio unitario" celda={{ fila: i, col: "p" }}
                   onGuardar={v => guardar(() => guardarLineaDeCotizacion(l.id, { precio_unitario: v }))} /></td>
                 <td style={{ ...td, ...num, fontWeight: 700 }}>{plata(totalDeLinea(l))}</td>
@@ -298,8 +328,8 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
                 )}</td>
               </tr>
             ))}
-            {puede.editar && <LineaNueva fila={lineas.length} onAgregar={linea => guardar(() => agregarLineaDeCotizacion(c.id, linea, lineas.length + 1))} />}
-            {!lineas.length && !puede.editar && <tr><td colSpan={7} style={{ ...td, color: colors.muted }}>Sin líneas.</td></tr>}
+            {puede.editar && <LineaNueva fila={lineas.length} conCosto={conCosto} onAgregar={linea => guardar(() => agregarLineaDeCotizacion(c.id, linea, lineas.length + 1))} />}
+            {!lineas.length && !puede.editar && <tr><td colSpan={conCosto ? 8 : 7} style={{ ...td, color: colors.muted }}>Sin líneas.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -320,8 +350,29 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
           </div>
           {!conIva && <div style={{ fontSize: 12, color: colors.muted }}>Los precios no incluyen IVA.</div>}
           {hasta && <div style={{ fontSize: 12, color: vencida(c) ? colors.danger : colors.muted, marginTop: 2 }}>Vale hasta el {fechaLarga(hasta)}{vencida(c) ? ": ya venció" : ""}.</div>}
+          {/* LO QUE DEJA, SOLO PARA LA OFICINA. No sale en el PDF ni en el correo.
+              Con una línea sin costo no se dice una ganancia: se dice cuántas faltan. */}
+          {ganancia && ganancia.lineas > 0 && (
+            <div className="ganancia-de-la-cotizacion" style={{ marginTop: 10, padding: "8px 10px", border: `1px dashed ${colors.border}`, borderRadius: 8, fontSize: 12.5, color: colors.inkSoft, lineHeight: 1.6 }}>
+              <div style={{ ...rotulo, marginBottom: 2 }}>SOLO PARA LA OFICINA · no sale en el PDF</div>
+              {ganancia.seSabe ? <>
+                <div style={{ display: "flex", justifyContent: "space-between" }}><span>Costo</span><span style={num}>{plata(ganancia.costo)}</span></div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, color: ganancia.ganancia < 0 ? colors.danger : colors.success }}>
+                  <span>{ganancia.ganancia < 0 ? "Pérdida" : "Ganancia"}</span>
+                  <span style={num}>{plata(Math.abs(ganancia.ganancia))}{ganancia.pct != null ? ` · ${pct(Math.abs(ganancia.pct))}` : ""}</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: colors.muted }}>Sin IVA. El porcentaje es sobre lo cobrado. Al pasar a orden de cambio, el costo va a cada partida.</div>
+              </> : ganancia.conCosto
+                ? <div>Falta el costo de {ganancia.sinCosto} de {ganancia.lineas} líneas: con todas se ve la ganancia.</div>
+                : <div>Escribí el costo de cada línea para ver la ganancia. Al pasar a orden de cambio, el costo va a cada partida.</div>}
+            </div>
+          )}
         </div>
       </div>
+
+      {sin249
+        ? puedeEditar && <div style={{ fontSize: 11.5, color: colors.muted, marginTop: 10 }}>{SIN_249}</div>
+        : <AnexosDeCotizacion c={c} editable={puede.editar} currentUser={currentUser} guardar={guardar} onAviso={setDicho} />}
 
       {/* En qué está, con quién y cuándo. */}
       <div className="estado-de-la-cotizacion" style={{ marginTop: 12, fontSize: 13, color: colors.inkSoft, lineHeight: 1.6 }}>
@@ -397,6 +448,7 @@ function Ficha({ c, proyecto, puedeEditar, ordenes, currentUser, onCambio, onVer
 export default function CotizacionesSimples({ obra, proyecto = "", ivaDeLaObra = 0, ordenes = [], currentUser = null, puedeEditar = false, onVerOrden, onPasada }) {
   const [cotizaciones, setCotizaciones] = useState([]);
   const [sinTabla, setSinTabla] = useState(false);
+  const [sin249, setSin249] = useState(false);
   const [abierta, setAbierta] = useState(null);
   const [creando, setCreando] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -412,6 +464,7 @@ export default function CotizacionesSimples({ obra, proyecto = "", ivaDeLaObra =
     const r = await cargarCotizaciones(obra.id);
     if (!vivo.current || yo !== pedido.current) return null;
     setSinTabla(!!r.sinTabla);
+    setSin249(!!r.sin249);
     if (r.error) setAviso(r.error); else setCotizaciones(r.cotizaciones || []);
     return r.error ? null : r.cotizaciones || [];
   }, [obra?.id]);
@@ -454,13 +507,13 @@ export default function CotizacionesSimples({ obra, proyecto = "", ivaDeLaObra =
               <span style={{ color: colors.muted, width: 12 }}>{esta ? "▾" : "▸"}</span>
               <strong style={{ whiteSpace: "nowrap" }}>{codigoDe(c)}</strong>
               <span style={{ flex: "1 1 200px", minWidth: 140 }}>{c.titulo || <span style={{ color: colors.muted }}>Sin título todavía</span>}{c.para_quien ? <span style={{ color: colors.muted }}> · {c.para_quien}</span> : null}</span>
-              <span style={{ color: colors.muted, fontSize: 12.5, whiteSpace: "nowrap" }}>{n} {n === 1 ? "línea" : "líneas"}</span>
+              <span style={{ color: colors.muted, fontSize: 12.5, whiteSpace: "nowrap" }}>{n} {n === 1 ? "línea" : "líneas"}{(c.anexos || []).length ? ` · ${c.anexos.length} ${c.anexos.length === 1 ? "anexo" : "anexos"}` : ""}</span>
               <strong style={{ ...num, minWidth: 90 }}>{plata(t.total)}</strong>
               <Chip tono={e.tono}>{e.texto}</Chip>
               {vencida(c) && <Chip tono="mal">venció</Chip>}
               {c.orden_cambio_id && <Chip tono="brand">→ {orden ? codigoDeLaOrden(orden) : "orden de cambio"}</Chip>}
             </button>
-            {esta && <Ficha c={c} proyecto={proyecto} puedeEditar={puedeEditar} ordenes={ordenes} currentUser={currentUser}
+            {esta && <Ficha c={c} proyecto={proyecto} puedeEditar={puedeEditar} ordenes={ordenes} currentUser={currentUser} sin249={sin249}
               onCambio={cargar} onVerOrden={onVerOrden} onPasada={onPasada} onBorrada={async () => { setAbierta(null); await cargar(); }} />}
           </div>
         );

@@ -7,6 +7,7 @@ import { useAvisoAbajo } from "../components/AvisoAbajo";
 import FijarPrecios from "./presupuestos/FijarPrecios";
 import { alCambiarElPrecio, alCopiarElRubro, alFijarElPrecio, baseEsCosto, margenSobre, paraFijar } from "./presupuestos/precioYUtilidad";
 import TraerDeOtro from "./presupuestos/TraerDeOtro";
+import { cuentaDeLaSuma, cantidadLeida, avisoDeLaSuma } from "./presupuestos/sumarCantidades";
 import { lugarDelRubroNuevo, alFinalDelCapitulo, sinElCapitulo, correrMarcados, llevarMarcados, juntarPorHoja, correrEnSuHoja, llevarEnSuHoja, moverHoja, mismaHoja, hojasEnOrden } from "./presupuestos/moverEnGrupo";
 import { subDe, subcapitulosDe, partesDelCapitulo, juntosPorSubcapitulo, mismoGrupo, conSubcapitulos, porQueNoEseNombre, subcapituloCorrido } from "./presupuestos/subcapitulos";
 import { loQueSeArrastra, terminarArrastre } from "./presupuestos/arrastre";
@@ -938,7 +939,13 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
   // la barra— reciben los rubros o sus copias. Sin nada marcado vuelve a
   // «mover»: que quedara en «duplicar» de la vez anterior copiaría sin querer.
   const [copiando, setCopiando] = useState(false);
-  useEffect(() => { if (!moviendo.length) setCopiando(false); }, [moviendo.length]);
+  // O SE SUMAN SUS CANTIDADES A OTRO RUBRO (Hernán, 02/01/2027: «sumar
+  // cantidades de rubros para sumarlas a otro rubro»). Es el tercer modo de la
+  // barra: los marcados no se mueven ni cambian, y «sumar acá» en una fila
+  // elige el rubro que las recibe. La cuenta se muestra antes de hacerla.
+  const [sumando, setSumando] = useState(false);
+  const [sumarEn, setSumarEn] = useState(null);   // { id, numero }
+  useEffect(() => { if (!moviendo.length) { setCopiando(false); setSumando(false); setSumarEn(null); } }, [moviendo.length]);
   // LA CALCULADORA ya no vive acá: está en toda la app (App.jsx). Lo único
   // que este módulo le avisa es que suba mientras está la barra de los rubros
   // marcados, para no quedar una encima de la otra.
@@ -1773,6 +1780,28 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
     setItems(updated);
     await supabase.from("presupuesto_items").update({...campos,total:updated.find(i=>i.id===id)?.total}).eq("id",id);
     recalcTotales(updated);
+  }
+
+  /**
+   * Sumar las cantidades de los marcados a otro rubro. Los marcados no cambian.
+   * `soloLaSuma`: la cantidad del rubro pasa a SER la suma, en vez de sumársele.
+   * Se puede deshacer desde el aviso de abajo.
+   */
+  async function sumarCantidadesA(marcados, destinoId, numero = "", soloLaSuma = false) {
+    if (!puedeEditar || bloqueado) return;
+    const ahoraEstan = itemsRef.current;
+    const destino = ahoraEstan.find(i => i.id === destinoId);
+    if (!destino) return;
+    // Con las cantidades de ahora, no con las de cuando se marcaron.
+    const c = cuentaDeLaSuma(marcados.map(m => ahoraEstan.find(i => i.id === m.id)).filter(Boolean), destino);
+    if (!c.cuantos) return;
+    const antes = destino.cantidad, cantidad = soloLaSuma ? c.suma : c.queda;
+    setMoviendo([]);
+    await actualizarItemMulti(destino.id, { cantidad });
+    avisarAbajo(avisoDeLaSuma({ cuantos: c.cuantos, antes, ahora: cantidad, numero }), async () => {
+      await actualizarItemMulti(destino.id, { cantidad: antes });
+      avisarAbajo("Quedó como estaba.");
+    });
   }
 
   /**
@@ -3069,15 +3098,44 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                       pie, que es lo único que está siempre a la vista. */}
                   <span className="mover-o-duplicar" role="group" aria-label="Qué hacer con los rubros marcados"
                     style={{display:"inline-flex",border:"1.5px solid var(--brand)",borderRadius:8,overflow:"hidden"}}>
-                    {[[false,"Mover","modo-mover"],[true,"Duplicar","modo-duplicar"]].map(([vale,dice,clase])=>(
-                      <button key={clase} className={clase} aria-pressed={copiando===vale} onClick={()=>setCopiando(vale)}
-                        style={{background:copiando===vale?"var(--brand)":"#fff",color:copiando===vale?"#fff":"var(--brand)",border:"none",
+                    {[["mover","Mover","modo-mover"],["duplicar","Duplicar","modo-duplicar"],["sumar","Sumar cantidades","modo-sumar"]].map(([vale,dice,clase])=>{
+                      const puesto=(sumando?"sumar":copiando?"duplicar":"mover")===vale;
+                      return (
+                      <button key={clase} className={clase} aria-pressed={puesto} onClick={()=>{ setCopiando(vale==="duplicar"); setSumando(vale==="sumar"); setSumarEn(null); }}
+                        style={{background:puesto?"var(--brand)":"#fff",color:puesto?"#fff":"var(--brand)",border:"none",
                           padding:"6px 12px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"var(--font)"}}>
                         {dice}
                       </button>
-                    ))}
+                      );
+                    })}
                   </span>
-                  <span style={{color:"var(--ink-soft)"}}>{copiando?"Copiar a":"Llevar a"}</span>
+                  {/* SUMAR CANTIDADES: la cuenta a la vista antes de hacerla.
+                      Los marcados no cambian; el rubro que las recibe se elige
+                      con «sumar acá» en su fila. */}
+                  {sumando&&(()=>{
+                    const hoy=moviendo.map(m=>items.find(i=>i.id===m.id)).filter(Boolean);
+                    const recibe=sumarEn?items.find(i=>i.id===sumarEn.id):null;
+                    const c=cuentaDeLaSuma(hoy,recibe);
+                    const und=c.unidades.length===1?` ${c.unidades[0]}`:"";
+                    const boton={border:"none",borderRadius:8,padding:"7px 12px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"var(--font)"};
+                    return (
+                      <span className="cuenta-de-la-suma" style={{display:"inline-flex",alignItems:"center",gap:8,flexWrap:"wrap",justifyContent:"center"}}>
+                        <span>Suman <strong>{cantidadLeida(c.suma)}{und}</strong>.</span>
+                        {!recibe
+                          ? <span style={{color:"var(--ink-soft)"}}>Tocá <strong>sumar acá</strong> en el rubro que las recibe.</span>
+                          : <>
+                            <span>El rubro <strong>{sumarEn.numero}</strong> tiene {cantidadLeida(c.tiene)}{recibe.unidad?` ${recibe.unidad}`:""}.</span>
+                            <button className="sumarle-las-cantidades" onClick={()=>sumarCantidadesA(moviendo,recibe.id,sumarEn.numero,false)}
+                              style={{...boton,background:"var(--brand)",color:"#fff"}}>Sumarle: queda en {cantidadLeida(c.queda)}</button>
+                            {c.tiene!==0&&<button className="que-sea-la-suma" onClick={()=>sumarCantidadesA(moviendo,recibe.id,sumarEn.numero,true)}
+                              style={{...boton,background:"#fff",color:"var(--brand)",border:"1.5px solid var(--brand)"}}>Que sea la suma: {cantidadLeida(c.suma)}</button>}
+                            <button onClick={()=>setSumarEn(null)} style={{background:"none",border:"none",color:"var(--brand)",cursor:"pointer",fontFamily:"inherit",fontSize:12,textDecoration:"underline"}}>otro rubro</button>
+                          </>}
+                        {c.distintas&&<span className="unidades-distintas" style={{color:"var(--danger)",fontWeight:600}}>Ojo: no todos tienen la misma unidad.</span>}
+                      </span>
+                    );
+                  })()}
+                  {!sumando&&<><span style={{color:"var(--ink-soft)"}}>{copiando?"Copiar a":"Llevar a"}</span>
                   <select className="destino-de-marcados" value={destino} onChange={e=>setDestinoDeMarcados(e.target.value)}
                     style={{...iS,width:"auto",maxWidth:"min(320px, 70vw)",padding:"6px 9px",fontSize:12.5}}>
                     <option value="">Elegí el capítulo…</option>
@@ -3094,7 +3152,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     style={{background:destino?"var(--brand)":"var(--neutral-soft)",border:"none",borderRadius:8,padding:"7px 14px",
                       color:destino?"#fff":"var(--muted)",fontSize:12.5,fontWeight:700,cursor:destino?"pointer":"default",fontFamily:"var(--font)"}}>
                     {copiando?"Duplicar ahí":"Mover ahí"}
-                  </button>
+                  </button></>}
                   <button onClick={()=>setMoviendo([])} style={{background:"none",border:"none",color:"var(--muted)",cursor:"pointer",fontFamily:"inherit",fontSize:12}}>cancelar</button>
                 </div>
               </div>
@@ -3319,7 +3377,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                     })()}
                     {/* LOS MARCADOS, A ESTE CAPÍTULO. Está en la cabeza y no en
                         una fila, así que sirve también en un capítulo vacío. */}
-                    {moviendo.length>0&&(
+                    {moviendo.length>0&&!sumando&&(
                       <button className="mover-aca" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
                           if(copia) await duplicarRubros(ms,{capitulo:cap.nombre}); else await llevarRubrosAlCapitulo(ms,cap.nombre); }}
                         title={copiando
@@ -3389,13 +3447,16 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                   {moviendo.length > 0 && (
                     <div style={{fontSize:11.5,color:"var(--brand)",background:"var(--brand-soft)",borderRadius:7,
                       padding:"6px 10px",marginBottom:6,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
-                      <span>
+                      {sumando ? <span>
+                        Sumando las cantidades de <strong>{moviendo.length===1 ? moviendo[0].descripcion?.slice(0,50) : `${moviendo.length} rubros`}</strong>.
+                        {" "}Tocá <strong>sumar acá</strong> en la fila del rubro que las recibe: abajo, al pie, sale la cuenta antes de hacerla. Los marcados no cambian.
+                      </span> : <span>
                         {copiando?"Duplicando":"Moviendo"} <strong>{moviendo.length===1
                           ? moviendo[0].descripcion?.slice(0,50)
                           : `${moviendo.length} rubros`}</strong>. Tocá <strong>acá</strong> en la fila donde {copiando?(moviendo.length===1?"va la copia":"van las copias"):"van"}, o{" "}
                         <strong>{copiando?"Duplicar acá":"Mover acá"}</strong> en el título del capítulo o de un subcapítulo —puede ser otro, y puede estar vacío—.
                         {" "}Abajo, al pie, se elige si se mueven o se duplican.
-                      </span>
+                      </span>}
                       <button onClick={()=>setMoviendo([])} style={{background:"none",border:"none",color:"var(--muted)",
                         cursor:"pointer",fontFamily:"inherit",fontSize:11}}>cancelar</button>
                     </div>
@@ -3495,7 +3556,7 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                                 onBlur={async e=>{ const campo=e.target; if(campo.value.trim()===f.nombre) return; const ok=await renombrarSubcapitulo(cap.nombre,f.nombre,campo.value); if(!ok) campo.value=f.nombre; }}
                                 style={{flex:"1 1 200px",minWidth:0,fontSize:12.5,fontWeight:700,color:"var(--brand)",background:"transparent",border:"none",borderBottom:"1.5px dashed var(--border)",outline:"none",fontFamily:"var(--font)"}}/>
                               {f.rubros===0&&<span style={{fontSize:11,color:"var(--muted)"}}>sin rubros</span>}
-                              {moviendo.length>0&&(
+                              {moviendo.length>0&&!sumando&&(
                                 <button className="mover-al-subcapitulo" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
                                     if(copia) await duplicarRubros(ms,{capitulo:cap.nombre,sub:f.nombre}); else await llevarRubrosAlCapitulo(ms,cap.nombre,f.nombre); }}
                                   title={copiando
@@ -3586,7 +3647,15 @@ export default function ModuloPresupuestos({ currentUser, puede, nivelProyecto =
                               </button>
                               {/* Al duplicar, «acá» está también en las filas
                                   marcadas: la copia puede ir junto a su original. */}
-                              {moviendo.length > 0 && (copiando || !marcado(item.id)) && (
+                              {sumando && moviendo.length > 0 && !marcado(item.id) && (
+                                <button className="sumar-aca" aria-pressed={sumarEn?.id===item.id} onClick={()=>setSumarEn({id:item.id,numero:f.numero})}
+                                  title="Sumarle a este rubro las cantidades de los marcados. Abajo sale la cuenta antes de hacerla."
+                                  style={{background:sumarEn?.id===item.id?"var(--brand)":"#fff",color:sumarEn?.id===item.id?"#fff":"var(--brand)",border:"1.5px solid var(--brand)",borderRadius:5,
+                                    padding:"0 5px",fontSize:9.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit",flexShrink:0,whiteSpace:"nowrap"}}>
+                                  sumar acá
+                                </button>
+                              )}
+                              {!sumando && moviendo.length > 0 && (copiando || !marcado(item.id)) && (
                                 <button className="soltar-aca" onClick={async()=>{ const ms=moviendo, copia=copiando; setMoviendo([]);
                                     if(copia) await duplicarRubros(ms,{encimaDe:item}); else await moverRubrosJuntoA(ms,item); }}
                                   title={copiando

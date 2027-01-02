@@ -93,7 +93,9 @@ test("la pantalla: una casilla cuadrada para marcar, «Mover» o «Duplicar» al
   // Al pie, en la barra de los marcados, se elige qué se hace con ellos.
   const barra = s.slice(s.indexOf('className="barra-de-marcados"'), s.indexOf("{avisoAbajo}"));
   assert.match(barra, /className="mover-o-duplicar"/);
-  assert.match(barra, /\[false,"Mover","modo-mover"\],\[true,"Duplicar","modo-duplicar"\]/);
+  // Desde el 02/01/2027 hay un tercer modo, «Sumar cantidades» (sumarCantidades.test.mjs).
+  assert.match(barra, /\["mover","Mover","modo-mover"\],\["duplicar","Duplicar","modo-duplicar"\]/);
+  assert.match(barra, /setCopiando\(vale==="duplicar"\); setSumando\(vale==="sumar"\);/);
   // El destino de la barra puede ser un capítulo o uno de sus subcapítulos.
   assert.match(barra, /if\(copia\) await duplicarRubros\(ms,\{capitulo:capDestino,sub:subDestino\}\); else await llevarRubrosAlCapitulo\(ms,capDestino,subDestino\);/);
   // Los mismos destinos de mover reciben las copias.
@@ -102,7 +104,7 @@ test("la pantalla: una casilla cuadrada para marcar, «Mover» o «Duplicar» al
   // …y el título de un subcapítulo: la copia entra al final de ese subcapítulo.
   assert.match(s, /if\(copia\) await duplicarRubros\(ms,\{capitulo:cap\.nombre,sub:f\.nombre\}\); else await llevarRubrosAlCapitulo\(ms,cap\.nombre,f\.nombre\);/);
   // Sin nada marcado vuelve a «mover».
-  assert.match(s, /useEffect\(\(\) => \{ if \(!moviendo\.length\) setCopiando\(false\); \}, \[moviendo\.length\]\);/);
+  assert.match(s, /useEffect\(\(\) => \{ if \(!moviendo\.length\) \{ setCopiando\(false\); setSumando\(false\); setSumarEn\(null\); \} \}, \[moviendo\.length\]\);/);
   // En cada fila, duplicar justo debajo.
   assert.match(s, /className="duplicar-rubro" onClick=\{\(\)=>duplicarRubros\(\[item\],\{debajoDe:item\}\)\}/);
   // Duplicar no usa la regla de los rubros traídos de otro presupuesto.

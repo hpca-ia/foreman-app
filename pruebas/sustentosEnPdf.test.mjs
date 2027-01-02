@@ -116,6 +116,8 @@ test("el documento final se guarda, sale como blob y en base64, igual que el de 
   const uri = d.output("datauristring");
   assert.match(uri, /^data:application\/pdf;[^,]*base64,/);
   assert.deepEqual(new Uint8Array(Buffer.from(uri.split(",")[1], "base64")), new Uint8Array(bytes));
+  // Y se abre en otra pestaña, como el de jsPDF: «Ver el PDF» de una cotización con un plano.
+  assert.match(d.output("bloburl"), /^blob:/);
   assert.throws(() => d.output("otra-cosa"), /No sé sacar/);
 });
 

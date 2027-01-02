@@ -5,6 +5,7 @@ import { frenoPorGastos, facturasDeLasPartidas } from "./gastosPorAprobar.js";
 import { codigoDeLaRevision } from "./revisionesDeOrden.js";
 import { siguienteNumero, numeroDeModificacion, numeroPrincipal, huecosQueSeCierran, codigoPrincipal } from "./numeracionDeOrdenes.js";
 import { armarDirectorio } from "./directorioDelProyecto.js";
+import { rutasDeAceptaciones } from "./aceptacionDeLaOrdenEnLaBase.js";
 
 // Las órdenes de cambio: lo que se pactó después.
 //
@@ -300,8 +301,12 @@ export async function borrarOrden(id) {
   const { data: fotos } = await supabase.from("orden_cambio_fotos").select("storage_path").eq("orden_id", id);
   const rutas = (fotos || []).map(f => f.storage_path).filter(Boolean);
   if (rutas.length) await supabase.storage.from("task-files").remove(rutas);
+  // La aceptación del cliente (249) es un papel de esta orden: se anota antes,
+  // y se quita del depósito recién cuando la orden de verdad se borró.
+  const aceptaciones = await rutasDeAceptaciones(id);
   const { error } = await supabase.from("ordenes_cambio").delete().eq("id", id);
   if (error) return error.message;
+  if (aceptaciones.length) await supabase.storage.from("task-files").remove(aceptaciones);
   // LAS QUE LE SIGUEN OCUPAN SU LUGAR, si todavía no salieron de la oficina.
   // Borrar la OC-04 con una OC-05 en borrador deja una 05 sin 04: la 05 baja.
   if (laOrden?.obra_id) await cerrarHuecos(laOrden.obra_id);

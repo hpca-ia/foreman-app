@@ -117,6 +117,8 @@ export function comoDocumento(bytes, paginas = 0) {
     getNumberOfPages: () => paginas,
     output(tipo) {
       if (tipo === "blob") return blob();
+      // Para abrirlo en otra pestaña, como el de jsPDF (lib/abrirPdf.js).
+      if (tipo === "bloburl" || tipo === "bloburi") return URL.createObjectURL(blob());
       if (tipo === "arraybuffer") return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       if (tipo === "datauristring" || tipo === "dataurlstring") return `data:application/pdf;filename=generated.pdf;base64,${aBase64(bytes)}`;
       throw new Error(`No sé sacar el PDF como "${tipo}".`);
