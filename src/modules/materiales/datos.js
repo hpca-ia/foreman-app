@@ -21,6 +21,7 @@
 import { supabase } from "../../lib/supabase";
 import { subirArchivo, enlacesArchivos } from "../../lib/archivos";
 import { claseDeArchivo } from "../documentos/reglas";
+import { losEnlacesDelCde } from "../documentos/enlacesDelCde";
 import { agregarTarea, mostrarAlCliente, pedirAprobacion, escribirleAlCliente, enlaceDelClienteDe } from "../leads/proyecto";
 import { rutaDelArchivo, porQueNoSube, losQueMeEsperan, CARPETA, descripcionDelArchivo, tituloDelPedido } from "./reglas";
 
@@ -147,7 +148,8 @@ export async function misMateriales(usuarioId) {
  */
 export async function cargarParaMateriales(lead) {
   const [x, s, r, pr] = await Promise.all([
-    supabase.from("documento_accesos").select("id,nombre,empresa,email,vence_el,cortado_at").eq("lead_id", lead.id).order("nombre"),
+    // Los Externos del CDE: los enlaces solo de Liquidaciones (migración 531) no revisan materiales.
+    losEnlacesDelCde(soloDelCde => soloDelCde(supabase.from("documento_accesos").select("id,nombre,empresa,email,vence_el,cortado_at").eq("lead_id", lead.id)).order("nombre")),
     supabase.from("documento_proyectos").select("sigla").eq("lead_id", lead.id).maybeSingle(),
     lead.obra_id
       ? supabase.from("obra_rubros").select("id,numero,descripcion,capitulo,capitulo_orden,orden,unidad,cantidad,oculto,anulado_por_oc").eq("obra_id", lead.obra_id).order("capitulo_orden").order("orden").limit(2000)

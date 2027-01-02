@@ -7,6 +7,7 @@
 import { supabase } from "../../../lib/supabase";
 import { crearAcceso, cambiarCorreo, cambiarVencimiento } from "../../documentos/datos";
 import { fechaEn } from "../../documentos/reglas";
+import { losEnlacesDelCde } from "../../documentos/enlacesDelCde";
 
 const falta = e => /relation|column|does not exist|schema cache/i.test(e?.message || "");
 
@@ -20,7 +21,9 @@ export const hastaCuando = () => fechaEn(DIAS_DEL_ENLACE);
  */
 export async function cargarParaMandar({ leadId, recorridaId }) {
   const [accesos, avisos] = await Promise.all([
-    supabase.from("documento_accesos").select("id,nombre,empresa,email,token,vence_el,cortado_at,ultima_apertura_at").eq("lead_id", leadId).order("nombre"),
+    // Los enlaces del CDE. El de un proveedor que es solo de Liquidaciones (migración 531) no abre el punch list:
+    // si tiene puntos a cargo, acá sale sin enlace y se le da uno del CDE.
+    losEnlacesDelCde(soloDelCde => soloDelCde(supabase.from("documento_accesos").select("id,nombre,empresa,email,token,vence_el,cortado_at,ultima_apertura_at").eq("lead_id", leadId)).order("nombre")),
     supabase.from("entrega_avisos").select("usuario_id,acceso_id,created_at").eq("recorrida_id", recorridaId).order("created_at", { ascending: false }).limit(500),
   ]);
   return {

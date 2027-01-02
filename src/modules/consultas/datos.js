@@ -9,6 +9,7 @@
 import { supabase } from "../../lib/supabase";
 import { subirArchivo, enlacesArchivos } from "../../lib/archivos";
 import { rutaDelArchivo, porQueNoSube, lasQueMeEsperan } from "./reglas";
+import { losEnlacesDelCde } from "../documentos/enlacesDelCde";
 
 const falta = e => /relation|does not exist|schema cache|Could not find/i.test(e?.message || "");
 export const SIN_CONSULTAS = "Falta la migración 516 del CDE en esta base.";
@@ -122,9 +123,9 @@ export async function misConsultas(usuarioId) {
   return error ? [] : lasQueMeEsperan(data || [], yo);
 }
 
-/** Los externos con enlace en un proyecto: a ellos también se les puede preguntar. */
+/** Los externos con enlace en un proyecto: a ellos también se les puede preguntar. Los del CDE: no los enlaces solo de Liquidaciones (531). */
 export async function externosDe(leadId) {
-  const { data, error } = await supabase.from("documento_accesos").select("id,nombre,empresa,email,vence_el,cortado_at").eq("lead_id", leadId).order("nombre");
+  const { data, error } = await losEnlacesDelCde(soloDelCde => soloDelCde(supabase.from("documento_accesos").select("id,nombre,empresa,email,vence_el,cortado_at").eq("lead_id", leadId)).order("nombre"));
   return error ? [] : data || [];
 }
 
@@ -139,7 +140,7 @@ export async function cargarParaPreguntar(lead) {
   const [d, disc, x, s, r] = await Promise.all([
     supabase.from("documentos").select("id,codigo,titulo,disciplina_id,cargos,revision_vigente_id").eq("lead_id", lead.id),
     supabase.from("documento_disciplinas").select("id,codigo,nombre,orden"),
-    supabase.from("documento_accesos").select("id,nombre,empresa,email,vence_el,cortado_at").eq("lead_id", lead.id).order("nombre"),
+    losEnlacesDelCde(soloDelCde => soloDelCde(supabase.from("documento_accesos").select("id,nombre,empresa,email,vence_el,cortado_at").eq("lead_id", lead.id)).order("nombre")),
     supabase.from("documento_proyectos").select("sigla").eq("lead_id", lead.id).maybeSingle(),
     lead.obra_id
       ? supabase.from("obra_rubros").select("id,numero,descripcion,capitulo,capitulo_orden,orden,unidad,oculto,anulado_por_oc").eq("obra_id", lead.obra_id).order("capitulo_orden").order("orden").limit(2000)

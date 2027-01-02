@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { X, Copy, Check, UserPlus } from "lucide-react";
 import { colors } from "../../../theme/colors";
-import { cargarEnlaces, mostrarContrato, dejarLlenar, otroExterno, enlaceDelExterno } from "./datosDelEnlace";
-import { tituloDelContrato, enlaceDice, ultimaAperturaDice, venceEnTreintaDias } from "./reglasDelEnlace";
+import { cargarEnlaces, mostrarContrato, dejarLlenar, otroExterno, enlaceDelExterno, activarAcceso, cambiarVencimiento } from "./datosDelEnlace";
+import { tituloDelContrato, enlaceDice, ultimaAperturaDice, venceEnTreintaDias, extenderHasta } from "./reglasDelEnlace";
 import { puedeLlenarDice } from "./reglasDeLlenar";
 
 // «ENLACE DEL EXTERNO», EN LA PLANILLA DE LIQUIDACIÓN (CDE)
@@ -24,6 +24,18 @@ import { puedeLlenarDice } from "./reglasDeLlenar";
 // contrato, que nace apagado. Con él, por su enlace escribe el período, las
 // cantidades, los trabajos adicionales y sus respaldos, y la envía a revisión:
 // la planilla sigue en borrador y la revisa el equipo. Se le quita con un toque.
+//
+// UN ENLACE APARTE, SOLO DE LIQUIDACIONES (Hernán, 31/12/2026: «hay porveedores
+// que oslo deberina poder ingresar a liquidaciones y no al resto del cde […] Al
+// CDE pueden entrar clientes. El ingreso a liquidaciones deberia ser unico»).
+// Desde la migración 531 los enlaces de acá ya NO son los de Documentos: el
+// que se crea en este panel abre las planillas y nada del CDE, y los Externos
+// del CDE no salen en esta lista. Como ese enlace tampoco aparece en Documentos
+// → Externos, se extiende y se desactiva acá. Extender es un botón («30 días»,
+// como en el punch list) y no un casillero de fecha: en el iPad el casillero
+// de fecha del sistema da problemas. El que ya veía este contrato y además es
+// del CDE sale marcado, para separarlo. En una base sin la 531 el panel sale
+// como antes.
 
 const hoyEnEcuador = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
 const rotulo = { fontSize: 10.5, fontWeight: 700, color: colors.muted, letterSpacing: 0.5 };
@@ -51,7 +63,7 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
 
   const mostrar = async (a, ve) => {
     if (ocupado) return;
-    if (!ve && typeof window !== "undefined" && !window.confirm(`¿Dejar de mostrarle este contrato a ${a.nombre}? Su enlace sigue abriendo lo demás que ya veía.`)) return;
+    if (!ve && typeof window !== "undefined" && !window.confirm(`¿Dejar de mostrarle este contrato a ${a.nombre}? ${datos?.con531 && !a.delCde ? "Su enlace sigue sirviendo para los otros contratos que se le muestren." : "Su enlace sigue abriendo lo demás que ya veía."}`)) return;
     setOcupado(a.id); setAviso("");
     const e = await mostrarContrato(contrato.id, a.id, ve);
     if (e) setAviso(e);
@@ -68,6 +80,27 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
     setOcupado(null);
   };
 
+  // Extender y desactivar, de un enlace solo de Liquidaciones. Extender lo deja con 30 días desde hoy, y nunca lo acorta.
+  const extender = async a => {
+    const venceEl = extenderHasta(a, hoy);
+    if (ocupado || !venceEl) return;
+    setOcupado(`f${a.id}`); setAviso("");
+    const e = await cambiarVencimiento(a.id, venceEl);
+    if (e) setAviso(e);
+    await cargar();
+    setOcupado(null);
+  };
+
+  const activar = async (a, activo) => {
+    if (ocupado) return;
+    if (!activo && typeof window !== "undefined" && !window.confirm(`¿Desactivar el enlace de ${a.nombre}? Deja de abrir en el acto. Se vuelve a activar cuando quieras, y es el mismo enlace.`)) return;
+    setOcupado(`ac${a.id}`); setAviso("");
+    const e = await activarAcceso(a.id, activo);
+    if (e) setAviso(e);
+    await cargar();
+    setOcupado(null);
+  };
+
   const copiar = async a => {
     const enlace = enlaceDelExterno(a);
     try { await navigator.clipboard.writeText(enlace); setCopiado(a.id); setTimeout(() => setCopiado(c => (c === a.id ? null : c)), 2500); }
@@ -78,7 +111,7 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
     if (ocupado || !nuevo) return;
     if (!nuevo.nombre.trim()) { setAviso("Falta el nombre del Externo."); return; }
     setOcupado("nuevo"); setAviso("");
-    const r = await otroExterno({ proyecto: datos.proyecto, contratoId: contrato.id, nombre: nuevo.nombre, email: nuevo.email, venceEl: nuevo.venceEl || null, quien: currentUser });
+    const r = await otroExterno({ proyecto: datos.proyecto, contratoId: contrato.id, nombre: nuevo.nombre, email: nuevo.email, venceEl: nuevo.venceEl || null, quien: currentUser, soloLiquidaciones: datos.con531 });
     if (r.error) setAviso(r.error);
     if (r.acceso) setNuevo(null);
     await cargar();
@@ -99,6 +132,7 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
         </div>
         <div style={{ fontSize: 12.5, color: colors.inkSoft, lineHeight: 1.5, margin: "8px 0 12px" }}>
           Quien abra el enlace ve <b>este contrato y sus planillas ya enviadas</b>, y las baja en PDF. Una planilla en borrador le sale solo como «en preparación». No ve nada más de Liquidaciones y no puede cambiar nada, salvo que le dejes llenar las planillas.
+          {datos?.con531 && <span className="enlace-aparte"> Es un enlace aparte, <b>solo de Liquidaciones</b>: no abre documentos ni el punch list del CDE.</span>}
         </div>
 
         {error && <div role="alert" style={{ fontSize: 13, color: colors.danger, background: colors.dangerSoft, border: `1px solid ${colors.dangerBorder}`, borderRadius: 8, padding: "9px 11px", lineHeight: 1.5 }}>{error}</div>}
@@ -108,7 +142,7 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
         {datos && (
           <>
             <div style={{ ...rotulo, marginBottom: 6 }}>¿A QUIÉN?</div>
-            {!datos.accesos.length && <div style={{ fontSize: 12.5, color: colors.muted, marginBottom: 10 }}>Todavía no hay ningún Externo con enlace en {datos.proyecto.nombre}.</div>}
+            {!datos.accesos.length && <div style={{ fontSize: 12.5, color: colors.muted, marginBottom: 10 }}>{datos.con531 ? `Todavía no hay ningún enlace de Liquidaciones en ${datos.proyecto.nombre}. Se crea con «Otro Externo…».` : `Todavía no hay ningún Externo con enlace en ${datos.proyecto.nombre}.`}</div>}
             {datos.accesos.map(a => {
               const enlace = enlaceDice(a, hoy);
               return (
@@ -131,7 +165,12 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
                       <button type="button" style={boton} disabled={!!ocupado} onClick={() => mostrar(a, true)}>{ocupado === a.id ? "Guardando…" : "Mostrarle este contrato"}</button>
                     )}
                   </div>
-                  {a.ve && !enlace.vale && <div style={{ fontSize: 11.5, color: colors.warning, marginTop: 6, lineHeight: 1.45 }}>Con el enlace así no puede abrir nada. Se le cambia la fecha o se activa en Documentos → Externos.</div>}
+                  {a.ve && !enlace.vale && <div style={{ fontSize: 11.5, color: colors.warning, marginTop: 6, lineHeight: 1.45 }}>{datos.con531 && !a.delCde ? "Con el enlace así no puede abrir nada. Extendelo o activalo acá abajo." : "Con el enlace así no puede abrir nada. Se le cambia la fecha o se activa en Documentos → Externos."}</div>}
+                  {a.delCde && (
+                    <div className="enlace-del-cde" style={{ fontSize: 11.5, color: colors.warning, background: colors.warningSoft, border: `1px solid ${colors.warningBorder}`, borderRadius: 8, padding: "7px 9px", marginTop: 8, lineHeight: 1.45 }}>
+                      Este enlace es del CDE: además de este contrato abre documentos o el punch list. Para separarlo, creale un enlace con «Otro Externo…» y dejá de mostrarle el contrato por este.
+                    </div>
+                  )}
                   {a.ve && datos.con530 && (
                     <div className="dejar-llenar" style={{ marginTop: 9, paddingTop: 9, borderTop: `1px dashed ${colors.border}` }}>
                       <button type="button" style={boton} disabled={!!ocupado} onClick={() => llenar(a, !a.llena)}>
@@ -142,6 +181,18 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
                           ? `${puedeLlenarDice(a)}. Escribe el período, las cantidades, los trabajos adicionales y sus respaldos, y la envía a revisión. No aprueba nada: te llega en borrador para revisarla.`
                           : "Con eso, por su enlace escribe el período, las cantidades, los trabajos adicionales y sus respaldos, y la envía a revisión. No aprueba nada: te llega en borrador para revisarla."}
                       </div>
+                    </div>
+                  )}
+                  {a.ve && datos.con531 && !a.delCde && (
+                    <div className="fecha-del-enlace" style={{ display: "flex", gap: 7, flexWrap: "wrap", marginTop: 9, paddingTop: 9, borderTop: `1px dashed ${colors.border}` }}>
+                      {extenderHasta(a, hoy) && (
+                        <button type="button" style={boton} disabled={!!ocupado} onClick={() => extender(a)}>
+                          {ocupado === `f${a.id}` ? "Guardando…" : "Extender su enlace 30 días"}
+                        </button>
+                      )}
+                      <button type="button" style={boton} disabled={!!ocupado} onClick={() => activar(a, !!a.cortado_at)}>
+                        {ocupado === `ac${a.id}` ? "Guardando…" : a.cortado_at ? "Activar el enlace" : "Desactivar el enlace"}
+                      </button>
                     </div>
                   )}
                 </div>
@@ -171,7 +222,9 @@ export default function EnlaceDelExterno({ contrato, currentUser, onCerrar }) {
                   <button type="button" style={fuerte} disabled={!!ocupado} onClick={crear}>{ocupado === "nuevo" ? "Creando…" : "Crear el enlace y mostrarle el contrato"}</button>
                   <button type="button" style={boton} disabled={!!ocupado} onClick={() => setNuevo(null)}>Cancelar</button>
                 </div>
-                <div style={{ fontSize: 11.5, color: colors.muted, marginTop: 7, lineHeight: 1.45 }}>Nace con 30 días. Queda también en Documentos → Externos, donde se le cambia la fecha o se desactiva.</div>
+                <div style={{ fontSize: 11.5, color: colors.muted, marginTop: 7, lineHeight: 1.45 }}>{datos.con531
+                  ? "Nace con 30 días y es solo de Liquidaciones: abre las planillas y nada del CDE. No aparece en Documentos → Externos: se extiende y se desactiva acá."
+                  : "Nace con 30 días. Queda también en Documentos → Externos, donde se le cambia la fecha o se desactiva."}</div>
               </div>
             )}
           </>

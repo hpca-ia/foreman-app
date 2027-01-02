@@ -31,6 +31,13 @@
 // LIQUIDACIONES (26 y 29/12/2026). Por este mismo enlace ve el contrato que le
 // mostraron y sus planillas (_liquidacionDelExterno.js) y, si se le dejó, las
 // llena (_llenarLaPlanilla.js). Acá también: se comprueba la llave y se pasa.
+//
+// UN ENLACE SOLO DE LIQUIDACIONES (31/12/2026, migración 531). Hernán: «hay
+// porveedores que oslo deberina poder ingresar a liquidaciones y no al resto del
+// cde […] El ingreso a liquidaciones deberia ser unico». Ese enlace abre su
+// página, las planillas del contrato que se le mostró y, si se le dejó,
+// llenarlas. Nada del CDE: ni documentos, ni subir, ni comentar, ni el punch
+// list aunque un punto lo nombre. Lo decide el servidor, acá, en cada pedido.
 
 import { rest, deposito, configurado, SUPABASE_URL } from "./_supabase.js";
 import { enviarCorreo, plantilla, esc } from "./_correo.js";
@@ -58,6 +65,38 @@ export function porQueNoSirve(acceso, hoy = hoyEnEcuador()) {
 
 /** La llave tiene forma de llave: letras y números, larga. Lo demás ni se busca. */
 export const esLlave = t => typeof t === "string" && /^[a-f0-9]{40,80}$/.test(t);
+
+const DEL_ACCESO = "id,lead_id,nombre,empresa,email,vence_el,cortado_at,puede_subir,ve_todo,disciplinas,creado_por";
+
+/**
+ * El enlace de esa llave. Con la migración 531 dice además si es SOLO de Liquidaciones.
+ * En una base sin la 531 esa columna no existe (la base contesta 42703): se lee como antes, y ningún enlace es «solo».
+ * Si la base falla por cualquier otra cosa no se vuelve a probar sin la columna: un enlace solo de Liquidaciones
+ * no se lee nunca como si fuera del CDE.
+ */
+export async function elAcceso(llave, leer = rest) {
+  const con = await leer(`documento_accesos?token=eq.${llave}&select=${DEL_ACCESO},solo_liquidaciones`);
+  if (con.ok) return (await json(con))[0] || null;
+  const porQue = await con.json().catch(() => null);
+  if (porQue?.code !== "42703") return null;
+  return (await json(await leer(`documento_accesos?token=eq.${llave}&select=${DEL_ACCESO}`)))[0] || null;
+}
+
+export const SOLO_PLANILLAS = "Este enlace es solo para las planillas de liquidación.";
+
+/** Lo que abre un enlace SOLO de Liquidaciones: su página, las planillas del contrato que le mostraron y, si se le dejó, llenarlas. */
+export const loAbreElDeLiquidaciones = que => que === "ver" || ES_DE_LA_LIQUIDACION(que) || ES_DE_LLENAR(que);
+
+/** La página de un enlace SOLO de Liquidaciones: sus planillas y nada del CDE. Sin red: para poder probarlo. */
+export function loQueVeElDeLiquidaciones({ acceso, proyecto = null, liquidaciones = [] }) {
+  return {
+    solo_liquidaciones: true,
+    quien: { nombre: acceso.nombre, empresa: acceso.empresa || "", vence_el: acceso.vence_el || null, puede_subir: false },
+    proyecto: proyecto?.nombre || "",
+    documentos: [], subidos: [], entregas: [],
+    liquidaciones: Array.isArray(liquidaciones) ? liquidaciones : [],
+  };
+}
 
 /**
  * La revisión que se le muestra: la última que salió de la oficina (compartida
@@ -195,9 +234,13 @@ export default async function handler(req, res) {
 
   const { llave, que } = req.body || {};
   if (!esLlave(llave)) return res.status(404).json({ error: porQueNoSirve(null) });
-  const acceso = (await json(await rest(`documento_accesos?token=eq.${llave}&select=id,lead_id,nombre,empresa,email,vence_el,cortado_at,puede_subir,ve_todo,disciplinas,creado_por`)))[0] || null;
+  const acceso = await elAcceso(llave);
   const motivo = porQueNoSirve(acceso);
   if (motivo) return res.status(acceso ? 410 : 404).json({ error: motivo });
+
+  // Un enlace solo de Liquidaciones (migración 531) no abre nada del CDE: tampoco la lista de entrega, aunque un punto lo nombre.
+  const soloPlanillas = acceso.solo_liquidaciones === true;
+  if (soloPlanillas && !loAbreElDeLiquidaciones(que)) return res.status(403).json({ error: SOLO_PLANILLAS });
 
   // Lo de la lista de entrega no necesita los documentos: va por su lado.
   if (ES_DE_LA_ENTREGA(que)) return entregaDelExterno(req, res, acceso);
@@ -206,8 +249,21 @@ export default async function handler(req, res) {
   // Ni llenar su planilla, si se le dejó (_llenarLaPlanilla.js): cada cosa la vuelve a comprobar la base.
   if (ES_DE_LLENAR(que)) return llenarLaPlanilla(req, res, acceso);
 
-  const todo = await cargar(acceso);
   const anotar = fila => rest("documento_aperturas", { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ acceso_id: acceso.id, ...fila }) });
+  const abrio = () => Promise.all([
+    anotar({ que: "abrio" }),
+    rest(`documento_accesos?id=eq.${acceso.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ultima_apertura_at: new Date().toISOString() }) }),
+  ]);
+
+  // De acá para abajo todo es del CDE. El enlace solo de Liquidaciones llega hasta acá únicamente para ver su página:
+  // el nombre del proyecto y sus planillas. De los documentos del proyecto no se lee ni la lista.
+  if (soloPlanillas) {
+    const [proyecto] = await json(await rest(`leads?id=eq.${acceso.lead_id}&select=id,nombre`));
+    await abrio();
+    return res.status(200).json(loQueVeElDeLiquidaciones({ acceso, proyecto, liquidaciones: await liquidacionesDelExterno(acceso) }));
+  }
+
+  const todo = await cargar(acceso);
 
   if (que === "ver") {
     const salen = todo.documentos.map(d => revisionQueSale(d, todo.revisiones)).filter(Boolean);
@@ -217,10 +273,7 @@ export default async function handler(req, res) {
       firmar(salen.map(r => r.vista_previa), 4 * 3600),
     ]);
     const miniaturas = Object.fromEntries(salen.filter(r => firmadas[r.vista_previa]).map(r => [r.id, firmadas[r.vista_previa]]));
-    await Promise.all([
-      anotar({ que: "abrio" }),
-      rest(`documento_accesos?id=eq.${acceso.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ ultima_apertura_at: new Date().toISOString() }) }),
-    ]);
+    await abrio();
     // Y las listas de entrega donde tiene puntos a cargo. Si eso falla, los documentos se ven igual.
     const entregas = await entregasDelExterno(acceso).catch(() => []);
     // Y el contrato de Liquidaciones que le mostraron, con sus planillas. Si no hay o falla, lo demás se ve igual.
