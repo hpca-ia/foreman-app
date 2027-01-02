@@ -4,6 +4,8 @@ import { honorariosDe, comoSeDice, pctQueCorresponde } from "./honorariosDeOrden
 import { impactoDelPlazo } from "./impactoDelPlazo.js";
 import { adicionesPorClase, contratadoDe } from "./clasesDePartida.js";
 import { medible, partirTexto, tandasDeRenglones } from "../../lib/textoDelPdf.js";
+import { mandaEnElControl } from "./revisionesDeOrden.js";
+import { caratulaDe, queTraeElMonto } from "./caratulaDelConsolidado.js";
 
 // Las órdenes de cambio en PDF, con el formato que la oficina ya firma.
 //
@@ -16,8 +18,9 @@ import { medible, partirTexto, tandasDeRenglones } from "../../lib/textoDelPdf.j
 //
 //   · Una sola orden, para mandarla mientras se discute.
 //   · El CONSOLIDADO, que es el documento que de verdad se entrega: la
-//     carátula con todas las órdenes —número, título, tipo, si se ejecutó y
-//     monto— y después cada una completa con sus cuatro capítulos. Es lo que
+//     carátula con todas las órdenes, separadas en aprobadas y por aprobar
+//     —número, título, tipo, estado, si se ejecutó y el total de su hoja— y
+//     después cada una completa con sus cuatro capítulos. Es lo que
 //     se firma en la liquidación, y por eso se arma siempre, no solo cuando
 //     alguien se acuerda de pedirlo.
 //
@@ -326,7 +329,9 @@ async function pintarOrden({ doc, autoTable, orden, lineas = [], fotos = [], enl
     headStyles: { fillColor: [249, 250, 251], textColor: GRIS, fontSize: 7, fontStyle: "bold", lineColor: [229, 231, 235] },
     // Alto de verdad: una fila de 10pt no deja firmar a nadie.
     styles: { fontSize: 8, cellPadding: 6, minCellHeight: 34, lineColor: [229, 231, 235], valign: "middle" },
-    columnStyles: { 0: { cellWidth: 74, fontStyle: "bold", textColor: [55, 65, 81] }, 2: { cellWidth: 62 }, 3: { cellWidth: 92 } },
+    // La firma, con ancho para «ELECTRÓNICAMENTE» entero: en 92 se partía y la
+    // última letra caía sola en otro renglón.
+    columnStyles: { 0: { cellWidth: 74, fontStyle: "bold", textColor: [55, 65, 81] }, 2: { cellWidth: 62 }, 3: { cellWidth: 108 } },
     margin: { left: margen, right: margen },
   });
   y = doc.lastAutoTable.finalY + 14;
@@ -334,14 +339,23 @@ async function pintarOrden({ doc, autoTable, orden, lineas = [], fotos = [], enl
   // ── El contrato, antes y después ────────────────────────────────────────
   if (resumenContrato) {
     if (y > 700) { doc.addPage(); y = 44; }
+    // LA CUENTA, EN UNA SOLA MONEDA Y SIN CONTAR DOS VECES.
+    //
+    // El contrato y las órdenes aprobadas salen del control, que lleva
+    // honorarios e IVA; «esta orden» entraba con sus partidas solas, y si ya
+    // estaba aprobada se sumaba otra vez, porque el control ya la tenía. El
+    // «nuevo valor» no era real. Ahora esta orden entra con el total de su
+    // propia hoja, y si ya está aprobada se la saca de las demás.
+    const yaCuenta = mandaEnElControl(orden);
+    const lasDemas = Math.round((resumenContrato.adicionales - (yaCuenta ? hon.total : 0)) * 100) / 100;
     tabla(autoTable, doc, {
       startY: y,
       body: [
         ["Contrato original", `$${plata(resumenContrato.base)}`],
-        ["Órdenes de cambio aprobadas", `$${plata(resumenContrato.adicionales)}`],
-        ["Esta orden", `${subtotales.total < 0 ? "− " : ""}$${plata(Math.abs(subtotales.total))}`],
+        [yaCuenta ? "Otras órdenes de cambio aprobadas" : "Órdenes de cambio aprobadas", `${lasDemas < 0 ? "− " : ""}$${plata(Math.abs(lasDemas))}`],
+        ["Esta orden", `${hon.total < 0 ? "− " : ""}$${plata(Math.abs(hon.total))}`],
         [{ content: "Nuevo valor del contrato", styles: { fontStyle: "bold" } },
-         { content: `$${plata(resumenContrato.base + resumenContrato.adicionales + subtotales.total)}`, styles: { fontStyle: "bold" } }],
+         { content: `$${plata(resumenContrato.base + lasDemas + hon.total)}`, styles: { fontStyle: "bold" } }],
       ],
       theme: "plain",
       styles: { fontSize: 8.5, cellPadding: 3, fillColor: [249, 250, 251] },
@@ -415,15 +429,19 @@ export async function pdfDeOrden(datos) {
  * El consolidado: la carátula con todas y después cada una completa.
  *
  * Es el documento de la liquidación. La carátula existe porque nadie se lee 51
- * hojas para saber cuánto sumaron los adicionales: ahí está la lista con su
- * monto, lo que se ejecutó y lo que no, y el total al pie.
+ * hojas para saber cuánto sumaron los adicionales: ahí está la lista, separada
+ * en aprobadas y por aprobar, con el total de cada grupo.
+ *
+ * @param iva          el IVA de la obra, el mismo que lleva la hoja de cada orden
+ * @param aprobadores  quién firmó cada orden, por id de la orden
  */
-export async function pdfConsolidado({ ordenes = [], lineasPorOrden = {}, fotosPorOrden = {}, enlaces = {}, obra, proyecto, resumenContrato, subtotalesDe, codigoDe, rubros = [] }) {
+export async function pdfConsolidado({ ordenes = [], lineasPorOrden = {}, fotosPorOrden = {}, enlaces = {}, obra, proyecto, resumenContrato, subtotalesDe, codigoDe, rubros = [], iva = 0, aprobadores = {} }) {
   const { jsPDF, autoTable } = await cargarPDF();
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
   const ancho = doc.internal.pageSize.getWidth();
   const margen = 40;
   const util = ancho - margen * 2;
+  const monto = v => `${v < 0 ? "− " : ""}$${plata(Math.abs(v))}`;
 
   // ── Carátula ────────────────────────────────────────────────────────────
   doc.setFont("helvetica", "bold").setFontSize(19).setTextColor(...TINTA);
@@ -431,61 +449,77 @@ export async function pdfConsolidado({ ordenes = [], lineasPorOrden = {}, fotosP
   doc.setFont("helvetica", "normal").setFontSize(10).setTextColor(...GRIS);
   doc.text(seguro(`${proyecto || obra?.nombre || ""}  ·  HCA Studio  ·  ${new Date().getFullYear()}`), margen, 78);
 
-  // El orden del papel es el de emisión, no el de la pantalla.
-  const enOrden = [...ordenes].sort((a, b) => (a.numero || 0) - (b.numero || 0));
-  const filas = enOrden.map(o => {
-    const sub = subtotalesDe(lineasPorOrden[o.id] || []);
-    const monto = o.anulada || o.ejecucion === "no_ejecutado"
-      ? (sub.total ? `${sub.total < 0 ? "− " : ""}$${plata(Math.abs(sub.total))}` : "Por definir")
-      : `${sub.total < 0 ? "− " : ""}$${plata(Math.abs(sub.total))}`;
-    return [
-      codigoDe(o), o.titulo, o.tipo || "",
-      o.anulada ? "Anulada" : o.ejecucion === "ejecutado" ? "Ejecutado" : o.ejecucion === "no_ejecutado" ? "No ejecutado" : "Por definir",
-      monto,
-    ];
-  });
-
-  // Solo suma lo que de verdad cuenta: lo aprobado y no anulado.
-  const totalVigente = enOrden
-    .filter(o => !o.anulada && o.estado === "aprobada")
-    .reduce((t, o) => t + subtotalesDe(lineasPorOrden[o.id] || []).total, 0);
+  // CUÁLES ESTÁN APROBADAS Y CUÁLES NO, Y UN SOLO TOTAL DE CADA COSA.
+  // La cuenta vive en caratulaDelConsolidado.js: cada monto es el total de la
+  // hoja de esa orden, así que la carátula suma lo mismo que dicen las hojas.
+  const caratula = caratulaDe({ ordenes, lineasPorOrden, obra, iva });
+  const cuerpo = [];
+  const queEs = [];       // qué es cada renglón, para pintarlo
+  for (const g of caratula.grupos) {
+    cuerpo.push([{ content: `${g.titulo}  (${g.filas.length})`, colSpan: 6,
+      styles: { fontStyle: "bold", fontSize: 8, fillColor: [243, 244, 246], textColor: TINTA } }]);
+    queEs.push({ titulo: g });
+    for (const f of g.filas) {
+      const o = f.orden;
+      cuerpo.push([
+        codigoDe(o), o.titulo, o.tipo || "", f.estado,
+        o.ejecucion === "ejecutado" ? "Ejecutado" : o.ejecucion === "no_ejecutado" ? "No ejecutado" : "Por definir",
+        // Una anulada o una que no se ejecutó, todavía sin partidas, no vale cero: no se sabe.
+        !f.total && (o.anulada || o.ejecucion === "no_ejecutado") ? "Por definir" : monto(f.total),
+      ]);
+      queEs.push({ fila: f, grupo: g });
+    }
+    if (g.pie) {
+      cuerpo.push([
+        { content: g.pie, colSpan: 5, styles: { halign: "right", fontStyle: "bold", fontSize: 8.5, fillColor: [249, 250, 251] } },
+        { content: monto(g.total), styles: { halign: "right", fontStyle: "bold", fontSize: 8.5, fillColor: [249, 250, 251] } },
+      ]);
+      queEs.push({ pie: g });
+    }
+  }
 
   tabla(autoTable, doc, {
     startY: 96,
-    head: [["N°", "TÍTULO", "TIPO", "EJECUCIÓN", "MONTO"]],
-    body: filas,
-    foot: [[{ content: "TOTAL DE ÓRDENES APROBADAS Y VIGENTES", colSpan: 4, styles: { halign: "right" } },
-            { content: `${totalVigente < 0 ? "− " : ""}$${plata(Math.abs(totalVigente))}`, styles: { halign: "right" } }]],
+    head: [["N°", "TÍTULO", "TIPO", "ESTADO", "EJECUCIÓN", iva > 0 ? "TOTAL CON IVA" : "TOTAL"]],
+    body: cuerpo,
     theme: "grid",
     headStyles: { fillColor: TINTA, textColor: [255, 255, 255], fontSize: 7.5, fontStyle: "bold" },
-    footStyles: { fillColor: [243, 244, 246], textColor: [17, 24, 39], fontSize: 9, fontStyle: "bold" },
     styles: { fontSize: 8, cellPadding: 4, lineColor: [229, 231, 235], textColor: [17, 24, 39] },
     columnStyles: {
       0: { cellWidth: 46, fontStyle: "bold" },
       1: { cellWidth: "auto" },
-      2: { cellWidth: 120, textColor: GRIS },
-      3: { cellWidth: 62, halign: "center", fontSize: 7.5 },
-      4: { cellWidth: 66, halign: "right", fontStyle: "bold" },
+      2: { cellWidth: 92, textColor: GRIS },
+      3: { cellWidth: 58, halign: "center", fontSize: 7.5 },
+      4: { cellWidth: 60, halign: "center", fontSize: 7.5 },
+      5: { cellWidth: 72, halign: "right", fontStyle: "bold" },
     },
-    // Una anulada se lee de un vistazo, sin buscar su hoja.
     didParseCell: d => {
       if (d.section !== "body") return;
-      const o = enOrden[d.row.index];
+      const r = queEs[d.row.index];
+      if (!r?.fila) return;
+      const o = r.fila.orden;
+      // Una anulada se lee de un vistazo, sin buscar su hoja.
       if (o?.anulada) { d.cell.styles.textColor = ROJO; if (d.column.index === 3) d.cell.styles.fontStyle = "bold"; }
-      else if (o?.ejecucion === "no_ejecutado" && d.column.index === 3) d.cell.styles.textColor = GRIS;
+      // Lo que no cuenta va apagado: está en la lista, pero no suma.
+      else if (r.grupo.clave === "no_cuentan") d.cell.styles.textColor = GRIS;
+      else if (d.column.index === 3) d.cell.styles.fontStyle = "bold";
+      else if (o?.ejecucion === "no_ejecutado" && d.column.index === 4) d.cell.styles.textColor = GRIS;
     },
     margin: { left: margen, right: margen },
   });
 
   let y = doc.lastAutoTable.finalY + 16;
   if (resumenContrato) {
+    if (y > 740) { doc.addPage(); y = 50; }
+    // El contrato y las órdenes, en la misma moneda: el contrato sale del
+    // control, que lleva IVA, y las órdenes entran con el total de su hoja.
     tabla(autoTable, doc, {
       startY: y,
       body: [
         ["Contrato original", `$${plata(resumenContrato.base)}`],
-        ["Órdenes de cambio aprobadas y vigentes", `${totalVigente < 0 ? "− " : ""}$${plata(Math.abs(totalVigente))}`],
+        ["Órdenes de cambio aprobadas", monto(caratula.aprobadas)],
         [{ content: "Valor final del contrato", styles: { fontStyle: "bold" } },
-         { content: `$${plata(resumenContrato.base + totalVigente)}`, styles: { fontStyle: "bold" } }],
+         { content: `$${plata(resumenContrato.base + caratula.aprobadas)}`, styles: { fontStyle: "bold" } }],
       ],
       theme: "plain",
       styles: { fontSize: 9, cellPadding: 3.5, fillColor: [249, 250, 251] },
@@ -494,17 +528,30 @@ export async function pdfConsolidado({ ordenes = [], lineasPorOrden = {}, fotosP
     });
     y = doc.lastAutoTable.finalY + 14;
   }
+  if (y > 790) { doc.addPage(); y = 50; }
   doc.setFont("helvetica", "italic").setFontSize(7.5).setTextColor(...GRIS);
+  doc.text(seguro(queTraeElMonto({ conHonorarios: caratula.conHonorarios, iva })
+    + (caratula.grupos.some(g => g.clave === "por_aprobar") ? " Las órdenes por aprobar no suman al contrato hasta que se aprueben." : "")), margen, y);
+  y += 11;
   doc.text(seguro("Ninguna de estas órdenes modifica el presupuesto contratado: se aprueban aparte y su resultado se lleva como adicional."), margen, y);
 
   // ── Y cada una, en su hoja ──────────────────────────────────────────────
+  //
+  // LA HOJA ES LA ORDEN, TAL COMO SE MANDÓ. Con su IVA y con quién la firmó,
+  // igual que el PDF de esa orden sola, y SIN el cuadro de a cuánto asciende
+  // el contrato: en el consolidado ese cuadro se repetía en cada hoja, sumaba
+  // la orden aunque no estuviera aprobada y contaba dos veces la que sí. El
+  // contrato se dice una vez, en la carátula.
+  const enOrden = [...ordenes].sort((a, b) => (a.numero || 0) - (b.numero || 0));
   for (const o of enOrden) {
     doc.addPage();
     const lineas = lineasPorOrden[o.id] || [];
     await pintarOrden({
-      doc, autoTable, orden: o, lineas,
-      fotos: fotosPorOrden[o.id] || [], enlaces, obra, proyecto,
-      codigo: codigoDe(o), subtotales: subtotalesDe(lineas), resumenContrato, rubros,
+      doc, autoTable,
+      orden: { ...o, reemplazada: ordenes.find(x => Number(x.id) === Number(o.reemplaza_a)) || null },
+      lineas, fotos: fotosPorOrden[o.id] || [], enlaces, obra, proyecto,
+      codigo: codigoDe(o), subtotales: subtotalesDe(lineas), resumenContrato: null,
+      aprobadores: aprobadores[o.id] || [], iva, rubros,
     });
   }
 

@@ -734,6 +734,9 @@ export default function PanelOrdenesCambio({ obra, proyecto, rubros = [], curren
                 const doc = await pdfConsolidado({
                   ordenes, lineasPorOrden: lineas, fotosPorOrden: fotos, enlaces,
                   obra, proyecto, resumenContrato: resumen, subtotalesDe: subtotales, codigoDe, rubros,
+                  // El mismo IVA y los mismos firmantes que lleva el PDF de
+                  // cada orden sola: la hoja del consolidado es esa orden.
+                  iva: ivaDeLaObra, aprobadores,
                 });
                 doc.save(`Órdenes de cambio - ${proyecto || obra.nombre}.pdf`);
               } catch (e) { setAviso("No se pudo armar el consolidado: " + e.message); }
