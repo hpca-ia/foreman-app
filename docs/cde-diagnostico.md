@@ -2526,7 +2526,7 @@ Hernán, 26/12/2026, mientras se terminaba el §38:
 
 **Publicado el 26/12/2026** (cómo se publicó está al final de esta sección). Con la migración **527**, corrida en producción por ADMIN ese mismo día. Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «no publicado», así estaba al escribirlo.
 
-**Desde el §44 (31/12/2026, migración 531; en PRUEBAS CDE, sin publicar)** el enlace de este panel es aparte, solo de Liquidaciones: ya no es el mismo que abre documentos y el punch list.
+**Desde el §44 (31/12/2026, migración 531; publicado el 2/1/2027)** el enlace de este panel es aparte, solo de Liquidaciones: ya no es el mismo que abre documentos y el punch list.
 
 Hernán, 26/12/2026:
 
@@ -2935,7 +2935,7 @@ El dibujo lo aprobó. Lo que sigue lo decidió Claude al programar, y se le dijo
 
 ## 44. Un enlace aparte, solo de Liquidaciones, para los proveedores (31/12/2026)
 
-**En PRUEBAS CDE, sin publicar.** Programado el 31/12/2026. Con la migración **531**, corrida solo en foreman-cde. Para publicarlo, antes la corre ADMIN en producción, cuando Hernán se lo pida en ese chat.
+**Publicado el 2/1/2027** (cómo se publicó está al final de esta sección). Programado el 31/12/2026. Con la migración **531**, corrida en producción por ADMIN el 2/1/2027. Donde más abajo dice «en PRUEBAS CDE», «sin publicar» o «solo en foreman-cde», así estaba al escribirlo.
 
 Hernán, 31/12/2026:
 
@@ -3019,3 +3019,19 @@ El diseño lo aprobó. Lo que sigue lo decidió Claude al programar, y se le dij
 - **Los datos de esa base son del 29/12/2026 a las 17:33.** No se refrescó.
 - **Qué hay para mirar:** el contrato CT-04, «PRUEBA · Carpintería Inventada», y su Externo, «PRUEBA · Carla Proveedora» (§43). Su enlace ya veía el contrato y no tenía nada del CDE: con la 531 quedó solo de Liquidaciones. Sale en el panel del contrato, con «Extender su enlace 30 días» y «Desactivar el enlace», y ya no sale en Documentos → Externos.
 - **Sin probar:** lo mismo que dice «Probado», arriba.
+
+### Publicado el 2/1/2027 (Hernán: «Sí, publicalo»)
+
+**Qué se le preguntó.** Con este §44 en PRUEBAS CDE (cde 8b3cf37), dicho qué mirar y qué había decidido Claude: «¿Publico el enlace aparte, solo de Liquidaciones, en el FOREMAN de verdad?». Contestó «Sí, publicalo» el 2/1/2027. No dijo si lo había probado ahí.
+
+**El paso que faltaba.** La 531 tenía que estar antes en producción, y ADMIN la corre solo cuando Hernán se lo pide en su chat. Se le dijo ese paso, solo y primero, y lo pidió ese mismo día. ADMIN corrió **solo la 531** (2/1/2027, 12:46 UTC), con la huella del archivo comprobada antes, y después verificó leyendo: la columna y su regla, las cuatro funciones, sus permisos y los dos frenos. La 528 y la 529 siguen sin correr.
+
+**Producción no tenía ningún enlace de Externo** —ni del CDE ni viendo un contrato—, así que la 531 no cambió ninguna fila: no había ninguno que acomodar ni ninguno mezclado. El primer enlace de un proveedor de verdad ya nace solo de Liquidaciones.
+
+**Qué se publicó.** `main` quedó en **75b9a86**: `main` fff5f6e más los 15 archivos de este cambio, iguales a los de `cde` 8b3cf37. ADMIN no había publicado nada entre medio. **Materiales parte 2 (§41 y §42) no se publicó:** sigue en PRUEBAS CDE. De ADMIN no se tocó ningún archivo.
+
+**Cómo se comprobó.** Sobre lo que se publicó: `npm run revisar` (3.862 pruebas, ninguna falla) y el armado con `CI=true`. Vercel armó 75b9a86 como Production y, leyendo el programa público, la dirección real sirve 75b9a86 y ya trae «Extender su enlace 30 días», «Desactivar el enlace», «solo de Liquidaciones» y «Este enlace es del CDE».
+
+**Sin probar:** en un iPad o un teléfono de verdad; adentro del FOREMAN de verdad, donde Claude no entra; y con el primer enlace de un proveedor de verdad.
+
+**La base de PRUEBAS CDE** sigue con los datos del 29/12/2026. Tiene la 531 desde el 31/12.
